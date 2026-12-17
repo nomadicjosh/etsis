@@ -272,6 +272,9 @@ final readonly class RegistrationWindowService
                     "The reviewed policy changed before completion.",
                 );
             }
+            if ($this->history->verifyOperation($operation) !== 1) {
+                throw new CorruptHistoryException();
+            }
             return [
                 "publication_id" => $operation->value,
                 "version" => $event->playhead(),
@@ -279,23 +282,44 @@ final readonly class RegistrationWindowService
         });
     }
     /** @return array<string, mixed> */
-    public function receipt(EntityId $term, EntityId $publication): array
+    public function receipt(EntityId $term, EntityId $publication, bool $compare = false): array
     {
         $actor = $this->authorize();
-        return $this->transactions->run(function () use ($term, $publication, $actor): array {
+        return $this->transactions->run(function () use ($term, $publication, $actor, $compare): array {
             $this->records->lock($term);
             $this->authorize($actor);
-            [, $accepted] = $this->replay($term, $publication, $actor);
+            [$root, $accepted] = $this->replay($term, $publication, $actor);
             if ($accepted === null) {
                 throw new RecordNotFoundException();
             }
             $this->audit->record($actor, 'registration.window_receipt_read', $term);
             $this->authorize($actor);
-            return [
+            if ($this->history->verifyOperation($publication) !== 1) {
+                throw new CorruptHistoryException();
+            }
+            $result = [
                 'publication_id' => $publication->value,
                 'version' => $accepted->event->playhead(),
                 'definition' => $accepted->event->payload()['definition'],
             ];
+            if ($compare) {
+                $head = $this->state($term)['head'];
+                if ($head === null || $head->event->playhead() !== $root->playhead()) {
+                    throw new ConcurrentModificationException(
+                        \Codefy\Framework\Helpers\trans('The registration window changed. Check it again.')
+                    );
+                }
+                $latest = $head->event->payload();
+                if ($this->history->verifyOperation(new EntityId($latest['publication_id'])) !== 1) {
+                    throw new CorruptHistoryException();
+                }
+                $result['current'] = [
+                    'publication_id' => $latest['publication_id'],
+                    'version' => $head->event->playhead(),
+                    'definition' => $latest['definition'],
+                ];
+            }
+            return $result;
         });
     }
 
@@ -335,13 +359,25 @@ final readonly class RegistrationWindowService
     public function page(EntityId $term, ?string $cursor = null): array
     {
         $actor = $this->authorize();
-        $this->records->term($term);
+        $state = $this->state($term);
         $page = $this->history->page(self::stream($term), $cursor, 20);
+        if ($page->throughVersion > ($state['head']?->event->playhead() ?? 0)) {
+            throw new CorruptHistoryException();
+        }
         $items = [];
         foreach ($page->events as $stored) {
             $p = $stored->event->payload();
+            if (
+                !$stored->event instanceof RegistrationWindowWasPublished
+                || ($p['definition']['term_id'] ?? null) !== $term->value
+                || $stored->operation?->value !== $p['publication_id']
+                || $this->history->verifyOperation(new EntityId($p['publication_id'])) !== 1
+            ) {
+                throw new CorruptHistoryException();
+            }
             $items[] = [
                 "publication_id" => $p["publication_id"],
+                "position" => $stored->event->playhead(),
                 "version" => $stored->event->playhead(),
                 "definition" => $p["definition"],
                 "observed_previous" => $p["observed_previous"],
@@ -349,7 +385,13 @@ final readonly class RegistrationWindowService
             ];
         }
         $this->authorize($actor);
-        return ["items" => $items, "next_cursor" => $page->nextCursor];
+        return [
+            "term_id" => $term->value,
+            "cursor" => $cursor,
+            "through_version" => $page->throughVersion,
+            "items" => $items,
+            "next_cursor" => $page->nextCursor,
+        ];
     }
     private function fresh(
         EntityId $term,

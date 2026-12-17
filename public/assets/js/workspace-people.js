@@ -101,7 +101,7 @@ window.createWorkspacePeople = function (ui) {
             panel.replaceChildren();
             workflow = window.createPersonProfileRequests({ node, request, task, notify }).mount(
                 panel, `/sis/ui/people/${personId(person)}/update-requests/`, {
-                    staff: true, area: 'identity', openEditor: (area, host, callbacks) =>
+                    personId: personId(person), staff: true, area: 'identity', openEditor: (area, host, callbacks) =>
                         editIdentityNames(person, host, callbacks),
                 },
             );
@@ -224,6 +224,17 @@ window.createWorkspacePeople = function (ui) {
             description: "Review recorded changes, newest first. Earlier personal values, private reasons and sign-in credentials are excluded. Recorder names are current account names; original account attribution is retained.",
             unknownText: "Earlier profile history is unknown. Existing details were first observed when tracking began; this does not establish when those details originally became valid.",
             emptyText: "No profile changes have been recorded yet. Existing details remain in the person record; earlier changes are unknown.",
+            verify: (data, query) => {
+                if (data?.person_id !== id || data.after !== query.after || !Number.isSafeInteger(data.through_version)
+                    || data.through_version < query.after
+                    || (query.through_version !== undefined && data.through_version !== query.through_version)
+                    || typeof data.earlier_history_unknown !== 'boolean' || !Array.isArray(data.items)) return false;
+                const available = data.through_version - query.after;
+                return data.items.length === Math.min(20, available)
+                    && data.next_after === (available > 20 ? query.after + 20 : null)
+                    && data.items.every((item, index) => item?.sequence === available - index
+                        && Array.isArray(item.fields) && item.fields.every(field => typeof field === 'string'));
+            },
             render: item => item.earlier_details_unknown
                 ? node("p", { class: "form-text" }, "Existing details were observed here. Earlier changes and their dates are unknown.")
                 : node("p", {}, `Fields: ${item.fields.join(", ")}`),
@@ -233,7 +244,26 @@ window.createWorkspacePeople = function (ui) {
         const pendingView = openDrawer("Contact information", "CONNECTED WORKSPACE", { skipPrivacy: true });
         pendingView.append(node("p", { role: "status", class: "form-text" }, "Loading record details…"));
         const id = personId(person);
-        let record = await request(`/sis/ui/people/${id}/contact/`);
+        const endpoint = `/sis/ui/people/${id}/contact/`;
+        async function readContact() {
+            const result = await request(endpoint);
+            if (result?.person_id !== id || !Number.isSafeInteger(result.version) || result.version < 0
+                || typeof result.mailing_managed !== 'boolean'
+                || !['preferred_name', 'phone', 'address'].every(key => typeof result[key] === 'string' && result[key].length <= 2000)) {
+                throw Object.assign(new Error(), { status: 403 });
+            }
+            return result;
+        }
+        let record;
+        try { record = await readContact(); }
+        catch (error) {
+            if (!window.privateWorkflowActive(pendingView)) return;
+            if (![401, 403, 404].includes(error.status)) throw error;
+            ui.invalidate(pendingView, { retiredTitle: ui.privacyLabels.record_unavailable });
+            const message = node('p', { role: 'alert', tabindex: '-1' }, ui.privacyLabels.record_unavailable);
+            pendingView.replaceChildren(message); message.focus();
+            return;
+        }
         if (!window.privateWorkflowActive(pendingView)) return;
         const body = openDrawer(
             "Contact information",
@@ -273,18 +303,21 @@ window.createWorkspacePeople = function (ui) {
         );
         form.append(save);
         const receipts = { node, person: id, staff: true };
-        const contactWriter = window.createPrivateProfileAction({ root: form, request, task });
+        const contactWriter = window.createPrivateProfileAction({ root: form, request, task, onDenied: () => {
+            ui.invalidate(body, { retiredTitle: ui.privacyLabels.record_unavailable });
+            body.replaceChildren(form);
+        } });
         contactWriter.attachReceipts(receipts, 'contact', () => record.version);
         form.addEventListener("submit", event => {
             event.preventDefault();
             if (!form.reportValidity()) return;
             contactWriter.submit({ preferred_name: "", phone: "", address: "", ...formData(form, fields), version: record.version },
                 save, async (original, checking) => {
-                    if (!checking) await request(`/sis/ui/people/${id}/contact/`, "POST", original);
+                    if (!checking) await request(endpoint, "POST", original);
                     try {
-                        const saved = await request(`/sis/ui/people/${id}/contact/`);
-                        if (!Number.isSafeInteger(saved?.version) || saved.version < original.version + (checking ? 1 : 0)) {
-                            throw Object.assign(new Error(), { status: 403 });
+                        const saved = await readContact();
+                        if (saved.version < original.version + (checking ? 1 : 0)) {
+                            throw new Error();
                         }
                         return { submitted: original, saved };
                     } catch (error) {
@@ -342,7 +375,7 @@ window.createWorkspacePeople = function (ui) {
         body.append(photo);
         body.append(contactPanel("Profile update requests", "Request missing information and review the person's replies. Profile edits are saved separately.", "chat-left-text", requests));
         window.createPersonProfileRequests({ node, request, task, notify }).mount(
-            requests, `/sis/ui/people/${id}/update-requests/`, {
+            requests, `/sis/ui/people/${id}/update-requests/`, { personId: id,
                 staff: true, showHeading: false,
                 onDenied: () => { photoEditor?.dispose(); photoEditor = null; photo.replaceChildren(); },
                 openEditor: (area, host, callbacks) => {
@@ -386,7 +419,7 @@ window.createWorkspacePeople = function (ui) {
             if (followUp) return followUp;
             requests.replaceChildren();
             followUp = window.createPersonProfileRequests({ node, request, task, notify }).mount(
-                requests, `/sis/ui/people/${id}/update-requests/`, { staff: true, area: 'education', openEditor: requestedArea => {
+                requests, `/sis/ui/people/${id}/update-requests/`, { personId: id, staff: true, area: 'education', openEditor: requestedArea => {
                     if (requestedArea === 'education') return editor.open();
                     if (beforeNavigate() && editor.beforeLeave() && followUp.beforeLeave()) return contact(person);
                 } },
@@ -558,17 +591,17 @@ window.createWorkspacePeople = function (ui) {
             extra.push(button("Open person record", () => mayLeave() && openPerson(person.id.value)));
         if (app.status === "submitted")
             actions.append(
-                button("Accept application", () => mayLeave() && decide(row, true), "btn-primary"),
-                button("Reject application", () => mayLeave() && decide(row, false), "btn-outline-danger"),
+                button("Accept application", () => mayLeave() && decide(row, person.id.value, true), "btn-primary"),
+                button("Reject application", () => mayLeave() && decide(row, person.id.value, false), "btn-outline-danger"),
             );
         if (app.status === "accepted")
-            actions.append(button("Matriculate student", () => mayLeave() && matriculate(row), "btn-primary"));
+            actions.append(button("Matriculate student", () => mayLeave() && matriculate(row, person.id.value), "btn-primary"));
         if (
             ["accepted", "rejected"].includes(app.status) &&
             can("sis:admissions:manage") &&
             can("sis:admissions:correct")
         )
-            extra.push(button("Correct admissions decision", () => mayLeave() && correctDecision(row, app.status)));
+            extra.push(button("Correct admissions decision", () => mayLeave() && correctDecision(row, person.id.value, app.status)));
         if (can('sis:admissions:withdraw')) {
             if (['submitted', 'accepted', 'rejected'].includes(app.status)) {
                 extra.push(button('Withdraw application', () => mayLeave() && reviewState(row, true)));
@@ -584,7 +617,7 @@ window.createWorkspacePeople = function (ui) {
             || (app.status === 'submitted' && can('sis:admissions:correct')))
             extra.push(button(ui.admissionEntryLabels?.entry_title || 'Entry term', () => mayLeave() && entryTerm(row)));
         if (app.status === "matriculated")
-            extra.push(button("Matriculation history", () => mayLeave() && matriculationHistory(row)));
+            extra.push(button("Matriculation history", () => mayLeave() && matriculationHistory(row, person.id.value)));
         actions.append(
             extra.length === 1
                 ? extra[0]
@@ -616,8 +649,9 @@ window.createWorkspacePeople = function (ui) {
                     if (result.application_status !== app.status && body.isConnected && mayLeave()) await application(row);
                     else { try { await offerEditor.refresh(); } catch { notify('Request saved. Reopen the offer to refresh its status.'); } }
                 } });
-        function mayLeave(keepCorrectionDraft = false) {
-            return otherForms(keepCorrectionDraft) && offerEditor.beforeLeave() && (withdrawalEditor?.beforeLeave() ?? true) && (answerEditor?.beforeLeave() ?? true);
+        function mayLeave(keepCorrectionDraft = false, readingCorrection = false) {
+            return otherForms(keepCorrectionDraft) && offerEditor.beforeLeave() && (withdrawalEditor?.beforeLeave() ?? true)
+                && ((readingCorrection ? answerEditor?.beforeSiblingRead() : answerEditor?.beforeLeave()) ?? true);
         }
         const correctionArea = node('div', { class: 'record-section mt-3' }); body.append(correctionArea);
         row.changeRequestState ||= {};
@@ -625,6 +659,7 @@ window.createWorkspacePeople = function (ui) {
         correctionEditor = window.createAdmissionChangeRequests({ node, request, task }).mount(correctionArea, row.id,
             { staff: true, state: row.changeRequestState, initiallyOpen: row.openChangeRequests === true,
                 beforeOpen: () => mayLeave(true),
+                beforeRead: () => mayLeave(true, true),
                 correctProgram: app.status === 'submitted' && can('sis:admissions:correct')
                     ? () => { correctionReturn(); return programCorrection(row); } : null,
                 correctEntry: app.status === 'submitted' && can('sis:admissions:correct')
@@ -633,6 +668,9 @@ window.createWorkspacePeople = function (ui) {
                     ? () => { correctionReturn(); return entryTerm(row); } : null,
                 reviewChecklist: () => workbench.open(),
                 reviewDocuments: () => documentEditor.open(),
+                reviewHistory: () => { correctionReturn(); return decisionHistory(row); },
+                reviewMatriculation: app.status === 'matriculated'
+                    ? () => { correctionReturn(); return matriculationHistory(row, person.id.value); } : null,
                 reviewOffer: () => offerEditor.open(),
                 reviewAnswers: submission ? () => answerEditor?.focus() : null });
         if (typeof row.followUpBack === "function") body.prepend(
@@ -696,16 +734,16 @@ window.createWorkspacePeople = function (ui) {
         editor = window.createAdmissionEntry({ node, request, task, notify, labels: ui.admissionEntryLabels }).mount(body, row.id,
             { onComplete: observed => application(row, observed) });
     }
-    function admissionOutcome(row, accept, preset = {}, previous = null) {
+    function admissionOutcome(row, person, accept, preset = {}, previous = null) {
         return window.createAdmissionOutcome({ node, request, task, notify, openDrawer, buildForm, formData,
             labels: ui.admissionDecisionLabels, evidenceLabels: ui.admissionEvidenceLabels, onReturn: () => application(row),
-            onComplete: observed => application(row, observed) }).open(row.id, accept, preset, previous);
+            onComplete: observed => application(row, observed) }).open(row.id, person, accept, preset, previous);
     }
-    function decide(row, accept, preset = {}) {
-        return admissionOutcome(row, accept, preset);
+    function decide(row, person, accept, preset = {}) {
+        return admissionOutcome(row, person, accept, preset);
     }
-    function correctDecision(row, currentStatus, preset = {}) {
-        return admissionOutcome(row, currentStatus !== 'accepted', preset, currentStatus);
+    function correctDecision(row, person, currentStatus, preset = {}) {
+        return admissionOutcome(row, person, currentStatus !== 'accepted', preset, currentStatus);
     }
     async function reviewState(row, withdraw, preset = {}) {
         const title = withdraw ? 'Withdraw application' : 'Return to review';
@@ -766,11 +804,11 @@ window.createWorkspacePeople = function (ui) {
         return window.createAdmissionMatriculation({ node, request, task, notify, openDrawer, buildForm, formData,
             labels: matriculationLabels, onReturn: () => application(row), onComplete: observed => application(row, observed) });
     }
-    function matriculate(row, preset = {}) {
-        return matriculationEditor(row).open(row.id, preset);
+    function matriculate(row, person, preset = {}) {
+        return matriculationEditor(row).open(row.id, person, preset);
     }
-    function matriculationHistory(row) {
-        return matriculationEditor(row).history(row.id);
+    function matriculationHistory(row, person) {
+        return matriculationEditor(row).history(row.id, person);
     }
     function documentRetention() {
         const labels = ui.documentRetentionLabels || {};

@@ -72,6 +72,22 @@ final class NotificationPreferencesTest extends TestCase
         }
     }
 
+    public function testPortalScopeStillRequiresOwnershipWhenTheActorHasStaffAuthority(): void
+    {
+        [$fixture, $person, $service] = $this->fixture();
+        self::assertFalse($service->view($person->id)['own']);
+        foreach (['view', 'save'] as $action) {
+            try {
+                $action === 'view'
+                ? $service->view($person->id, ownerOnly: true)
+                : $service->save($person->id, 0, new NotificationPreferences(), ownerOnly: true);
+                self::fail('An owner-only preferences operation accepted staff authority.');
+            } catch (AccessDeniedException) {
+                self::assertSame([], $fixture->sql->rows('sis_notification_preferences'));
+            }
+        }
+    }
+
     public function testStaleSavesDoNotOverwriteCurrentValuesAndNoOpSavesDoNotBumpRevision(): void
     {
         [, $person, $service] = $this->fixture();

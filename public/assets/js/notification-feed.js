@@ -186,8 +186,14 @@ window.createNotificationFeed = ({ node, request, labels, importLabels = {}, moo
         try {
             if (row.kind === 'feedback') deleteFeedback(row.item.id);
             else if (row.kind === 'import') await request('/sis/imports/notices/remove/', 'POST', { id: row.item.id });
-            else await request(`${definitions.find(source => source.kind === row.kind).endpoint}${encodeURIComponent(row.item.id)}/delete/`,
-                'POST', { revision: row.item.revision });
+            else {
+                const result = await request(`${definitions.find(source => source.kind === row.kind).endpoint}${encodeURIComponent(row.item.id)}/delete/`,
+                    'POST', { revision: row.item.revision, ...(row.kind === 'admissions' ? { application_id: row.item.application_id } : {}) });
+                if (row.kind === 'admissions' && (result?.deleted !== true || result.id !== row.item.id
+                    || result.application_id !== row.item.application_id || result.revision !== row.item.revision)) {
+                    throw Object.assign(new Error(), { status: 403 });
+                }
+            }
             if (!active(turn)) return;
             pages = pages.map(page => page.filter(item => key(item) !== key(row)));
             sources.forEach(source => { source.rows = source.rows.filter(item => key(item) !== key(row)); });
@@ -224,7 +230,7 @@ window.createNotificationFeed = ({ node, request, labels, importLabels = {}, moo
         if (['admissions', 'window'].includes(row.kind)) {
             const turn = ++serial; controls(true);
             try {
-                if (row.item.unread) await request(`${definitions.find(source => source.kind === row.kind).endpoint}${encodeURIComponent(row.item.id)}/read/`,
+                if (row.kind === 'window' && row.item.unread) await request(`${definitions.find(source => source.kind === row.kind).endpoint}${encodeURIComponent(row.item.id)}/read/`,
                     'POST', { revision: row.item.revision });
                 if (!active(turn)) return;
                 changed();

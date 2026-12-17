@@ -16,7 +16,8 @@ function row(n) {
 
 function detail(item) {
     return {
-        id: item.id, version: 1, channel: 'owner', next_action: 'decide', history: [],
+        id: item.id, version: 1, channel: 'owner', next_action: 'decide',
+        history: [{ action: 'assign', version: 1, recorded_at: '2026-08-10T16:00:00+00:00' }],
         definition: { student_id: id(1), term_id: id(3), recipient: 'Fictional Student', term_label: item.term_label,
             status: 'pending', deadline: null, signature: null, template: {
                 id: id(2), version: 1, definition: { title: item.title, body: 'Fictional private terms.',

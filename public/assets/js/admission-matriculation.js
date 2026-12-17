@@ -4,6 +4,12 @@ window.createAdmissionMatriculation = function (ui) {
     const { node, request, task, notify, openDrawer, buildForm, formData, labels: L, onReturn, onComplete } = ui;
     const recovery = JSON.parse(document.getElementById('workflow-recovery-labels').textContent);
     const active = element => window.privateWorkflowActive(element);
+    const reference = value => typeof value === 'string' && /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(value);
+    const label = value => typeof value === 'string' && value.length > 0;
+    const receiptFields = ['application_id', 'student_id', 'assignment_id', 'program_id', 'entry_term_id'];
+    const validReceipt = record => receiptFields.every(key => reference(record?.[key]))
+        && typeof record.effective_at === 'string' && Number.isFinite(Date.parse(record.effective_at));
+    const validSource = source => ['program_code', 'program_title', 'entry_term_code'].every(key => label(source?.[key]));
     const text = (key, values = {}) => L[key].replace(/\{([a-z_]+)\}/g, (_, name) => String(values[name] ?? ''));
     const button = (label, run, style = 'btn-outline-primary') => {
         const control = node('button', { type: 'button', class: `btn ${style} mw-100 text-wrap` }, label);
@@ -33,19 +39,21 @@ window.createAdmissionMatriculation = function (ui) {
             onDenied: () => { root.removeAttribute('data-private-confirmation-pending'); denied(); },
         });
     }
-    function validCurrent(data, application) {
-        return data?.application?.id?.value === application &&
-            ['submitted', 'accepted', 'rejected', 'withdrawn', 'matriculated'].includes(data.application.status);
+    function validCurrent(data, application, person) {
+        return data?.application?.id?.value === application && data.person?.id?.value === person
+            && reference(data.application.programId?.value) && reference(data.application.entryTermId?.value)
+            && Number.isSafeInteger(data.application.version) && data.application.version >= 0
+            && ['submitted', 'accepted', 'rejected', 'withdrawn', 'matriculated'].includes(data.application.status);
     }
-    async function open(application, preset = {}) {
+    async function open(application, person, preset = {}) {
         const body = openDrawer(L.title, L.context), content = node('div', { class: 'matriculation-workflow' });
         const back = button(L.back, () => leave() && onReturn());
         body.append(back, content);
-        let form = null, reading = false, reviewing = false, current = false, generation = 0;
+        let form = null, reading = false, reviewing = false, current = null, generation = 0;
         const leave = () => !form?.isConnected || !form.elements.reason.value.trim() || window.confirm(L.leave);
         protect(content, leave);
         const status = node('p', { role: 'status', tabindex: '-1', 'aria-live': 'polite' }); content.append(status);
-        const guard = decisions(content, () => { preset = null; current = false; });
+        const guard = decisions(content, () => { preset = null; current = null; });
         const fields = [['reason', L.reason, 'textarea']];
         try {
             form = await buildForm(fields, preset, { layout: 'decision_reason' });
@@ -59,16 +67,17 @@ window.createAdmissionMatriculation = function (ui) {
             content.append(node('p', {}, L.help), form, refresh);
             async function readCurrent() {
                 if (!active(form) || reading || reviewing) return;
-                const ticket = ++generation; reading = true; current = false; controls.disabled = true; refresh.disabled = true;
+                const ticket = ++generation; reading = true; current = null; controls.disabled = true; refresh.disabled = true;
                 status.setAttribute('role', 'status'); status.textContent = L.loading;
                 try {
                     const observed = await guard.guard(content, async () => {
                         const result = await request(`/sis/applications/${application}/review/`);
-                        if (active(content) && !validCurrent(result, application)) throw Object.assign(new Error(), { status: 403 });
+                        if (active(content) && !validCurrent(result, application, person)) throw Object.assign(new Error(), { status: 403 });
                         return result;
                     });
                     if (!active(form) || ticket !== generation) return;
-                    current = observed.application.status === 'accepted'; status.textContent = current ? '' : L.unavailable;
+                    current = observed.application.status === 'accepted' ? observed.application : null;
+                    status.textContent = current ? '' : L.unavailable;
                 } catch (error) {
                     if (!active(form) || ticket !== generation || [401, 403, 404].includes(error.status)) return;
                     status.textContent = L.load_failed; status.setAttribute('role', 'alert'); status.focus();
@@ -85,13 +94,23 @@ window.createAdmissionMatriculation = function (ui) {
                     try {
                         const preview = await guard.guard(content, () => request(`/sis/applications/${application}/matriculate/review/`, 'POST', data));
                         if (!active(form)) return;
-                        if (!preview?.review_token || !preview.person || !preview.source || typeof preview.reason !== 'string') {
+                        if (preview?.application_id !== application || preview.person_id !== person
+                            || !Number.isSafeInteger(preview.version) || preview.version < current.version
+                            || !reference(preview.student_id) || !reference(preview.assignment_id)
+                            || !reference(preview.program_id) || !reference(preview.entry_term_id)
+                            || !label(preview.review_token) || !validSource(preview.source)
+                            || !['given_name', 'family_name', 'institutional_id'].every(key => label(preview.person?.[key]))
+                            || !label(preview.reason) || preview.reason.trim() !== data.reason.trim()) {
                             await guard.guard(content, () => { throw Object.assign(new Error(), { status: 403 }); }); return;
                         }
-                        confirm(application, data, preview);
+                        if (preview.version > current.version) throw Object.assign(new Error(), { status: 409 });
+                        if (preview.program_id !== current.programId.value || preview.entry_term_id !== current.entryTermId.value) {
+                            await guard.guard(content, () => { throw Object.assign(new Error(), { status: 403 }); }); return;
+                        }
+                        confirm(application, person, data, preview);
                     } catch (error) {
                         if (!active(form) || [401, 403, 404].includes(error.status)) return;
-                        if ([400, 409, 410, 422].includes(error.status)) current = false;
+                        if ([400, 409, 410, 422].includes(error.status)) current = null;
                         status.textContent = current ? L.review_failed : L.changed;
                         status.setAttribute('role', 'alert'); status.focus();
                     } finally {
@@ -105,12 +124,12 @@ window.createAdmissionMatriculation = function (ui) {
             if (active(content)) { status.textContent = L.load_failed; status.setAttribute('role', 'alert'); }
         }
     }
-    function confirm(application, draft, preview) {
+    function confirm(application, person, draft, preview) {
         const body = openDrawer(L.confirm, L.reviewed), content = node('div', { class: 'matriculation-workflow' });
         let pending = false, denied = false, done = false;
         const leave = () => !pending && (denied || done || window.confirm(L.leave));
         const back = button(L.back, () => leave() && onReturn());
-        const revise = button(L.revise, () => !pending && !denied && !done && open(application, draft));
+        const revise = button(L.revise, () => !pending && !denied && !done && open(application, person, draft));
         body.append(back, content); protect(content, leave, () => pending);
         const controls = decisions(content, () => { pending = false; denied = true; draft = null; preview = null; back.disabled = false; });
         const source = preview.source, heading = node('h3', { tabindex: '-1' }, `${preview.person.given_name} ${preview.person.family_name}`);
@@ -125,11 +144,16 @@ window.createAdmissionMatriculation = function (ui) {
             commit: async () => {
                 pending = true; content.setAttribute('data-private-confirmation-pending', '');
                 try {
-                    await request(`/sis/applications/${application}/matriculate/commit/`, 'POST', { review_token: preview.review_token });
+                    const receipt = await request(`/sis/applications/${application}/matriculate/commit/`, 'POST', { review_token: preview.review_token });
                     if (!active(content)) return null;
+                    if (!validReceipt(receipt) || !receiptFields.every(key => receipt[key] === preview[key])) {
+                        throw Object.assign(new Error(), { status: 403 });
+                    }
                     try {
                         const observed = await request(`/sis/applications/${application}/review/`);
-                        if (active(content) && !validCurrent(observed, application)) throw Object.assign(new Error(), { status: 403 });
+                        if (active(content) && (!validCurrent(observed, application, person)
+                            || observed.linked_student_id !== undefined && observed.linked_student_id !== null
+                                && observed.linked_student_id !== receipt.student_id)) throw Object.assign(new Error(), { status: 403 });
                         if (active(content) && observed.application.status !== 'matriculated') throw Object.assign(new Error(), { status: 503 });
                         return observed;
                     } catch (error) { if (![401, 403, 404].includes(error.status)) error.status = 503; throw error; }
@@ -148,7 +172,7 @@ window.createAdmissionMatriculation = function (ui) {
         });
         heading.focus();
     }
-    async function history(application) {
+    async function history(application, person) {
         const body = openDrawer(L.history, L.history_context), content = node('div', { class: 'matriculation-workflow' });
         body.append(button(L.back, onReturn), content);
         let busy = false;
@@ -161,8 +185,10 @@ window.createAdmissionMatriculation = function (ui) {
             try {
                 const record = await guard.guard(content, async () => {
                     const result = await request(`/sis/applications/${application}/matriculate/history/`);
-                    if (active(content) && (typeof result?.history_recorded !== 'boolean' ||
-                        (result.history_recorded && (result.matriculation?.application_id !== application || !result.source))))
+                    if (active(content) && (result?.application_id !== application || result.person_id !== person
+                        || typeof result.history_recorded !== 'boolean' || (result.history_recorded
+                            && (!validReceipt(result.matriculation) || result.matriculation.application_id !== application
+                                || !validSource(result.source)))))
                         throw Object.assign(new Error(), { status: 403 });
                     return result;
                 });

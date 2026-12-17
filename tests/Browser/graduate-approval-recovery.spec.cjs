@@ -42,3 +42,25 @@ test('changed section search retires a held reply and clears its former choices'
 test('malformed section cursors clear the chooser instead of mixing result pages',async({page})=>{const f=await fixture(page,{chooser:true});f.damage('sections',r=>({...r,next_after:id(999)}));await b(page,'Find sections').click();await expect(page.locator('#drawer-body')).toContainText('Private workflow details have been cleared');expect(writes(f)).toHaveLength(0);});
 
 test('approval drafts have keyboard access, text-only source labels and phone/zoom reflow',async({page})=>{const f=await fixture(page);await reason(page).fill('Fictional accessible draft.');await page.setViewportSize({width:320,height:900});await action(page).focus();await page.keyboard.press('ArrowDown');await page.keyboard.press('Enter');await page.keyboard.press('Escape');await reason(page).focus();expect(await page.locator('#drawer-body').evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);const scan=await new AxeBuilder({page}).include('#record-drawer').withTags(['wcag2a','wcag2aa','wcag21aa','wcag22aa']).analyze();expect(scan.violations.map(v=>v.id)).toEqual([]);await page.screenshot({path:'/tmp/etsis-graduate-approval-phone.png'});await page.setViewportSize({width:640,height:900});await page.evaluate(()=>{document.body.style.zoom='2';});expect(await page.locator('#drawer-body').evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);expect(f.errors).toEqual([]);});
+
+for (const phase of ['current', 'review', 'confirm']) {
+    for (const field of ['student_id', 'section_id', 'pursuit_id']) {
+        test(`graduate ${phase} clears a mismatched ${field} before showing a decision`, async ({ page }) => {
+            const f = await fixture(page);
+            f.damage(phase, result => ({ ...result, [field]: id(99) }));
+            await reason(page).fill('Fictional private graduate draft.');
+            if (phase === 'current') await b(page, 'Refresh eligibility').click();
+            else if (phase === 'review') await b(page, 'Review decision').click();
+            else {
+                await review(page);
+                await b(page, 'Confirm decision').click();
+            }
+            const drawer = page.locator('#drawer-body');
+            await expect(drawer).toContainText('Private workflow details have been cleared');
+            await expect(drawer).not.toContainText('Graduate-course decision recorded.');
+            await expect(reason(page)).toHaveCount(0);
+            await expect(b(page, 'Confirm decision')).toHaveCount(0);
+            expect(writes(f)).toHaveLength(phase === 'confirm' ? 1 : 0);
+        });
+    }
+}

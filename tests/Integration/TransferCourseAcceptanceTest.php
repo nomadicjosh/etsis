@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+namespace Tests\Integration;
+
 require_once dirname(__DIR__) . "/Support/TransferAwardFixture.php";
 require_once dirname(__DIR__) . "/Support/TranscriptFixture.php";
 
@@ -11,7 +13,11 @@ use Domain\Shared\Exception\ValidationException;
 use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\ValueObject\EntityId;
 use Domain\Transfer\ValueObject\AwardChange;
+use HiatusFixture;
 use PHPUnit\Framework\TestCase;
+use RuntimeException;
+use TranscriptFixture;
+use TransferAwardFixture;
 
 final class TransferCourseAcceptanceTest extends TestCase
 {
@@ -99,6 +105,27 @@ final class TransferCourseAcceptanceTest extends TestCase
             array_column($t->periods()->history($t->student, $t->award)["items"], "action"),
         );
     }
+    public function testOnlyOriginalRegistrarRecoversOriginalPublicationAfterReplacement(): void
+    {
+        $t = $this->fixture();
+        $first = $this->review($t, $this->publish($t));
+        $t->courses()->commit($t->student, $t->award, $first["review_token"]);
+        $later = $this->review($t, $this->publish($t, "New title"));
+        $t->courses()->commit($t->student, $t->award, $later["review_token"]);
+        $events = $t->sis->sql->rows("sis_history_events");
+        $operation = new EntityId($first["operation_id"]);
+        $result = $t->service()->correction($t->student, $t->award, $operation);
+        self::assertSame("course_accepted", $result["action"]);
+        self::assertSame($first["course_version_id"], $result["course_version_id"]);
+        self::assertSame("Reviewed algebra", $result["course_title"]);
+        self::assertArrayNotHasKey("reason", $result);
+        self::assertArrayNotHasKey("actor_id", $result);
+        self::assertSame($events, $t->sis->sql->rows("sis_history_events"));
+        $t->sis->access->actor = EntityId::generate();
+        $this->expectException(\Domain\Shared\Exception\RecordNotFoundException::class);
+        $t->service()->correction($t->student, $t->award, $operation);
+    }
+
     public function testUnknownEarlierAwardIsObservedOnlyAtConfirmationAndDoesNotInventItsOriginalPublication(): void
     {
         $t = $this->fixture(true);
@@ -194,8 +221,7 @@ final class TransferCourseAcceptanceTest extends TestCase
                     fn() => $t->courses()->history($t->student, $t->award),
                     fn() => $this->review($t, $p),
                     fn() => $t->courses()->commit($t->student, $t->award, $r["review_token"]),
-                ]
-                as $call
+                ] as $call
             ) {
                 try {
                     $call();
@@ -221,8 +247,7 @@ final class TransferCourseAcceptanceTest extends TestCase
                 [$this->publish($t), "2026-04-30", "Fictional evidence"],
                 [$this->publish($t), "2026-08-11", "Fictional evidence"],
                 [$this->publish($t), "2026-08-01", " "],
-            ]
-            as [$version, $date, $reason]
+            ] as [$version, $date, $reason]
         ) {
             $events = $t->sis->sql->rows("sis_history_events");
             try {
@@ -257,7 +282,9 @@ final class TransferCourseAcceptanceTest extends TestCase
                 $before[$table] = $t->sis->sql->rows($table);
             }
             $audit = new class ($t, $mode) implements \Domain\Audit\Repository\AuditTrail {
-                public function __construct(private TransferAwardFixture $t, private string $mode) {}
+                public function __construct(private TransferAwardFixture $t, private string $mode)
+                {
+                }
                 public function record(EntityId $actor, string $action, EntityId $subject): void
                 {
                     if ($this->mode === "throw") {

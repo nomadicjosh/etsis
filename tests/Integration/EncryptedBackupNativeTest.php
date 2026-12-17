@@ -24,6 +24,7 @@ use Infrastructure\Persistence\SqlRecords;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Process\Process;
 use Tests\Support\BackupFixture;
+use Tests\Support\FictionalStudentBackupRecords;
 use Tests\Support\NativeQualificationDatabase;
 
 final class EncryptedBackupNativeTest extends TestCase
@@ -40,6 +41,7 @@ final class EncryptedBackupNativeTest extends TestCase
             );
         }
         require_once dirname(__DIR__) . "/Support/BackupFixture.php";
+        require_once dirname(__DIR__) . '/Support/FictionalStudentBackupRecords.php';
         require_once dirname(__DIR__) .
         "/Support/NativeQualificationDatabase.php";
         $f = new BackupFixture(getenv("ETSIS_TEST_RESTIC"));
@@ -55,6 +57,10 @@ final class EncryptedBackupNativeTest extends TestCase
             $source->seed($sis);
             $sourceConnection = $source->connection();
             $this->addUnassignedMarks($sourceConnection->pdo, $student, $section, $assignment);
+            $actor = $sis->access->actor;
+            $verifyStudentWorkflows = FictionalStudentBackupRecords::record(
+                FictionalStudentBackupRecords::open($sourceConnection, $f->project, $actor)
+            );
             $settings = $source->workerSettings();
             $sql = new SqlRecords($sourceConnection->queryBuilder());
             $schemas = new HistoricalSchemaRegistry();
@@ -96,7 +102,7 @@ final class EncryptedBackupNativeTest extends TestCase
             $before = $this->facts($sourceConnection->pdo);
             foreach (['sis_scores', 'sis_attendance'] as $table) {
                 self::assertSame(2, $before[$table]['count']);
-                self::assertSame(1, $before[$table . '_unassigned']['count']);
+                self::assertSame($table === 'sis_attendance' ? 3 : 1, $before[$table . '_unassigned']['count']);
             }
             $marks = new LocalGradebookCheckpoint(
                 \EventStoreFixture::config($f->history->sis->connection->queryBuilder()),
@@ -196,6 +202,18 @@ final class EncryptedBackupNativeTest extends TestCase
             );
             self::assertSame($before, $this->facts($target->connection()->pdo));
             self::assertSame($laterSource, $this->facts($sourceConnection->pdo));
+            $recovered = FictionalStudentBackupRecords::open(
+                $target->connection(),
+                $destination . '/files' . $f->project,
+                $actor
+            );
+            $target->connection()->pdo->beginTransaction();
+            try {
+                $verifyStudentWorkflows($recovered);
+            } finally {
+                $target->connection()->pdo->rollBack();
+            }
+            self::assertSame($before, $this->facts($target->connection()->pdo));
             $restoredSql = new SqlRecords(
                 $target->connection()->queryBuilder(),
             );

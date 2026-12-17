@@ -17,6 +17,11 @@ use Domain\Shared\Service\Clock;
 use Domain\Shared\Service\ReviewProof;
 use Domain\Shared\EventSourcing\HistoryReadBudget;
 use Domain\Shared\ValueObject\EntityId;
+use Domain\Transfer\Event\TransferAcademicDatesWereRecorded;
+use Domain\Transfer\Event\TransferCourseWasAccepted;
+use Domain\Transfer\Event\TransferCourseWasReplaced;
+use Domain\Transfer\Event\TransferCreditWasChanged;
+use Domain\Transfer\Event\TransferPostingTermWasChanged;
 use Domain\Transfer\Repository\TransferAwardRepository;
 use Domain\Transfer\ValueObject\AwardChange;
 use DomainException;
@@ -262,16 +267,97 @@ final readonly class TransferAwardService
         });
     }
 
+    /** Recover only the requesting registrar's original external correction. */
+    public function correction(EntityId $student, EntityId $award, EntityId $operation): array
+    {
+        $actor = $this->authorize();
+        return $this->transactions->run(function () use ($student, $award, $operation, $actor): array {
+            $budget = new HistoryReadBudget();
+            $record = $this->stableRecord($student, $award, $budget);
+            if (($record["source_kind"] ?? null) === "same_institution") {
+                throw new RecordNotFoundException("Transfer correction not found.");
+            }
+            $stored = $this->credits->decisionEvent($award, $operation, $budget);
+            if (
+                $stored?->context->actor?->value !== $actor->value ||
+                $stored->operation?->value !== $operation->value
+            ) {
+                throw new RecordNotFoundException("Transfer correction not found.");
+            }
+            $event = $stored->event;
+            $payload = $event->payload();
+            if ($event instanceof TransferCourseWasAccepted || $event instanceof TransferCourseWasReplaced) {
+                $facts = [
+                    "action" => $event instanceof TransferCourseWasReplaced ? "course_replaced" : "course_accepted",
+                    "course_id" => $payload["course_id"],
+                    "course_version_id" => $payload["course_version_id"],
+                    "course_code" => $payload["course_code"],
+                    "course_title" => $payload["course_title"],
+                ];
+            } elseif ($event instanceof TransferCreditWasChanged) {
+                $facts = [
+                    "action" => $payload["action"],
+                    "credits_milli" => $payload["credits_milli"],
+                    "grade_code" => $payload["grade"]["code"] ?? null,
+                ];
+            } elseif (
+                $event instanceof TransferAcademicDatesWereRecorded ||
+                $event instanceof TransferPostingTermWasChanged
+            ) {
+                $facts = [
+                    "action" => $event instanceof TransferPostingTermWasChanged
+                        ? "posting_term_changed"
+                        : "dates_recorded",
+                    "academic_on" => $payload["academic_on"],
+                    "completed_on" => $payload["completed_on"],
+                    "term_id" => $payload["term_id"] ?? null,
+                    "term_code" => $payload["term_code"] ?? null,
+                ];
+            } else {
+                throw new RecordNotFoundException("Transfer correction not found.");
+            }
+            $this->audit->record($actor, 'transfer.correction_receipt_read', $award);
+            $this->authorizedActor($actor);
+            $this->credits->verifyDecisionOperation($operation);
+            if ($this->stableRecord($student, $award, $budget) !== $record) {
+                throw new ConcurrentModificationException(
+                    trans('The transfer award changed. Check the saved correction again.'),
+                );
+            }
+            $this->authorizedActor($actor);
+            $budget->checkTime();
+            return [
+                "student_id" => $student->value,
+                "award_id" => $award->value,
+                "operation_id" => $operation->value,
+                "recorded_at" => $stored->recordedAt->format(DATE_ATOM),
+            ] + $facts;
+        });
+    }
+
     /** @return array<string, mixed> */
     public function history(EntityId $student, EntityId $award, ?EntityId $after = null): array
     {
         $actor = $this->authorize();
         return $this->transactions->run(function () use ($student, $award, $after, $actor): array {
             $budget = new HistoryReadBudget();
-            $this->stableRecord($student, $award, $budget);
+            $record = $this->stableRecord($student, $award, $budget);
+            $boundary = $after === null ? null : $this->awards->action($after);
+            if ($after !== null && ($boundary['award_id'] ?? null) !== $award->value) {
+                throw new RecordNotFoundException('Transfer correction not found.');
+            }
             $rows = $this->awards->history($award, $after);
+            $this->audit->record($actor, "transfer.correction_history_read", $award);
+            $this->authorizedActor($actor);
+            if (
+                $this->stableRecord($student, $award, $budget) !== $record
+                || ($after !== null && $this->awards->action($after) !== $boundary)
+                || $this->awards->history($award, $after) !== $rows
+            ) {
+                throw new ConcurrentModificationException(trans('Transfer corrections changed. Reload the history.'));
+            }
             $items = [];
-            $selected = array_slice($rows, 0, 50);
+            $selected = $boundary === null ? $rows : [...$rows, $boundary];
             $payloads = [];
             $operations = [];
             foreach ($selected as $row) {
@@ -306,9 +392,14 @@ final readonly class TransferAwardService
                     ];
                 }
             }
-            $this->audit->record($actor, "transfer.correction_history_read", $award);
             $this->authorizedActor($actor);
-            return ["items" => $items, "next_after" => count($rows) > 50 ? $rows[49]["id"] : null];
+            return [
+                "student_id" => $student->value,
+                "award_id" => $award->value,
+                "after" => $after?->value,
+                "items" => array_slice($items, 0, min(count($rows), 50)),
+                "next_after" => count($rows) > 50 ? $rows[49]["id"] : null,
+            ];
         });
     }
 

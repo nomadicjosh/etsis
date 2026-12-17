@@ -131,6 +131,7 @@ return [
     "import_blocked" => trans(
         "Resolve the filename matches before queuing this import.",
     ),
+    'import_found' => trans('Original photo import found. Open import activity to check its current status.'),
     "import_saved" => trans(
         "Photo import queued. Processing continues on the server after you leave this screen.",
     ),

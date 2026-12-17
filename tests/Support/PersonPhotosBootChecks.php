@@ -192,6 +192,43 @@ if (
     );
 }
 
+$matchedStudent = $sis->student();
+$privacyPath = '/sis/people/' . $matchedStudent->personId->value . '/photo-import/directory-privacy/';
+$studentRead = new EntityId($sis->sql->one('sis_access_permissions', ['name' => 'sis:student:read'])['id']);
+$roles->assign(GrantKind::UserPermission, $sis->access->actor, $studentRead, true);
+$sis->access->staff = false;
+$sis->access->grants = [...$duties, 'sis:student:read'];
+$photoNotice = $photoGet($privacyPath);
+$notice = json_decode((string) $photoNotice->getBody(), true, flags: JSON_THROW_ON_ERROR);
+if (
+    $photoNotice->getStatusCode() !== 200
+    || ($notice['student_id'] ?? null) !== $matchedStudent->id->value
+    || ($notice['person_id'] ?? null) !== $matchedStudent->personId->value
+    || !str_contains($photoNotice->getHeaderLine('Cache-Control'), 'no-store')
+) {
+    throw new RuntimeException('The photo import notice did not verify the matched student.');
+}
+$unlinked = $photoGet('/sis/people/' . $person->id->value . '/photo-import/directory-privacy/');
+if (
+    json_decode((string) $unlinked->getBody(), true, flags: JSON_THROW_ON_ERROR) !== [
+    'person_id' => $person->id->value,
+    'student_id' => null,
+    ]
+) {
+    throw new RuntimeException('An unlinked person returned private student details.');
+}
+$roles->assign(GrantKind::UserPermission, $sis->access->actor, $studentRead, false);
+$sis->access->grants = $duties;
+if ($photoGet($privacyPath)->getStatusCode() !== 403) {
+    throw new RuntimeException('A photo import permission exposed student privacy after read access ended.');
+}
+
+$sis->access->grants = ['sis:student:read', 'sis:person:manage', PersonPhotoService::MANAGE];
+if ($photoGet($privacyPath)->getStatusCode() !== 403) {
+    throw new RuntimeException('A photo notice remained accessible without import authority.');
+}
+$sis->access->staff = true;
+$sis->access->grants = [];
 $queuedReview = $app->make(\Domain\Person\Service\PhotoImportService::class)->review(
     \Tests\Support\PhotoFixture::image(),
     $person->id->value . '.png',

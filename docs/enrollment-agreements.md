@@ -32,6 +32,8 @@ Lists read twenty records at a time. Previous/next pages and additional publicat
 
 If published agreements or terms cannot load, use that field's **Retry choices** action. A retry repeats the same page and preserves the other selection and draft. A failed later page does not remove choices from earlier verified pages. **Load more choices** requests the next page explicitly. A malformed, repeated or denied result clears the private view.
 
+The term chooser checks that even an empty reply matches its requested page. Publication and student agreement lists verify the next record against protected history before offering a continuation.
+
 ## Carry revised terms into a later term
 
 Revise a publication to create a new version, then select that published version and the later term when assigning the agreement. The selection, review and assigned record identify the version. The new term has a separate unsigned assignment and requires its own signature. Publishing a new version alone does not replace an existing assignment.
@@ -78,10 +80,12 @@ The connected fictional journeys cover publication, assignment, owner signing/de
 
 ## Native interruption and contention acceptance
 
+Confirmations acquire the selected student and person locks before loading the latest agreement and receipt. On SQLite, PostgreSQL and MariaDB, two concurrent confirmations of the same signature return one original result and retain one original HTML/PDF set. The cases also verify that if the first process is terminated before commit, the surviving process can complete the signature.
+
 The [selected PostgreSQL qualification](native-workflow-qualification.md#enrollment-agreement-and-directory-privacy-recovery) now exercises publication, assignment and actual signed HTML/PDF through terminated uncommitted transactions and lost accepted replies. Duplicate signature confirmations, signature/decline competition and first-worker commit/process-loss alternatives preserve one valid outcome and one original document set. Later publication, withdrawal, explicit unsigned replacement and expired original retries retain the actual canonical student's charged registration, credits and account facts. The same definitions cover bounded SQLite retry behavior. Broader institution-selected terms/retention, load, complete reconstruction/restore and independent accessibility acceptance remain separate gates.
 
 ## Find an agreement receipt
 
 Keep the agreement decision reference shown at review. After a lost confirmation reply, **Check saved agreement decision** checks the original instruction and reads the current record. After you leave, use **Find agreement receipt** on the student’s **Enrollment agreements** page. Publishers can find their publications under **Agreement publications**.
 
-The student who signed or declined can check that original action after withdrawal. Staff can check their own assignments, withdrawals and publications with the corresponding current permissions. The receipt shows the title, version, original action and time. Open the current agreement to inspect later changes or retrieve retained copies. A receipt lookup never signs, withdraws or reassigns terms.
+The student who signed or declined can check that original action after withdrawal. Staff can check their own assignments, withdrawals and publications with the corresponding current permissions. The receipt shows the title, version, original action and time. Choose **Open current agreement** to verify the original action against that agreement’s history and retrieve retained copies. The history must account for the current version, status and retained signature before the reader shows the terms or copy links. From a withdrawn agreement, **View recorded replacement agreement** opens the verified replacement for the same student and term. Return to the withdrawn agreement to retrieve its original copies. A receipt lookup never signs, withdraws or reassigns terms.

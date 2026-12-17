@@ -38,6 +38,7 @@ test('recorded placement recovers only the original office and dates without ano
     await b(page, 'Place restriction').click();
     const check = b(page, 'Check recorded placement');
     await expect(check).toBeVisible();
+    await expect(check).toBeEnabled();
     f.change({ office_id: id(2), ends_on: '2026-08-09' });
     const later = f.state();
     f.fault('receipt', 404);

@@ -43,24 +43,28 @@ final readonly class NotificationPreferencesService
         return $person->id;
     }
 
-    public function view(EntityId $person): array
+    public function view(EntityId $person, bool $ownerOnly = false): array
     {
         $actor = $this->access->authenticatedUserId();
-        return $this->transactions->run(function () use ($actor, $person): array {
+        return $this->transactions->run(function () use ($actor, $person, $ownerOnly): array {
             $this->people->lockPerson($person);
-            $owner = $this->authorize($person, $actor, null, false);
+            $owner = $this->authorize($person, $actor, null, false, $ownerOnly);
             $data = $this->stored($person);
-            $this->authorize($person, $actor, $owner, true);
+            $this->authorize($person, $actor, $owner, true, $ownerOnly);
             return $data + ["person_id" => $person->value, "own" => $owner === $actor->value];
         });
     }
 
-    public function save(EntityId $person, int $revision, NotificationPreferences $preferences): array
-    {
+    public function save(
+        EntityId $person,
+        int $revision,
+        NotificationPreferences $preferences,
+        bool $ownerOnly = false,
+    ): array {
         $actor = $this->access->authenticatedUserId();
-        return $this->transactions->run(function () use ($person, $actor, $revision, $preferences): array {
+        return $this->transactions->run(function () use ($person, $actor, $revision, $preferences, $ownerOnly): array {
             $this->people->lockPerson($person);
-            $owner = $this->authorize($person, $actor, null, false);
+            $owner = $this->authorize($person, $actor, null, false, $ownerOnly);
             $before = $this->stored($person);
             if ($before["revision"] !== $revision) {
                 throw new ConcurrentModificationException(
@@ -71,7 +75,7 @@ final readonly class NotificationPreferencesService
                 $this->preferences->save($person, $preferences->values, $revision);
                 $this->audit->record($actor, "person.notification_preferences_updated", $person);
             }
-            $this->authorize($person, $actor, $owner, true);
+            $this->authorize($person, $actor, $owner, true, $ownerOnly);
             $after = $this->stored($person);
             $expected = [
                 "revision" => $revision + (int) ($before["preferences"] !== $preferences->values),
@@ -96,11 +100,17 @@ final readonly class NotificationPreferencesService
         return $data;
     }
 
-    private function authorize(EntityId $person, EntityId $actor, ?string $owner, bool $recheck): ?string
-    {
+    private function authorize(
+        EntityId $person,
+        EntityId $actor,
+        ?string $owner,
+        bool $recheck,
+        bool $ownerOnly,
+    ): ?string {
         $record = $this->people->person($person);
         if (
             $this->access->authenticatedUserId()->value !== $actor->value ||
+            ($ownerOnly && $record->ownerUserId?->value !== $actor->value) ||
             $this->access->requireOwnerOrPermission($record->ownerUserId, "sis:person:manage")->value !==
                 $actor->value ||
             ($recheck && $owner !== $record->ownerUserId?->value)

@@ -30,6 +30,17 @@ return [
         'Originally registered for {original} credits. Current quantity is {current}.'
     ),
     'credit_compare_awards' => trans('The award records {attempted} attempted and {completed} completed credits.'),
+    'credit_compare_status_time' => trans('Status time (UTC)'),
+    'credit_compare_registered_status' => trans('Later enrollment registered'),
+    'credit_compare_withdrawn_status' => trans('Later enrollment withdrawn'),
+    'credit_compare_reinstated_status' => trans('Later enrollment reinstated'),
+    'credit_compare_dropped_status' => trans('Later enrollment removed by early drop'),
+    'credit_compare_pursuit' => trans('Program pursuit at registration — {result}'),
+    'credit_compare_same_pursuit' => trans('same pursuit'),
+    'credit_compare_different_pursuit' => trans('different pursuits'),
+    'credit_compare_pursuit_help' => trans(
+        'This compares the original registrations. Later changes to the program or use of coursework are separate decisions.'
+    ),
     'credit_compare_course' => trans('Course publication at registration — {result}'),
     'credit_compare_section' => trans('Section publication at registration — {result}'),
     'credit_compare_same' => trans('same publication'),
@@ -199,6 +210,12 @@ return [
         . 'on a total.'
     ),
     'load_not_registered' => trans('No active registrations in this term.'),
+    'load_explain_band' => trans('How your enrollment load is classified'),
+    'load_band_start' => trans('The minimum for {label} is {credits} registered credits.'),
+    'load_band_next' => trans(
+        'The next band, {label}, starts at {credits} credits. Your current total is {gap} credits below that threshold.'
+    ),
+    'load_band_highest' => trans('This is the highest band in the current policy.'),
     'load_total' => trans('{credits} registered credits · {classification}'),
     'load_unclassified' => trans('No load classification configured'),
     'load_review_day' => trans('Registrations checked on {date}.'),
@@ -241,6 +258,20 @@ return [
     'load_history_notice' => trans(
         'These are separate retained determinations. Later registration and policy changes do not replace '
         . 'them. They do not reconstruct an earlier census or determine financial-aid eligibility.'
+    ),
+    'load_compare' => trans('Compare with the working review'),
+    'load_compare_current' => trans('Compare with current registration'),
+    'load_compare_failed' => trans('The current registration review could not be loaded. Try the comparison again.'),
+    'load_compare_unavailable' => trans('Current registration needs review before these totals can be compared.'),
+    'load_compare_current_help' => trans('This comparison uses a fresh registration review and leaves the saved determination unchanged.'),
+    'load_compare_saved' => trans('Saved for {date} · Active registrations: {count} · Credits: {credits} · {label}'),
+    'load_compare_review' => trans('Reviewed on {date} · Active registrations: {count} · Credits: {credits} · {label}'),
+    'load_more_credits' => trans('The working review shows {credits} more credits.'),
+    'load_fewer_credits' => trans('The working review shows {credits} fewer credits.'),
+    'load_same_total' => trans('The credit totals match.'),
+    'load_compare_help' => trans(
+        'Registration and policy changes can affect the result. This comparison uses the last working review '
+        . 'you opened for this term. It leaves the saved determination unchanged.'
     ),
     'load_basis' => trans('Recorded policy and basis'),
     'load_history_program' => trans('{code} · {title}. Policy: {scope}. Basis: accepted registered credits.'),

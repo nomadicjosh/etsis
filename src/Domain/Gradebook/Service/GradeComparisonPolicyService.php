@@ -57,8 +57,13 @@ final readonly class GradeComparisonPolicyService
                 ),
             );
         }
-        $rows = $root->records();
-        $last = $rows === [] ? null : $rows[array_key_last($rows)];
+        return $this->describe($root);
+    }
+
+    private function describe(GradeComparisonPolicy $root): array
+    {
+        $records = $root->records();
+        $last = $records[array_key_last($records)] ?? null;
         return [
             "publication_id" => $last["publication_id"] ?? null,
             "version" => $root->playhead(),
@@ -166,6 +171,7 @@ final readonly class GradeComparisonPolicyService
                 ) {
                     throw new AccessDeniedException();
                 }
+                $this->assertOperation($operation);
                 $this->authorize($actor);
                 return [
                     "status" => "published",
@@ -217,6 +223,7 @@ final readonly class GradeComparisonPolicyService
                 [$event],
             );
             $this->state->advance($version);
+            $this->assertOperation($operation);
             $this->authorize($actor);
             $this->proofs->validate(
                 $token,
@@ -255,10 +262,28 @@ final readonly class GradeComparisonPolicyService
             if ($entry === null || $entry['actor_id'] !== $actor->value) {
                 throw new RecordNotFoundException();
             }
-            if ($this->history->verifyOperation($publication) !== 1) {
+            $current = $this->describe($root);
+            $head = $this->history->latest($this->stream());
+            if (
+                $head?->operation?->value !== $current['publication_id']
+                || $head?->event->playhead() !== $current['version']
+            ) {
                 throw new CorruptHistoryException();
             }
             $this->audit->record($actor, 'gradebook.comparison_policy_receipt_read', $publication);
+            $this->authorize($actor);
+            $this->assertOperation($publication);
+            if ($current['publication_id'] !== $publication->value) {
+                $this->assertOperation(new EntityId($current['publication_id']));
+            }
+            if (
+                $current['version'] !== $this->state->current()
+                || $head->hash !== $this->history->latest($this->stream())?->hash
+            ) {
+                throw new ConcurrentModificationException(
+                    \Codefy\Framework\Helpers\trans('The grade-comparison policy source changed. Refresh it.'),
+                );
+            }
             $this->authorize($actor);
 
             return [
@@ -266,8 +291,16 @@ final readonly class GradeComparisonPolicyService
                 'publication_id' => $publication->value,
                 'version' => $entry['version'],
                 'rules' => $entry['rules'],
+                'current' => $current,
             ];
         });
+    }
+
+    private function assertOperation(EntityId $publication): void
+    {
+        if ($this->history->verifyOperation($publication) !== 1) {
+            throw new CorruptHistoryException();
+        }
     }
 
     private function restore(

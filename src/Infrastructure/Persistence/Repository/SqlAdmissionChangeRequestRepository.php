@@ -84,16 +84,13 @@ final readonly class SqlAdmissionChangeRequestRepository implements AdmissionCha
         ?EntityId $owner,
         bool $finished,
         ?EntityId $after,
+        bool $repliesOnly = false,
     ): array {
         $q = $this->sql->quote(...);
-        $where = $q("application_id") .
-        " = ? AND " .
-        $q("status") .
-        ($finished ? " IN (?, ?)" : " = ?");
-        $args = [
-            $application->value,
-            ...$finished ? ["closed", "cancelled"] : ["requested"],
-        ];
+        $statuses = $repliesOnly ? ['closed'] : ($finished ? ['closed', 'cancelled'] : ['requested']);
+        $where = $q('application_id') . ' = ? AND ' . $q('status') .
+        (count($statuses) === 1 ? ' = ?' : ' IN (?, ?)');
+        $args = [$application->value, ...$statuses];
         if ($owner !== null) {
             $where .= " AND " . $q("owner_user_id") . " = ?";
             $args[] = $owner->value;

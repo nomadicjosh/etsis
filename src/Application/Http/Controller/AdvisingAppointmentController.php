@@ -194,6 +194,7 @@ final readonly class AdvisingAppointmentController
             new EntityId($appointment),
             new EntityId($reference),
             $submission,
+            compare: $submission === null && ($request->getQueryParams()['compare'] ?? null) === '1',
         ));
     }
 

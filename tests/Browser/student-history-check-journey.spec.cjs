@@ -24,7 +24,7 @@ test('acknowledged account check retries only its receipt read and genuine audit
     await page.request.post('/fixture/history-check-authority/?duty=audit&restore=1');await open(state,'account');await expect(current(office)).toBeEmpty();expect((await json(office,base+'history/',{})).items).toHaveLength(2);expect(await facts(page)).toEqual(removed);
 });
 
-test('an account directory restriction follows the verified term account through a history check', async ({ page }) => {
+test('a directory restriction follows account and student history checks until access changes', async ({ page }) => {
     test.setTimeout(150000);
     const { office, ids } = await setup(page);
     await page.goto('/portal/student/profile/');
@@ -59,5 +59,17 @@ test('an account directory restriction follows the verified term account through
     await expect(current(office)).toContainText('Verified within this check');
     await restricted(drawer);
     expect(reads).toEqual(Array(3).fill('/sis/students/' + ids.student + '/directory-privacy/'));
+    await open({ office });
+    await restricted(drawer);
+    await button(office, 'Run history check').press('Enter');
+    await expect(current(office)).toContainText('Verified within this check');
+    await restricted(drawer);
+    expect(reads.slice(3)).toEqual(Array(2).fill('/sis/students/' + ids.student + '/directory-privacy/'));
+    expect((await page.request.post('/fixture/history-check-authority/?duty=audit')).ok()).toBe(true);
+    await button(office, 'Refresh previous checks').press('Enter');
+    await expect(drawer).toContainText('Private workflow details have been cleared');
+    await expect(drawer).not.toContainText('FERPA directory restriction recorded');
+    await expect(drawer).not.toContainText('Fictional Browser Student');
+    await expect(current(office)).toHaveCount(0);
     expect(await facts(page)).toEqual(before);
 });

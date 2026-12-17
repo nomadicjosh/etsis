@@ -8,6 +8,7 @@ use Domain\Person\Person;
 use Domain\Person\Repository\PersonContactRepository;
 use Domain\Person\Repository\PersonProfileRepository;
 use Domain\Person\ValueObject\ContactDetails;
+use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\Exception\ValidationException;
 use Domain\Shared\Persistence\UnitOfWork;
 use Domain\Shared\ValueObject\DerivedIdentity;
@@ -154,7 +155,20 @@ final readonly class PersonContactService
             }
             $this->contacts->save($person->id, $next, $expectedVersion);
             $this->audit->record($actor, 'person.contact_updated', $person->id);
-            $this->personFor($actor, $person->id, $staff);
+            $current = $this->personFor($actor, $person->id, $staff);
+            $verified = $this->history->contactChange(
+                $current,
+                $actor,
+                'contact',
+                $next->version,
+                $this->contacts->current($person->id),
+                $this->addresses->current($person->id),
+                null,
+                $intent,
+            );
+            if ($verified === null) {
+                throw new CorruptHistoryException();
+            }
         });
     }
 

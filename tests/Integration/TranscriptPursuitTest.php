@@ -237,12 +237,12 @@ final class TranscriptPursuitTest extends TestCase
         $t->sis->access->actor = $t->sis->admissions->person($person)->ownerUserId;
         $t->sis->access->staff = false;
         $t->sis->access->grants = [];
-        $choices = $t->service()->unofficialChoices($student, assignments: [$old->value]);
+        $choices = $t->service()->unofficialChoices($student, staff: false, assignments: [$old->value]);
         self::assertSame($old->value, $choices['assignment_ids'][0]);
         self::assertNotContains($foreign->value, array_column($choices['pursuits'], 'id'));
         self::assertStringContainsString(
             '4.000',
-            $t->service()->unofficial($student, false, assignments: [$old->value])
+            $t->service()->unofficial($student, staff: false, ceu: false, assignments: [$old->value])
         );
         try {
             $t->service()->review($request, assignments: [$old->value]);
@@ -251,7 +251,7 @@ final class TranscriptPursuitTest extends TestCase
             self::assertSame($before, $this->facts($t));
         }
         $this->expectException(RecordNotFoundException::class);
-        $t->service()->unofficial($student, false, assignments: [$foreign->value]);
+        $t->service()->unofficial($student, staff: false, ceu: false, assignments: [$foreign->value]);
     }
 
     public function testCeuCopiesRefuseAcademicPursuitFiltering(): void
@@ -259,7 +259,7 @@ final class TranscriptPursuitTest extends TestCase
         [$t, , $student, $old] = $this->fixture();
         $before = $this->facts($t);
         try {
-            $t->service()->unofficial($student, true, assignments: [$old->value]);
+            $t->service()->unofficial($student, staff: true, ceu: true, assignments: [$old->value]);
             self::fail('A CEU copy cannot silently become an academic pursuit copy.');
         } catch (ValidationException) {
             self::assertSame($before, $this->facts($t));
@@ -337,7 +337,7 @@ final class TranscriptPursuitTest extends TestCase
             }
         });
         try {
-            $t->service(audit: $audit)->unofficial($student, false, assignments: [$old->value]);
+            $t->service(audit: $audit)->unofficial($student, staff: true, ceu: false, assignments: [$old->value]);
             self::fail('A printable copy cannot return the superseded ownership calculation.');
         } catch (ConcurrentModificationException) {
             self::assertSame($rows, $t->sis->sql->rows('sis_academic_credits'));

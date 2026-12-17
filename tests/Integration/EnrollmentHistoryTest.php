@@ -15,6 +15,7 @@ use Domain\Registration\ValueObject\EnrollmentHistoryId;
 use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\EventSourcing\HistoryReadBudget;
 use Domain\Shared\Exception\AccessDeniedException;
+use Domain\Shared\Exception\ConcurrentModificationException;
 use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\ValueObject\EntityId;
 use Infrastructure\Persistence\Repository\SqlEnrollmentHistoryRepository;
@@ -25,6 +26,13 @@ use Tests\Support\OfferingCreditFixture;
 
 final class EnrollmentHistoryTest extends TestCase
 {
+    private ?\Tests\Support\WorkflowRecoveryFixture $native = null;
+
+    protected function tearDown(): void
+    {
+        $this->native?->close();
+    }
+
     public static function setUpBeforeClass(): void
     {
         require_once dirname(__DIR__) . "/Support/SisFixture.php";
@@ -282,6 +290,7 @@ final class EnrollmentHistoryTest extends TestCase
         $f->drops->drop($student->id, $section->id);
         $root = $this->replay($f, $id);
         self::assertSame("observed_existing", $root->provenance());
+        self::assertNull($root->registrationPursuit());
         self::assertSame(1, $root->seat()["sequence"]);
         self::assertNull($root->source()["course_version_id"]);
         self::assertSame("2026-08-01 17:00:00", $root->facts()["registered_at"]);
@@ -429,7 +438,11 @@ final class EnrollmentHistoryTest extends TestCase
     }
     public function testRestrictedHistoryRequiresRegistrationAuthorityAndHasBoundedStudentPages(): void
     {
-        $f = new SisFixture();
+        if (getenv('ETSIS_WORKFLOW_NATIVE_QUALIFICATION') === '1') {
+            require_once dirname(__DIR__) . '/Support/WorkflowRecoveryFixture.php';
+            $this->native = new \Tests\Support\WorkflowRecoveryFixture();
+        }
+        $f = $this->native?->sis ?? new SisFixture();
         $student = $f->student();
         $section = $f->section();
         for ($i = 0; $i < 21; ++$i) {
@@ -442,6 +455,21 @@ final class EnrollmentHistoryTest extends TestCase
         $last = $this->history($f)->student($student->id, new EntityId($first["next_after"]));
         self::assertCount(1, $last["items"]);
         self::assertNull($last["next_after"]);
+        $nextId = $last['items'][0]['enrollment_id'];
+        $beforeAudit = $f->audit->forSubject($student->id);
+        $audit = $this->createStub(AuditTrail::class);
+        $audit->method('record')->willReturnCallback(
+            static function (EntityId $actor, string $action, EntityId $subject) use ($f, $nextId): void {
+                $f->audit->record($actor, $action, $subject);
+                $f->sql->update('sis_registration_streams', ['last_sequence' => 999], ['id' => $nextId]);
+            }
+        );
+        try {
+            $this->history($f, $audit)->student($student->id);
+            self::fail('A change to the next attempt during the audit was not detected.');
+        } catch (ConcurrentModificationException) {
+            self::assertSame($beforeAudit, $f->audit->forSubject($student->id));
+        }
         $json = json_encode($first, JSON_THROW_ON_ERROR);
         foreach (["actor_id", "reason", "eligibility", "previous_decision_id"] as $private) {
             self::assertStringNotContainsString('"' . $private . '"', $json);
@@ -458,8 +486,15 @@ final class EnrollmentHistoryTest extends TestCase
         }
         $f->access->grants = ["sis:registration:manage"];
         self::assertCount(20, $this->history($f)->student($student->id)["items"]);
-        $this->expectException(RecordNotFoundException::class);
-        $this->history($f)->student($student->id, EntityId::generate());
+        try {
+            $this->history($f)->student($student->id, EntityId::generate());
+            self::fail('An unknown cursor was accepted.');
+        } catch (RecordNotFoundException) {
+            self::assertNotNull($first['next_after']);
+        }
+        $f->sql->update('sis_registration_streams', ['last_sequence' => 999], ['id' => $nextId]);
+        $this->expectException(CorruptHistoryException::class);
+        $this->history($f)->student($student->id);
     }
     public function testRemovedEnrollmentRoutingAndOrderRebuildWithoutReplayingBilling(): void
     {

@@ -60,6 +60,9 @@ for (const [name, alter] of [
     ['invalid student', r => ({ ...r, items: [{ ...r.items[0], student_id: 'wrong' }] })],
     ['invalid version', r => ({ ...r, items: [{ ...r.items[0], version: null }] })],
     ['changed status scope', r => ({ ...r, items: [{ ...r.items[0], status: 'cancelled' }] })],
+    ['an empty page for another assignment scope', r => ({ ...r, scope: 'mine', items: [], next_after: null })],
+    ['an empty page for another search', r => ({ ...r, search: 'older search', items: [], next_after: null })],
+    ['an empty page for another position', r => ({ ...r, after: id(80), items: [], next_after: null })],
     ['unbound cursor', r => ({ ...r, next_after: id(1) })],
     ['oversized page', r => ({ ...r, items: queue(21).map(row => ({ ...row, assignee_name: 'Private colleague' })) })],
 ]) test(`transcript worklist rejects ${name} before rendering partial results`, async ({ page }) => {
@@ -84,7 +87,8 @@ test('new search supersedes an older denial and navigation retires pending priva
     await page.unroute('**/sis/transcript-worklist/?**');
     received = new Promise(resolve => { arrive = resolve; }); gate = new Promise(resolve => { release = resolve; });
     await page.route('**/sis/transcript-worklist/?**', async route => { arrive(); await gate;
-        await route.fulfill({ json: { items: [{ ...queue(1)[0], assignee_name: 'Late private colleague' }], next_after: null } }); });
+        await route.fulfill({ json: { scope: 'all', status: 'active', search: 'new', after: null,
+            items: [{ ...queue(1)[0], assignee_name: 'Late private colleague' }], next_after: null } }); });
     await b(page, 'Refresh transcript page').click(); await received;
     await page.locator('[data-workspace="overview"].workspace-nav-link').click(); release();
     await expect(page.locator('#directory-results')).toBeEmpty(); expect(f.errors).toEqual([]);

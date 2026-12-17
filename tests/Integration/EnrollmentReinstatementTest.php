@@ -4,7 +4,10 @@ declare(strict_types=1);
 
 namespace Tests\Integration;
 
+use Domain\Audit\Repository\AuditTrail;
+use Domain\Shared\ValueObject\DerivedIdentity;
 use Tests\Support\EnrollmentReinstatementFixture;
+use Tests\Support\WorkflowRecoveryFixture;
 use PHPUnit\Framework\TestCase;
 use Domain\Shared\ValueObject\EntityId;
 use Domain\Shared\Exception\AccessDeniedException;
@@ -14,6 +17,13 @@ use Domain\Shared\EventSourcing\CorruptHistoryException;
 
 final class EnrollmentReinstatementTest extends TestCase
 {
+    private ?WorkflowRecoveryFixture $native = null;
+
+    protected function tearDown(): void
+    {
+        $this->native?->close();
+    }
+
     public static function setUpBeforeClass(): void
     {
         require_once dirname(__DIR__) . "/Support/SisFixture.php";
@@ -21,7 +31,11 @@ final class EnrollmentReinstatementTest extends TestCase
     }
     public function testReviewedReinstatementPreservesAttemptCreditMoneyAndOriginalDropReceipt(): void
     {
-        $f = new EnrollmentReinstatementFixture();
+        if (getenv('ETSIS_WORKFLOW_NATIVE_QUALIFICATION') === '1') {
+            require_once dirname(__DIR__) . '/Support/WorkflowRecoveryFixture.php';
+            $this->native = new WorkflowRecoveryFixture();
+        }
+        $f = new EnrollmentReinstatementFixture($this->native?->sis);
         $s = $f->sis;
         $credit = $s->sql->rows("sis_academic_credits")[0];
         $finance = array_map($s->sql->rows(...), [
@@ -50,6 +64,30 @@ final class EnrollmentReinstatementTest extends TestCase
         );
         $before = $s->sql->rows("sis_history_events");
         self::assertSame($result, $f->confirm($r));
+        $operation = new EntityId($r['operation_id']);
+        $scope = [$f->student->id, $f->section->id, $f->enrollment->id, $operation];
+        $enrollmentOperation = DerivedIdentity::from($operation, 'reinstatement.enrollment');
+        $creditOperation = DerivedIdentity::from($operation, 'reinstatement.credit');
+        foreach ([$enrollmentOperation, $creditOperation] as $damaged) {
+            $audit = $this->createMock(AuditTrail::class);
+            $audit->expects(self::once())->method('record')->with(
+                $s->access->actor,
+                'registration.reinstatement_receipt_read',
+                $f->enrollment->id,
+            )->willReturnCallback(static function () use ($s, $damaged): void {
+                $s->sql->update(
+                    'sis_history_operations',
+                    ['sealed_receipt' => 'fictional invalid reinstatement receipt'],
+                    ['id' => $damaged->value],
+                );
+            });
+            try {
+                $s->reinstatements($audit)->receipt(...$scope);
+                self::fail('Lookup returned reinstatement after its linked evidence changed.');
+            } catch (CorruptHistoryException) {
+                self::assertSame($result, $s->reinstatements()->receipt(...$scope));
+            }
+        }
         self::assertSame($before, $s->sql->rows("sis_history_events"));
         $d = $f->drop;
         $s->drops->commit(
@@ -118,6 +156,15 @@ final class EnrollmentReinstatementTest extends TestCase
         );
         $before = $this->facts($f);
         self::assertSame($result, $read());
+        $afterRead = $this->facts($f);
+        $auditRows = array_pop($afterRead);
+        $earlierAudit = array_pop($before);
+        $receiptAudit = array_pop($auditRows);
+        self::assertSame('registration.reinstatement_receipt_read', $receiptAudit['action']);
+        self::assertSame($f->enrollment->id->value, $receiptAudit['subject_id']);
+        self::assertSame($earlierAudit, $auditRows);
+        self::assertSame($before, $afterRead);
+        $afterRead[] = [...$auditRows, $receiptAudit];
         $actor = $s->access->actor;
         $s->access->actor = $s->user();
         try {
@@ -129,7 +176,7 @@ final class EnrollmentReinstatementTest extends TestCase
             $s->access->actor = $actor;
         }
         self::assertSame($result, $f->confirm($r));
-        self::assertSame($before, $this->facts($f));
+        self::assertSame($afterRead, $this->facts($f));
         self::assertSame(
             "W",
             $s->registration->enrollment($f->student->id, $f->section->id)->status->value,
@@ -296,8 +343,14 @@ final class EnrollmentReinstatementTest extends TestCase
             $f->enrollment->id->value,
         );
         $enrollment = \Domain\Registration\EnrollmentHistory::root($enrollmentId);
+        $original = null;
         foreach ($store->getAggregateHistoryFor($enrollmentId) as $event) {
             $enrollment->acceptHistorical($event);
+            if ($event->playhead() === 1) {
+                $original = $enrollment->acceptedPursuit();
+                self::assertNotNull($original);
+            }
+            self::assertSame($original, $enrollment->registrationPursuit());
         }
         $creditId = new \Domain\AcademicRecord\ValueObject\AcademicCreditId(
             $result["academic_credit_id"],

@@ -71,7 +71,9 @@ final class WorkspaceOperationsTest extends TestCase
             $access,
             $f->registration,
             $f->admissions,
-            $campaigns ?? $this->campaigns($f)
+            $campaigns ?? $this->campaigns($f),
+            $f->transactions,
+            $f->audit,
         );
     }
 

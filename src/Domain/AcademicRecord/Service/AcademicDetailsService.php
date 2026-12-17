@@ -468,7 +468,7 @@ final readonly class AcademicDetailsService
         return $this->transactions->run(function () use ($student, $section, $enrollment, $reference, $actor): array {
             $this->lock($student, $section, $actor);
             $budget = new HistoryReadBudget(maximumBytes: 4_194_304, maximumMilliseconds: 5000);
-            [$credit, $facts, $events] = $this->credits->operationDecisionRecord(
+            [$credit, $facts, $events, $history] = $this->credits->operationDecisionRecord(
                 $student,
                 $section,
                 $enrollment,
@@ -507,21 +507,38 @@ final readonly class AcademicDetailsService
                     ? ['before' => $payload['previous_term_code'], 'after' => $payload['term_code']]
                     : ['before' => $payload['previous_' . $field], 'after' => $payload[$field]];
             }
-            if (
-                $first->event->payload()['decision_id'] !== $reference->value ||
-                $this->history->verifyOperation($reference) !== count($events)
-            ) {
+            if ($first->event->payload()['decision_id'] !== $reference->value) {
                 throw new CorruptHistoryException();
             }
             $placement = isset($changes['posting_term_id']);
             $this->sameActor($actor, $closed, $placement);
             $this->audit->record($actor, 'academic.date_decision_receipt_read', $credit);
+            [$currentCredit, $current, $currentFacts] = $this->credits->decisionRecord(
+                $student,
+                $section,
+                $enrollment,
+                budget: $budget,
+            );
+            if ($currentCredit->value !== $credit->value || $current->playhead() !== $history->playhead()) {
+                throw new ConcurrentModificationException('Academic details changed. Check the receipt again.');
+            }
             $this->sameActor($actor, $closed, $placement);
+            if ($this->history->verifyOperation($reference) !== count($events)) {
+                throw new CorruptHistoryException();
+            }
             $budget->checkTime();
             return [
                 'student_id' => $student->value, 'section_id' => $section->value, 'enrollment_id' => $enrollment->value,
                 'operation_id' => $reference->value, 'first_version' => $first->event->playhead(),
                 'effective_at' => $effective, 'changes' => $changes,
+                'current' => [
+                    'version' => $current->playhead(),
+                    'academic_on' => $current->academicOn(),
+                    'completed_on' => $current->completedOn(),
+                    'posting_term_code' => $current->postingTerm()['term_code'] ?? $this->records->term(
+                        new EntityId($currentFacts['term_id']),
+                    )['code'],
+                ],
             ];
         });
     }

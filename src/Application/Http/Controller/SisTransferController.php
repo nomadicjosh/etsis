@@ -74,7 +74,11 @@ final readonly class SisTransferController
 
     public function transcript(string $id): ResponseInterface
     {
-        return new JsonResponse(['credits' => $this->service->transcript(new EntityId($id))]);
+        $student = new EntityId($id);
+        return new JsonResponse([
+            'student_id' => $student->value,
+            'credits' => $this->service->transcript($student, staffOnly: true),
+        ]);
     }
     public function courseVersions(ServerRequest $request, string $id): ResponseInterface
     {

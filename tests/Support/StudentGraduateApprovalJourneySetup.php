@@ -20,12 +20,12 @@ use SisFixture;
 /** Canonical accounts and reference publications only; grades, assignment and approvals use real HTTP commands. */
 final class StudentGraduateApprovalJourneySetup
 {
-    public static function references(SisFixture $sis): array
+    public static function references(SisFixture $sis, bool $selectable = false): array
     {
         require_once __DIR__ . '/StudentGraduatePolicyJourneySetup.php';
         require_once __DIR__ . '/ReusableGroupFixture.php';
         $requirements = new \ReusableGroupFixture($sis);
-        $references = StudentGraduatePolicyJourneySetup::references($sis, $requirements->year);
+        $references = StudentGraduatePolicyJourneySetup::references($sis, $requirements->year, $selectable);
         $sis->gradeScale([
             ['code' => 'A', 'min_score_milli' => 0, 'max_score_milli' => 100000,
                 'points_milli' => 4000, 'passes' => true, 'counts_gpa' => true],
@@ -56,6 +56,19 @@ final class StudentGraduateApprovalJourneySetup
         );
         $offering->bind();
         $offering->select($offering->publish());
+        if ($selectable) {
+            $other = new OfferingCreditFixture($sis);
+            $classifications->assign(
+                $other->section->courseId,
+                new CourseClassifications(academicLevel: new ClassificationSnapshot($level, $row['code'], $row['title']))
+            );
+            $other->range();
+            $other->bind();
+            $other->choose(null, true);
+            $other->select($other->publish());
+            $references['replacement_section'] = $other->section->id->value;
+            $references['replacement_section_code'] = $other->section->code;
+        }
         $requirements->definition['length_months'] = 48;
         $requirements->saveDegree();
         $published = $requirements->publishDegree();

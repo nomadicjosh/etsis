@@ -150,11 +150,17 @@ final class AdvisingBookingGuardRecoveryTest extends TestCase
         $r->await($lost, 'committed');
         $r->kill($lost);
         $receipt = $this->save($review);
-        $this->save($this->review(['maximum_active' => 1]));
+        $latest = $this->save($this->review(['maximum_active' => 1]));
         $r->sis->clock->time = $r->sis->clock->time->modify('+1 day');
         $after = $r->facts();
         self::assertSame($receipt, $this->save($review));
         self::assertSame($after, $r->facts());
+        $saved = $this->commands->policies()->receipt(new EntityId($receipt['id']));
+        self::assertSame($receipt['id'], $saved['publication_id']);
+        self::assertSame($receipt['revision'], $saved['revision']);
+        self::assertSame('block', $saved['rules']['student_class_mode']);
+        self::assertSame($latest['id'], $saved['current']['publication_id']);
+        self::assertSame(1, $saved['current']['rules']['maximum_active']);
     }
 
     #[DataProvider('outcomes')]

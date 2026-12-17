@@ -22,6 +22,8 @@ Completed December 7, 2026 in the [program-decision recovery bundle](student-bro
 
 The ten-event timeline shares exact failed-cursor retries, retained accepted pages/cursors, explicit first-page discovery and a fifty-page browsing bound. Initial establishment, observation and selection remain distinct; retained historical program/entry-term labels are shown separately from current source labels. Protected reasons stay outside curated history. Student/person/target/original-operation checks, current-version comparisons, denied-private cleanup and obsolete-task guards use minimal response metadata. Existing protected writers, sealed proof formats, journal/checkpoint storage and academic/financial facts remain unchanged.
 
+Confirmation and saved lookup verify the protected selection after audit. A new selection also verifies that the same target pursuit remains active at its reviewed status version. A damaged receipt rolls back a new selection, and an original retry verifies the receipt while preserving a later designation.
+
 ## Earlier history and retries
 
 The first accepted primary change on a student without a stream records **PrimaryProgramWasObserved**. It captures the selection seen now and its student/person/original-entry-term relationship, then **PrimaryProgramWasSelected** records the new pursuit and preceding recorded decision. Protected context retains the trusted actor, entered reason, actual confirmation time and operation identity. Earlier primary selections remain explicitly unknown. Reads, previews and the migration do not manufacture earlier events. Newly confirmed matriculations instead begin with **PrimaryProgramWasEstablished**; their later changes append selections without inventing an observation.
@@ -43,3 +45,7 @@ Fictional tests cover replay, retained labels, ambiguous existing assignments, e
 ## Find a primary selection
 
 Keep the reference at review. Use **Check saved program decision** after an interrupted reply or **Find program decision receipt** from **Primary-program history** after leaving the drawer. The original registrar can verify the selection and its effective time even after a different primary program is selected and the earlier pursuit closes. The receipt does not reopen or select a pursuit.
+
+The saved lookup verifies the protected receipt after its required audit. The history read also rechecks the selected student and linked person after audit.
+
+Choose **Compare current program decision** to read the current primary pursuit alongside the original selection. The comparison verifies the same student and rejects a history version older than the saved selection.

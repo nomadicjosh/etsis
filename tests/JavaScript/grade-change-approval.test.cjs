@@ -25,6 +25,8 @@ function fixture(overrides = {}) {
     const window = gradingWindow();
     let body, pending;
     const sent = [];
+    let reviewed = null;
+    const operation = '01K00000000000000000000027';
     const record = {
         id: "request",
         student_id: "01K00000000000000000000002",
@@ -52,9 +54,13 @@ function fixture(overrides = {}) {
         request: async (path, method, data) => {
             sent.push({ path, method, data });
             if (path.endsWith("/review/"))
-                return { request_id: record.id, student_id: record.student_id,
+                return reviewed = { request_id: record.id, student_id: record.student_id,
+                    before: record.before, grade: record.grade, version: 2, operation_id: operation,
                     outcome: data.outcome, reason: data.reason, review_token: "private-proof" };
-            if (path.endsWith("/commit/")) return {};
+            if (path.endsWith("/commit/")) {
+                record.status = reviewed.outcome;
+                return { operation_id: operation, first_version: 2, last_version: 2 };
+            }
             if (path === "/sis/grade-change-policy/") return { mode: "direct", revision: 3 };
             return record;
         },

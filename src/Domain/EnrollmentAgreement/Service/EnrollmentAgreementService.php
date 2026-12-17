@@ -22,6 +22,7 @@ use Domain\Shared\Security\StudentAccess;
 use Domain\Shared\Service\Clock;
 use Domain\Shared\Service\ReviewProof;
 use Domain\Shared\ValueObject\EntityId;
+use Domain\Student\Student;
 
 use function Codefy\Framework\Helpers\trans;
 
@@ -95,16 +96,21 @@ final readonly class EnrollmentAgreementService
         array $input,
         string $mode,
         HistoryReadBudget $budget,
-        bool $lock = false
+        bool $lock = false,
+        ?Student $lockedStudent = null
     ): array {
         $actor = $this->actor($mode, $action);
         if ($action === 'publish') {
             return ['current' => $this->ledger->load(true, $id, $budget), 'basis' => [], 'actor' => $actor];
         }
-        $header = $this->ledger->records->find(false, $id);
-        $studentId = new EntityId($action === 'assign' ? $input['student_id']
-            : ($header['student_id'] ?? throw new RecordNotFoundException()));
+        $studentId = $this->studentId($action, $id, $input);
+        if ($lockedStudent !== null && $studentId->value !== $lockedStudent->id->value) {
+            throw new ConcurrentModificationException();
+        }
         [$student, $person, $identity] = $this->student($studentId, $mode, $actor, $budget, $lock);
+        if ($lockedStudent !== null && $person->id->value !== $lockedStudent->personId->value) {
+            throw new ConcurrentModificationException();
+        }
         $current = $this->ledger->load(false, $id, $budget);
         if (
             $current !== null && ($current['definition']['student_id'] !== $studentId->value
@@ -135,6 +141,15 @@ final readonly class EnrollmentAgreementService
             }
         }
         return ['current' => $current, 'basis' => $basis, 'actor' => $actor];
+    }
+
+    private function studentId(string $action, EntityId $id, array $input): EntityId
+    {
+        if ($action === 'assign') {
+            return new EntityId($input['student_id']);
+        }
+        $header = $this->ledger->records->find(false, $id);
+        return new EntityId($header['student_id'] ?? throw new RecordNotFoundException());
     }
 
     private function input(string $action, array $input): void
@@ -278,6 +293,10 @@ final readonly class EnrollmentAgreementService
         $proof = $command['proof'];
         unset($command['proof']);
         $hash = LedgerSchema::hash($command);
+        $selected = null;
+        if ($action !== 'publish') {
+            $selected = $this->people->student($this->studentId($action, $id, $command['input']));
+        }
         return $this->transactions->run(function () use (
             $command,
             $action,
@@ -286,10 +305,19 @@ final readonly class EnrollmentAgreementService
             $operation,
             $mode,
             $proof,
-            $hash
+            $hash,
+            $selected
         ): array {
+            if ($selected !== null) {
+                // Acquire both locks before a repeatable-read snapshot can hide a competing confirmation.
+                $this->registration->lockStudent($selected->id);
+                $this->people->lockPerson($selected->personId);
+            }
             $budget = AgreementLedger::budget();
-            $context = $this->context($action, $id, $command['input'], $mode, $budget, true);
+            $context = $this->context($action, $id, $command['input'], $mode, $budget, lockedStudent: $selected);
+            if ($context['actor']->value !== $actor->value) {
+                throw new AccessDeniedException();
+            }
             $receipt = $this->ledger->receipt($action === 'publish', $id, $operation, $actor, $hash);
             $this->proofs->validate(
                 $proof,
@@ -326,7 +354,7 @@ final readonly class EnrollmentAgreementService
             $eventContext = new EventContext($actor, $confirmedAt, $operation, $id, reason: $command['reason']);
             $this->ledger->append($action === 'publish', $id, $action, $d, $command['version'], $hash, $eventContext);
             $this->audit->record($actor, 'agreement.' . $action, $id);
-            $fresh = $this->context($action, $id, $command['input'], $mode, $budget);
+            $fresh = $this->context($action, $id, $command['input'], $mode, $budget, lockedStudent: $selected);
             if (
                 $fresh['actor']->value !== $actor->value
                 || LedgerSchema::hash($fresh['current']['definition']) !== LedgerSchema::hash($d)
@@ -379,13 +407,14 @@ final readonly class EnrollmentAgreementService
         $budget = AgreementLedger::budget();
         $rows = $this->ledger->records->page(true, after: $after);
         $items = array_map(
-            fn(array $row): array => $this->ledger->load(true, new EntityId($row['id']), $budget),
-            array_slice($rows, 0, 20)
+            fn(array $row): array => $this->ledger->load(true, new EntityId($row['id']), $budget)
+                ?? throw new CorruptHistoryException(),
+            $rows,
         );
         if ($this->actor('staff')->value !== $actor->value) {
             throw new AccessDeniedException();
         }
-        return ['after' => $after?->value, 'items' => $items,
+        return ['after' => $after?->value, 'items' => array_slice($items, 0, 20),
             'next_after' => count($rows) > 20 ? $rows[19]['id'] : null];
     }
 
@@ -406,7 +435,8 @@ final readonly class EnrollmentAgreementService
         if ($this->actor('staff')->value !== $actor->value) {
             throw new AccessDeniedException();
         }
-        return ['items' => array_slice($rows, 0, 20), 'next_after' => count($rows) > 20 ? $rows[19]['id'] : null];
+        return ['after' => $after?->value, 'items' => array_slice($rows, 0, 20),
+            'next_after' => count($rows) > 20 ? $rows[19]['id'] : null];
     }
 
     public function findReceipt(
@@ -483,7 +513,7 @@ final readonly class EnrollmentAgreementService
         return $this->transactions->run(function () use ($id, $mode): array {
             $budget = AgreementLedger::budget();
             $context = $this->context('read', $id, [], $mode, $budget);
-            $replacement = $mode === 'staff' && $context['current']['definition']['status'] === 'withdrawn'
+            $replacement = $context['current']['definition']['status'] === 'withdrawn'
                 ? $this->ledger->replacementId($context['current'], $budget)
                 : null;
             $this->audit->record($context['actor'], 'agreement.read', $id);
@@ -492,7 +522,7 @@ final readonly class EnrollmentAgreementService
                 throw new AccessDeniedException();
             }
             return $this->publicRecord($fresh['current'], $mode)
-                + ($mode === 'staff' ? ['replacement_id' => $replacement] : []);
+                + ($mode === 'staff' || $replacement !== null ? ['replacement_id' => $replacement] : []);
         });
     }
 
@@ -553,12 +583,15 @@ final readonly class EnrollmentAgreementService
         $rows = $this->ledger->records->page(false, $student, $after);
         $items = [];
         $today = $this->clock->now()->format('Y-m-d');
-        foreach (array_slice($rows, 0, 20) as $row) {
+        foreach ($rows as $index => $row) {
             $record = $this->ledger->load(false, new EntityId($row['id']), $budget)
             ?? throw new CorruptHistoryException();
             $d = $record['definition'];
             if ($d['student_id'] !== $student->value || $d['person_id'] !== $person->id->value) {
                 throw new CorruptHistoryException();
+            }
+            if ($index === 20) {
+                break;
             }
             $item = ['id' => $row['id'], 'version' => $record['version'],
                 'title' => $d['template']['definition']['title'], 'term_label' => $d['term_label'],

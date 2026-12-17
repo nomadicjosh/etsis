@@ -9,6 +9,14 @@ window.createSapOutcomes = function (ui) {
     const card = (title, ...items) => node('section', { class: 'card bg-white border mb-3' }, node('div', { class: 'card-body text-break' },
         node('h3', { class: 'h6' }, title), ...items));
     const allowed = p => ui.staff && ui.can(p);
+    const receiptFor = async (endpoint, command, failed) => {
+        const receipt = await request(base + endpoint, 'POST', command);
+        if (receipt?.id !== command.id || receipt.version !== command.version + 1
+            || receipt.operation_id !== command.operation_id) throw new Error(failed);
+        return receipt;
+    };
+    const checkSaved = failed => ({ label: L.check_saved, failed: L.saved_unverified,
+        read: reviewed => receiptFor('receipt/', reviewed.review_token, failed) });
     function retire(body) {
         if (!window.privateWorkflowActive(body)) return;
         body.removeAttribute('data-private-confirmation-pending');
@@ -133,28 +141,31 @@ window.createSapOutcomes = function (ui) {
                 && proof.review_token.length > 0 && proof.review_token.length <= 131072 && proof.proposal?.id === old.id
                 && proof.proposal.version === old.version && proof.proposal.definition?.kind === 'acknowledgment'
                 && proof.proposal.definition.notice_id === input.notice_id, proof => {
+                const reviewed = { ...input, operation_id: proof.operation_id, review_token: proof.review_token };
+                const readCurrent = async () => {
+                    const current = await request(base + `${old.id}/`);
+                    if (!v.active()) return null;
+                    if (!verify(current)) throw reject();
+                    if (current.version < receipt.version
+                        || (current.summary.notice_id === input.notice_id && !current.summary.acknowledged)) {
+                        throw new Error(L.owner_current_failed);
+                    }
+                    return current;
+                };
                 v.content.replaceChildren(summary(old.summary), card(L.instructions, text(old.summary.instructions)), text(L.ack_help));
                 const confirm = recovery.mount(v.content, {
                     label: L.confirm_ack, revise: [backControl],
+                    checkSaved: { label: L.check_saved, failed: L.saved_unverified, available: () => receipt === null,
+                        read: () => recovery.guard(async () => {
+                            receipt = await receiptFor('receipt/', reviewed, L.owner_failed);
+                            if (v.active()) return readCurrent();
+                        }) },
                     readRecovery: () => receipt ? { label: L.owner_retry_current, message: L.owner_current_failed } : null,
                     commit: () => recovery.guard(async () => {
                         body.setAttribute('data-private-confirmation-pending', '');
                         try {
-                            if (!receipt) {
-                                const result = await request(base + 'confirm/', 'POST',
-                                    { ...input, operation_id: proof.operation_id, review_token: proof.review_token });
-                                if (!v.active()) return null;
-                                if (result?.id !== old.id || result.version !== old.version + 1) throw new Error(L.owner_failed);
-                                receipt = result;
-                            }
-                            const current = await request(base + `${old.id}/`);
-                            if (!v.active()) return null;
-                            if (!verify(current)) throw reject();
-                            if (current.version < receipt.version
-                                || (current.summary.notice_id === input.notice_id && !current.summary.acknowledged)) {
-                                throw new Error(L.owner_current_failed);
-                            }
-                            return current;
+                            receipt ??= await receiptFor('confirm/', reviewed, L.owner_failed);
+                            return v.active() ? await readCurrent() : null;
                         } catch (error) {
                             if (receipt && ![401, 403, 404].includes(error.status)) error.status = 503;
                             if ([400, 401, 403, 404, 409, 410, 422].includes(error.status)) {
@@ -319,11 +330,8 @@ window.createSapOutcomes = function (ui) {
                     ...(d.channel ? [text(L[d.channel]), text(d.reference)] : [text(`${L.receipt_version}: ${receiptVersion}`)])),
                     text(r.proposal.reason ?? reason.value)];
             },
-            commit: async command => {
-                const receipt = await request(base + 'confirm/', 'POST', command);
-                if (receipt?.id !== original.id || receipt.version !== command.version + 1) throw new Error(L.delivery_read_failed);
-                return receipt;
-            },
+            commit: command => receiptFor('confirm/', command, L.delivery_read_failed),
+            checkSaved: checkSaved(L.delivery_read_failed),
             readRecovery: { label: L.delivery_retry_current, message: L.delivery_current_failed },
             current: async receipt => {
                 const fresh = await read();
@@ -518,11 +526,8 @@ window.createSapOutcomes = function (ui) {
                     text(a.assessment.definition.policy.definition.outcomes.student_instructions)) : card(L[a.kind], text(a.occurred_on)),
                     text(r.proposal.reason ?? reason.value)];
             },
-            commit: async input => {
-                const r = await request(base + 'confirm/', 'POST', input);
-                if (r?.id !== input.id || r.version !== input.version + 1) throw new Error(L.decision_read_failed);
-                return r;
-            },
+            commit: input => receiptFor('confirm/', input, L.decision_read_failed),
+            checkSaved: checkSaved(L.decision_read_failed),
             readRecovery: { label: L.decision_retry_current, message: L.decision_current_failed },
             current: async receipt => {
                 const fresh = await readCase(receipt.id);

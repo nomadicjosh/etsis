@@ -63,6 +63,9 @@ final readonly class FinancialReviewService
             $this->reviews->add($review);
             $this->audit->record($actor, "finance.review_requested", $review->id);
             $this->authorize("sis:registration:manage", $actor);
+            if ($this->reviews->forHiatus($hiatus) != $review || $this->source($student, $hiatus) != $source) {
+                throw new ConcurrentModificationException(trans('The finance review changed. Reload it.'));
+            }
             return $this->metadata($review);
         });
     }
@@ -91,6 +94,8 @@ final readonly class FinancialReviewService
         $rows = array_slice($rows, 0, 50);
         $this->staff($actor);
         return [
+            "status" => $status,
+            "after" => $after?->value,
             "items" => array_map(
                 static fn(array $r): array => [
                     "id" => $r["id"],
@@ -119,6 +124,14 @@ final readonly class FinancialReviewService
             $this->audit->record($actor, "finance.review_read", $id);
             $readAccounts = $this->canReadAccounts($actor);
             $this->staff($actor, $readAccounts);
+            if (
+                $this->reviews->get($id) != $review
+                || $this->admissions->student($review->student) != $student
+                || $this->admissions->person($student->personId) != $person
+                || $this->source($student->id, $review->hiatus) != $hiatus
+            ) {
+                throw new ConcurrentModificationException(trans('The finance review changed. Reload it.'));
+            }
             return $this->metadata($review) + [
                 "student" => [
                     "id" => $student->id->value,
@@ -187,26 +200,32 @@ final readonly class FinancialReviewService
             $this->staff($actor, $references !== []);
             $this->reviews->save($next, $version);
             $result = $this->metadata($next);
+            $decision = [
+                "request" => $request,
+                "previous_status" => $current->status,
+                "previous_assignee" => $current->assignedTo?->value,
+                "result" => $result,
+                "postings" => $linked,
+            ];
             $this->reviews->record(
                 $operation,
                 $id,
                 $actor,
-                $this->cipher->seal(
-                    json_encode(
-                        [
-                            "request" => $request,
-                            "previous_status" => $current->status,
-                            "previous_assignee" => $current->assignedTo?->value,
-                            "result" => $result,
-                            "postings" => $linked,
-                        ],
-                        JSON_THROW_ON_ERROR,
-                    ),
-                ),
+                $this->cipher->seal(json_encode($decision, JSON_THROW_ON_ERROR)),
                 $this->now(),
             );
             $this->audit->record($actor, "finance.review_" . $action, $id);
             $this->staff($actor, $references !== []);
+            $stored = $this->reviews->action($operation);
+            if (
+                ($stored['review_id'] ?? null) !== $id->value
+                || ($stored['actor_id'] ?? null) !== $actor->value
+                || $this->payload($stored) !== $decision
+                || $this->reviews->get($id) != $next
+                || $this->verifyPostings($next, $references) !== $linked
+            ) {
+                throw new ConcurrentModificationException(trans('The finance review changed. Reload it.'));
+            }
             return $result;
         });
     }
@@ -235,6 +254,9 @@ final readonly class FinancialReviewService
             }
             $this->audit->record($actor, 'finance.review_receipt_read', $operation);
             $this->staff($actor, isset($request['postings']));
+            if ($this->reviews->action($operation) !== $row) {
+                throw new ConcurrentModificationException(trans('The saved finance change differs from this request.'));
+            }
             return $data['result'];
         });
     }
@@ -278,12 +300,21 @@ final readonly class FinancialReviewService
         return $this->transactions->run(function () use ($id, $after, $actor): array {
             $readAccounts = $this->canReadAccounts($actor);
             $review = $this->reviews->get($id);
+            $this->audit->record($actor, "finance.review_history_read", $id);
+            $this->staff($actor, $readAccounts);
+            if ($this->reviews->get($id) != $review) {
+                throw new ConcurrentModificationException(trans('The finance review changed. Reload it.'));
+            }
             $rows = $this->reviews->history($id, $after);
-            $more = count($rows) > 50;
-            $rows = array_slice($rows, 0, 50);
             $items = [];
-            foreach ($rows as $row) {
+            foreach ($rows as $index => $row) {
                 $data = $this->payload($row);
+                if (($data['result']['id'] ?? null) !== $id->value) {
+                    throw new ConcurrentModificationException(trans('The finance review changed. Reload it.'));
+                }
+                if ($index === 50) {
+                    break;
+                }
                 $items[] = [
                     "id" => $row["id"],
                     "created_at" => $row["created_at"],
@@ -295,13 +326,13 @@ final readonly class FinancialReviewService
                     "postings" => $readAccounts ? $data["postings"] ?? [] : [],
                 ];
             }
-            $this->audit->record($actor, "finance.review_history_read", $id);
             $this->staff($actor, $readAccounts);
             return [
                 "review_id" => $review->id->value,
                 "student_id" => $review->student->value,
+                "after" => $after?->value,
                 "items" => $items,
-                "next_after" => $more ? $rows[49]["id"] : null,
+                "next_after" => count($rows) > 50 ? $rows[49]["id"] : null,
             ];
         });
     }
@@ -314,14 +345,19 @@ final readonly class FinancialReviewService
         $actor = $this->staff(accounts: true);
         return $this->transactions->run(function () use ($id, $after, $actor): array {
             $review = $this->reviews->get($id);
+            $this->audit->record($actor, "finance.review_accounts_read", $id);
+            $this->staff($actor, true);
+            if ($this->reviews->get($id) != $review) {
+                throw new ConcurrentModificationException(trans('The finance review changed. Reload it.'));
+            }
             $rows = $this->reviews->accounts($review->student, $after);
             $more = count($rows) > 25;
             $rows = array_slice($rows, 0, 25);
-            $this->audit->record($actor, "finance.review_accounts_read", $id);
             $this->staff($actor, true);
             return [
                 "review_id" => $review->id->value,
                 "student_id" => $review->student->value,
+                "after" => $after?->value,
                 "items" => $rows,
                 "next_after" => $more ? $rows[24]["id"] : null,
             ];

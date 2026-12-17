@@ -130,12 +130,13 @@
                 const status = node('p', { role: 'alert', tabindex: '-1', class: 'alert alert-warning' }, L.denied);
                 content.replaceChildren(status); leave = () => true; status.focus();
             }
-            async function read(path) {
+            async function read(path, isCurrent = null) {
                 try {
                     const result = await request(path), preset = path.match(/\/checklists\/([^/?]+)\/$/);
                     if (active() && preset && result?.id !== preset[1]) throw Object.assign(new Error(), { status: 403 });
                     return result;
                 } catch (error) {
+                    if (isCurrent && !isCurrent()) return null;
                     if (active() && [401, 403, 404].includes(error.status)) deny();
                     throw Object.assign(new Error(L.read_failed), { status: error.status });
                 }
@@ -195,13 +196,29 @@
                 const colleagueSearch = field(picker, 'assignee_search', 'Colleague name or institutional ID', '', 'search', 80);
                 const candidates = node('div'), chosen = node('p', { role: 'status', class: 'form-text' }, 'No colleague selected.');
                 let selectedAssignee = null, candidateRequest = 0, candidateSearch = '';
+                function scopedPage(data, search, after, descending = false) {
+                    return data && typeof packet.actor_id === 'string' && data.actor_id === packet.actor_id
+                        && data.search === search && data.after === (after || null) && Array.isArray(data.items)
+                        && data.items.length <= 20 && data.items.every((row, index) => {
+                            const previous = data.items[index - 1]?.id || after;
+                            return typeof row?.id === 'string' && row.id.length > 0
+                                && (!previous || (descending ? row.id < previous : row.id > previous));
+                        }) && (data.next_after === null || data.items.length === 20 && data.next_after === data.items.at(-1).id);
+                }
                 async function findColleague(after = '') {
                     const queryText = colleagueSearch.value.trim();
                     if (after && queryText !== candidateSearch) return findColleague();
                     const serial = ++candidateRequest;
                     const query = new URLSearchParams({ search: queryText }); if (after) query.set('after', after);
-                    const result = await read(`/sis/admissions/assignees/?${query}`);
-                    if (!alive() || pending || captured || needsRefresh || serial !== candidateRequest || queryText !== colleagueSearch.value.trim() || claim.value !== 'selected') return;
+                    const current = () => alive() && !pending && !captured && !needsRefresh && serial === candidateRequest
+                        && queryText === colleagueSearch.value.trim() && claim.value === 'selected';
+                    const result = await read(`/sis/admissions/assignees/?${query}`, current);
+                    if (!current()) return;
+                    if (!scopedPage(result, queryText, after) || result.search_required !== ([...queryText].length < 2)
+                        || result.search_required && result.items.length !== 0
+                        || !result.items.every(row => typeof row.person_id === 'string' && row.person_id.length > 0
+                            && [row.given_name, row.family_name, row.institutional_id]
+                            .every(value => typeof value === 'string'))) { deny(); return; }
                     candidateSearch = queryText;
                     const group = node('fieldset', { class: 'mt-3' }, node('legend', { class: 'h6' }, 'Eligible colleagues'));
                     result.items.forEach(item => {
@@ -210,7 +227,7 @@
                         const radio = node('input', { id, type: 'radio', name: 'assignee_id', value: item.id,
                             class: 'form-check-input', checked: selectedAssignee?.id === item.id });
                         radio.addEventListener('change', () => {
-                            selectedAssignee = { id: item.id, label }; colleagueSearch.setCustomValidity('');
+                            selectedAssignee = { id: item.id, person: item.person_id, label }; colleagueSearch.setCustomValidity('');
                             chosen.textContent = `Selected: ${label}`;
                         });
                         group.append(node('div', { class: 'form-check mb-2' }, radio,
@@ -226,6 +243,7 @@
                     }
                 }
                 const findColleagueButton = button('Find colleague', () => findColleague());
+                colleagueSearch.addEventListener('input', () => { candidateRequest++; candidates.replaceChildren(); });
                 colleagueSearch.addEventListener('keydown', event => {
                     if (event.key === 'Enter') { event.preventDefault(); findColleagueButton.click(); }
                 });
@@ -318,7 +336,8 @@
                     }
                     if (!form.reportValidity()) return;
                     task(() => write(endpoint, { version: value.version, values: values(), claim: claim.value,
-                        assignee_id: claim.value === 'selected' ? selectedAssignee.id : null }, async () => {
+                        assignee_id: claim.value === 'selected' ? selectedAssignee.id : null,
+                        assignee_person_id: claim.value === 'selected' ? selectedAssignee.person : null }, async () => {
                         const saved = await read(endpoint); if (!alive()) return;
                         const preset = presetDirty() ? presetDraft() : null; render(saved, ticket, preset ? { preset } : null); notify('Application casework saved.');
                     }), save);
@@ -334,8 +353,13 @@
                     if (after && searchText !== presetSearch) return listPresets();
                     const serial = ++presetRequest, query = new URLSearchParams({ application_id: applicationId, search: searchText });
                     if (after) query.set('after', after);
-                    const data = await read(`/sis/admissions/checklists/?${query}`);
-                    if (!alive() || serial !== presetRequest || searchText !== search.value.trim()) return;
+                    const current = () => alive() && serial === presetRequest && searchText === search.value.trim();
+                    const data = await read(`/sis/admissions/checklists/?${query}`, current);
+                    if (!current()) return;
+                    if (!scopedPage(data, searchText, after, true) || data.application_id !== applicationId
+                        || data.program_id !== packet.program_id || !data.items.every(row => typeof row.name === 'string'
+                            && (row.program_id === null || row.program_id === packet.program_id)
+                            && [true, false, 0, 1, '0', '1'].includes(row.enabled))) { deny(); return; }
                     presetSearch = searchText;
                     const cards = data.items.map(item => {
                         const card = node('div', { class: 'surface admission-preset-card' }, node('h3', { class: 'h6' }, item.name),
@@ -410,6 +434,7 @@
                     presetEditor.replaceChildren(node('h3', { class: 'h5' }, 'Checklist preset'), f,
                         ...(currentValues ? [snapshot(currentValues)] : [])); name.focus();
                 }
+                search.addEventListener('input', () => { presetRequest++; results.replaceChildren(); });
                 searchForm.addEventListener('submit', event => { event.preventDefault(); task(() => listPresets(), find); });
                 library.append(searchForm, results);
                 if (managePresets) library.append(button('Create preset from draft', () => { presetEditRequest++; editPreset({ id: packet.new_preset_id,
@@ -441,13 +466,31 @@
             document.addEventListener('click', navigation, true); window.addEventListener('beforeunload', unloading); window.addEventListener('pagehide', exiting);
             return { open, beforeLeave: () => !expanded || leave() };
         }
-        function guidance(content, data, application) {
+        const validReference = value => typeof value === 'string' && /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(value);
+        function matchesTarget(data, application, program, term) {
+            if (data?.application_id !== application || !validReference(program) || !validReference(term)
+                || !validReference(data.program_id) || !validReference(data.entry_term_id)) {
+                throw Object.assign(new Error(L.guidance_denied), { status: 403 });
+            }
+            return data.program_id === program && data.entry_term_id === term;
+        }
+        function guidance(content, data, application, entryTerm, selectItem = () => {}) {
+            const date = value => typeof value === 'string' && /^[1-9]\d{3}-\d{2}-\d{2}$/.test(value)
+                && Number.isFinite(Date.parse(value)) && new Date(value).toISOString().slice(0, 10) === value;
+            const deadline = data?.offer_respond_by;
             if (data?.application_id !== application || typeof data.office !== 'string' || typeof data.next_step !== 'string'
                 || !['submitted', 'accepted', 'rejected', 'withdrawn', 'matriculated', 'unverified'].includes(data.application_status)
+                || (data.application_status !== 'matriculated' && data.registration_term_id !== undefined)
                 || (data.offer_status !== undefined && (data.application_status !== 'accepted'
                     || !['pending', 'accepted', 'declined', 'cancelled', 'expired'].includes(data.offer_status)))
+                || (deadline !== undefined && (!['pending', 'expired'].includes(data.offer_status)
+                    || typeof deadline !== 'string' || !date(deadline.slice(0, 10))
+                    || !/^.{10}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d[+-](?:0\d|1[0-4]):[0-5]\d$/.test(deadline)))
                 || (data.withdrawal_pending !== undefined && (data.withdrawal_pending !== true
                     || !['submitted', 'accepted'].includes(data.application_status)))
+                || (data.withdrawal_contact_office !== undefined
+                    && (data.withdrawal_contact_office !== true || !data.withdrawal_pending))
+                || (data.correction_replied !== undefined && data.correction_replied !== true)
                 || (data.correction_pending !== undefined && data.correction_pending !== true)
                 || (data.answer_revision_pending !== undefined && (data.answer_revision_pending !== true
                     || data.application_status !== 'submitted'))
@@ -455,45 +498,104 @@
                     || !/^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(data.fee_id)))
                 || !Array.isArray(data.items) || data.items.length > 30
                 || data.items.some(item => typeof item?.label !== 'string' || typeof item.instructions !== 'string'
+                    || !/^[a-f0-9]{64}$/.test(item.reference ?? '')
                     || !['pending', 'received', 'complete', 'not_needed'].includes(item.status)
-                    || typeof item.needed !== 'boolean' || typeof item.due_on !== 'string')
+                    || typeof item.needed !== 'boolean' || (item.due_on !== '' && (!date(item.due_on) || !date(data.today))))
+                || new Set(data.items.map(item => item.reference)).size !== data.items.length
                 || (data.readiness != null && typeof data.readiness.message !== 'string')) {
                 throw Object.assign(new Error(L.guidance_denied), { status: 403 });
             }
-            const text = (key, value) => L[key].replace('{value}', value);
+            const text = (key, value) => L[key].replace('{value}', () => value);
             const state = data.application_status;
-            const advice = data.withdrawal_pending ? L.guidance_withdrawal_pending
+            const matchesTerm = typeof entryTerm === 'string' && /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(entryTerm)
+                && data.registration_term_id === entryTerm;
+            const advice = data.withdrawal_contact_office ? L.guidance_withdrawal_contact
+                : data.withdrawal_pending ? L.guidance_withdrawal_pending
                 : data.answer_revision_pending ? L.guidance_answer_revision_pending
                 : state === 'accepted' ? (data.offer_status ? L[`guidance_offer_${data.offer_status}`] : L.guidance_accepted)
                 : state === 'matriculated'
-                ? L.guidance_matriculated : ['rejected', 'withdrawn', 'unverified'].includes(state) ? L.guidance_closed : null;
+                ? (matchesTerm ? L.guidance_matriculated : L.guidance_term_changed) : state === 'rejected' ? L.guidance_rejected
+                : ['withdrawn', 'unverified'].includes(state) ? L.guidance_closed : null;
+            const headings = data.items.map(item => node('h4', { class: 'h6', tabindex: '-1' }, item.label));
+            const submitted = state === 'submitted' && !data.withdrawal_pending;
+            const pending = submitted ? data.items.filter(item => item.needed && item.status === 'pending') : [];
+            // Keep the office's original order on screen and for equal dates. Undated items come last.
+            pending.sort((left, right) => {
+                if (left.due_on === right.due_on) return 0;
+                if (!left.due_on || !right.due_on) return left.due_on ? -1 : 1;
+                return left.due_on < right.due_on ? -1 : 1;
+            });
+            const first = pending[0];
+            const focusItem = item => {
+                selectItem(item.reference);
+                headings[data.items.indexOf(item)].focus();
+            };
+            const start = first ? button(text('guidance_open_item', first.label), () => focusItem(first)) : null;
+            const position = first?.due_on ? L.guidance_pending_position : L.guidance_pending_undated;
+            const navigation = new Map();
+            pending.forEach((item, index) => {
+                const previous = pending[index - 1], next = pending[index + 1];
+                const id = 'pending-requirement-' + ++sequence;
+                headings[data.items.indexOf(item)].setAttribute('aria-describedby', id);
+                navigation.set(item, node('div', { class: 'mt-2' },
+                    node('p', { id, class: 'form-text' }, position
+                        .replace('{position}', index + 1).replace('{total}', pending.length)),
+                    node('div', { class: 'd-flex flex-wrap gap-2' },
+                        previous ? button(text('guidance_pending_previous', previous.label), () => focusItem(previous)) : null,
+                        next ? button(text('guidance_pending_next', next.label), () => focusItem(next)) : null,
+                        button(L.guidance_pending_return, () => { selectItem(null); start.focus(); }))));
+            });
+            const due = first?.due_on;
+            const prompt = first ? node('div', { class: 'mb-3 text-break' },
+                node('p', {}, text('guidance_pending_count', pending.length)),
+                due ? node('p', {}, text(due < data.today ? 'guidance_due_past'
+                    : due === data.today ? 'guidance_due_today' : 'guidance_due_future', due)) : null,
+                start) : null;
             content.replaceChildren(node('h3', { class: 'h5' }, L.guidance_title),
                 node('section', { 'aria-label': L.guidance_stage_title, class: 'mb-3' },
                     node('h4', { class: 'h6' }, L.guidance_stage_title),
                     node('p', { class: 'fw-semibold' }, L[`guidance_stage_${state}`]),
                     advice ? node('p', {}, advice) : null,
-                    state === 'matriculated' ? node('a', { href: '/portal/student/registration/',
+                    deadline && !data.withdrawal_pending ? node('p', {},
+                        node('time', { datetime: deadline }, text('guidance_response_deadline',
+                            deadline.slice(0, 19).replace('T', ' ') + ' UTC' + deadline.slice(19)))) : null,
+                    state === 'matriculated' && matchesTerm ? node('a', { href: '/portal/student/registration/?' + new URLSearchParams({ term: entryTerm }),
                         class: 'btn btn-outline-primary', referrerpolicy: 'no-referrer' }, L.guidance_registration) : null),
                 data.correction_pending ? node('p', {}, L.guidance_correction_pending) : null,
+                data.correction_replied ? node('p', {}, L.guidance_replies) : null,
                 data.fee_id ? node('p', {}, node('a', {
-                    href: '/portal/apply/?' + new URLSearchParams({ fee: data.fee_id }),
+                    href: '/portal/apply/?' + new URLSearchParams({ fee: data.fee_id }), 'data-application-fee': '',
                     target: '_blank', rel: 'noopener noreferrer',
                 }, L.guidance_fee)) : null,
                 data.next_step ? node('h4', { class: 'h6' }, L.guidance_office_instructions) : null,
                 node('p', {}, data.next_step || L.no_steps), data.office ? node('p', { class: 'form-text' }, text('office', data.office)) : null,
-                ...data.items.map(item => node('div', { class: 'surface admission-preset-card' },
-                    node('h4', { class: 'h6' }, item.label), node('p', {}, L[`progress_${item.status}`]),
-                    node('p', { class: 'form-text' }, item.needed ? L.needed : L.additional),
-                    item.instructions ? node('p', {}, item.instructions) : null,
-                    item.due_on ? node('p', { class: 'form-text' }, text('due', item.due_on)) : null)),
+                prompt,
+                ...data.items.map((item, index) => {
+                    const progress = 'checklist-progress-' + ++sequence;
+                    if (!navigation.has(item)) headings[index].setAttribute('aria-describedby', progress);
+                    return node('div', { class: 'surface admission-preset-card' },
+                        headings[index], node('p', { id: progress }, L[`progress_${item.status}`]),
+                        submitted && item.status === 'received' ? node('p', {}, L.guidance_received) : null,
+                        node('p', { class: 'form-text' }, item.needed ? L.needed : L.additional),
+                        item.instructions ? node('p', {}, item.instructions) : null,
+                        item.due_on ? node('p', { class: 'form-text' }, text('due', item.due_on)) : null,
+                        navigation.get(item) || null);
+                }),
                 data.readiness ? node('p', { class: 'alert alert-info', role: 'status' }, data.readiness.message) : null,
                 node('p', { class: 'form-text' }, L.guidance_help));
+            return reference => {
+                const item = data.items.find(candidate => candidate.reference === reference);
+                if (!item) return false;
+                focusItem(item);
+                return true;
+            };
         }
-        function applicant(container, applicationId, label = '', documentTarget = null, onOutcome = () => {}, reviewAnswers = null) {
-            let pendingCorrection = false, correctionAvailable = true, correctionShortcut = null;
+        function applicant(container, { id: applicationId, program_id: program, entry_term_id: entryTerm },
+            label = '', documentTarget = null, onOutcome = () => {}, reviewAnswers = null, refreshTarget = null) {
+            let pendingCorrection = false, correctionAvailable = true, shortcuts = [];
             const identity = `casework-applicant-${++sequence}`;
             const content = node('section', { id: identity, class: 'admission-guidance mt-3', hidden: true, 'aria-label': L.guidance });
-            let generation = 0, expanded = false, denied = false;
+            let generation = 0, expanded = false, denied = false, selectedRequirement = null;
             const active = () => !denied && expanded && live(content);
             const status = node('p', { role: 'status', tabindex: '-1', 'aria-live': 'polite' });
             const reload = button(L.guidance_reload, () => load());
@@ -505,34 +607,72 @@
                 try {
                     const data = await request(`/portal/api/applications/${applicationId}/next-steps/`);
                     if (ticket !== generation || !active()) return;
-                    guidance(content, data, applicationId);
+                    if (!matchesTarget(data, applicationId, program, entryTerm)) {
+                        shortcuts = [];
+                        selectedRequirement = null;
+                        status.setAttribute('role', 'alert');
+                        status.textContent = L.guidance_target_changed;
+                        const current = () => active() && ticket === generation;
+                        content.replaceChildren(status, refreshTarget
+                            ? button(L.guidance_target_refresh, () => current() && refreshTarget(current)) : reload);
+                        if (focus) status.focus();
+                        return;
+                    }
+                    const focusRequirement = guidance(content, data, applicationId, entryTerm,
+                        reference => { selectedRequirement = reference; });
                     pendingCorrection = !!data.correction_pending;
-                    correctionShortcut = pendingCorrection
-                        ? button(L.guidance_open_corrections, () => active() && correctionEditor.openActive()) : null;
-                    if (correctionShortcut) correctionShortcut.disabled = !correctionAvailable;
+                    const topic = data.application_status === 'rejected' ? 'decision'
+                        : data.application_status === 'withdrawn' ? 'withdrawal'
+                            : data.application_status === 'matriculated' ? 'matriculation'
+                                : data.offer_status && !data.withdrawal_pending ? 'offer' : null;
+                    const questions = area => button(L['guidance_' + area + '_questions'],
+                        () => active() && correctionEditor.openTopic(area));
+                    const submitted = data.application_status === 'submitted' && !data.withdrawal_pending;
+                    const accepted = data.application_status === 'accepted' && !data.withdrawal_pending;
+                    shortcuts = [
+                        topic && questions(topic),
+                        submitted && questions('program'),
+                        (submitted || accepted) && questions('entry_term'),
+                        submitted && reviewAnswers && questions('answers'),
+                        submitted && questions('documents'),
+                        submitted && data.items.length && questions('checklist'),
+                        data.fee_id && data.application_status !== 'unverified' && questions('fee'),
+                        pendingCorrection && button(L.guidance_open_corrections, () => active() && correctionEditor.openActive()),
+                        data.correction_replied && button(L.guidance_open_replies, () => active() && correctionEditor.openReplies()),
+                    ].filter(Boolean);
+                    shortcuts.forEach(control => { control.disabled = !correctionAvailable; });
                     content.append(node('div', { class: 'd-flex flex-wrap gap-2' },
-                        data.withdrawal_pending ? button(L.guidance_open_withdrawal, () => active() && withdrawalEditor.open()) : null,
+                        data.withdrawal_pending && !data.withdrawal_contact_office ? button(L.guidance_open_withdrawal, () => active() && withdrawalEditor.open()) : null,
                         data.answer_revision_pending && !data.withdrawal_pending && reviewAnswers
                             ? node('button', { type: 'button', class: 'btn btn-outline-primary',
                                 onclick: event => active() && reviewAnswers(event.currentTarget) },
                             L.guidance_open_requested_answers)
                             : null,
-                        correctionShortcut,
+                        ...shortcuts,
                         button(L.guidance_documents, () => active() && documentEditor.open()),
                         button(L.guidance_offer, () => active() && offerEditor.open()), reload));
                     reload.disabled = false;
                     const heading = content.querySelector('h3'); heading.tabIndex = -1;
-                    if (focus) heading.focus({ preventScroll: true });
+                    if (focus && !focusRequirement(selectedRequirement)) {
+                        selectedRequirement = null;
+                        heading.focus({ preventScroll: true });
+                    }
                 } catch (error) {
                     if (ticket !== generation || !active()) return;
                     status.setAttribute('role', 'alert');
-                    if ([401, 403, 404].includes(error.status)) { denied = true; toggle.disabled = true; content.replaceChildren(status); status.textContent = L.guidance_denied; }
+                    if ([401, 403, 404].includes(error.status)) {
+                        denied = true; selectedRequirement = null; toggle.disabled = true;
+                        content.replaceChildren(status); status.textContent = L.guidance_denied;
+                    }
                     else { content.replaceChildren(status, reload); status.textContent = L.guidance_failed; reload.disabled = false; }
                     if (focus) status.focus({ preventScroll: true });
                 }
             }
             const showNextSteps = async () => {
-                if (expanded) { generation++; expanded = false; content.replaceChildren(); content.hidden = true; toggle.setAttribute('aria-expanded', 'false'); return; }
+                if (expanded) {
+                    generation++; expanded = false; selectedRequirement = null;
+                    content.replaceChildren(); content.hidden = true; toggle.setAttribute('aria-expanded', 'false'); return;
+                }
                 expanded = true; content.hidden = false; toggle.setAttribute('aria-expanded', 'true'); await load();
             };
             const toggle = button(L.next_steps, showNextSteps);
@@ -565,12 +705,18 @@
                 { toggleTarget: container, label,
                     onAvailability: available => {
                         correctionAvailable = available;
-                        if (correctionShortcut) correctionShortcut.disabled = !available;
+                        shortcuts.forEach(control => { control.disabled = !available; });
                     },
                     onActiveChange: pending => {
                         if (active() && (pending !== pendingCorrection || content.contains(status))) void load(false);
                     },
                     reviewAnswers, reviewDocuments: () => documentEditor.open(), reviewOffer: () => offerEditor.open(),
+                    reviewFee: async () => {
+                        if (denied) return status.focus();
+                        if (!expanded) await showNextSteps();
+                        else await load();
+                        if (active()) (content.querySelector('[data-application-fee]') || content.querySelector('h3') || status).focus();
+                    },
                     reviewChecklist: async () => {
                         if (denied) return status.focus();
                         if (!expanded) await showNextSteps();
@@ -611,18 +757,33 @@
                 status.textContent = text('admissions_denied', 'Admissions updates are unavailable for this account.');
                 status.focus(); return true;
             }
+            function validNotice(item) {
+                const at = item?.updated_at;
+                return validReference(item?.id) && validReference(item.application_id) && Number.isSafeInteger(item.revision)
+                    && validReference(item.program_id) && validReference(item.entry_term_id)
+                    && item.revision > 0 && item.revision <= 2000000000 && typeof item.unread === 'boolean'
+                    && [item.program_code, item.program_title, item.term_code].every(value => typeof value === 'string' && value.trim())
+                    && typeof at === 'string' && /^[1-9]\d{3}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/.test(at)
+                    && Number.isFinite(Date.parse(at)) && new Date(at).toISOString() === at.slice(0, 23) + 'Z';
+            }
             async function open(item) {
                 if (!(correctionDetail?.beforeLeave() ?? true)) return;
                 correctionDetail = null;
                 const ticket = ++detailRequest;
                 const heading = node('h2', { class: 'h4 text-break', tabindex: '-1' }, `${item.program_code} · ${item.program_title} · ${item.term_code}`);
-                const progress = node('p', { role: 'status', class: 'form-text' }, text('admissions_guidance_loading', 'Loading your next steps…'));
+                const progress = node('p', { role: 'status', tabindex: '-1', class: 'form-text' }, text('admissions_guidance_loading', 'Loading your next steps…'));
                 const body = node('div');
                 detail.hidden = false; detail.replaceChildren(heading, button(text('admissions_close', 'Close update'), closeDetail, 'btn-link'), progress, body); heading.focus();
-                let loaded = false, acknowledged = false;
+                let acknowledged = false;
                 try {
                     const data = await request(`/portal/api/applications/${encodeURIComponent(item.application_id)}/next-steps/`);
                     if (ticket !== detailRequest || !container.isConnected) return;
+                    if (!matchesTarget(data, item.application_id, item.program_id, item.entry_term_id)) {
+                        progress.setAttribute('role', 'alert');
+                        progress.textContent = L.guidance_update_changed;
+                        progress.focus();
+                        return;
+                    }
                     guidance(body, data, item.application_id);
                     if (/^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(item.application_id)) {
                         body.append(node('a', { href: '/portal/apply/#application-' + item.application_id,
@@ -632,50 +793,91 @@
                     const historyArea = node('div'); body.append(historyArea);
                     const history = window.createApplicantApplicationHistory({ node, request, task }).mount(historyArea);
                     body.append(history.trigger(item.application_id, `${item.program_code} · ${item.term_code}`, () => heading.focus()));
+                    if (data.correction_replied) {
+                        body.append(button(L.guidance_open_replies, () => correctionDetail?.openReplies()));
+                    }
                     const correctionArea = node('div'); body.append(correctionArea);
                     correctionDetail = window.createAdmissionChangeRequests({ node, request, task }).mount(correctionArea,
                         item.application_id, { label: `${item.program_code} · ${item.term_code}` });
-                    loaded = true; progress.textContent = text('admissions_guidance_ready', 'Your current next steps are ready.');
-                    const result = await request(`/portal/api/admissions-updates/${encodeURIComponent(item.id)}/read/`, 'POST', { revision: item.revision });
-                    if (ticket !== detailRequest || !container.isConnected) return;
-                    acknowledged = true; changed();
-                    await load(cursor, stack, true);
-                    if (ticket !== detailRequest || !container.isConnected) return;
-                    progress.textContent = result.unread ? text('admissions_newer', 'A newer update arrived. Refresh updates to review it.')
-                        : text('admissions_marked', 'Update marked read.');
                 } catch (error) {
-                    if (ticket !== detailRequest || !container.isConnected) return;
+                    if (ticket !== detailRequest || !live(detail)) return;
                     if (denied(error)) throw error;
-                    progress.textContent = acknowledged ? text('admissions_read_saved', 'Your read status was saved. Refresh updates to see the latest list.')
-                        : loaded ? text('admissions_read_failed', 'Your next steps are ready, but we couldn’t confirm the read status. Try again.')
-                        : text('admissions_guidance_failed', 'We couldn’t load your next steps. Try again.');
+                    progress.textContent = text('admissions_guidance_failed', 'We couldn’t load your next steps. Try again.');
                     body.append(button(text('admissions_retry', 'Try again'), () => open(item)));
-                    throw error;
+                    return;
                 }
+                const retry = button(text('admissions_retry', 'Try again'), () => acknowledge(true));
+                detail.append(retry);
+                async function acknowledge(restore = false) {
+                    if (ticket !== detailRequest || !live(detail)) return;
+                    retry.hidden = true;
+                    progress.textContent = text('admissions_guidance_ready', 'Your current next steps are ready.');
+                    try {
+                        if (!acknowledged) {
+                            const result = await request(`/portal/api/admissions-updates/${encodeURIComponent(item.id)}/read/`,
+                                'POST', { application_id: item.application_id, revision: item.revision });
+                            if (ticket !== detailRequest || !live(detail)) return;
+                            if (result?.id !== item.id || result.application_id !== item.application_id
+                                || result.revision !== item.revision || typeof result.unread !== 'boolean') {
+                                throw Object.assign(new Error(), { status: 403 });
+                            }
+                            acknowledged = result; changed();
+                        }
+                        await load(cursor, stack, true);
+                        if (ticket !== detailRequest || !live(detail)) return;
+                        progress.textContent = acknowledged.unread
+                            ? text('admissions_newer', 'A newer update arrived. Refresh updates to review it.')
+                            : text('admissions_marked', 'Update marked read.');
+                        if (restore) progress.focus();
+                    } catch (error) {
+                        if (ticket !== detailRequest || !live(detail)) return;
+                        if (denied(error)) throw error;
+                        progress.textContent = acknowledged ? text('admissions_read_saved', 'Your read status was saved. Refresh updates to see the latest list.')
+                            : text('admissions_read_failed', 'Your next steps are ready, but we couldn’t confirm the read status. Try again.');
+                        retry.hidden = false;
+                        if (restore) retry.focus();
+                    }
+                }
+                await acknowledge();
             }
-            async function remove(item) {
-                if (!(correctionDetail?.beforeLeave() ?? true)) return;
-                const turn = ++pageRequest; detailRequest++;
+            function deleteAction(item) {
+                const action = button(text('admissions_delete', 'Delete update'), () => remove(item, action), 'btn-outline-danger', 'trash');
+                return action;
+            }
+            async function remove(item, action) {
+                if (!list.contains(action) || !(correctionDetail?.beforeLeave() ?? true)) return;
+                let turn = ++pageRequest; detailRequest++;
                 let deleted = false;
-                container.querySelectorAll('button, input').forEach(control => { control.disabled = true; });
+                const enabled = [...container.querySelectorAll('button:enabled, input:enabled')];
+                enabled.forEach(control => { control.disabled = true; });
                 try {
-                    await request(`/portal/api/admissions-updates/${encodeURIComponent(item.id)}/delete/`, 'POST', { revision: item.revision });
-                    if (turn !== pageRequest || !container.isConnected) return;
+                    const result = await request(`/portal/api/admissions-updates/${encodeURIComponent(item.id)}/delete/`,
+                        'POST', { application_id: item.application_id, revision: item.revision });
+                    if (turn !== pageRequest || !live(container)) return;
+                    if (result?.deleted !== true || result.id !== item.id || result.application_id !== item.application_id
+                        || result.revision !== item.revision) {
+                        denied({ status: 403 });
+                        return;
+                    }
                     deleted = true; clearDetail(); list.replaceChildren(); changed();
-                    await load(cursor, stack);
-                    if (!container.isConnected) return;
+                    const remaining = load(cursor, stack);
+                    turn = pageRequest;
+                    await remaining;
+                    if (turn !== pageRequest || !live(container)) return;
                     status.textContent = text('admissions_deleted', 'Admission update deleted.'); status.focus();
                 } catch (error) {
-                    if (!container.isConnected) return;
-                    if (!denied(error)) {
-                        status.textContent = deleted
-                            ? text('admissions_deleted_reload', 'Admission update deleted. Refresh updates to reload the remaining list.')
-                            : text('admissions_changed', 'This update changed or is unavailable. Refresh the list.');
-                        status.focus();
+                    if (!live(container) || pageRequest !== turn || denied(error)) return;
+                    if (deleted) {
+                        status.textContent = text('admissions_deleted_reload', 'Admission update deleted. Refresh updates to reload the remaining list.');
+                    } else if ([400, 404, 409, 410, 422].includes(error.status)) {
+                        status.textContent = text('admissions_changed', 'This update changed or is unavailable. Refresh the list.');
+                    } else {
+                        status.textContent = text('admissions_delete_uncertain', 'Deletion could not be confirmed. Retry the same update or refresh the list to check for changes.');
+                        action.textContent = text('admissions_retry_delete', 'Retry deleting this update');
                     }
-                    throw error;
+                    status.focus();
                 } finally {
-                    if (container.isConnected) container.querySelectorAll('button, input').forEach(control => { control.disabled = false; });
+                    enabled.forEach(control => { if (container.contains(control)) control.disabled = false; });
                 }
             }
             async function load(after = null, previous = [], keepDetail = false) {
@@ -689,7 +891,16 @@
                     if (after) { query.set('after_at', after.at); query.set('after', after.id); }
                     const data = await request(`/portal/api/admissions-updates/?${query}`);
                     if (ticket !== pageRequest || !container.isConnected) return;
-                    if (!Array.isArray(data.items) || data.items.length > 20) throw new Error('Invalid admissions update page.');
+                    if (data?.include_read !== showRead
+                        || (after === null ? data.after !== null : data.after?.at !== after.at || data.after?.id !== after.id)
+                        || !Array.isArray(data?.items) || data.items.length > 20 || !data.items.every(validNotice)
+                        || new Set(data.items.map(item => item.id)).size !== data.items.length
+                        || !Number.isSafeInteger(data.unread_count) || data.unread_count < 0
+                        || (!showRead && data.items.some(item => !item.unread))
+                        || (data.next !== null && (data.items.length !== 20 || data.next?.id !== data.items.at(-1).id
+                            || data.next.at !== data.items.at(-1).updated_at))) {
+                        throw Object.assign(new Error(), { status: 403 });
+                    }
                     if (showRead !== includeRead.checked) { status.textContent = text('admissions_filters_changed', 'Filters changed. Choose Refresh updates.'); return; }
                     cursor = after; stack = previous; loadedFilter = showRead;
                     list.replaceChildren(...data.items.map(item => node('article', { class: 'border rounded p-3 mb-3 text-start' },
@@ -699,7 +910,7 @@
                         node('p', { class: 'form-text' }, `${text('admissions_updated_on', 'Updated')}: ${new Date(item.updated_at).toLocaleString()}`),
                         node('div', { class: 'd-flex flex-wrap gap-2' },
                             button(text('admissions_open', 'Read update'), () => open(item)),
-                            button(text('admissions_delete', 'Delete update'), () => remove(item), 'btn-outline-danger', 'trash')))));
+                            deleteAction(item)))));
                     if (!data.items.length) list.append(node('p', {}, showRead ? text('admissions_empty', 'No admissions updates are available.')
                         : text('admissions_unread_empty', 'You have no unread admissions updates.')));
                     const pages = node('nav', { class: 'd-flex flex-wrap gap-2', 'aria-label': text('admissions_pages', 'Admissions update pages') });
@@ -729,7 +940,7 @@
                 try {
                     item = await request(`/portal/api/admissions-updates/${encodeURIComponent(selected)}/`);
                     if (turn !== detailRequest || !container.isConnected) return;
-                    if (!item || item.id !== selected) throw new Error('Invalid selected admission update.');
+                    if (!validNotice(item) || item.id !== selected) throw Object.assign(new Error(), { status: 403 });
                 } catch (error) {
                     if (turn !== detailRequest || !container.isConnected) return;
                     if (!denied(error)) status.textContent = text('admissions_changed', 'This update changed or is unavailable. Refresh the list.');

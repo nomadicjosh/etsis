@@ -41,6 +41,17 @@ for (const stage of ['publications', 'search']) {
         await expect(body(page)).not.toContainText(reason); await expect(body(page).getByRole('textbox')).toHaveCount(0);
         await expect(body(page).getByRole('combobox')).toHaveCount(0); expect(s.errors).toEqual([]);
     });
+    test(`a course ${stage} reply for a different continuation clears the private draft`, async ({ page }) => {
+        const s = await setup(page, 'course', false);
+        await page.route(stage === 'publications' ? '**/course-publication/choices/' : '**/course-publication/courses/',
+            route => route.fulfill({ json: { student_id: id(1), section_id: id(3), enrollment_id: id(5),
+                course_id: id(12), cursor: 'different-publication-cursor', next_cursor: null,
+                search: 'different search', after: null, items: [] } }), { times: 1 });
+        await read(page);
+        await expect(body(page)).toContainText('Private workflow details have been cleared');
+        await expect(body(page).getByRole('combobox')).toHaveCount(0);
+        expect(s.errors).toEqual([]);
+    });
     test(`late course ${stage} cannot restore private choices after native closure`, async ({ page }) => {
         const s = await setup(page, 'course', false); let release;
         s.state.gates[stage] = new Promise(resolve => { release = resolve; });

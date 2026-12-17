@@ -115,3 +115,19 @@ test('private transcript details support keyboard return, phone reflow and acces
     await expect(page.locator('body')).not.toContainText('Current transcript request');
     expect(f.errors).toEqual([]);
 });
+
+for (const [field, value] of [
+    ['requested_at', '2026-11-24T09:00:00-07:00'],
+    ['delivery', 'electronic'],
+    ['recorded_at', '2026-11-25T13:00:00.000000Z'],
+]) test('transcript notice with a changed ' + field + ' stays unread and offers no status link', async ({ page }) => {
+    const f = await fixture(page, { portal: true });
+    await page.route(`**/portal/api/transcript-updates/${id(100)}/`, route => route.fulfill({ json: {
+        notice_id: id(100), request_id: id(201), revision: 1, status: 'ready', delivery: 'pickup',
+        requested_at: '2026-11-24T23:30:00-07:00', recorded_at: '2026-11-25T12:00:00.000000Z', [field]: value,
+    } }));
+    await f.section.getByRole('button', { name: 'View transcript request', exact: true }).press('Enter');
+    await expect(f.section.getByRole('alert')).toBeFocused();
+    await expect(f.section.getByRole('link', { name: 'Open this transcript request' })).toHaveCount(0);
+    expect(f.calls.filter(call => call.method === 'POST')).toEqual([]);
+});

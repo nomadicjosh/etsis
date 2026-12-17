@@ -15,12 +15,33 @@ return [
     'receipt_history' => trans('This decision concerns account credit. Any payment refund is recorded separately.'),
     'receipt_back' => trans('Back to refund credit'),
     'receipt_date' => trans('Recorded on'),
+    'setting_receipt_find' => trans('Find a refund policy publication'),
+    'setting_receipt_check' => trans('Check saved refund policy publication'),
+    'setting_receipt_help' => trans(
+        'Save this reference to check the publication later from the policy list or assignment.'
+    ),
+    'setting_receipt_original' => trans('Original refund policy publication'),
+    'setting_receipt_current' => trans('Current refund policy settings'),
     "open_bill" => trans("Open term bill"),
     "open_invoice" => trans("Open original invoice"),
     "back_credit_detail" => trans("Back to withdrawal credit details"),
     "back_bill" => trans("Back to term bill"),
     "back_credits" => trans("Back to withdrawal credits"),
+    'queue_loading' => trans('Checking withdrawal credits…'),
+    'queue_ready' => trans('Page {page} · {count} withdrawal credits'),
+    'queue_failed' => trans('This page of withdrawal credits could not be read. Try again.'),
+    'queue_retry' => trans('Retry withdrawal credits'),
+    'previous' => trans('Previous page'),
     "owner_case_missing" => trans("That withdrawal credit is no longer on this page."),
+    'owner_calculation' => trans(
+        'The policy percentage applies to the eligible part of each invoice charge. Earlier credits can reduce '
+        . 'the proposal. The amount left after credits and other pending proposals limits each new credit.'
+    ),
+    'owner_invoiced' => trans('Original invoice charge'),
+    'owner_eligible' => trans('Eligible amount for this withdrawal'),
+    'owner_policy_amount' => trans('Amount at the policy rate'),
+    'owner_offset' => trans('Earlier credit counted toward this amount'),
+    'owner_available' => trans('Available when this proposal was calculated'),
     "owner_line_proposed" => trans("Proposed for this charge"),
     "owner_line_approved" => trans("Approved for this charge"),
     "back_credit" => trans("Back to refund credit"),

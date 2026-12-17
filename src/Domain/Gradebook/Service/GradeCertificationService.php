@@ -193,6 +193,9 @@ final readonly class GradeCertificationService
                     throw new AccessDeniedException();
                 }
                 $this->authorize($section, $actor);
+                if ($this->history->verifyOperation($operation) !== 1) {
+                    throw new CorruptHistoryException();
+                }
                 return [
                     "status" => "recorded",
                     "operation_id" => $operation->value,
@@ -285,11 +288,11 @@ final readonly class GradeCertificationService
             if ($record === null || $record['actor_id'] !== $actor->value) {
                 throw new RecordNotFoundException(trans('Saved class certification not found.'));
             }
+            $this->audit->record($actor, 'gradebook.certification_receipt_read', $operation);
+            $this->authorize($section, $actor);
             if ($this->history->verifyOperation($operation) !== 1) {
                 throw new CorruptHistoryException();
             }
-            $this->audit->record($actor, 'gradebook.certification_receipt_read', $operation);
-            $this->authorize($section, $actor);
             $budget->checkTime();
             return [
                 'section_id' => $section->value, 'status' => 'recorded',

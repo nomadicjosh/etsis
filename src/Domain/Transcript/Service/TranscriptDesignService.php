@@ -65,11 +65,9 @@ final readonly class TranscriptDesignService
     {
         $actor = $this->actor();
         $rows = $this->ledger->records->page($after);
-        $more = count($rows) > 20;
-        $rows = array_slice($rows, 0, 20);
         $budget = $this->budget();
         $items = array_map(function (array $row) use ($budget): array {
-            $r = $this->ledger->load(new EntityId($row["id"]), $budget);
+            $r = $this->ledger->load(new EntityId($row["id"]), $budget) ?? throw new RecordNotFoundException();
             return [
                 "id" => $r["id"],
                 "version" => $r["version"],
@@ -78,8 +76,9 @@ final readonly class TranscriptDesignService
         }, $rows);
         $this->actor($actor);
         return [
-            "items" => $items,
-            "next" => $more ? $rows[array_key_last($rows)]["id"] : null,
+            "after" => $after?->value,
+            "items" => array_slice($items, 0, 20),
+            "next" => count($rows) > 20 ? $rows[19]["id"] : null,
             "defaults" => TranscriptDesign::defaults(),
         ];
     }
@@ -87,11 +86,38 @@ final readonly class TranscriptDesignService
     public function show(EntityId $id): array
     {
         $actor = $this->actor();
-        $record =
-        $this->ledger->load($id) ?? throw new RecordNotFoundException();
-        $this->audit->record($actor, "transcript_layout.viewed", $id);
-        $this->actor($actor);
-        return $record;
+        return $this->transactions->run(function () use ($id, $actor): array {
+            $this->audit->record($actor, "transcript_layout.viewed", $id);
+            $this->actor($actor);
+            $record = $this->ledger->load($id) ?? throw new RecordNotFoundException();
+            $this->actor($actor);
+            return $record;
+        });
+    }
+
+    public function receipt(EntityId $id, EntityId $operation): array
+    {
+        $actor = $this->actor();
+        return $this->transactions->run(function () use ($id, $operation, $actor): array {
+            $record = $this->ledger->load($id);
+            foreach ($record['history'] ?? [] as $publication) {
+                if ($publication['operation_id'] !== $operation->value || $publication['actor_id'] !== $actor->value) {
+                    continue;
+                }
+                $this->audit->record($actor, 'transcript_layout.receipt_read', $id);
+                $this->actor($actor);
+                if ($this->ledger->load($id) !== $record) {
+                    throw new ConcurrentModificationException();
+                }
+                $this->ledger->assertOperation($operation);
+                $this->actor($actor);
+                return ['id' => $id->value] + array_intersect_key(
+                    $publication,
+                    array_flip(['version', 'event_id', 'operation_id', 'definition', 'recorded_at']),
+                );
+            }
+            throw new RecordNotFoundException(trans('Saved transcript layout publication not found.'));
+        });
     }
 
     public function levels(string $search = "", ?EntityId $after = null): array
@@ -106,20 +132,25 @@ final readonly class TranscriptDesignService
                 trans("Use a search of up to eighty characters."),
             );
         }
+        $search = trim($search);
         $items = $this->levels->page(
             ClassificationKind::AcademicLevel,
-            trim($search),
+            $search,
             $after,
         );
         $this->actor($actor);
         $more = count($items) > 50;
         $items = array_slice($items, 0, 50);
         return [
+            "search" => $search,
+            "after" => $after?->value,
             "items" => array_map(
-                static fn(array $r): array => array_intersect_key(
-                    $r,
-                    array_flip(["id", "code", "title", "active"]),
-                ),
+                static fn(array $r): array => [
+                    'id' => $r['id'],
+                    'code' => $r['code'],
+                    'title' => $r['title'],
+                    'active' => (bool) $r['active'],
+                ],
                 $items,
             ),
             "next" => $more ? $items[array_key_last($items)]["id"] : null,
@@ -329,6 +360,7 @@ final readonly class TranscriptDesignService
                     true,
                 );
                 $this->actor($actor);
+                $this->ledger->assertOperation($op);
                 return [
                     "id" => $id->value,
                     "version" => $old["version"],
@@ -379,6 +411,7 @@ final readonly class TranscriptDesignService
             ) {
                 throw new ConcurrentModificationException();
             }
+            $this->ledger->assertOperation($op);
             return $saved;
         });
     }

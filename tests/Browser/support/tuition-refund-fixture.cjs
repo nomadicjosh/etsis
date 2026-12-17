@@ -7,8 +7,10 @@ async function fixture(page) {
     const proposal = () => ({ student_id: id(71), term_id: id(72), id: id(1), bill_id: id(2), version: state.version, status: state.status,
         student_label: 'Fictional Student', section_label: 'Fictional course <script>', term_label: 'Fictional August',
         effective_on: '2026-08-20', anchor_on: '2026-08-01', policy_name: policy.definition.name, currency: 'USD',
-        basis_points: 5000, decision_minor: state.status === 'approved' ? 12500 : null,
-        lines: [{ source_id: id(4), invoice_id: id(5), name: 'Fictional tuition', eligible_minor: 30000, minor: 15000 }] });
+        basis_points: 5000, decision_minor: state.status === 'approved' ? 12500 : state.status === 'declined' ? 0 : null,
+        lines: [{ source_id: id(4), invoice_id: id(5), name: 'Fictional tuition', original_minor: 30000,
+            eligible_minor: 30000, offset_minor: 0, available_minor: 30000, minor: 15000,
+            approved_minor: state.status === 'approved' ? 12500 : null }] });
     page.on('pageerror', e => state.errors.push(e.message));
     await page.route('**/sis/**', async route => {
         const req = route.request(), url = new URL(req.url()), path = url.pathname;
@@ -30,10 +32,11 @@ async function fixture(page) {
             issued_at: '2026-08-10T12:00:00Z', due_on: '2026-08-31', total_minor: 30000,
             lines: [{ name: 'Fictional tuition', minor: 30000 }] };
         else if (path === '/sis/tuition/schedules/') result.items = [{ id: id(9), version: 1, definition: { name: 'Fictional schedule', currency: 'USD' } }];
-        else if (path === '/sis/tuition/refunds/assignment/') result = { scope: url.searchParams.get('scope'), scope_id: url.searchParams.get('scope_id'), label: 'Fictional schedule', record: state.assignment || null };
+        else if (path === '/sis/tuition/refunds/assignment/') result = { scope: url.searchParams.get('scope'), scope_id: url.searchParams.get('scope_id'), label: 'Fictional schedule', bill_id: null, record: state.assignment || null };
         else if (path === `/sis/tuition/refunds/policies/${id(3)}/`) result = policy;
         else if (path === `/sis/tuition/refunds/policies/${id(13)}/`) result = { ...policy, id: id(13), definition: { ...policy.definition, name: 'Fictional later-page policy' } };
         else if (path === '/sis/tuition/refunds/policies/') {
+            result.after = url.searchParams.get('after');
             result.items = state.paged && url.searchParams.has('after') ? [{ ...policy, id: id(13), definition: { ...policy.definition, name: 'Fictional later-page policy' } }] : [policy];
             if (state.paged && !url.searchParams.has('after')) result.next_after = id(3);
         }
@@ -41,7 +44,7 @@ async function fixture(page) {
             state.review = data;
             if (state.hold) await state.hold;
             result = { definition: path.endsWith('/policy/review/') ? { name: data.name, periods: data.periods,
-                sources: ['term_tuition', 'section_fee', 'credit_fee', 'term_fee'].filter(k => data[k]) } : data,
+                sources: ['term_tuition', 'section_fee', 'credit_fee', 'term_fee'].filter(k => data[k]) } : data.action ? { ...data, case_id: id(1) } : data,
                 reason: data.reason, review_token: `fictional-proof-${state.proofs.size}` };
             state.proofs.set(result.review_token, data);
         } else if (path === '/sis/tuition/refunds/confirm/') {
@@ -54,7 +57,7 @@ async function fixture(page) {
                     sources: ['term_tuition', 'section_fee', 'credit_fee', 'term_fee'].filter(k => state.review[k]) };
                 policy.version++;
             }
-            if (state.review.scope) state.assignment = { version: (state.assignment?.version || 0) + 1, definition: state.review };
+            if (state.review.scope) state.assignment = { id: id(3), version: (state.assignment?.version || 0) + 1, definition: state.review };
             result = { id: state.review.action ? id(1) : id(3), kind: state.review.action ? 'credit' : state.review.scope ? 'assignments' : 'policies' };
             state.accepted.set(data.review_token, result);
         }
@@ -71,8 +74,11 @@ async function ownerFixture(page, state = {}) {
     const proposal = { id: id(1), bill_id: id(2), version: 6, status: 'approved', student_label: 'Fictional Student',
         section_label: 'Fictional course', term_label: 'Fictional August', effective_on: '2026-08-20', anchor_on: '2026-08-01',
         policy_name: 'Fictional refund policy', currency: 'USD', basis_points: 5000, decision_minor: 12500,
-        lines: [{ name: 'Fictional tuition', minor: 15000, approved_minor: 12500 }] };
+        lines: [{ name: 'Fictional tuition', original_minor: 30000, eligible_minor: 30000,
+            offset_minor: 0, available_minor: 30000, minor: 15000, approved_minor: 12500 }] };
     const bill = { id: id(2), student_label: proposal.student_label, term_label: proposal.term_label, currency: 'USD',
+        schedule_name: 'Fictional estimate', credits_milli: 0, adjustment_minor: 0,
+        tuition_calculation: { bracket: null, rated_milli: 0, variable_minor: 0, quote_minor: 0, covered_minor: 0, increases_minor: 0, reductions_minor: 0, invoiced_minor: 0 },
         pending_minor: 0, lines: [], invoices: [], next_invoice_after: null };
     await page.route('**/portal/api/**', async route => {
         const path = new URL(route.request().url()).pathname;

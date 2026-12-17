@@ -231,16 +231,20 @@ final readonly class SqlLedgerControlRepository implements LedgerControlReposito
         );
     }
 
-    public function openingLabel(string $account): array
+    public function openingLabel(string $account, string $student, string $term): array
     {
         $q = $this->sql->quote(...);
-        $rows = $this->sql->fetch('SELECT p.' . $q('given_name') . ', p.' . $q('family_name')
+        $rows = $this->sql->fetch(
+            'SELECT p.' . $q('given_name') . ', p.' . $q('family_name')
             . ', i.' . $q('institutional_id') . ', t.' . $q('code') . ' AS ' . $q('term_code')
             . ' FROM ' . $q('sis_student_accounts') . ' a LEFT JOIN ' . $q('sis_students') . ' s ON s.'
             . $q('id') . ' = a.' . $q('student_id') . ' LEFT JOIN ' . $q('sis_persons') . ' p ON p.' . $q('id')
             . ' = s.' . $q('person_id') . ' LEFT JOIN ' . $q('sis_person_identifiers') . ' i ON i.' . $q('person_id')
             . ' = p.' . $q('id') . ' LEFT JOIN ' . $q('sis_terms') . ' t ON t.' . $q('id') . ' = a.' . $q('term_id')
-            . ' WHERE a.' . $q('id') . ' = ?', [$account], 1);
+            . ' WHERE a.' . $q('id') . ' = ? AND a.' . $q('student_id') . ' = ? AND a.' . $q('term_id') . ' = ?',
+            [$account, $student, $term],
+            1
+        );
         $row = $rows[0] ?? throw new \Domain\Shared\EventSourcing\CorruptHistoryException();
         return ['label' => trim(($row['given_name'] ?? '') . ' ' . ($row['family_name'] ?? '') . ' · '
             . ($row['institutional_id'] ?? '')), 'term_code' => $row['term_code'] ?? ''];

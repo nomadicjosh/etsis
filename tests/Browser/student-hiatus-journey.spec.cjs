@@ -321,3 +321,37 @@ test('registration hiatus history follows the selected privacy restriction and c
     expect(reads).toEqual(Array(2).fill(`/sis/students/${ids.student}/directory-privacy/`));
     expect(await facts(page)).toEqual(before);
 });
+
+test('a registrar reviews and recovers the exact audit designation after a hiatus withdrawal', async ({ page }) => {
+    const ids = await start(page, '?auditing=1');
+    await page.clock.setFixedTime(new Date('2026-08-10T17:00:00Z'));
+    await page.goto('/portal/student/registration/');
+    await page.getByRole('button', { name: 'Review & register', exact: true }).click();
+    await page.getByLabel('Enrollment basis', { exact: true }).selectOption('audit');
+    await page.getByRole('dialog').getByRole('button', { name: 'Confirm registration', exact: true }).click();
+    await expect(page.getByRole('dialog')).toBeHidden();
+    const before = await facts(page);
+    expect(before.balance_minor).toBe(2500);
+    await page.request.post('/fixture/advance/?phase=withdrawal');
+    await page.clock.setFixedTime(new Date('2026-08-20T17:00:00Z'));
+    await details(page);
+    await expect(drawer(page)).toContainText('The transcript will show AU/W for this withdrawn audit.');
+    await expect(drawer(page)).not.toContainText('Retain course · grade W');
+    const closed = await lose(page, '**/hiatus-workflow/commit/');
+    await page.getByRole('button', { name: 'Confirm hiatus plan', exact: true }).click();
+    await page.getByRole('button', { name: 'Retry original academic decision', exact: true }).press('Enter');
+    await page.getByRole('button', { name: 'Review saved hiatus', exact: true }).click();
+    const effects = page.getByRole('region', { name: 'Recorded hiatus effects' });
+    await expect(effects).toContainText('Withdrawn audit · AU/W · no academic credit or GPA contribution');
+    const history = effects.getByRole('button', { name: /View enrollment history for/ });
+    await history.press('Enter');
+    await expect(drawer(page).locator('[data-enrollment-history="' + before.enrollment_id + '"]')).toBeFocused();
+    await drawer(page).getByRole('button', { name: 'Back to saved hiatus' }).press('Enter');
+    await expect(history).toBeFocused();
+    await expect(effects).toContainText('Withdrawn audit · AU/W');
+    expect(closed.accepted.impact.course_changes).toMatchObject([{
+        section_id: ids.section, enrollment_id: before.enrollment_id, basis: 'audit', grade_code: null, status: 'W',
+    }]);
+    expect(await facts(page)).toMatchObject({ enrollment_id: before.enrollment_id, enrollment_status: 'W',
+        balance_minor: 2500, financial_digest: before.financial_digest });
+});

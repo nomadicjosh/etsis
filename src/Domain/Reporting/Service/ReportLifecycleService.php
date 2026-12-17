@@ -197,28 +197,39 @@ final readonly class ReportLifecycleService
      * One authorized fixed result page; source data is never re-executed here.
      * @return array<string,mixed>
      */
-    public function frozenPage(EntityId $id, int $offset): array
+    public function frozenPage(EntityId $id, int $offset, bool $export = false): array
     {
         $actor = $this->read($id);
-        return $this->transactions->run(function () use ($id, $offset, $actor): array {
+        return $this->transactions->run(function () use ($id, $offset, $actor, $export): array {
             $this->reports->lock($id);
             $this->read($id, $actor);
-            return $this->frozenRead($id, $offset, $actor);
+            return $this->frozenRead($id, $offset, $actor, $export);
         });
     }
     /** @return array<string,mixed>
      * @throws JsonException
      */
-    private function frozenRead(EntityId $id, int $offset, EntityId $actor): array
+    private function frozenRead(EntityId $id, int $offset, EntityId $actor, bool $export): array
     {
         if ($offset < 0 || $offset % 50 !== 0) {
             self::invalid('Choose a valid static result page.');
         }
+        $definition = $this->definitions->get($id);
         $state = $this->storage->get($id) ?? throw new RecordNotFoundException('Static report not found.');
         $manifest = $this->manifest($id, $state);
-        $rows = new ReportSnapshotReader($this->storage, $this->cipher)->page($id, $manifest, $offset);
-        $this->audit->record($actor, 'report.static_read', $id);
+        $reader = new ReportSnapshotReader($this->storage, $this->cipher);
+        $rows = $reader->page($id, $manifest, $offset);
+        $this->audit->record($actor, $export ? 'report.static_page_exported' : 'report.static_read', $id);
         $this->read($id, $actor);
+        if (
+            $this->definitions->get($id) !== $definition
+            || $this->storage->get($id) !== $state
+            || $reader->page($id, $manifest, $offset) !== $rows
+        ) {
+            throw new ConcurrentModificationException(
+                \Codefy\Framework\Helpers\trans('The retained report page changed. Review it again.')
+            );
+        }
         return ['columns' => $manifest['columns'], 'items' => $rows, 'offset' => $offset,
             'financial_as_of' => $manifest['financial_as_of'] ?? null,
             'next_offset' => $offset + 50 < $manifest['row_count'] ? $offset + 50 : null,

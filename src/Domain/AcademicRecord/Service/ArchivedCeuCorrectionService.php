@@ -199,11 +199,19 @@ final readonly class ArchivedCeuCorrectionService
         EntityId $operation,
     ): array {
         return $this->transactions->run(function () use ($student, $section, $enrollment, $award, $operation): array {
-            [$basis, , $accepted] = $this->state($student, $section, $enrollment, $award, $this->budget(), $operation);
-            $receipt = $this->accepted($accepted ?? throw new RecordNotFoundException(), $operation, $basis['actor']);
+            $budget = $this->budget();
+            [$basis, , $accepted] = $this->state($student, $section, $enrollment, $award, $budget, $operation);
+            if ($accepted === null || $accepted->context->actor?->value !== $basis['actor']->value) {
+                throw new RecordNotFoundException();
+            }
             $this->audit->record($basis['actor'], 'academic.archived_ceu_receipt_read', $enrollment);
+            $current = $this->ceus->removedAwardEvidence($student, $section, $enrollment, $award, $budget);
+            if ($current['source'] !== $basis['source']) {
+                throw new CorruptHistoryException();
+            }
             $this->ceus->verifyArchiveActor($basis['actor']);
-            return $receipt;
+            $budget->checkTime();
+            return $this->accepted($accepted, $operation, $basis['actor']);
         });
     }
 
@@ -220,9 +228,6 @@ final readonly class ArchivedCeuCorrectionService
             $page = $budget->page($this->history, $this->stream($award), $cursor, 20);
             $items = [];
             foreach ($page->events as $record) {
-                if ($record->operation === null || $this->history->verifyOperation($record->operation) !== 1) {
-                    throw new CorruptHistoryException();
-                }
                 $items[] = [
                     'version' => $record->event->playhead(),
                     'before' => $record->event->payload()['before'],
@@ -232,7 +237,17 @@ final readonly class ArchivedCeuCorrectionService
                 ];
             }
             $this->audit->record($basis['actor'], 'academic.archived_ceu_history_read', $enrollment);
+            $current = $this->ceus->removedAwardEvidence($student, $section, $enrollment, $award, $budget);
+            if ($current['source'] !== $basis['source']) {
+                throw new CorruptHistoryException();
+            }
+            foreach ($page->events as $record) {
+                if ($record->operation === null || $this->history->verifyOperation($record->operation) !== 1) {
+                    throw new CorruptHistoryException();
+                }
+            }
             $this->ceus->verifyArchiveActor($basis['actor']);
+            $budget->checkTime();
             return [
                 'student_id' => $student->value,
                 'section_id' => $section->value,

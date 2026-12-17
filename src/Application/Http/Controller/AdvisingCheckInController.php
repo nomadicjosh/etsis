@@ -127,6 +127,7 @@ final readonly class AdvisingCheckInController
             new EntityId($checkin),
             $action,
             $submission,
+            compare: $submission === null && ($request->getQueryParams()['compare'] ?? null) === '1',
         ));
     }
 

@@ -50,6 +50,26 @@ final class AdvisingTest extends TestCase
         self::assertSame([], $service->view($student, $pursuit)['rows']);
         self::assertSame($digest, \EventStoreFixture::historyDigest($s->sql));
 
+        $audit = $this->createMock(\Domain\Audit\Repository\AuditTrail::class);
+        $audit->expects(self::once())->method('record')->with(
+            $s->access->actor,
+            'advising.assignment_receipt_read',
+            $pursuit,
+        )->willReturnCallback(static function () use ($s, $reference): void {
+            $s->sql->update(
+                'sis_history_operations',
+                ['sealed_receipt' => 'fictional invalid advisor assignment receipt'],
+                ['id' => $reference->value],
+            );
+        });
+        try {
+            $this->service($s, $audit)->decisionReceipt($student, $pursuit, $reference);
+            self::fail('The advisor assignment receipt changed after it was read.');
+        } catch (\Domain\Shared\EventSourcing\CorruptHistoryException) {
+            self::assertSame($digest, \EventStoreFixture::historyDigest($s->sql));
+            self::assertSame($receipt, $service->decisionReceipt($student, $pursuit, $reference));
+        }
+
         $s->access->actor = EntityId::generate();
         $this->expectException(\Domain\Shared\Exception\RecordNotFoundException::class);
         $service->decisionReceipt($student, $pursuit, $reference);
@@ -74,6 +94,52 @@ final class AdvisingTest extends TestCase
             self::assertStringNotContainsString($private, json_encode($result->describe(), JSON_THROW_ON_ERROR));
         }
         self::assertSame($before, \EventStoreFixture::historyDigest($s->sql));
+    }
+
+    public function testAssignmentConfirmationAndRetryRequireTheProtectedOperation(): void
+    {
+        $s = new SisFixture();
+        $student = $s->student()->id;
+        $pursuit = $this->pursuit($s, $student);
+        $service = $this->service($s);
+        $review = $service->review(
+            $student,
+            $pursuit,
+            [$this->row($this->advisor($s)->id)],
+            $service->view($student, $pursuit)['revision'],
+            'Fictional advisor assignment.',
+        );
+        $operation = new EntityId($review['operation_id']);
+        $arguments = [
+            $student, $pursuit, $operation, $review['rows'], $review['revision'],
+            $review['reason'], $review['review_token'],
+        ];
+        $damageReceipt = static function () use ($s, $operation): void {
+            $s->sql->update(
+                'sis_history_operations',
+                ['sealed_receipt' => 'fictional invalid advisor assignment receipt'],
+                ['id' => $operation->value],
+            );
+        };
+        $audit = $this->createMock(\Domain\Audit\Repository\AuditTrail::class);
+        $audit->expects(self::once())->method('record')->with(
+            $s->access->actor,
+            'student.advisors_assigned',
+            $student,
+        )->willReturnCallback($damageReceipt);
+        $digest = \EventStoreFixture::historyDigest($s->sql);
+        try {
+            $this->service($s, $audit)->commit(...$arguments);
+            self::fail('Confirmation acknowledged a damaged advisor assignment receipt.');
+        } catch (\Domain\Shared\EventSourcing\CorruptHistoryException) {
+            self::assertSame($digest, \EventStoreFixture::historyDigest($s->sql));
+            self::assertSame([], $service->view($student, $pursuit)['rows']);
+        }
+        $accepted = $service->commit(...$arguments);
+        self::assertSame($accepted, $service->commit(...$arguments));
+        $damageReceipt();
+        $this->expectException(\Domain\Shared\EventSourcing\CorruptHistoryException::class);
+        $service->commit(...$arguments);
     }
 
     public function testAdvisorObservationDistinguishesUnknownEmptyFromARecordedClearedList(): void
@@ -315,6 +381,8 @@ final class AdvisingTest extends TestCase
         $s->access->staff = false;
         $before = $s->sql->rows("sis_history_events");
         $data = $service->ownerView($student->id, $p);
+        self::assertSame($student->id->value, $data['student_id']);
+        self::assertSame($p->value, $data['pursuit_id']);
         self::assertCount(1, $data["items"]);
         self::assertStringNotContainsString(
             "Fictional advising change.",

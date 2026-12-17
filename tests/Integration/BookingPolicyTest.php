@@ -6,8 +6,10 @@ namespace Tests\Integration;
 
 use Domain\Advising\BookingPolicySnapshot;
 use Domain\Advising\Service\BookingPolicyService;
+use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\Exception\ValidationException;
 use Domain\Shared\ValueObject\EntityId;
 use PHPUnit\Framework\TestCase;
@@ -94,6 +96,33 @@ final class BookingPolicyTest extends TestCase
         $fresh = $p->review(BookingPolicySnapshot::DEFAULTS, 0, 'Fictional new review.');
         $this->change($f, ['maximum_active' => 3]);
         $this->rejects(fn() => $this->save($f, $fresh), ConcurrentModificationException::class);
+    }
+
+    public function testReceiptRechecksTheOriginalAndCurrentRevisionsAfterAudit(): void
+    {
+        $f = $this->fixture();
+        $s = $f->appointments->sis;
+        $policy = $f->appointments->policies();
+        $original = $this->change($f, ['maximum_active' => 3]);
+        $latest = $this->change($f, ['maximum_active' => 5]);
+        $id = new EntityId($original['id']);
+        $result = $policy->receipt($id);
+        self::assertSame($id->value, $result['publication_id']);
+        self::assertSame(3, $result['rules']['maximum_active']);
+        self::assertSame($latest['id'], $result['current']['publication_id']);
+        self::assertSame(5, $result['current']['rules']['maximum_active']);
+        self::assertArrayNotHasKey('reason', $result);
+        $table = 'sis_advising_booking_policies';
+        $before = $s->sql->rows($table);
+        foreach ([$original, $latest] as $revision) {
+            $audit = $f->appointments->audit(static function () use ($s, $table, $revision): void {
+                $s->sql->update($table, ['sealed_data' => 'Fictional damage'], ['id' => $revision['id']]);
+            });
+            $this->rejects(fn() => $f->appointments->policies($audit)->receipt($id), CorruptHistoryException::class);
+            self::assertSame($before, $s->sql->rows($table));
+        }
+        $s->access->actor = $s->user();
+        $this->rejects(fn() => $policy->receipt($id), RecordNotFoundException::class);
     }
 
     public function testRequiredAuditAndFinalDutyFailureRollBackPolicyAndCoupledWrites(): void

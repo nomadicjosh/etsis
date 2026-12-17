@@ -5,6 +5,8 @@ declare(strict_types=1);
 use function Codefy\Framework\Helpers\trans;
 
 return [
+    'academic_dates_current' => trans('Current academic dates and posting term'),
+    'course_current' => trans('Current awarded course publication'),
     'course_receipt_title' => trans('Saved course publication decision'),
     'course_receipt_find' => trans('Find saved course publication decision'),
     'course_receipt_check' => trans('Check saved course publication decision'),

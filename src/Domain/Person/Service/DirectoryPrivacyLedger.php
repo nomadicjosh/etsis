@@ -100,7 +100,8 @@ final readonly class DirectoryPrivacyLedger
         $input = $stored->event->payload()['input'];
         return ['person_id' => $input['person_id'], 'student_id' => $input['student_id'],
             'operation_id' => $input['operation_id'], 'version' => $stored->event->playhead(),
-            'action' => $input['action'], 'effective_at' => $stored->context->effectiveAt?->format(DATE_ATOM)];
+            'action' => $input['action'], 'effective_at' => $stored->context->effectiveAt?->format(DATE_ATOM),
+            ...array_intersect_key($input, ['legacy_restriction_id' => true])];
     }
 
     public static function receipt(StoredEvent $stored): array

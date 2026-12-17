@@ -18,8 +18,12 @@ async function post(page, path, data, headers = {}) {
         headers: { Accept: 'application/json', 'X-CSRF-Token': token, ...headers } });
 }
 
-async function register(page) {
-    await page.goto('/portal/student/registration/');
+async function register(page, linkedTerm = null) {
+    if (linkedTerm === null) await page.goto('/portal/student/registration/');
+    else {
+        await expect(page).toHaveURL('/portal/student/registration/?term=' + linkedTerm);
+        await expect(page.getByRole('combobox', { name: 'Academic term', exact: true })).toHaveValue(linkedTerm);
+    }
     await page.getByRole('button', { name: 'Review & register', exact: true }).click();
     await page.getByRole('dialog').getByRole('button', { name: 'Confirm registration', exact: true }).click();
     await expect(page.getByRole('dialog')).toBeHidden();
@@ -32,10 +36,20 @@ async function drop(page) {
     expect((await done).status()).toBe(200); await expect(page.getByRole('dialog')).toBeHidden();
 }
 
-async function admit(page, ids) {
+async function admit(page, ids, searchMore = false) {
     await page.goto('/portal/apply/');
     const before = await facts(page);
     expect(before).toMatchObject({ persons: 1, students: 0, credits: 0 });
+    if (searchMore) {
+        const choice = page.getByLabel('Choose your academic program');
+        await expect(choice.locator('option[value="' + ids.program + '"]')).toHaveCount(0);
+        await page.getByText('Search all academic programs', { exact: true }).click();
+        await page.route('**/portal/api/programs/**', route => route.fulfill({ status: 429, json: {} }), { times: 1 });
+        await page.getByRole('button', { name: 'Show more programs' }).press('Enter');
+        await page.getByRole('button', { name: 'Retry program search' }).press('Enter');
+        await expect(choice.locator('option[value="' + ids.program + '"]')).toHaveCount(1);
+        expect(await facts(page)).toEqual(before);
+    }
     await page.getByLabel('Choose your academic program').selectOption(ids.program);
     await page.getByLabel('When would you like to begin?').selectOption(ids.term);
     await page.getByRole('button', { name: 'Continue to your application', exact: true }).click();

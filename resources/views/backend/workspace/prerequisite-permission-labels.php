@@ -13,6 +13,8 @@ return [
         'This receipt preserves the original decision. It does not establish current permission to register.'
     ),
     'receipt_current' => trans('Read current prerequisite exception'),
+    'receipt_compare' => trans('Compare current prerequisite exception'),
+    'receipt_current_title' => trans('Current prerequisite exception'),
     'receipt_unknown' => trans('No saved prerequisite decision matches that reference.'),
     'receipt_failed' => trans('The saved prerequisite decision could not be checked. Try checking again.'),
     'title' => trans('Prerequisite exceptions'),

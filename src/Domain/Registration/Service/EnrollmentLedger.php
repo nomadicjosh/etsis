@@ -417,7 +417,19 @@ final readonly class EnrollmentLedger
         EntityId $operation,
         HistoryReadBudget $budget,
     ): ?array {
-        return $this->load($enrollment, $budget)->reinstatement($operation);
+        $receipt = $this->load($enrollment, $budget)->reinstatement($operation);
+        if ($receipt !== null) {
+            $this->verifyReinstatementOperation($operation);
+        }
+        return $receipt;
+    }
+
+    public function verifyReinstatementOperation(EntityId $operation): void
+    {
+        $decision = \Domain\Shared\ValueObject\DerivedIdentity::from($operation, 'reinstatement.enrollment');
+        if ($this->history->verifyOperation($decision) !== 1) {
+            throw new CorruptHistoryException();
+        }
     }
     /** Caller owns authorization, locks and the common transaction. Academic reinstatement has already succeeded. */
     public function reinstate(
@@ -650,6 +662,16 @@ final readonly class EnrollmentLedger
         EntityId $term,
         HistoryReadBudget $budget,
     ): StoredEvent {
+        return $this->removedAttempt($enrollment, $student, $section, $term, $budget)['closure'];
+    }
+
+    /** Internal registration evidence for an authorized, locked academic record. */
+    public function recordedRegistration(
+        EntityId $enrollment,
+        EntityId $student,
+        EntityId $section,
+        HistoryReadBudget $budget
+    ): EnrollmentHistory {
         $root = $this->load($enrollment, $budget);
         $facts = $root->facts();
         if ($root->provenance() === 'observed_existing') {
@@ -657,11 +679,25 @@ final readonly class EnrollmentLedger
         }
         if (
             $root->provenance() !== 'registered' ||
-            ($facts['status'] ?? null) !== 'D' ||
-            $facts['student_id'] !== $student->value ||
-            $facts['section_id'] !== $section->value ||
-            $facts['term_id'] !== $term->value
+            ($facts['student_id'] ?? null) !== $student->value ||
+            $facts['section_id'] !== $section->value
         ) {
+            throw new CorruptHistoryException();
+        }
+        return $root;
+    }
+
+    /** @return array{registration:EnrollmentHistory,closure:StoredEvent} */
+    public function removedAttempt(
+        EntityId $enrollment,
+        EntityId $student,
+        EntityId $section,
+        EntityId $term,
+        HistoryReadBudget $budget
+    ): array {
+        $root = $this->recordedRegistration($enrollment, $student, $section, $budget);
+        $facts = $root->facts();
+        if ($facts['status'] !== 'D' || $facts['term_id'] !== $term->value) {
             throw new CorruptHistoryException();
         }
         $budget->checkTime();
@@ -675,7 +711,7 @@ final readonly class EnrollmentLedger
         ) {
             throw new CorruptHistoryException();
         }
-        return $stored;
+        return ['registration' => $root, 'closure' => $stored];
     }
 
     /** Caller has authorized the student and holds the enrollment's registration locks. */

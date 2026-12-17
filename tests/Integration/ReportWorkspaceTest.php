@@ -263,6 +263,50 @@ final class ReportWorkspaceTest extends TestCase
         self::assertStringNotContainsString('=1+1', json_encode($audit, JSON_THROW_ON_ERROR));
     }
 
+    public function testCsvRechecksItsPageAndShareAfterAudit(): void
+    {
+        $f = new SisFixture();
+        $student = $f->student();
+        $recipient = $f->user();
+        $service = $this->service($f);
+        $report = $service->create('Fictional reviewed export', null, null, null);
+        $service->share($report->id, $recipient);
+        $f->access->actor = $recipient;
+        $f->access->staff = false;
+        $f->access->grants = ['sis:reporting:run'];
+        $page = $service->run($report->id);
+        $rows = $f->sql->rows('sis_person_identifiers');
+        $auditRows = $f->audit->forSubject($report->id);
+        $changes = [
+            ConcurrentModificationException::class => static function () use ($f, $student): void {
+                $f->sql->update('sis_person_identifiers', ['institutional_id' => 'FICT.CHANGED'], [
+                    'person_id' => $student->personId->value,
+                ]);
+            },
+            AccessDeniedException::class => static function () use ($f, $report, $recipient): void {
+                new SqlReportRepository($f->sql, $f->clock)->unshare($report->id, $recipient);
+            },
+        ];
+        foreach ($changes as $expected => $change) {
+            $audit = $this->createMock(AuditTrail::class);
+            $audit->expects(self::once())->method('record')->willReturnCallback(
+                static function (EntityId $actor, string $action, EntityId $subject) use ($f, $change): void {
+                    $f->audit->record($actor, $action, $subject);
+                    $change();
+                }
+            );
+            try {
+                $this->service($f, $audit)->export($report->id, $page['export_revision']);
+                self::fail('A changed page or withdrawn share could still be downloaded.');
+            } catch (AccessDeniedException | ConcurrentModificationException $error) {
+                self::assertInstanceOf($expected, $error);
+                self::assertSame($auditRows, $f->audit->forSubject($report->id));
+                self::assertSame($rows, $f->sql->rows('sis_person_identifiers'));
+            }
+        }
+        self::assertSame($page, $service->export($report->id, $page['export_revision']));
+    }
+
     public function testAuditFailureDoesNotReturnAnUnauditedResultsPage(): void
     {
         $f = new SisFixture();

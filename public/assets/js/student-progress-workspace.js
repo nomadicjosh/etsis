@@ -45,8 +45,10 @@
                 if (!live()) { exit(); return false; }
                 return selected === context && context.ticket === generation;
             }
-            function validList(data) {
-                return data && Array.isArray(data.items) && data.items.length <= 20 && (data.next_after === null || id(data.next_after))
+            function validList(data, student, after) {
+                return data?.student_id === student && data.after === after && Array.isArray(data.items) && data.items.length <= 20
+                    && (data.next_after === null || id(data.next_after) && data.next_after === data.items.at(-1)?.id)
+                    && !data.items.some(item => item?.id === after)
                     && new Set(data.items.map(item => item?.id)).size === data.items.length && data.items.every(item => item && id(item.id)
                         && ['program_code', 'program_title', 'term_code'].every(key => text(item[key])) && ['active', 'closed'].includes(item.status)
                         && (item.catalog_year == null || text(item.catalog_year)));
@@ -75,7 +77,7 @@
                 try {
                     const data = await request(`/portal/api/students/${owner.student.id}/degree-programs/`, 'POST', { after: job.target.after });
                     if (!isCurrent()) return;
-                    if (!validList(data)) { deny(); return; }
+                    if (!validList(data, owner.student.id, job.target.after)) { deny(); return; }
                     const page = { after: job.target.after, data };
                     const pages = job.target.mode === 'more' ? [...owner.pages, page].slice(-5) : job.target.mode === 'previous' ? [page, ...owner.pages].slice(0, 5) : [page];
                     const rows = pages.flatMap(page => page.data.items);
@@ -134,7 +136,8 @@
                         clearSelected(); void load(owner, { after: origin, mode: 'reset', previous: owner.trail.get(origin) ?? null }, row.id);
                     }), button(t.refresh_review, () => show(owner, row, origin, mode))));
                 if (mode !== 'review') { mountView(context); return; }
-                selectedHost.append(context.children); actions(context.children, owner.student.id, row.id, guard);
+                selectedHost.append(context.children);
+                context.advising = actions(context.children, owner.student.id, row.id, guard);
                 for (const kind of ['advisors', 'standing', 'progress']) {
                     const title = kind === 'progress' ? t.degree : t[kind], output = node('div'), message = notice();
                     const retry = button(t[`retry_${kind}`], () => read(context, kind));
@@ -143,14 +146,46 @@
                     void read(context, kind);
                 }
             }
-            function validRead(data, kind) {
-                if (kind === 'progress') return data && ['review', 'needs_selection', 'needs_review', 'inconsistent', 'limited'].includes(data.status);
+            function advisingLinks(context) {
+                const links = node('div', { class: 'd-flex gap-2 flex-wrap my-3' });
+                for (const [kind, open] of Object.entries(context.advising)) {
+                    const link = button(t['progress_' + kind], () => {
+                        if (!current(context) || !links.isConnected) return;
+                        const host = open();
+                        if (!host || !current(context)) return;
+                        context.returnLink?.remove();
+                        const back = button(t.return_progress, () => {
+                            if (!current(context) || !link.isConnected) return;
+                            back.remove();
+                            link.focus();
+                        });
+                        context.returnLink = back;
+                        host.prepend(back);
+                        back.focus();
+                    });
+                    links.append(link);
+                }
+                return links;
+            }
+            async function validRead(data, kind, context) {
+                const student = context.owner.student.id, pursuit = context.row.id;
+                if (kind === 'progress') {
+                    if (!data || !['review', 'needs_selection', 'needs_review', 'inconsistent', 'limited'].includes(data.status)) return false;
+                    const input = new TextEncoder().encode(`degree-progress:${student}:${pursuit}`);
+                    const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', input));
+                    return data.review_scope === Array.from(digest, byte => byte.toString(16).padStart(2, '0')).join('');
+                }
+                if (data?.student_id !== student || data.pursuit_id !== pursuit || data.pursuit_status !== context.row.status) return false;
                 if (!data || !Array.isArray(data.items) || data.items.length > 50 || !date(data.as_of)) return false;
                 if (kind === 'advisors') return data.items.every(row => row && text(row.name) && ['primary', 'additional'].includes(row.role) && date(row.starts_on) && (row.ends_on === null || date(row.ends_on) && row.ends_on >= row.starts_on));
                 return data.items.every(row => row && text(row.code) && text(row.title) && date(row.starts_on) && (row.ends_on === null || date(row.ends_on) && row.ends_on >= row.starts_on));
             }
             async function read(context, kind) {
                 if (!current(context) || context.jobs[kind] || !canRead()) return;
+                if (kind === 'progress') {
+                    context.returnLink?.remove();
+                    context.links?.remove();
+                }
                 const job = {}; context.jobs[kind] = job;
                 const panel = context[kind]; panel.retry.hidden = true; panel.output.replaceChildren();
                 say(panel.message, kind === 'progress' ? t.reviewing : t[`${kind}_loading`]);
@@ -159,9 +194,13 @@
                     const path = kind === 'progress' ? 'degree-progress' : kind;
                     const data = await request(`/portal/api/students/${context.owner.student.id}/programs/${context.row.id}/${path}/`, 'POST', {});
                     if (!isCurrent()) return;
-                    if (!validRead(data, kind)) { deny(); return; }
+                    const valid = await validRead(data, kind, context);
+                    if (!isCurrent()) return;
+                    if (!valid) { deny(); return; }
                     if (kind === 'progress') {
                         renderProgress(panel.output, data, () => { if (current(context)) void read(context, kind); });
+                        context.links = advisingLinks(context);
+                        panel.output.after(context.links);
                         const extra = node('div'); panel.output.append(extra);
                         const dependency = { active: () => current(context) && panel.output.contains(extra),
                             denied: () => { if (current(context) && panel.output.contains(extra)) deny(); } };

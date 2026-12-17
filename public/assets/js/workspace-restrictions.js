@@ -214,7 +214,8 @@ window.createWorkspaceRestrictions = function (ui) {
     }
     let placementEditor = null;
     function placement() {
-        placementEditor ??= window.createHoldPlacement({ node, request, task, openDrawer, officeSetup });
+        placementEditor ??= window.createHoldPlacement({ node, request, task, openDrawer, officeSetup,
+            invalidate: ui.invalidate, holdSubjectPrivacy: ui.holdSubjectPrivacy });
         return placementEditor;
     }
     async function backToHolds() {
@@ -523,7 +524,7 @@ window.createWorkspaceRestrictions = function (ui) {
             result.textContent = T('Checking this handoff…');
             try {
                 const value = await request(`/sis/restrictions/${id}/handoff/find/`, 'POST', {
-                    operation_id: reference,
+                    operation_id: reference, compare: true,
                 });
                 if (!current()) return;
                 if (value?.id !== id || value.operation_id !== reference
@@ -531,6 +532,9 @@ window.createWorkspaceRestrictions = function (ui) {
                     || value.from_office_id === value.to_office_id
                     || ![value.from_office, value.to_office].every(name =>
                         typeof name === 'string' && name.trim() && name.length <= 1000)
+                    || value.current?.id !== id || !validId(value.current.office_id)
+                    || typeof value.current.office_name !== 'string'
+                    || !value.current.office_name.trim() || value.current.office_name.length > 1000
                     || typeof value.recorded_at !== 'string' || !Number.isFinite(Date.parse(value.recorded_at))) {
                     guard.deny();
                     return;
@@ -541,6 +545,7 @@ window.createWorkspaceRestrictions = function (ui) {
                         from: value.from_office, to: value.to_office,
                     })),
                     node('time', { datetime: value.recorded_at }, value.recorded_at),
+                    node('p', {}, T('Current owning office: {office}', { office: value.current.office_name })),
                 );
             } catch (error) {
                 if (!guard.current() || !form.isConnected) return;

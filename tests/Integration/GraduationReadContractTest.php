@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Integration;
 
 use Domain\Audit\Repository\AuditTrail;
+use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\ValueObject\EntityId;
 use PHPUnit\Framework\TestCase;
@@ -60,6 +61,44 @@ final class GraduationReadContractTest extends TestCase
         self::assertFalse($owner['can_review']);
         self::assertFalse($owner['can_confer']);
         self::assertSame($before, $fixture->facts());
+    }
+
+    public function testCandidatePageRejectsACorruptContinuationCandidate(): void
+    {
+        require_once dirname(__DIR__) . '/Support/WorkflowRecoveryFixture.php';
+        $workflow = new \Tests\Support\WorkflowRecoveryFixture();
+        try {
+            $this->assertCandidatePageRejectsCorruption(new GraduationFixture(sis: $workflow->sis));
+        } finally {
+            $workflow->close();
+        }
+    }
+
+    private function assertCandidatePageRejectsCorruption(GraduationFixture $fixture): void
+    {
+        $candidates = [$fixture];
+        for ($index = 1; $index < 11; $index++) {
+            $candidates[] = $fixture->anotherCandidate();
+        }
+        $ids = [];
+        foreach ($candidates as $candidate) {
+            $candidate->confirm($candidate->review());
+            $ids[] = $candidate->curriculum->assignment->value;
+        }
+        sort($ids);
+        $page = $fixture->service->queue();
+        self::assertSame(array_slice($ids, 0, 10), array_column($page['items'], 'pursuit_id'));
+        self::assertSame($ids[9], $page['next_after']);
+        $fixture->sis->sql->update('sis_graduation_cases', ['source_hash' => str_repeat('0', 64)], [
+            'id' => $ids[10],
+        ]);
+        $before = $fixture->facts();
+        try {
+            $fixture->service->queue();
+            self::fail('The queue returned a continuation for a corrupt candidate.');
+        } catch (CorruptHistoryException) {
+            self::assertSame($before, $fixture->facts());
+        }
     }
 
     public function testFrozenCredentialPagesRetainTheirCutoffBesideLaterCurrentStateAndOriginalReceipts(): void

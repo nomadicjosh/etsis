@@ -136,6 +136,13 @@ final readonly class GraduationService
             $actor,
         ): array {
             $this->students->lock($student);
+            $canViewEvaluation = $channel === 'owner' || $this->can(self::REVIEW) || $this->can(self::CONFER);
+            $this->audit->record($actor, "graduation.history_read", $pursuit);
+            if ($canViewEvaluation) {
+                $this->authorizeEvaluation($student, $pursuit, $channel, $actor);
+            } else {
+                $this->authorize($student, $pursuit, $channel, $actor);
+            }
             $budget = new HistoryReadBudget();
             $root = $this->reader->load($student, $pursuit, $budget);
             $page = $this->history->page(
@@ -147,14 +154,12 @@ final readonly class GraduationService
                 throw new \Domain\Shared\EventSourcing\CorruptHistoryException();
             }
             $items = [];
-            $canViewEvaluation = $channel === 'owner' || $this->can(self::REVIEW) || $this->can(self::CONFER);
             foreach ($page->events as $stored) {
                 $p = $stored->event->payload();
                 $version = $stored->event->playhead();
                 $evaluation = $canViewEvaluation ? match ($p['action']) {
                     'eligibility' => $version,
-                    'confer' => $root->receipt($p['decision_id'])['evaluation_version'],
-                    default => null,
+                    'confer', 'correct', 'revoke' => $root->credentialEvaluationVersion($p['decision_id']),
                 } : null;
                 $items[] = [
                     'position' => $version,
@@ -165,8 +170,11 @@ final readonly class GraduationService
                     'evaluation_version' => $evaluation,
                 ];
             }
-            $this->audit->record($actor, "graduation.history_read", $pursuit);
-            $this->authorize($student, $pursuit, $channel, $actor);
+            if ($canViewEvaluation) {
+                $this->authorizeEvaluation($student, $pursuit, $channel, $actor);
+            } else {
+                $this->authorize($student, $pursuit, $channel, $actor);
+            }
             return [
                 'student_id' => $student->value,
                 'pursuit_id' => $pursuit->value,
@@ -195,9 +203,20 @@ final readonly class GraduationService
         return $this->readRetainedDecision($student, $pursuit, $version, 'staff', verifyEvaluation: true);
     }
 
-    public function credentialDecisionReceipt(EntityId $student, EntityId $pursuit, EntityId $reference): array
-    {
-        return $this->readRetainedDecision($student, $pursuit, $reference, 'staff', credentialReceipt: true);
+    public function credentialDecisionReceipt(
+        EntityId $student,
+        EntityId $pursuit,
+        EntityId $reference,
+        bool $compare = false,
+    ): array {
+        return $this->readRetainedDecision(
+            $student,
+            $pursuit,
+            $reference,
+            'staff',
+            credentialReceipt: true,
+            compareCredential: $compare,
+        );
     }
 
     private function readRetainedDecision(
@@ -207,6 +226,7 @@ final readonly class GraduationService
         string $channel,
         bool $credentialReceipt = false,
         bool $verifyEvaluation = false,
+        bool $compareCredential = false,
     ): array {
         $authorize = fn (?EntityId $expected): EntityId => $credentialReceipt
             ? $this->authorize($student, $pursuit, 'confer', $expected)
@@ -226,6 +246,7 @@ final readonly class GraduationService
             $authorize,
             $credentialReceipt,
             $verifyEvaluation,
+            $compareCredential,
         ): array {
             $this->students->lock($student);
             $budget = new HistoryReadBudget(maximumBytes: 4_194_304, maximumMilliseconds: 5000);
@@ -254,17 +275,7 @@ final readonly class GraduationService
                     'action' => $retained['action'],
                     'credential' => $details['credential'] ?? null,
                 ];
-            } elseif ($verifyEvaluation) {
-                $operation = new EntityId($retained['operation_id']);
-                if ($this->history->verifyOperation($operation) !== 1) {
-                    throw new CorruptHistoryException();
-                }
-                $snapshot = new DegreeProgressSnapshot($details['snapshot']);
-                if (isset($details['progress_reference'])) {
-                    $this->verifyProgressReference($details['progress_reference'], $snapshot, $budget);
-                }
-                $result['verified'] = $this->progress->verifySnapshot($snapshot);
-            } else {
+            } elseif (!$verifyEvaluation) {
                 $result += [
                     'eligible' => $details['eligible'], 'proposal' => $details['proposal'],
                     'summary' => new DegreeProgressSnapshot($details['snapshot'])->summary(),
@@ -290,6 +301,11 @@ final readonly class GraduationService
                 $pursuit,
             );
             $authorize($actor);
+            if ($this->admissions->student($student)->personId->value !== $personId->value) {
+                throw new ConcurrentModificationException(
+                    trans('Graduation history changed. Open the recorded decision again.'),
+                );
+            }
             $this->profiles->coreReference($this->admissions->person($personId), $budget);
             $current = $this->reader->load($student, $pursuit, $budget);
             if (
@@ -300,7 +316,31 @@ final readonly class GraduationService
                     trans('Graduation history changed. Open the recorded decision again.'),
                 );
             }
+            if ($this->history->verifyOperation(new EntityId($retained['operation_id'])) !== 1) {
+                throw new CorruptHistoryException();
+            }
+            if ($verifyEvaluation) {
+                $snapshot = new DegreeProgressSnapshot($details['snapshot']);
+                if (isset($details['progress_reference'])) {
+                    $this->verifyProgressReference($details['progress_reference'], $snapshot, $budget);
+                }
+                $result['verified'] = $this->progress->verifySnapshot($snapshot);
+            }
             $authorize($actor);
+            $budget->checkTime();
+            if ($compareCredential) {
+                $state = $current->state();
+                if (!$state['ever_awarded']) {
+                    throw new CorruptHistoryException();
+                }
+                $result['current'] = [
+                    'student_id' => $student->value,
+                    'pursuit_id' => $pursuit->value,
+                    'channel' => 'staff',
+                    'version' => $current->playhead(),
+                    'credential' => $state['credential'],
+                ];
+            }
             return $result;
         });
     }
@@ -490,6 +530,9 @@ final readonly class GraduationService
                     $receipt["action"] !== $action
                 ) {
                     throw new AccessDeniedException();
+                }
+                if ($this->history->verifyOperation($operation) !== 1) {
+                    throw new CorruptHistoryException();
                 }
                 return ["result" => [
                     "status" => "recorded",
@@ -831,14 +874,16 @@ final readonly class GraduationService
                 $decision = $root->selectedDecision();
                 if (
                     ($decision['action'] ?? null) !== 'confer' ||
-                    ($root->receipt($operation->value)['actor'] ?? null) !== $actor->value ||
-                    $this->history->verifyOperation($operation) !== 1
+                    ($root->receipt($operation->value)['actor'] ?? null) !== $actor->value
                 ) {
                     throw new CorruptHistoryException();
                 }
                 $items[] = $member + ['credential' => $decision['details']['credential']];
             }
             $this->audit->record($actor, 'graduation.group_receipt_read', $reference);
+            if ($this->retainedGroup($reference, $actor) !== $members) {
+                throw new CorruptHistoryException();
+            }
             foreach ($members as $member) {
                 $this->authorize(
                     new EntityId($member['student_id']),
@@ -846,6 +891,9 @@ final readonly class GraduationService
                     'confer',
                     $actor,
                 );
+                if ($this->history->verifyOperation(new EntityId($member['operation_id'])) !== 1) {
+                    throw new CorruptHistoryException();
+                }
             }
             return ['group_id' => $reference->value, 'items' => $items];
         });
@@ -886,28 +934,27 @@ final readonly class GraduationService
             $rows = $this->records->queue($after);
             $items = [];
             $budget = new HistoryReadBudget();
-            foreach (array_slice($rows, 0, 10) as $row) {
+            foreach ($rows as $index => $row) {
                 $student = new EntityId($row["student_id"]);
                 $pursuit = new EntityId($row["id"]);
                 $this->authorize($student, $pursuit, "confer", $actor);
                 $state = $this->reader
                     ->load($student, $pursuit, $budget)
                     ->state();
+                if (($state['eligibility']['eligible'] ?? false) !== true || $state['credential'] !== null) {
+                    throw new \Domain\Shared\EventSourcing\CorruptHistoryException();
+                }
+                $person = $this->admissions->person($this->admissions->student($student)->personId);
+                $this->profiles->coreReference($person, $budget);
+                $this->authorize($student, $pursuit, "confer", $actor);
+                if ($index === 10) {
+                    break;
+                }
                 $items[] = [
                     "student_id" => $student->value,
                     "pursuit_id" => $pursuit->value,
-                    "student_number" => $this->admissions->person(
-                        $this->admissions->student($student)->personId,
-                    )->institutionalId->value,
-                    "name" => trim(
-                        $this->admissions->person(
-                            $this->admissions->student($student)->personId,
-                        )->givenName .
-                            " " .
-                            $this->admissions->person(
-                                $this->admissions->student($student)->personId,
-                            )->familyName,
-                    ),
+                    "student_number" => $person->institutionalId->value,
+                    "name" => trim($person->givenName . ' ' . $person->familyName),
                     "proposal" => $state["eligibility"]["proposal"],
                 ];
             }

@@ -4,6 +4,24 @@ const AxeBuilder=require('@axe-core/playwright').default;
 const {fixture}=require('./support/recurring-availability-fixture.cjs');
 const confirm=(page,action)=>page.getByRole('button',{name:action==='create'?'Confirm recurring offer':'Close listed windows',exact:true});
 const retry=page=>page.getByRole('button',{name:'Retry original request',exact:true});
+test('recurring list retries failed initial and continuation reads at the same position',async({page})=>{
+    await fixture(page,'list',false,true);
+    const retryPage=page.getByRole('button',{name:'Retry recurring availability page',exact:true});
+    await expect(retryPage).toBeEnabled();
+    await expect(page.locator('.advising-recurring [role="alert"]')).toBeFocused();
+    await page.evaluate(()=>{delete recurringState.faults.list;});await retryPage.press('Enter');
+    await expect(page.getByRole('button',{name:'View recurring offer',exact:true})).toBeVisible();
+    await page.evaluate(()=>{recurringState.faults.list=503;});
+    await page.getByRole('button',{name:'More availability',exact:true}).click();await expect(retryPage).toBeEnabled();
+    await page.evaluate(()=>{delete recurringState.faults.list;});await retryPage.press('Enter');
+    await expect(page.getByRole('button',{name:'Previous availability',exact:true})).toBeVisible();
+    expect(await page.evaluate(()=>recurringState.calls.filter(c=>c.stage==='list').map(c=>c.body.after)))
+        .toEqual([null,null,'older','older']);
+    await page.evaluate(()=>{recurringState.wrongPage=true;});
+    await page.getByRole('button',{name:'Refresh recurring offers',exact:true}).click();
+    await expect(page.getByRole('button',{name:'View recurring offer',exact:true})).toHaveCount(0);
+    await expect(page.locator('.advising-availability')).toContainText('availability access is unavailable');
+});
 const keep=page=>page.getByRole('button',{name:'Keep editing',exact:true});
 const review=(page,action)=>page.getByRole('button',{name:action==='create'?'Review dated windows':'Review remaining-window closure',exact:true});
 for(const portal of [false,true])for(const action of ['create','close']){

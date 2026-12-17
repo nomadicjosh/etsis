@@ -48,6 +48,12 @@
             let serial = 0, expanded = false, pending = false, record = null, draft = null, leave = () => true;
             let recoveryPending = () => false;
             const current = ticket => ticket === serial && window.privateWorkflowActive(container);
+            const verified = (result, version = 0) => {
+                if (!personId || result?.person_id !== personId || !valid(result, version)) {
+                    throw Object.assign(new Error(), { status: 403 });
+                }
+                return result;
+            };
             const show = () => {
                 expanded = true; content.hidden = false;
                 toggle.textContent = 'Close institutions'; toggle.setAttribute('aria-expanded', 'true');
@@ -64,8 +70,7 @@
                 try {
                     const result = await request(endpoint);
                     if (!current(ticket)) return;
-                    if (!valid(result)) throw Object.assign(new Error(), { status: 403 });
-                    record = result; draw();
+                    record = verified(result); draw();
                     (content.querySelector('summary') || content.querySelector('button') || toggle).focus();
                 } catch (error) {
                     if (!current(ticket)) return;
@@ -175,7 +180,7 @@
                         try {
                             const saved = await request(endpoint);
                             if (!active()) return;
-                            if (!valid(saved, record.version)) throw Object.assign(new Error(), { status: 403 });
+                            verified(saved, record.version);
                             const reviewed = combine(record.entries, read(), saved.entries);
                             const describe = (entry, fields = keys.slice(1)) => entry
                                 ? node('ul', { class: 'mb-2' }, ...fields.filter(key => entry[key])
@@ -237,6 +242,7 @@
                     pending = true; toggle.disabled = true;
                     try {
                         await writer.submit(payload, control, async original => {
+                            let acceptedVersion = original.version + 1;
                             if (checking) {
                                 try {
                                     const saved = await receipt(original.version + 1, original);
@@ -245,11 +251,17 @@
                                     if ([401, 403, 404].includes(error.status)) throw error;
                                     throw new Error(L.receipt_missing);
                                 }
-                            } else await request(path, 'POST', original);
+                            } else {
+                                const result = await request(path, 'POST', original);
+                                if (result?.status !== 'saved' || ![original.version, acceptedVersion].includes(result.version)) {
+                                    throw new Error(L.receipt_missing);
+                                }
+                                acceptedVersion = result.version;
+                            }
                             if (!current(ticket)) return null;
                             try {
-                                const result = await request(endpoint);
-                                if (!valid(result, original.version + (checking ? 1 : 0))) throw Object.assign(new Error(), { status: 403 });
+                                const result = verified(await request(endpoint));
+                                if (result.version < acceptedVersion) throw new Error(L.receipt_missing);
                                 return result;
                             } catch (error) {
                                 if (![401, 403, 404].includes(error.status)) throw Object.assign(new Error(), { status: 503 });

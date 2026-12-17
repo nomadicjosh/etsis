@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Tests\Integration;
 
 use Domain\Finance\ValueObject\AccountId;
+use Domain\Shared\EventSourcing\CorruptHistoryException;
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\ValueObject\EntityId;
 use Domain\Tuition\Service\TuitionLedger;
 use PHPUnit\Framework\TestCase;
@@ -12,13 +14,25 @@ use Tests\Support\PaymentGatewayFixture;
 
 final class TuitionInvoicingTest extends TestCase
 {
+    private ?\Tests\Support\WorkflowRecoveryFixture $native = null;
+
     public static function setUpBeforeClass(): void
     {
         require_once dirname(__DIR__) . "/Support/PaymentGatewayFixture.php";
     }
+
+    protected function tearDown(): void
+    {
+        $this->native?->close();
+    }
+
     private function configured(): array
     {
-        $g = new PaymentGatewayFixture();
+        if (getenv('ETSIS_WORKFLOW_NATIVE_QUALIFICATION') === '1') {
+            require_once dirname(__DIR__) . '/Support/WorkflowRecoveryFixture.php';
+            $this->native = new \Tests\Support\WorkflowRecoveryFixture();
+        }
+        $g = new PaymentGatewayFixture(fixture: $this->native?->sis);
         $f = $g->sis;
         $student = $f->student();
         $service = $f->tuition();
@@ -189,6 +203,13 @@ final class TuitionInvoicingTest extends TestCase
             1,
             \Domain\Tuition\ValueObject\TuitionSchema::amount($d, 1),
         );
+        $d["brackets"][0]["cap_minor"] = 500;
+        $capped = \Domain\Tuition\ValueObject\TuitionSchema::calculation($d, 2000);
+        self::assertSame(1000, $capped['variable_minor']);
+        self::assertSame(500, $capped['quote_minor']);
+        self::assertSame(1, \Domain\Tuition\ValueObject\TuitionSchema::amount($d, 1));
+        $d["brackets"][0]["cap_minor"] = 0;
+        self::assertSame(0, \Domain\Tuition\ValueObject\TuitionSchema::amount($d, 2000));
         $d["brackets"][0]["from_milli"] = 1;
         $this->expectException(\InvalidArgumentException::class);
         \Domain\Tuition\ValueObject\TuitionSchema::definition($d);
@@ -222,6 +243,76 @@ final class TuitionInvoicingTest extends TestCase
         );
         self::assertSame(0, $f->tuition()->bill($id)["pending_minor"]);
         self::assertCount(1, $f->sql->rows("sis_journals"));
+    }
+
+    public function testInvoiceAdjustmentsAreSeparateFromReviewedTuitionAndOtherFees(): void
+    {
+        [$g, $student] = $this->configured();
+        $f = $g->sis;
+        $id = TuitionLedger::billId($student->id, $f->term);
+        $f->service->register($student->id, $f->section(fee: 1000)->id);
+        [$first] = $this->issue($f, $id, 31000);
+        $f->service->register($student->id, $f->section(fee: 2000)->id);
+        $this->issue($f, $id, 25000);
+        foreach ([null, new EntityId($first['id'])] as $after) {
+            $calculation = $f->tuition()->bill($id, invoiceAfter: $after)['tuition_calculation'];
+            self::assertSame(60000, $calculation['covered_minor']);
+            self::assertSame(1000, $calculation['increases_minor']);
+            self::assertSame(5000, $calculation['reductions_minor']);
+            self::assertSame(56000, $calculation['invoiced_minor']);
+        }
+    }
+
+    public function testInvoicePagesRejectForeignCursorsAndChangedInvoiceRouting(): void
+    {
+        [$g, $student] = $this->configured();
+        $f = $g->sis;
+        $bill = TuitionLedger::billId($student->id, $f->term);
+        $f->service->register($student->id, $f->section(fee: 1000)->id);
+        [$invoice] = $this->issue($f, $bill, 31000);
+        $other = $f->student();
+        $otherBill = TuitionLedger::billId($other->id, $f->term);
+        $f->service->register($other->id, $f->section(fee: 2000)->id);
+        [$foreignInvoice] = $this->issue($f, $otherBill, 32000);
+
+        self::assertSame([], $f->tuition()->bill(
+            $bill,
+            invoiceAfter: new EntityId($invoice['id']),
+        )['invoices']);
+        try {
+            $f->tuition()->bill($bill, invoiceAfter: new EntityId($foreignInvoice['id']));
+            self::fail('The bill accepted an invoice cursor from a different student.');
+        } catch (RecordNotFoundException) {
+            self::assertSame($invoice['id'], $f->tuition()->bill($bill)['invoices'][0]['id']);
+        }
+
+        $f->sql->update('sis_tuition_invoices', ['bill_id' => $otherBill->value], ['id' => $invoice['id']]);
+        $this->expectException(CorruptHistoryException::class);
+        $f->tuition()->bill($bill, invoiceAfter: new EntityId($invoice['id']));
+    }
+
+    public function testBillWorklistVerifiesTheNextPendingBillBeforeOfferingContinuation(): void
+    {
+        [$g, $student] = $this->configured();
+        $f = $g->sis;
+        $section = $f->section(capacity: 25, fee: 1000);
+        $ids = [];
+        for ($index = 0; $index < 21; $index++) {
+            $recipient = $index === 0 ? $student : $f->student();
+            $f->service->register($recipient->id, $section->id);
+            $ids[] = TuitionLedger::billId($recipient->id, $f->term)->value;
+        }
+        sort($ids, SORT_STRING);
+        $first = $f->tuition()->bills();
+        self::assertSame(array_slice($ids, 0, 20), array_column($first['items'], 'id'));
+        self::assertSame($ids[19], $first['next_after']);
+        $second = $f->tuition()->bills(after: new EntityId($first['next_after']));
+        self::assertSame([$ids[20]], array_column($second['items'], 'id'));
+        self::assertNull($second['next_after']);
+
+        $f->sql->update('sis_tuition_bills', ['pending_count' => 999], ['id' => $ids[20]]);
+        $this->expectException(CorruptHistoryException::class);
+        $f->tuition()->bills();
     }
 
     public function testEarlyDropRemovesPendingWorkAndReversesOnlyIssuedCourseFees(): void
@@ -486,6 +577,11 @@ final class TuitionInvoicingTest extends TestCase
         $enrollment = $f->service->register($student->id, $section->id);
         $id = TuitionLedger::billId($student->id, $f->term);
         $bill = $f->tuition()->bill($id);
+        $basis = ['credits_milli' => 3000, 'rate_minor' => 500, 'base_minor' => 1500];
+        self::assertSame([$basis], array_column($bill['lines'], 'credit_fee'));
+        $owner = $f->tuition()->bill($id, 'owner');
+        self::assertSame([$basis], array_column($owner['lines'], 'credit_fee'));
+        self::assertSame([], array_column($owner['lines'], 'price'));
         $newIncome = $g->ledger->addAccount(
             "REV.NEW",
             "Fictional future income",
@@ -522,6 +618,14 @@ final class TuitionInvoicingTest extends TestCase
             "Discount fictional laboratory fee.",
         );
         $issued = $f->tuition()->confirm($r["review_token"]);
+        foreach (['owner', 'staff'] as $mode) {
+            $lines = $f->tuition()->invoice(new EntityId($issued['id']), $mode)['lines'];
+            self::assertSame([$basis], array_column($lines, 'credit_fee'));
+            self::assertSame([], array_column($lines, 'price'));
+            $fee = array_values(array_filter($lines, static fn(array $line): bool => isset($line['credit_fee'])))[0];
+            self::assertSame(1500, $fee['quoted_minor']);
+            self::assertSame(1000, $fee['minor']);
+        }
         $account = new AccountId(
             $f->tuition()->invoice(new EntityId($issued["id"]))["account_id"],
         );
@@ -718,6 +822,12 @@ final class TuitionInvoicingTest extends TestCase
         self::assertSame(4, $result['created']);
         $bill = $f->tuition()->bill(TuitionLedger::billId($student->id, $f->term));
         self::assertSame(12000, $bill['credits_milli']);
+        $calculation = $bill['tuition_calculation'];
+        self::assertSame(12000, $calculation['bracket']['from_milli']);
+        self::assertSame(18000, $calculation['bracket']['through_milli']);
+        self::assertSame(0, $calculation['rated_milli']);
+        self::assertSame(0, $calculation['covered_minor']);
+        self::assertSame(100000, $calculation['quote_minor']);
         self::assertSame(100000, $bill['pending_minor']);
         self::assertSame([], $f->sql->rows('sis_student_accounts'));
         $events = $f->sql->rows('sis_history_events');

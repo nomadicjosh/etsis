@@ -28,10 +28,10 @@ async function fixture(page, action = 'request', staff = false) {
             }
             e.append(...children.flat().filter(value => value !== null)); return e;
         };
-        const row = { id: 'original', area: 'program', status: 'requested', version: 0, message: 'Fictional original request.',
+        const row = { id: '01K00000000000000000000021', area: 'program', status: 'requested', version: 0, message: 'Fictional original request.',
             resolution: null, created_at: '2026-12-05T10:00:00Z', resolved_at: null, application_changed: false, owner_changed: false };
         const s = window.followState = { calls: [], faults: {}, gates: {}, release: {}, receipts: {}, lost: false,
-            items: action === 'request' ? [] : [row], older: [{ ...row, id: 'older', message: 'Fictional older request.' }], revision: 0, status: 'submitted' };
+            items: action === 'request' ? [] : [row], older: [{ ...row, id: '01K00000000000000000000011', message: 'Fictional older request.' }], revision: 0, status: 'submitted' };
         s.pause = stage => { s.gates[stage] = new Promise(resolve => { s.release[stage] = () => { delete s.gates[stage]; resolve(); }; }); };
         const editor = window.createAdmissionChangeRequests({ node, task: run => Promise.resolve().then(run),
             request: async (url, method, body) => {
@@ -45,17 +45,21 @@ async function fixture(page, action = 'request', staff = false) {
                         else { const item = [...s.items, ...s.older].find(item => item.id === body.request_id);
                             item.status = url.endsWith('/cancel/') ? 'cancelled' : 'closed'; item.version = 1;
                             item.resolution = body.message; item.resolved_at = '2026-12-05T10:01:00Z'; }
-                        s.receipts[intent] = { id: body.request_id };
+                        const item = [...s.items, ...s.older].find(item => item.id === body.request_id);
+                        s.receipts[intent] = { application_id: '01K00000000000000000000001',
+                            application_revision: body.application_revision, area: item.area,
+                            id: item.id, status: item.status, version: item.version };
                     }
                     if (s.lost) { s.lost = false; throw Object.assign(new Error('Fictional lost accepted reply.'), { status: 503 }); }
                     return s.receipts[intent];
                 }
                 if (s.malformed) return { items: [{ message: 'Fictional unverified private reply.' }] };
-                return structuredClone({ application_id: 'fictional', channel: staff ? 'staff' : 'owner',
+                const items = (url.includes('after=') ? s.older : s.items).filter(item =>
+                    (item.status !== 'requested') === url.includes('finished=1'));
+                return structuredClone({ application_id: '01K00000000000000000000001', channel: staff ? 'staff' : 'owner',
                     finished: url.includes('finished=1'), after: new URL(url, location.origin).searchParams.get('after'),
-                    items: (url.includes('after=') ? s.older : s.items).filter(item =>
-                    (item.status !== 'requested') === url.includes('finished=1')), next_after: url.includes('after=') ? null : 'older',
-                    application_revision: s.revision, application_status: s.status, new_id: `new-${s.revision}`,
+                    items, next_after: items.length === 10 ? items.at(-1).id : null,
+                    application_revision: s.revision, application_status: s.status, new_id: `01K0000000000000000000003${s.revision}`,
                     requestable_areas: staff ? [] :
                         (s.areas || ['program', 'entry_term', 'checklist', 'documents', 'answers'])
                             .filter(area => s.status === 'submitted' || s.status === 'accepted' && area === 'entry_term')
@@ -63,7 +67,7 @@ async function fixture(page, action = 'request', staff = false) {
                     areas: s.areas || ['program', 'entry_term', 'checklist', 'documents', 'answers'], ...s.override });
             } });
         if (staff) bootstrap.Offcanvas.getOrCreateInstance(document.getElementById('record-drawer')).show();
-        window.followEditor = editor.mount(document.getElementById('requests'), 'fictional', { staff });
+        window.followEditor = editor.mount(document.getElementById('requests'), '01K00000000000000000000001', { staff });
     }, { action, staff });
     return { errors };
 }
@@ -101,7 +105,7 @@ for (const [action, staff, label] of actions) for (const code of [400, 409, 410,
     if (action !== 'cancel') await expect(panel(page).getByRole('textbox').last()).toHaveValue('Fictional retained follow-up wording.');
     await button(page, label).click(); await expect(panel(page)).toContainText('Follow-up saved.');
     const writes = await calls(page, 'write'); expect(writes).toHaveLength(2);
-    expect(writes[1].body).toEqual({ ...writes[0].body, application_revision: 2, ...(action === 'request' ? { request_id: 'new-2' } : {}) });
+    expect(writes[1].body).toEqual({ ...writes[0].body, application_revision: 2, ...(action === 'request' ? { request_id: '01K00000000000000000000032' } : {}) });
     expect(s.errors).toEqual([]);
 });
 for (const phase of ['initial', 'write', 'current']) for (const code of [401, 403, 404]) test(`${phase} denial ${code} clears requests, drafts and pending state`, async ({ page }) => {
@@ -129,20 +133,58 @@ for (const staff of [false, true]) for (const phase of ['initial', 'write', 'cur
 });
 test('a refused reply never moves to a newer request and its unsent text remains available', async ({ page }) => {
     const s = await fixture(page, 'close', true); await draft(page, 'close');
-    await page.evaluate(() => { const s = window.followState; s.faults.write = 409; s.items = [{ ...s.items[0], id: 'replacement', message: 'Fictional newer request.' }]; });
+    await page.evaluate(() => { const s = window.followState; s.faults.write = 409; s.items = [{ ...s.items[0], id: '01K00000000000000000000022', message: 'Fictional newer request.' }]; });
     await button(page, 'Reply and close follow-up').click(); await button(page, 'Refresh requests').click();
     await expect(panel(page)).toContainText('original follow-up is no longer open');
     await expect(panel(page).getByLabel('Unsent follow-up message')).toHaveValue('Fictional retained follow-up wording.');
     await expect(panel(page).getByLabel('Reply visible to the applicant')).toHaveValue(''); expect(await calls(page, 'write')).toHaveLength(1); expect(s.errors).toEqual([]);
 });
+test('keyboard paging protects a staff draft and rejects a repeated request on a later page', async ({ page }) => {
+    const s = await fixture(page, 'close', true);
+    await page.evaluate(() => {
+        const state = window.followState;
+        state.items = Array.from({ length: 10 }, (_, index) => ({
+            ...state.items[0], id: '01K000000000000000000000' + (21 - index),
+        }));
+    });
+    await open(page);
+    const draft = panel(page).getByLabel('Reply visible to the applicant').first();
+    await draft.fill('Fictional reply on the first page.');
+    await page.evaluate(() => { window.followState.faults.current = 503; });
+    await button(page, 'Next').press('Enter');
+    await expect(panel(page).getByText(/Requests could not be refreshed/)).toBeFocused();
+    await expect(draft).toHaveValue('Fictional reply on the first page.');
+    await page.evaluate(() => { window.followState.faults = {}; });
+    await button(page, 'Next').press('Enter');
+    const first = panel(page).locator('[data-request-topic]').first();
+    await expect(first).toBeFocused();
+    await expect(draft).toHaveValue('');
+    await button(page, 'Previous').press('Enter');
+    await expect(first).toBeFocused();
+    await expect(draft).toHaveValue('Fictional reply on the first page.');
+    await page.evaluate(() => { window.followState.older = [window.followState.items[0]]; });
+    await button(page, 'Next').press('Enter');
+    await expect(panel(page).getByText(/These requests are no longer available/)).toBeFocused();
+    await expect(panel(page).locator('textarea')).toHaveCount(0);
+    expect(await calls(page, 'write')).toEqual([]);
+    expect(s.errors).toEqual([]);
+});
+
 test('accepted recovery refreshes the same later page before enabling another reply', async ({ page }) => {
-    const s = await fixture(page, 'close', true); await open(page); await button(page, 'Next').click();
+    const s = await fixture(page, 'close', true);
+    await page.evaluate(() => {
+        const state = window.followState;
+        state.items = Array.from({ length: 10 }, (_, index) => ({
+            ...state.items[0], id: '01K000000000000000000000' + (21 - index),
+        }));
+    });
+    await open(page); await button(page, 'Next').click();
     await panel(page).getByLabel('Reply visible to the applicant').fill('Fictional older-page reply.');
     await page.evaluate(() => { window.followState.faults.current = 503; }); await button(page, 'Reply and close follow-up').click();
     await expect(button(page, 'Retry captured action')).toBeEnabled(); await page.evaluate(() => { window.followState.faults = {}; });
     await button(page, 'Retry captured action').click(); await expect(panel(page)).toContainText('Follow-up saved.');
-    expect((await calls(page, 'current')).slice(-2).every(call => call.url.includes('after=older'))).toBe(true);
-    expect((await calls(page, 'write')).every(call => call.body.request_id === 'older')).toBe(true); expect(s.errors).toEqual([]);
+    expect((await calls(page, 'current')).slice(-2).every(call => call.url.includes('after=01K00000000000000000000012'))).toBe(true);
+    expect((await calls(page, 'write')).every(call => call.body.request_id === '01K00000000000000000000011')).toBe(true); expect(s.errors).toEqual([]);
 });
 test('detached composer and cancellation controls cannot issue new writes', async ({ page }) => {
     const s = await fixture(page, 'cancel'); await open(page);
@@ -197,6 +239,13 @@ for (const change of ['status', 'area']) test(`a refused new request preserves i
     } else {
         await expect(panel(page).getByLabel('Unsent follow-up message')).toHaveValue('Fictional retained follow-up wording.');
         await expect(button(page, 'Send request')).toHaveCount(0);
+        page.once('dialog', dialog => dialog.dismiss());
+        await button(page, 'Discard unsent message').press('Enter');
+        await expect(panel(page).getByLabel('Unsent follow-up message')).toHaveValue('Fictional retained follow-up wording.');
+        page.once('dialog', dialog => dialog.accept());
+        await button(page, 'Discard unsent message').press('Enter');
+        await expect(panel(page).getByLabel('What needs attention?', { exact: true })).toBeFocused();
+        await expect(panel(page).getByLabel('Describe the correction you would like')).toHaveValue('');
     }
     expect((await calls(page, 'write'))[0].body.area).toBe('answers');
     expect(await calls(page, 'write')).toHaveLength(1); expect(s.errors).toEqual([]);

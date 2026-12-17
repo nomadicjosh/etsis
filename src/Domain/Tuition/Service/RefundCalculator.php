@@ -217,6 +217,11 @@ final readonly class RefundCalculator
         ];
     }
 
+    public static function withdrawalId(EntityId $operation): EntityId
+    {
+        return \Domain\Gradebook\ValueObject\PublishedGradeId::forVersion($operation, 'tuition-refund');
+    }
+
     public function stage(
         EntityId $student,
         EntityId $term,
@@ -236,10 +241,7 @@ final readonly class RefundCalculator
             return null;
         }
         $bill = TuitionLedger::billId($student, $term);
-        $id = \Domain\Gradebook\ValueObject\PublishedGradeId::forVersion(
-            $context->correlation,
-            "tuition-refund",
-        );
+        $id = self::withdrawalId($context->correlation);
         $root = $this->bills->bill($bill);
         $d = array_intersect_key(
             $q,

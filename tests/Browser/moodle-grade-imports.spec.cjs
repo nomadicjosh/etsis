@@ -11,12 +11,14 @@ async function fixture(page, options = {}) {
         dismissed: false, requested: false, writes: 0, lostReply: false, failedRead: false, job: null, notice: options.notice ? { id: notice, section_id: section,
             state: 'complete', processed: 1, ready: 1, revision: 1, unread: true, recorded_at: '2026-08-10T10:00:00Z' } : null };
     page.on('pageerror', e => state.errors.push(e.message));
-    const record = () => ({ id: candidate, student_id: id(7), revision: 1,
+    const final = () => state.accepted || state.dismissed || state.requested;
+    const record = () => ({ id: candidate, section_id: section, student_id: id(7), revision: final() ? 2 : 1,
         identity: { name: 'Fictional <b>Learner</b>', institutional_id: 'S-FICTIONAL' },
         state: state.dismissed ? 'dismissed' : state.requested ? 'requested' : state.accepted ? 'accepted' : options.hidden ? 'unavailable' : 'pending',
         observed_at: '2026-08-10T10:00:00Z', grade: { state: options.hidden ? 'hidden' : 'available',
             grade: options.hidden ? null : '91.25000', minimum: '0.00000', maximum: '100.00000' },
         grade_change_request_id: state.requested ? operation : null,
+        decision_operation_id: final() ? operation : null,
         disposition: state.accepted || state.dismissed || state.requested ? { reason: 'Fictional retained evaluation reason.', decided_at: '2026-08-10T10:00:00Z' } : null,
         choices: options.hidden || state.accepted || state.requested || state.dismissed ? null : {
             items: [{ id: a, code: 'A' }, { id: b, code: 'B' }], pursuits: [], effective_on_default: '2026-08-10', current_grade_code: null,
@@ -32,13 +34,23 @@ async function fixture(page, options = {}) {
         else if (path === '/sis/moodle/sections/') result = { sync_enabled: true, items: [{ id: section, code: 'BIO.101.01', title: 'Fictional Biology', term_code: '26/FA', moodle_course_id: '42', issue: 'none', members_needing_setup: 0 }] };
         else if (path.endsWith('/record/')) result = { id: section, code: 'BIO.101.01', course_id: id(10), term_id: id(11), active: true, capacity: 20, revision: 'fictional' };
         else if (path === root + 'page/' && options.denied) return route.fulfill({ status: 403, json: { error: 'Fictional grade authority was withdrawn.' } });
-        else if (path === root + 'page/') result = {
-            section: { code: 'BIO.101.01', title: 'Fictional Biology' }, enabled: true, revision: 1,
-            request_id: operation, job: state.job,
-            items: data.after ? [{ ...record(), id: id(8), student_id: id(10),
-                identity: { name: 'Fictional Next Student', institutional_id: 'S-NEXT' } }] : state.collected ? [record()] : [],
-            next_after: options.paged && !data.after ? candidate : null,
-        };
+        else if (path === root + 'page/') {
+            if (data.after && state.pageFailure) {
+                state.pageFailure = false;
+                return route.fulfill({ status: 503, json: { error: 'Fictional page interruption.' } });
+            }
+            const items = data.after ? [{ ...record(), id: id(30), student_id: id(10),
+                identity: { name: 'Fictional Next Student', institutional_id: 'S-NEXT' } }] : state.collected ? [record()] : [];
+            if (options.paged && !data.after) {
+                for (let position = 21; position < 30; position++) {
+                    items.push({ ...record(), id: id(position), student_id: id(position + 40),
+                        identity: { name: `Earlier fictional student ${position}`, institutional_id: `S-${position}` } });
+                }
+            }
+            result = { section_id: data.after && state.wrongPageSection ? id(91) : section, after: data.after ?? null,
+                section: { code: 'BIO.101.01', title: 'Fictional Biology' }, enabled: true, revision: 1, request_id: operation,
+                job: state.job, items, next_after: options.paged && !data.after ? id(29) : null };
+        }
         else if (path === root + 'request/') { state.job = { state: 'queued', processed: 0, ready: 0, issue: 'none' }; result = { request_id: operation, state: 'queued' }; }
         else if (path === root + 'cancel/') { state.job.state = 'cancelled'; result = { state: 'cancelled' }; }
         else if (path === `/sis/students/${id(7)}/directory-privacy/`) result = {
@@ -55,8 +67,15 @@ async function fixture(page, options = {}) {
             }
             result = { ...record(), ...(options.mismatchedStudent ? { student_id: id(8) } : {}) };
         }
-        else if (path === root + candidate + '/review/') result = { record: record(), action: data.action, reason: data.reason,
-            grade_review: data.action === 'dismiss' ? null : { grade: { code: data.grade_id === a ? 'A' : 'B' }, effective_at: '2026-08-10', requires_approval: !!options.approval }, review_token: 'fictional-private-grade-proof' };
+        else if (path === root + candidate + '/review/') {
+            if (state.reviewGate) await state.reviewGate;
+            result = { record: record(), operation_id: operation, action: data.action, reason: data.reason,
+                grade_review: data.action === 'dismiss' ? null : {
+                    grade: { id: state.reviewGrade ?? data.grade_id, code: data.grade_id === a ? 'A' : 'B' },
+                    student_id: id(7), section_id: section, operation_id: operation,
+                    effective_at: '2026-08-10', requires_approval: !!options.approval,
+                }, review_token: 'fictional-private-grade-proof' };
+        }
         else if (path === root + candidate + '/confirm/') {
             if (options.stale) return route.fulfill({ status: 409, json: { error: 'The imported result changed. Review it again.' } });
             const review = state.calls.findLast(c => c.path.endsWith('/review/'));
@@ -71,6 +90,14 @@ async function fixture(page, options = {}) {
                 return route.abort('failed');
             }
             result = { candidate_id: candidate, operation_id: operation, state: state.dismissed ? 'dismissed' : state.requested ? 'requested' : 'accepted' };
+        } else if (path === root + candidate + '/receipt/') {
+            if (!final()) return route.fulfill({ status: 404, json: {} });
+            result = { candidate_id: candidate, operation_id: state.receiptMismatch ? id(99) : operation,
+                state: state.dismissed ? 'dismissed' : state.requested ? 'requested' : 'accepted' };
+        } else if (path === root + candidate + '/receipt/find/') {
+            if (!final() || data.operation_id !== operation) return route.fulfill({ status: 404, json: {} });
+            result = { section_id: section, candidate_id: candidate, operation_id: operation,
+                student_id: id(7), state: record().state, decided_at: '2026-08-10T10:00:00Z' };
         } else if (path === '/sis/moodle/grade-imports/notices/') result = { items: state.notice ? [state.notice] : [], next_after: null };
         else if (path === `/sis/moodle/grade-imports/notices/${notice}/read/`) { state.notice.unread = false; state.notice.revision++; result = { state: 'read' }; }
         else if (path === `/sis/moodle/grade-imports/notices/${notice}/delete/`) { state.notice = null; result = { state: 'deleted' }; }
@@ -137,6 +164,41 @@ test('review preserves explicit grade and reason and renders source text safely 
     await expect(page.getByRole('heading', { name: 'Section roster', exact: true })).toBeVisible();
     expect(state.errors).toEqual([]);
 });
+test('a delayed or substituted Moodle review cannot replace the selected grade and reason', async ({ page }) => {
+    const state = await fixture(page);
+    await open(page);
+    await page.getByRole('button', { name: 'View imported result', exact: true }).click();
+    const grade = page.getByLabel('Published SIS grade', { exact: false });
+    const reason = page.getByLabel('Evaluation reason', { exact: false });
+    const preview = page.getByRole('button', { name: 'Review SIS grade', exact: true });
+    await grade.selectOption(a);
+    await reason.fill('Fictional earlier reason.');
+    let release;
+    state.reviewGate = new Promise(resolve => { release = resolve; });
+    const requested = page.waitForRequest(request => request.url().endsWith(candidate + '/review/'));
+    await preview.click();
+    await requested;
+    await grade.selectOption(b);
+    await reason.fill('Fictional revised reason.');
+    release();
+    const status = page.locator('#drawer-body').getByText('The Moodle grade review could not be verified. Review the current draft again.', { exact: true });
+    await expect(status).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Confirm grade decision', exact: true })).toHaveCount(0);
+    await expect(reason).toHaveValue('Fictional revised reason.');
+    state.reviewGrade = a;
+    await preview.click();
+    await expect(status).toBeVisible();
+    await expect(grade).toHaveValue(b);
+    await expect(page.getByRole('button', { name: 'Confirm grade decision', exact: true })).toHaveCount(0);
+    expect(state.writes).toBe(0);
+    state.reviewGrade = null;
+    await preview.click();
+    await page.getByRole('button', { name: 'Confirm grade decision', exact: true }).press('Enter');
+    await expect(page.locator('#drawer-body')).toContainText('SIS grade recorded');
+    expect(state.writes).toBe(1);
+    expect(state.errors).toEqual([]);
+});
+
 test('stale confirmation remains editable without claiming a grade was published', async ({ page }) => {
     const state = await fixture(page, { stale: true }); await open(page); await review(page);
     await page.getByRole('button', { name: 'Confirm grade decision', exact: true }).click();
@@ -210,21 +272,59 @@ for (const failure of ['lostReply', 'readConflict']) {
         await open(page);
         await review(page);
         await page.getByRole('button', { name: 'Confirm grade decision', exact: true }).click();
-        const retry = page.getByRole('button', { name: 'Retry original request', exact: true });
+        const retry = page.getByRole('button', {
+            name: failure === 'lostReply' ? 'Check saved Moodle grade decision' : 'Reload recorded Moodle grade result', exact: true,
+        });
         await expect(retry).toBeEnabled();
         await expect(page.getByRole('button', { name: 'Revise grade decision', exact: true })).toBeDisabled();
         await page.keyboard.press('Escape');
         await expect(retry).toBeVisible();
+        if (failure === 'lostReply') {
+            state.receiptMismatch = true;
+            await retry.press('Enter');
+            await expect(page.getByRole('alert')).toContainText('The saved Moodle grade decision could not be verified.');
+            state.receiptMismatch = false;
+        }
         await retry.press('Enter');
         await expect(page.locator('#drawer-body')).toContainText('SIS grade recorded');
         const confirmations = state.calls.filter(call => call.path === root + candidate + '/confirm/');
-        expect(confirmations).toHaveLength(2);
-        expect(confirmations[1].data).toEqual(confirmations[0].data);
+        expect(confirmations).toHaveLength(1);
+        const receipts = state.calls.filter(call => call.path === root + candidate + '/receipt/');
+        expect(receipts).toHaveLength(failure === 'lostReply' ? 2 : 0);
+        for (const receipt of receipts) {
+            expect(receipt.data).toEqual(confirmations[0].data);
+            expect(receipt.csrf).toBeTruthy();
+        }
         expect(state.writes).toBe(1);
         expect(state.errors).toEqual([]);
     });
 }
 
+
+test('an original Moodle grade decision can be reopened by its reference after leaving the review', async ({ page }) => {
+    const state = await fixture(page);
+    await open(page);
+    await review(page);
+    const reference = candidate + '/' + operation;
+    await expect(page.locator('#drawer-body')).toContainText(reference);
+    await page.getByRole('button', { name: 'Confirm grade decision', exact: true }).press('Enter');
+    await expect(page.locator('#drawer-body')).toContainText('SIS grade recorded');
+    await open(page);
+    const finder = page.locator('details').filter({ hasText: 'Find a saved Moodle grade decision' });
+    await finder.locator('summary').click();
+    await expect(finder).toHaveAttribute('open', '');
+    const input = finder.getByLabel('Moodle grade decision reference');
+    await input.fill(reference.toLowerCase());
+    await input.press('Enter');
+    await expect(finder.getByRole('status')).toBeFocused();
+    await expect(finder).toContainText('SIS grade recorded');
+    await expect(finder).not.toContainText('Fictional retained evaluation reason.');
+    await finder.getByRole('button', { name: 'View imported result', exact: true }).press('Enter');
+    await expect(page.locator('#drawer-body')).toContainText('Fictional retained evaluation reason.');
+    expect(state.calls.filter(call => call.path.endsWith('/confirm/'))).toHaveLength(1);
+    expect(state.writes).toBe(1);
+    expect(state.errors).toEqual([]);
+});
 
 test('withdrawn grade access after confirmation clears the source, proof and privacy notice', async ({ page }) => {
     const state = await fixture(page, { readDenied: true });
@@ -250,4 +350,23 @@ test('loading more imported results clears the selected privacy notice', async (
     await expect(page.getByRole('heading', { name: 'Fictional Next Student', exact: true })).toBeVisible();
     await expect(notice).toHaveCount(0);
     expect(state.calls.filter(c => c.path.endsWith('/directory-privacy/'))).toHaveLength(1);
+});
+
+test('Moodle intake retries the selected cursor and clears a page for another section', async ({ page }) => {
+    const state = await fixture(page, { paged: true });
+    await open(page);
+    const more = page.getByRole('button', { name: 'More imported results', exact: true });
+    state.pageFailure = true;
+    await more.press('Enter');
+    await expect(page.getByText('The next page could not be loaded.', { exact: false })).toBeFocused();
+    await expect(page.locator('#drawer-body')).toContainText('Fictional <b>Learner</b>');
+    state.wrongPageSection = true;
+    await more.press('Enter');
+    const drawer = page.locator('#drawer-body');
+    await expect(drawer.getByRole('alert')).toBeFocused();
+    await expect(drawer).not.toContainText('Fictional <b>Learner</b>');
+    await expect(drawer).not.toContainText('Fictional Next Student');
+    expect(state.calls.filter(call => call.path === root + 'page/' && call.data.after).map(call => call.data.after))
+        .toEqual([id(29), id(29)]);
+    expect(state.errors).toEqual([]);
 });

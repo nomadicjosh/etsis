@@ -9,6 +9,7 @@ use Domain\Registration\Repository\EnrollmentHistoryRepository;
 use Domain\Registration\Repository\RegistrationRepository;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\EventSourcing\CorruptHistoryException;
+use Domain\Shared\Exception\ConcurrentModificationException;
 use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\Persistence\UnitOfWork;
 use Domain\Shared\Security\StudentAccess;
@@ -46,21 +47,22 @@ final readonly class EnrollmentHistoryService
             ) {
                 throw new RecordNotFoundException("Registration history cursor not found.");
             }
-            $rows = $enrollment === null
-                ? $this->records->forStudent($student, $after, 21)
-                : (($this->records->mapping($enrollment)["student_id"] ?? null) === $student->value
-                    ? [["id" => $enrollment->value]]
-                    : []);
-            $items = [];
-            $budget = new \Domain\Shared\EventSourcing\HistoryReadBudget();
-            foreach (array_slice($rows, 0, 20) as $r) {
-                $summary = $this->ledger->summary(new EntityId($r["id"]), $budget);
-                if ($summary["student_id"] !== $student->value) {
-                    throw new CorruptHistoryException();
-                }
-                $items[] = $summary;
-            }
+            $rows = $this->routes($student, $after, $enrollment);
             $this->audit->record($actor, "registration.history_read", $student);
+            if ($this->access->requirePermission('sis:registration:manage')->value !== $actor->value) {
+                throw new AccessDeniedException(trans('The registration actor changed.'));
+            }
+            if ($this->routes($student, $after, $enrollment) !== $rows) {
+                throw new ConcurrentModificationException(trans('The registration history changed. Reload the page.'));
+            }
+            $budget = new \Domain\Shared\EventSourcing\HistoryReadBudget();
+            if ($after !== null) {
+                $this->summary($student, $after, $budget);
+            }
+            $items = [];
+            foreach ($rows as $r) {
+                $items[] = $this->summary($student, new EntityId($r['id']), $budget);
+            }
             if ($this->access->requirePermission('sis:registration:manage')->value !== $actor->value) {
                 throw new AccessDeniedException(trans('The registration actor changed.'));
             }
@@ -68,9 +70,30 @@ final readonly class EnrollmentHistoryService
                 "student_id" => $student->value,
                 "after" => $after?->value,
                 "enrollment_id" => $enrollment?->value,
-                "items" => $items,
+                "items" => array_slice($items, 0, 20),
                 "next_after" => count($rows) > 20 ? $rows[19]["id"] : null,
             ];
         });
+    }
+
+    private function routes(EntityId $student, ?EntityId $after, ?EntityId $enrollment): array
+    {
+        if ($enrollment === null) {
+            return $this->records->forStudent($student, $after, 21);
+        }
+        $route = $this->records->mapping($enrollment);
+        return ($route['student_id'] ?? null) === $student->value ? [$route] : [];
+    }
+
+    private function summary(
+        EntityId $student,
+        EntityId $enrollment,
+        \Domain\Shared\EventSourcing\HistoryReadBudget $budget,
+    ): array {
+        $summary = $this->ledger->summary($enrollment, $budget);
+        if ($summary['student_id'] !== $student->value) {
+            throw new CorruptHistoryException();
+        }
+        return $summary;
     }
 }

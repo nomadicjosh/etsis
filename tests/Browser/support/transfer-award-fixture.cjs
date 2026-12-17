@@ -142,7 +142,10 @@ async function fixture(page, options = {}) {
                 return;
             }
         }
-        if (path.includes('/history-checks/')) {
+        if (path === `/sis/students/${student}/directory-privacy/`) {
+            result = { student_id: student, name: 'Selected fictional student', institutional_id: 'STUDENT-1',
+                status: 'restricted', directory_sharing_restricted: true, as_of: '2026-08-10', timezone: 'UTC' };
+        } else if (path.includes('/history-checks/')) {
             if (path.endsWith('/run/')) {
                 if (options.delayCheck) await options.delayCheck();
                 const status = options.checkStatus || 'verified';
@@ -185,6 +188,7 @@ async function fixture(page, options = {}) {
                 result = { error: "The transfer award changed. Reload before reviewing its period." };
             } else {
                 periodReview = {
+                    operation_id: id(90), student_id: student, award_id: award, previous_term_id: value.term_id,
                     previous_academic_on: value.academic_on,
                     academic_on: data.academic_on,
                     term_id: data.term_id,
@@ -232,6 +236,7 @@ async function fixture(page, options = {}) {
                 result = { error: "The award changed. Reload before reviewing." };
             } else {
                 courseReview = {
+                    operation_id: id(93), student_id: student, award_id: award,
                     review_token: `fictional-course-review-${++courseSerial}`,
                     course_id: data.course_id,
                     replacement: data.course_id !== value.credit.course_id,
@@ -273,6 +278,7 @@ async function fixture(page, options = {}) {
             }
         } else if (path === endpoint + "accepted-course/history/") {
             result = {
+                student_id: student, award_id: award, cursor: data.cursor,
                 items: data.cursor
                     ? [
                           {
@@ -330,6 +336,7 @@ async function fixture(page, options = {}) {
             }
         } else if (path === endpoint + "source-period/history/") {
             result = {
+                student_id: student, award_id: award, cursor: data.cursor,
                 items: options.untracked
                     ? []
                     : data.cursor
@@ -409,7 +416,7 @@ async function fixture(page, options = {}) {
             }
         }
         else if (path === endpoint + "history/")
-            result = { items: [...operations.values()].reverse(), next_after: null };
+            result = { student_id: student, award_id: award, after: data.after, items: [...operations.values()].reverse(), next_after: null };
         await route.fulfill({ status, json: historyCheckResult(path,result), headers: { "Cache-Control": "private, no-store" } });
     });
     await page.goto(options.support ? "/admin/" : options.limited ? "/admin/transfer-only-fixture/" : "/admin/transfer-fixture/");

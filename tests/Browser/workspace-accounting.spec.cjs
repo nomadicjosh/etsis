@@ -73,15 +73,26 @@ async function fixture(page) {
             accounting: { book_id: id(4), period_id: id(5), source: { account_id: id(7) } } };
         if (path === `/sis/journals/${id(6)}/` && state.saved?.action === "expense") result.accounting.source = null;
         if (path === `/sis/journals/${id(6)}/` && state.feeSource) result.accounting.source = {
-            kind: "service_fee", fee_id: id(10), event_id: id(11) };
+            kind: "service_fee", fee_id: id(10) };
+        if (path === `/sis/journals/${id(6)}/` && state.wrongJournal) result.id = id(11);
+        if (path === `/sis/students/${id(12)}/directory-privacy/`) {
+            state.privacyPerson = new URL(request.url()).searchParams.get("person_id");
+            result = { student_id: id(12), person_id: id(15), name: "Fictional Student",
+                institutional_id: "S-FICTIONAL", directory_sharing_restricted: false, status: "restricted",
+                as_of: "2026-11-20", timezone: "UTC" };
+        }
         if (path === `/sis/service-fees/${id(10)}/`) result = { required: true, fee_id: id(10), purpose: "transcript",
             labels: { title: "Fictional transcript", term: "" }, target: { student_id: id(12) },
-            policy: { minor: 2500, currency: "USD", waivers: true }, net_minor: 2500,
+            policy: { revision: 1, minor: 2500, currency: "USD", waivers: true }, net_minor: 2500,
             cleared: true, waived: false, applied_to: id(13), accounting: "retained", version: 3,
-            payments: [{ payment_id: id(14), minor: 2500, currency: "USD", channel: "provider" }], refunds: [] };
+            payments: [{ payment_id: id(14), minor: 2500, currency: "USD", channel: "provider" }], refunds: [],
+            person_id: id(15), bank_returns: [], ...state.feeOverride };
         if (path === `/sis/service-fees/${id(10)}/history/`) result = {
             fee_id: id(10), before: value.before, next_before: null,
             items: ["apply", "payment", "assess"].map((action, i) => ({
+                ...(action === 'assess' ? { policy: { revision: 1, minor: 2500, currency: 'USD', waivers: true } } : {}),
+                ...(action === 'payment' ? { currency: 'USD',
+                    balance_after: { basis: 'quote', quote_minor: 2500, due_minor: 0, excess_minor: 0 } } : {}),
                 action, version: 3 - i, minor: i === 1 ? 2500 : null, net_minor: i === 2 ? 0 : 2500, payment_version: null,
                 recorded_at: "2026-08-10T10:00:00Z", reason: "Fictional fee history.",
             })),
@@ -252,11 +263,33 @@ test("a service fee journal opens its original fee and returns to the journal an
     await body(page).getByRole("button", { name: "View journal", exact: true }).click();
     await body(page).getByRole("button", { name: "Open service fee", exact: true }).click();
     await expect(body(page)).toContainText("Fictional fee history.");
+    await expect(body(page)).toContainText("FERPA directory restriction recorded");
+    expect(state.privacyPerson).toBe(id(15));
     await expect(body(page)).toContainText("Automatic journals use the accounting setup retained by this quote.");
     await body(page).getByRole("button", { name: "Back to journal", exact: true }).click();
     await expect(body(page)).toContainText("Journal lines");
+    await expect(body(page)).not.toContainText("FERPA directory restriction recorded");
     await body(page).getByRole("button", { name: "Back to reconciliation", exact: true }).click();
     await expect(body(page)).toContainText("SA.FICTIONAL");
+    expect(state.errors).toEqual([]);
+});
+
+for (const [field, override] of Object.entries({
+    journal: null, fee: { fee_id: id(11) }, person: { person_id: null },
+    currency: { policy: { revision: 1, minor: 2500, currency: "EUR", waivers: true } },
+})) test(`a different or invalid ${field} clears the journal handoff before showing private details`, async ({ page }) => {
+    const state = await fixture(page);
+    state.feeSource = true;
+    state.wrongJournal = !override;
+    state.feeOverride = override;
+    await body(page).getByRole("button", { name: "Reconcile period", exact: true }).click();
+    await body(page).getByRole("button", { name: "View journal", exact: true }).click();
+    if (override) await body(page).getByRole("button", { name: "Open service fee", exact: true }).click();
+    await expect(body(page)).toContainText("Private workflow details have been cleared");
+    await expect(body(page)).not.toContainText("Fictional transcript");
+    expect(state.calls.filter(call => call.path.startsWith("/sis/service-fees/")).map(call => call.path))
+        .toEqual(override ? [`/sis/service-fees/${id(10)}/`] : []);
+    expect(state.privacyPerson).toBeUndefined();
     expect(state.errors).toEqual([]);
 });
 

@@ -399,15 +399,29 @@ final readonly class RelationalReportService
             $this->canRun($id, $actor);
             $row = $this->definitions->get($id) ?? throw new RecordNotFoundException("Relational report not found.");
             if ($this->lifecycles->isStatic($id)) {
-                $result = $this->lifecycles->frozenPage($id, $offset);
+                $result = $this->lifecycles->frozenPage($id, $offset, export: $revision !== null);
             } else {
                 $query = $this->query(
                     json_decode($this->cipher->open($row["encrypted_content"]), true, 32, JSON_THROW_ON_ERROR),
                 );
                 $result = $this->results($query, $offset);
-                $this->audit->record($actor, "report.relational_executed", $id);
+                $result['report_version'] = (int) $row['version'];
+                if ($revision !== null) {
+                    new ReportPageRevision($actor, $id, $offset, $result)->requireMatch($revision);
+                }
+                $action = $revision === null ? 'report.relational_executed' : 'report.relational_page_exported';
+                $this->audit->record($actor, $action, $id);
                 $this->canRun($id, $actor);
                 $this->verifyReader($actor, $query);
+                if ($revision !== null) {
+                    if ($this->definitions->get($id) !== $row || $this->lifecycles->isStatic($id)) {
+                        throw new ConcurrentModificationException(
+                            \Codefy\Framework\Helpers\trans('The report changed. Review the page before downloading.')
+                        );
+                    }
+                    $result = $this->results($query, $offset);
+                    $this->verifyReader($actor, $query);
+                }
             }
             $result['report_version'] = (int) $row['version'];
             $current = new ReportPageRevision($actor, $id, $offset, $result);

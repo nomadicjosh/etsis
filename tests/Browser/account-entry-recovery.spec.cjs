@@ -39,6 +39,39 @@ test('an in-flight balance refresh pauses review until its current position is a
     expect(s.calls.find(c => c.path.endsWith('/review/')).data.position).toBe(3); expect(s.errors).toEqual([]);
 });
 async function review(page, s) { await button(page, s.review).click(); await expect(button(page, s.confirm)).toBeVisible(); }
+
+test('a split refund requires a review of the exact payment references and amounts', async ({ page }) => {
+    const s = await setup(page, 'allocated');
+    const alteredReviews = [
+        result => {
+            const [first, second] = result.refund_allocations;
+            return { ...result, refund_allocations: [{ ...first, payment_operation_id: id(99) }, second] };
+        },
+        result => ({
+            ...result,
+            refund_allocations: result.refund_allocations.map((item, index) => ({
+                ...item, amount_minor: item.amount_minor + (index === 0 ? 1 : -1),
+            })),
+        }),
+        result => ({ ...result, amount_minor: result.amount_minor + 1 }),
+    ];
+    for (const alter of alteredReviews) {
+        s.state.refundReview = alter;
+        await button(page, s.review).click();
+        await expect(body(page).getByText(/account decision could not be verified/)).toBeVisible();
+        await expect(button(page, s.confirm)).toHaveCount(0);
+        for (const n of ['00000004', '00000030']) {
+            await expect(body(page).getByLabel(`Allocation for payment ${n} (USD)`, { exact: true })).toHaveValue('7');
+        }
+    }
+    s.state.refundReview = null;
+    await review(page, s);
+    await button(page, s.confirm).click();
+    await expect(body(page)).toContainText('Account statement');
+    expect(s.calls.filter(call => call.path.endsWith('/commit/'))).toHaveLength(1);
+    expect(s.errors).toEqual([]);
+});
+
 for (const kind of Object.keys(flows)) {
     for (const accepted of [false, true]) test(`${kind} locks the original ${accepted ? 'accepted command through failed current reads' : 'uncertain command'} and recovers by keyboard`, async ({ page }) => {
         const s = await setup(page, kind); await review(page, s); s.state.faults[accepted ? 'current' : 'commit'] = accepted ? 409 : 503;
@@ -90,6 +123,17 @@ for (const stage of ['receipt', 'history']) test(`denied private ${stage} clears
     const state = { faults: {}, gates: {} }, s = await fixture(page, { recoveryState: state }); state.faults[stage] = 403;
     await recordAction(page, stage === 'receipt' ? 'Correct receipt details' : 'View 00000004 entry history');
     await expect(body(page)).toContainText('Private workflow details have been cleared'); await expect(body(page)).not.toContainText('S-FICTIONAL'); expect(s.errors).toEqual([]);
+});
+test('a substituted financial history page retires the selected account view', async ({ page }) => {
+    const state = { faults: {}, gates: {} };
+    const scenario = await fixture(page, { recoveryState: state });
+    await recordAction(page, 'View 00000004 entry history');
+    await expect(body(page)).toContainText('Fictional Finance Reviewer');
+    state.historyPage = original => ({ ...original, after: 0 });
+    await button(page, 'More entry activity').click();
+    await expect(body(page)).toContainText('Private workflow details have been cleared');
+    await expect(body(page)).not.toContainText('Fictional Finance Reviewer');
+    expect(scenario.errors).toEqual([]);
 });
 test('a delayed initial account read cannot restore a closed drawer', async ({ page }) => {
     let release; const state = { faults: {}, gates: { current: new Promise(resolve => { release = resolve; }) } };

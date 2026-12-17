@@ -237,10 +237,11 @@ final readonly class StudentSpecializationService
             $this->records->lock($student);
             $budget = new HistoryReadBudget();
             $scope = $this->scope($student, $assignment, $actor, $budget);
+            $subject = $this->subject($student, $assignment);
+            $operation = new EntityId($p['decision_id']);
             $loaded = $this->load($assignment, $scope, $budget, $data);
             if ($loaded['receipt'] !== null) {
-                $subject = $this->subject($student, $assignment);
-                $this->authorize($actor, true);
+                $this->verifyDecision($actor, $student, $assignment, $scope, $subject, $budget, $operation);
                 return $loaded['receipt'] + $subject;
             }
             $root = $loaded['root'];
@@ -253,7 +254,6 @@ final readonly class StudentSpecializationService
                 throw new ConcurrentModificationException('This selection review expired or changed. Review it again.');
             }
             $this->assertSelectable($scope, $program, $p['specialization_ids']);
-            $operation = new EntityId($p['decision_id']);
             $event = StudentSpecializationsWereSelected::occur($this->stream($assignment)->aggregateId, $p, [
                 '__aggregate_type' => 'student_specializations',
             ])->withPlayhead($root->playhead() + 1);
@@ -279,8 +279,10 @@ final readonly class StudentSpecializationService
             $this->selections->projectRequirements($assignment, $root->requirements());
             $this->audit->record($actor, 'student.specializations_selected', $assignment);
             $this->finishProjection($actor, $assignment, $root, $data['expires_at']);
-            $subject = $this->subject($student, $assignment);
-            $this->authorize($actor, true);
+            $this->verifyDecision($actor, $student, $assignment, $scope, $subject, $budget, $operation);
+            if ($this->publication($p, $budget) !== $program) {
+                throw new ConcurrentModificationException('The retained specialization publication changed.');
+            }
             return $receipt + $subject;
         });
     }
@@ -295,6 +297,9 @@ final readonly class StudentSpecializationService
             $this->records->lock($student);
             $budget = new HistoryReadBudget();
             $scope = $this->scope($student, $assignment, $actor, $budget);
+            $subject = $this->subject($student, $assignment);
+            $this->audit->record($actor, 'student.specializations_history_read', $assignment);
+            $this->checkScope($actor, $student, $assignment, $scope, $subject, $budget);
             $root = $this->load($assignment, $scope, $budget)['root'];
             $page = $this->history->page($this->stream($assignment), $cursor, 10);
             $items = $publications = [];
@@ -327,10 +332,7 @@ final readonly class StudentSpecializationService
                 ];
             }
             $this->authorize($actor);
-            $this->audit->record($actor, 'student.specializations_history_read', $assignment);
-            $subject = $this->subject($student, $assignment);
-            $this->authorize($actor);
-            return $subject + ['version' => $root->playhead(), 'items' => $items,
+            return $subject + ['version' => $root->playhead(), 'cursor' => $cursor, 'items' => $items,
                 'next_cursor' => $page->nextCursor];
         });
     }
@@ -350,7 +352,9 @@ final readonly class StudentSpecializationService
                 }
                 if (
                     $found !== null || $payload['decision_id'] !== $operation->value ||
-                    $stored->context->correlation?->value !== $operation->value
+                    $stored->context->correlation?->value !== $operation->value ||
+                    $stored->context->origin !== 'command' || $stored->context->reason === null ||
+                    $stored->context->effectiveAt === null
                 ) {
                     throw new CorruptHistoryException();
                 }
@@ -364,12 +368,10 @@ final readonly class StudentSpecializationService
                 return null;
             }
             [$stored, $payload] = $found;
-            if ($this->history->verifyOperation($operation) !== 1) {
-                throw new CorruptHistoryException();
-            }
             $program = $this->publication($payload, $budget) ?? throw new CorruptHistoryException();
+            $requirements = null;
             if ($stored->event instanceof StudentSpecializationRequirementsWereAssigned) {
-                $this->bindingPublication($payload, $budget);
+                $requirements = $this->bindingPublication($payload, $budget);
                 $choices = array_column($program['specializations']['offered'], null, 'id');
                 $facts = [
                     'kind' => 'requirements',
@@ -383,7 +385,13 @@ final readonly class StudentSpecializationService
             }
             $subject = $this->subject($student, $assignment);
             $this->audit->record($actor, 'student.specialization_receipt', $assignment);
-            $this->authorize($actor, true);
+            $this->verifyDecision($actor, $student, $assignment, $scope, $subject, $budget, $operation);
+            if (
+                $this->publication($payload, $budget) !== $program ||
+                ($requirements !== null && $this->bindingPublication($payload, $budget) !== $requirements)
+            ) {
+                throw new ConcurrentModificationException('The retained specialization publication changed.');
+            }
             return $subject + $facts + [
                 'operation_id' => $operation->value,
                 'first_version' => $stored->event->playhead(),
@@ -414,6 +422,10 @@ final readonly class StudentSpecializationService
             $this->records->lock($student);
             $budget = new HistoryReadBudget();
             $scope = $this->scope($student, $assignment, $actor, $budget);
+            $subject = $this->subject($student, $assignment);
+            $this->audit->record($actor, 'student.specialization_requirements_choices_read', $assignment);
+            $this->authorize($actor, true);
+            $this->checkScope($actor, $student, $assignment, $scope, $subject, $budget);
             $root = $this->load($assignment, $scope, $budget)['root'];
             $this->assertRequirementTarget($scope, $root, $specialization);
             $program = $this->publication($scope, $budget) ?? throw new CorruptHistoryException();
@@ -434,9 +446,9 @@ final readonly class StudentSpecializationService
                     : 'This publication belongs to a different program revision.';
             }
             unset($item);
-            $subject = $this->subject($student, $assignment);
             $this->authorize($actor, true);
             return $page + $subject + [
+                'cursor' => $cursor,
                 'specialization_id' => $specialization->value,
                 'version' => $root->playhead(),
                 'scope' => $scope,
@@ -645,10 +657,11 @@ final readonly class StudentSpecializationService
             $this->records->lock($student);
             $budget = new HistoryReadBudget();
             $scope = $this->scope($student, $assignment, $actor, $budget);
+            $subject = $this->subject($student, $assignment);
+            $operation = new EntityId($p['decision_id']);
             $loaded = $this->load($assignment, $scope, $budget, $data);
             if ($loaded['receipt'] !== null) {
-                $subject = $this->subject($student, $assignment);
-                $this->authorize($actor, true);
+                $this->verifyDecision($actor, $student, $assignment, $scope, $subject, $budget, $operation);
                 return $loaded['receipt'] + $subject + ['specialization_id' => $specialization->value];
             }
             $root = $loaded['root'];
@@ -671,7 +684,6 @@ final readonly class StudentSpecializationService
             if ($data['expires_at'] <= $this->clock->now()->getTimestamp()) {
                 throw new ConcurrentModificationException('The requirements review expired. Review again.');
             }
-            $operation = new EntityId($p['decision_id']);
             $receipt = $this->history->append(
                 $this->stream($assignment),
                 $operation,
@@ -693,10 +705,42 @@ final readonly class StudentSpecializationService
             $this->selections->projectRequirements($assignment, $root->requirements());
             $this->audit->record($actor, 'student.specialization_requirements_assigned', $assignment);
             $this->finishProjection($actor, $assignment, $root, $data['expires_at']);
-            $subject = $this->subject($student, $assignment);
-            $this->authorize($actor, true);
+            $this->verifyDecision($actor, $student, $assignment, $scope, $subject, $budget, $operation);
+            $this->bindingPublication($p, $budget);
             return $receipt + $subject + ['specialization_id' => $specialization->value];
         });
+    }
+
+    private function verifyDecision(
+        EntityId $actor,
+        EntityId $student,
+        EntityId $assignment,
+        array $scope,
+        array $subject,
+        HistoryReadBudget $budget,
+        EntityId $operation,
+    ): void {
+        $this->authorize($actor, true);
+        $this->checkScope($actor, $student, $assignment, $scope, $subject, $budget);
+        if ($this->history->verifyOperation($operation) !== 1) {
+            throw new CorruptHistoryException();
+        }
+    }
+
+    private function checkScope(
+        EntityId $actor,
+        EntityId $student,
+        EntityId $assignment,
+        array $scope,
+        array $subject,
+        HistoryReadBudget $budget,
+    ): void {
+        if ($this->subject($student, $assignment) !== $subject) {
+            throw new AccessDeniedException();
+        }
+        if ($this->scope($student, $assignment, $actor, $budget) !== $scope) {
+            throw new ConcurrentModificationException('The specialization decision context changed.');
+        }
     }
 
     private function finishProjection(

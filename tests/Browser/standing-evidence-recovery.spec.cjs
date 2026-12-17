@@ -83,7 +83,7 @@ test('posting-term query and cursor recover independently from retained-load pag
 test('zero unclassified retained load is selectable without substituting a current load', async ({ page }) => {
     const state = await fixture(page);
     state.loadCredits = 0; state.loadClassification = null;
-    state.damage = { stage: 'loads', change: result => { result.items.forEach(item => { item.credits_milli = 0; item.classification = null; }); } };
+    state.damage = { stage: 'loads', change: result => { result.items.forEach(item => { item.credits_milli = 0; item.enrollment_count = 0; item.classification = null; }); } };
     await standing(page); await loadPage(page);
     await expect(body(page)).toContainText('0.000');
     await page.getByRole('button', { name: 'Use this determination', exact: true }).first().click();
@@ -94,9 +94,28 @@ test('zero unclassified retained load is selectable without substituting a curre
 });
 
 for (const [stage, damage] of [
+    ['terms', data => { data.after = id(999); }],
+    ['terms', data => { data.search = 'different'; }],
+    ['terms', data => { data.pursuit_id = id(999); }],
+    ['loads', data => { data.student_id = id(999); }],
+    ['loads', data => { data.pursuit_id = id(999); }],
+    ['loads', data => { data.term_id = id(999); }],
+    ['loads', data => { data.after = id(999); }],
+    ['standing_review', data => { data.student_id = id(999); }],
+    ['standing_review', data => { data.pursuit_id = id(999); }],
+    ['standing_history', data => { data.student_id = id(999); }],
+    ['standing_history', data => { data.pursuit_id = id(999); }],
+    ['standing_history', data => { data.cursor = 'different'; }],
+    ['standing_history', data => { data.items[0].kind = 'unknown'; }],
     ['terms', data => { data.items[0].starts_on = '2026-02-30'; }],
     ['terms', data => { data.items[1].id = data.items[0].id; }],
     ['loads', data => { data.items[0].term.id = id(999); }],
+    ['loads', data => { data.items[0].classification.code = 'PART'; }],
+    ['loads', data => { data.items[0].classification.min_credits_milli--; }],
+    ['loads', data => { data.items[0].credits_milli--; }],
+    ['loads', data => { data.items[0].enrollment_count = 0; }],
+    ['loads', data => { data.items[0].as_of_date = '2026-06-01'; }],
+    ['loads', data => { delete data.items[0].policy.definition; }],
     ['calculate', data => { data.proposal.term_id = id(999); }],
     ['calculate', data => { data.proposal.token = ''; }],
     ['calculate', data => { data.gpa_milli = -1; }],
@@ -161,6 +180,17 @@ test('obsolete reattached chooser controls and late history cannot replace the a
     expect(state.errors).toEqual([]);
 });
 
+test('a substituted standing view after confirmation clears the draft and leaves one accepted decision', async ({ page }) => {
+    const state = await prepared(page);
+    await click(page, 'Review changes');
+    state.damage = { stage: 'standing_view', change: data => { data.pursuit_id = id(999); } };
+    await click(page, 'Confirm changes');
+    await cleared(page);
+    expect(state.standingReceipts.size).toBe(1);
+    expect(state.requests.filter(call => call.stage === 'standing_commit')).toHaveLength(1);
+    expect(state.errors).toEqual([]);
+});
+
 test('lost standing confirmation and failed current read retain the exact proof across a later accepted correction', async ({ page }) => {
     const state = await prepared(page); await click(page, 'Review changes'); state.standingLost = true;
     await click(page, 'Confirm changes');
@@ -177,6 +207,46 @@ test('lost standing confirmation and failed current read retain the exact proof 
     const writes = state.requests.filter(call => call.stage === 'standing_commit'); expect(writes).toHaveLength(3);
     writes.forEach(call => expect(call.data).toEqual(original)); expect(state.errors).toEqual([]);
 });
+
+for (const change of ['later', 'older', 'wrong pursuit', 'same version with different periods']) {
+    test('current standing comparison verifies the original pursuit · ' + change, async ({ page }) => {
+        const state = await fixture(page);
+        const operation = id(40);
+        const original = {
+            id: id(9), definition_id: id(12), code: 'GOOD', title: 'Fictional <Good>',
+            starts_on: '2026-11-28', ends_on: null, policy_reference: null,
+        };
+        state.rows = [{ ...original, starts_on: '2026-12-02' }];
+        state.damage = { stage: 'standing_view', change: view => {
+            view.version = change === 'older' ? 0 : change === 'same version with different periods' ? 1 : 2;
+            if (change === 'wrong pursuit') view.pursuit_id = id(404);
+        } };
+        await page.route('**/standing/receipts/' + operation + '/', route => route.fulfill({ json: {
+            student_id: id(1), pursuit_id: id(3), operation_id: operation, status: 'updated',
+            version: 1, historical_correction: false, rows: [original],
+        } }));
+        if (change === 'wrong pursuit') {
+            const damage = state.damage;
+            state.damage = null;
+            await standing(page);
+            state.damage = damage;
+        } else await standing(page);
+        await click(page, 'Find saved standing decision');
+        await page.getByRole('textbox', { name: 'Standing decision reference', exact: true }).fill(operation);
+        await page.getByRole('textbox', { name: 'Standing decision reference', exact: true }).press('Enter');
+        await expect(body(page)).toContainText('2026-11-28');
+        await click(page, 'Compare with current academic standing');
+        if (change === 'later') {
+            const comparison = body(page).getByRole('region', { name: 'Current standing periods', exact: true });
+            await expect(comparison.getByRole('heading')).toBeFocused();
+            await expect(comparison).toContainText('2026-12-02');
+            await expect(comparison).toContainText('Current standing version 2');
+            await expect(body(page)).toContainText('2026-11-28');
+        } else await cleared(page);
+        expect(state.requests.filter(call => call.stage === 'standing_commit')).toEqual([]);
+        expect(state.errors).toEqual([]);
+    });
+}
 
 test('enlarged standing evidence retry supports focus, keyboard input, narrow reflow and accessible errors', async ({ page }) => {
     const state = await prepared(page); await page.setViewportSize({ width: 320, height: 1000 });
@@ -214,3 +284,15 @@ test('a proposal cannot substitute newer load quantities for the selected retain
     await click(page, 'Propose from current GPA'); await cleared(page);
     expect(state.standingReceipts.size).toBe(0); expect(state.errors).toEqual([]);
 });
+
+for (const key of ['student_id', 'pursuit_id']) {
+    test('standing refuses a different ' + key + ' before displaying the current program', async ({ page }) => {
+        const state = await fixture(page);
+        state.damage = { stage: 'standing_view', change: data => { data[key] = id(900); } };
+        await standing(page);
+        await cleared(page);
+        await expect(body(page)).not.toContainText('Fictional Arts');
+        expect(state.standingReceipts.size).toBe(0);
+        expect(state.errors).toEqual([]);
+    });
+}

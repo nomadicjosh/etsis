@@ -158,14 +158,18 @@ final readonly class TransferService
     }
 
     /** @return list<array<string, mixed>> */
-    public function transcript(EntityId $studentId): array
+    public function transcript(EntityId $studentId, bool $staffOnly = false): array
     {
-        $this->access->authenticatedUserId();
-        $student = $this->admissions->student($studentId);
-        $person = $this->admissions->person($student->personId);
-        $this->access->requireOwnerOrPermission($person->ownerUserId, "sis:student:read");
-
+        $actor = $this->transcriptActor($studentId, $staffOnly);
         $rows = $this->repository->transcript($studentId);
+        foreach ($rows as $credit) {
+            if (($credit['student_id'] ?? null) !== $studentId->value) {
+                throw new \Domain\Shared\Exception\AccessDeniedException();
+            }
+        }
+        if ($this->transcriptActor($studentId, $staffOnly)->value !== $actor->value) {
+            throw new \Domain\Shared\Exception\AccessDeniedException();
+        }
         $rows = array_values(array_filter(
             $rows,
             static fn (array $row): bool => empty($row['continuing_education_only'])
@@ -176,6 +180,19 @@ final readonly class TransferService
         unset($row);
         return $rows;
     }
+
+    private function transcriptActor(EntityId $studentId, bool $staffOnly): EntityId
+    {
+        if ($staffOnly) {
+            $actor = $this->access->requirePermission('sis:student:read');
+            $this->admissions->student($studentId);
+            return $actor;
+        }
+        $this->access->authenticatedUserId();
+        $person = $this->admissions->person($this->admissions->student($studentId)->personId);
+        return $this->access->requireOwnerOrPermission($person->ownerUserId, 'sis:student:read');
+    }
+
     /** Curated choices require transfer/student access rather than catalog-edit authority.
      * @return array<string,mixed>
      */

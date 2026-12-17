@@ -10,6 +10,7 @@ use Domain\Shared\EventSourcing\EventContext;
 use Domain\Shared\EventSourcing\HistoricalEventEvidence;
 use Domain\Shared\EventSourcing\HistoricalEventStore;
 use Domain\Shared\EventSourcing\HistoryReadBudget;
+use Domain\Shared\EventSourcing\StoredEvent;
 use Domain\Shared\EventSourcing\StreamReference;
 use Domain\Shared\Exception\ConcurrentModificationException;
 use Domain\Shared\ValueObject\EntityId;
@@ -236,6 +237,28 @@ final readonly class TuitionLedger
             throw new CorruptHistoryException();
         }
         return $root;
+    }
+
+    public function billAtDecision(EntityId $id, StoredEvent $decision): TuitionBill
+    {
+        $budget = new HistoryReadBudget(maximumEvents: 500, maximumBytes: 8388608);
+        $root = TuitionBill::root(new TuitionBillId($id->value));
+        $stream = new StreamReference($root->aggregateId(), 'tuition_bill');
+        $cursor = null;
+        do {
+            $page = $budget->page($this->history, $stream, $cursor);
+            foreach ($page->events as $stored) {
+                $root->accept($stored);
+                if ($root->playhead() === $decision->event->playhead()) {
+                    if ($stored->id->value !== $decision->id->value || $stored->hash !== $decision->hash) {
+                        throw new CorruptHistoryException();
+                    }
+                    return $root;
+                }
+            }
+            $cursor = $page->nextCursor;
+        } while ($cursor !== null);
+        throw new CorruptHistoryException();
     }
 
     public function record(

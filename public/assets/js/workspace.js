@@ -356,6 +356,7 @@
         plans: () => paymentPlans, planLabels: config.payment_plan_labels, refunds: () => tuitionRefunds, refundLabels: config.tuition_refund_labels, labels: config.tuition_labels,
         node, request, task, can, buildForm, formData, openDrawer, openRecord, notify });
     const studentLedger = window.createWorkspaceStudentLedger({ labels: config.accounting_labels,
+        privacyLabels: config.directory_privacy_labels,
         node, request, task, can, table, buildForm, formData, openDrawer, openRecord, actionMenu, notify });
     const generalLedger = window.createGeneralLedgerReport({ labels: config.general_ledger_labels,
         node, request, task, table, openDrawer, openRecord });
@@ -367,11 +368,12 @@
         receiptLabels: config.payment_sharing_labels, canResend: () => can("sis:finance:post") && can("sis:student:read"),
         prefix: "/sis", invalidate: invalidateStudentPrivacy, setStudentPrivacy, clearStudentPrivacy,
         open: title => openDrawer(title, config.payment_activity_labels.title, { record: null }) });
-    const operations = window.createWorkspaceOperations({ setStudentPrivacy, billingLabels: config.billing_batch_labels, privacyLabels: config.directory_privacy_labels, invalidate: invalidateStudentPrivacy, attendanceBudgets: () => attendanceBudgets, costLabels: config.attendance_cost_labels, institutionalAid: () => institutionalAid, aidLabels: config.aid_labels, settlements: () => settlements, settlementLabels: config.settlement_labels, serviceFees: () => serviceFees, paymentActivity: () => paymentActivity, paymentActivityLabels: config.payment_activity_labels, paymentGateways: () => paymentGateways, gatewayLabels: config.payment_gateway_labels, ledger: () => studentLedger, ledgerLabels: config.accounting_labels, graduate: () => graduateRegistration, graduateLabels: config.graduate_registration_labels, discoveryLabels: config.program_discovery_labels, ceuLabels: config.ceu_labels, creditLabels: config.credit_policy_labels, notificationLabels: config.notification_labels, auditingLabels: config.course_auditing_labels, programEligibilityLabels: config.section_program_labels, reportingLabels: config.section_reporting_labels, waitlists: () => waitlistStudio, historyChecks: () => historyChecks, node, request, task, can, table, badge, money, moneyInput, recordSummary, actionMenu, disposeActionMenus, buildForm, formData, openDrawer, notify, openRecord, createRecord, navigate, datasets, courseDrops: () => courseDropStudio, catalog: () => catalogStudio, classifications: () => classificationStudio, prerequisites: () => prerequisiteStudio, programs: () => programStudio, degreeAudit: () => degreeAuditStudio, calendar: () => academicCalendarStudio, batchRegistration: () => batchRegistration, teaching: () => teachingStudio, restrictions: () => restrictionStudio, closeDrawer: () => drawer.hide(), refreshDirectory: () => datasets[current] ? loadDirectory() : Promise.resolve() });
+    const operations = window.createWorkspaceOperations({ setStudentPrivacy, billingLabels: config.billing_batch_labels, privacyLabels: config.directory_privacy_labels, invalidate: invalidateStudentPrivacy, attendanceBudgets: () => attendanceBudgets, costLabels: config.attendance_cost_labels, institutionalAid: () => institutionalAid, aidLabels: config.aid_labels, settlements: () => settlements, settlementLabels: config.settlement_labels, serviceFees: () => serviceFees, paymentActivity: () => paymentActivity, paymentActivityLabels: config.payment_activity_labels, paymentGateways: () => paymentGateways, gatewayLabels: config.payment_gateway_labels, ledger: () => studentLedger, ledgerLabels: config.accounting_labels, graduate: () => graduateRegistration, graduateLabels: config.graduate_registration_labels, discoveryLabels: config.program_discovery_labels, ceuLabels: config.ceu_labels, creditLabels: config.credit_policy_labels, notificationLabels: config.notification_labels, auditingLabels: config.course_auditing_labels, programEligibilityLabels: config.section_program_labels, reportingLabels: config.section_reporting_labels, waitlists: () => waitlistStudio, waitlistLabels: config.waitlist_labels, historyChecks: () => historyChecks, node, request, task, can, table, badge, money, moneyInput, recordSummary, actionMenu, disposeActionMenus, buildForm, formData, openDrawer, notify, openRecord, createRecord, navigate, datasets, courseDrops: () => courseDropStudio, catalog: () => catalogStudio, classifications: () => classificationStudio, prerequisites: () => prerequisiteStudio, programs: () => programStudio, degreeAudit: () => degreeAuditStudio, calendar: () => academicCalendarStudio, batchRegistration: () => batchRegistration, teaching: () => teachingStudio, restrictions: () => restrictionStudio, closeDrawer: () => drawer.hide(), refreshDirectory: () => datasets[current] ? loadDirectory() : Promise.resolve() });
+    const openEnrollmentHistory = (student, enrollment, back, inline = null) =>
+        batchRegistration.history(student, back, '', [], enrollment, enrollment, inline);
     const courseDropStudio = window.createWorkspaceCourseDrops({ onDenied: retireRegistration, refundLabels: config.tuition_refund_labels, creditLabels: config.withdrawal_credit_labels, money,
         ceuLabels: config.ceu_labels, node, request, task, openDrawer, notify, buildForm, formData,
-        openHistory: (student, enrollment, back, inline = null) =>
-            batchRegistration.history(student, back, '', [], enrollment, enrollment, inline) });
+        openHistory: openEnrollmentHistory });
     const academicCalendarStudio = window.createWorkspaceAcademicCalendar({ invalidate: invalidateStudentPrivacy, node, request, task, buildForm, formData, openDrawer, table, badge, notify, recordSummary, refreshTerms: async () => { drawer.hide(); if (datasets[current]) await loadDirectory(); } });
     const degreeAuditStudio = window.createWorkspaceDegreeAudit({ scaleLabels: config.grade_decision_labels, recoveryLabels, graduationFromProgress: (...args) => studentStudio.graduationFromProgress(...args), directoryPrivacyLabels: config.directory_privacy_labels, exceptionLabels: config.degree_exception_labels, recordedProgressReadLabels: config.recorded_progress_read_labels, academicWorkLabels: config.academic_work_labels, graduationLabels: config.graduation_labels, historyChecks: () => historyChecks, historyCheckLabels: config.history_check_labels, taskNavigation: surfaces.taskNavigation, node, request, task, can, closeDrawer: () => drawer.hide() });
     const courseRuleStudio = window.createWorkspaceCourseRules({ node, request, task, can, openDrawer, closeDrawer: () => drawer.hide(), table });
@@ -381,6 +383,7 @@
     const programStudio = window.createWorkspacePrograms({ historyChecks: () => historyChecks, can, discoveryLabels: config.program_discovery_labels, node, request, task, buildForm, formData, openDrawer, degreeAudit: () => degreeAuditStudio, references: () => classificationStudio, refreshDirectory: () => datasets[current] ? loadDirectory() : Promise.resolve() });
     const offeringTemplates = window.createWorkspaceOfferingTemplates({ node, request, task, table, badge, money, actionMenu, buildForm, formData, openDrawer, notify, catalog: () => catalogStudio });
     const waitlistStudio = window.createSectionWaitlist({
+        openHistory: openEnrollmentHistory,
         onDenied: retireRegistration,
         bindPrivacy: setStudentPrivacy,
         privacyLabels: config.directory_privacy_labels,
@@ -396,7 +399,10 @@
             retiredTitle: config.reinstatement_labels.unavailable,
         });
     }
-    const batchRegistration = window.createWorkspaceRegistration({ privacyLabels: config.directory_privacy_labels, onDenied: retireRegistration, reinstatementLabels: config.reinstatement_labels, ceuLabels: config.ceu_labels, graduate: graduateRegistration, graduateLabels: config.graduate_registration_labels, allocationLabels: config.waitlist_allocation_labels, node, request, task, can, table, money, recordSummary, buildForm, openDrawer, closeDrawer: () => drawer.hide(), refreshDirectory: () => datasets[current] ? loadDirectory() : Promise.resolve() });
+    const batchRegistration = window.createWorkspaceRegistration({
+        showSavedDrops: courseDropStudio.showSavedDrops, privacyLabels: config.directory_privacy_labels, onDenied: retireRegistration,
+        bindPrivacy: setStudentPrivacy, clearPrivacy: clearStudentPrivacy,
+        reinstatementLabels: config.reinstatement_labels, ceuLabels: config.ceu_labels, graduate: graduateRegistration, graduateLabels: config.graduate_registration_labels, allocationLabels: config.waitlist_allocation_labels, node, request, task, can, table, money, recordSummary, buildForm, openDrawer, closeDrawer: () => drawer.hide(), refreshDirectory: () => datasets[current] ? loadDirectory() : Promise.resolve() });
     const moodleGrades = window.createMoodleGradeImports({ node, request, task, openDrawer, buildForm, formData,
         can, active: studentPrivacyActive, bindPrivacy: setStudentPrivacy, clearPrivacy: clearStudentPrivacy,
         privacyLabels: config.directory_privacy_labels,
@@ -404,12 +410,13 @@
         openGradeChange: (id, back) => teachingStudio.gradeChangeRecord(id, back) });
     const moodleStudio = window.createWorkspaceMoodle({ node, request, task, can,
         gradeLabels: config.moodle_grade_labels, openGrades: id => moodleGrades.open(id, () => openRecord('sections', { id })) });
-    const moodlePeople = window.createWorkspaceMoodlePeople({ node, request, task, can, openDrawer, openPerson });
-    const moodleRequests = window.createWorkspaceMoodleRequests({
+    const moodlePersonUi = {
         node, request, task, can, openDrawer, openPerson, setStudentPrivacy,
         invalidate: body => invalidateStudentPrivacy(body, { retiredTitle: config.directory_privacy_labels.record_unavailable }),
         unavailable: config.directory_privacy_labels.record_unavailable,
-    });
+    };
+    const moodlePeople = window.createWorkspaceMoodlePeople(moodlePersonUi);
+    const moodleRequests = window.createWorkspaceMoodleRequests(moodlePersonUi);
     const accessStudio = window.createWorkspaceAccess({ node, request, task, openDrawer, badge, notify, definitionActions, offices: () => restrictionStudio.officeSetup({ label: 'Back to roles & access', run: async () => { drawer.hide(); await loadAccess(); } }) });
     const serviceFees = window.createServiceFees({
         invalidate: invalidateStudentPrivacy, can, setStudentPrivacy, privacyLabels: config.directory_privacy_labels,
@@ -432,6 +439,11 @@
     const positionStudio = window.createWorkspacePositions({ active: studentPrivacyActive, scheduleLabels: config.primary_schedule_labels, historyChecks: () => historyChecks, historyCheckLabels: config.history_check_labels, node, request, task, can, openDrawer, recordSummary, actionMenu, badge,
         flow: operations.flow, amounts: hrSetup.amounts, openEmployee: id => employmentStudio.employee(id), notify });
     const restrictionStudio = window.createWorkspaceRestrictions({
+        holdSubjectPrivacy: (content, person) => {
+            if (studentPrivacyActive(content) && can('sis:student:read')) {
+                directoryPrivacy.mount(drawerPrivacyScope.host, null, person, { holdSubject: true });
+            }
+        },
         studentActive: studentPrivacyActive, privacyLabels: config.directory_privacy_labels,
         setStudentPrivacy, invalidate: invalidateStudentPrivacy,
         denyStudent: (content, status, title, eyebrow) => {
@@ -443,7 +455,8 @@
             $one('#drawer-body').replaceChildren(status);
         }, node, request, task, can, recordSummary, actionMenu, buildForm, formData, notify, openDrawer, openRecord, table, badge, flow: operations.flow, showAudit: (studentId, holdId) => operations.audit('students', { id: studentId }, holdId), closeDrawer: () => drawer.hide() });
     const importJobs = window.createWorkspaceImportJobs({ node, request, task, openDrawer, can, notify, table, labels: config.import_labels });
-    const photoImports = window.createPhotoImports({ node, request, labels: config.photo_labels, openDrawer, task, jobs: importJobs });
+    const photoImports = window.createPhotoImports({ node, request, can, privacyLabels: config.directory_privacy_labels,
+        labels: config.photo_labels, openDrawer, task, jobs: importJobs });
     const importStudio = window.createWorkspaceImports({ photoImports, jobs: importJobs, labels: config.import_labels, node, table, request, notify, number, task, can, recordSummary, subjects: () => catalogStudio.subjects(), classifications: kind => classificationStudio.library(kind) });
     const transcriptWorklist = window.createTranscriptWorklist({ node, request, labels: config.transcript_worklist_labels,
         changed: () => current === 'transcripts' ? transcriptDirectory.refresh() : Promise.resolve() });
@@ -464,6 +477,7 @@
         preparationRecoveryHelp: config.transcript_preparation_recovery_help,
         checkSavedPreparation: config.transcript_preparation_check_saved,
         savedPreparationUnavailable: config.transcript_preparation_check_failed,
+        preparationReceiptLabels: config.transcript_preparation_receipt,
         deliveryRecoveryHelp: config.transcript_delivery_recovery_help,
         checkSavedDelivery: config.transcript_delivery_check_saved,
         savedDeliveryUnavailable: config.transcript_delivery_check_failed,
@@ -480,7 +494,7 @@
         buildForm, formData, openDrawer, can, setStudentPrivacy, invalidate: invalidateStudentPrivacy,
         privacyLabels: config.directory_privacy_labels, labels: config.billing_batch_labels,
         account: (id, back, label, expected) => operations.openAccount(id, back, label, null, expected) });
-    const hiatusStudio = window.createWorkspaceHiatus({ privacyLabels: config.directory_privacy_labels, academicWorkLabels: config.academic_work_labels, recoveryLabels: config.hiatus_recovery_labels, invalidate: invalidateStudentPrivacy, refundLabels: config.tuition_refund_labels, creditLabels: config.withdrawal_credit_labels, money, node, request, task, table, badge, buildForm, formData, openDrawer, financeReviews: () => financeReviewStudio, flow: operations.flow, refreshDirectory: () => datasets[current] ? loadDirectory() : Promise.resolve() });
+    const hiatusStudio = window.createWorkspaceHiatus({ openHistory: openEnrollmentHistory, privacyLabels: config.directory_privacy_labels, academicWorkLabels: config.academic_work_labels, recoveryLabels: config.hiatus_recovery_labels, invalidate: invalidateStudentPrivacy, refundLabels: config.tuition_refund_labels, creditLabels: config.withdrawal_credit_labels, money, node, request, task, table, badge, buildForm, formData, openDrawer, financeReviews: () => financeReviewStudio, flow: operations.flow, refreshDirectory: () => datasets[current] ? loadDirectory() : Promise.resolve() });
     const transferAwardStudio = window.createWorkspaceTransferAwards({ recoveryLabels: config.transfer_recovery_labels,
         privacyLabels: config.directory_privacy_labels,
         studentPrivacy: { bind: setStudentPrivacy, active: studentPrivacyActive, invalidate: invalidateStudentPrivacy },
@@ -565,6 +579,13 @@
     const identityRecovery = window.createInstitutionalOwnershipCorrection({ node, request, openDrawer,
         active: studentPrivacyActive, labels: config.institutional_ownership_labels });
     const identityLinks = window.createInstitutionalIdentityBindings({ node, request, openDrawer,
+        clearPrivacy: clearStudentPrivacy,
+        bindPrivacy: (host, person) => {
+            const record = currentRecordReturn;
+            if (can('sis:student:read') && record?.key === `person:${person}` && record.linkedStudent) {
+                setStudentPrivacy(host, record.linkedStudent, person);
+            }
+        },
         recover: person => identityRecovery.open(person, () => identityLinks.open(person, () => openPerson(person))),
         labels: config.institutional_binding_labels });
     const ssoSettings = window.createInstitutionalSsoSettings({ node, request, can,
@@ -763,6 +784,15 @@
             type: 'button', class: 'btn btn-outline-primary', 'aria-label': name,
             onclick: event => task(run, event.currentTarget),
         }, icon(iconName), node('span', {}, label));
+        if (section === 'students' && ['sis:student:read', 'sis:finance:read', 'sis:finance:tax-forms'].every(key => can(key))) {
+            const labels = config.tax_form_request_labels;
+            tools.append(tool(labels.title, () => {
+                const host = openDrawer(labels.title);
+                return window.createTaxFormRequests({ node, request, labels, active: () => studentPrivacyActive(host),
+                    bind: (student, person) => setStudentPrivacy(host, student, person),
+                    clear: () => clearStudentPrivacy(host) }).mount(host);
+            }, labels.title, 'file-text'));
+        }
         if (section === 'students' && can('sis:gradebook:amend') && can('sis:student:read')) tools.append(
             tool('Grade corrections', () => teachingStudio.gradeChanges(), 'Review requested grade corrections', 'clipboard-check'));
         if (section === 'students' && can('sis:aid:configure')) {
@@ -1014,13 +1044,13 @@
             && $one('#record-drawer').matches('.show, .showing') && !$one('#record-drawer').matches('.hiding');
     }
 
-    function setStudentPrivacy(content, student, person = null) {
+    function setStudentPrivacy(content, student, person = null, onDenied = null) {
         if (!studentPrivacyActive(content)) return false;
         if (!can('sis:student:read') || typeof student !== 'string' || !/^[0-9A-HJKMNP-TV-Z]{26}$/.test(student)) {
             directoryPrivacy.unavailable(drawerPrivacyScope.host);
             return false;
         }
-        directoryPrivacy.mount(drawerPrivacyScope.host, student, person);
+        directoryPrivacy.mount(drawerPrivacyScope.host, student, person, { onDenied });
         return true;
     }
 
@@ -1193,7 +1223,7 @@
     }
 
     // Shared private change-review paging. Each domain supplies only its approved card content.
-    async function historyPanel({ body, endpoint, description, unknownText, emptyText, label, render }) {
+    async function historyPanel({ body, endpoint, description, unknownText, emptyText, label, render, verify = null }) {
         const panel = node('div');
         body.append(panel);
         const notice = node('p', { class: 'alert alert-info', hidden: true }, unknownText);
@@ -1205,8 +1235,24 @@
                 { dateStyle: 'medium', timeStyle: 'long' })));
         async function load(older = false) {
             const expectedEpoch = ++epoch;
-            const data = await request(endpoint, 'POST', older ? { after, through_version: through } : { after: 0 });
-            if (!panel.isConnected || epoch !== expectedEpoch) return;
+            const query = older ? { after, through_version: through } : { after: 0 };
+            const active = () => panel.isConnected && studentPrivacyActive(body) && epoch === expectedEpoch;
+            let data;
+            try {
+                data = await request(endpoint, 'POST', query);
+                if (!active()) return;
+                if (verify && !verify(data, query)) throw Object.assign(new Error(), { status: 403 });
+            } catch (error) {
+                if (!active()) return;
+                if (verify && [401, 403, 404].includes(error.status)) {
+                    list.replaceChildren();
+                    after = 0; through = null; shown = 0;
+                    notice.hidden = true; more.hidden = true;
+                    status.textContent = config.profile_history_unavailable;
+                    return;
+                }
+                throw error;
+            }
             if (!Array.isArray(data.items)) throw new Error('The history could not be loaded. Try refreshing it.');
             const cards = data.items.map(item => {
                 const card = node('article', { class: 'record-section' },
@@ -1631,7 +1677,7 @@
                     icon: 'bell', run: async () => {
                         const host = openDrawer(config.notification_labels.preferences, undefined, { personId: id });
                         await window.createPersonNotificationPreferences({ node, request, labels: config.notification_labels,
-                            player: notifications }).mount(host, `/sis/people/${person.id.value}/notification-preferences/`);
+                            player: notifications }).mount(host, `/sis/people/${id}/notification-preferences/`, { person: id });
                     } });
                 if (can('sis:person:manage')) {
                     const openPhoto = () => {
@@ -1668,7 +1714,8 @@
                 if (can('sis:moodle:link-person') || (can('sis:moodle:create-person') && can('sis:person:manage'))) {
                     if (extra.length) extra.push({ divider: true });
                     extra.push({ heading: 'Moodle' });
-                    if (can('sis:moodle:link-person')) extra.push({ label: 'Moodle account link', icon: 'link-45deg', run: () => moodlePeople.open(person.id.value) });
+                    if (can('sis:moodle:link-person')) extra.push({ label: 'Moodle account link', icon: 'link-45deg', run: () =>
+                        moodlePeople.open(person.id.value, students.length === 1 ? students[0].id : null) });
                     if (can('sis:moodle:create-person') && can('sis:person:manage')) {
                         const createMoodle = node('button', { type: 'button', 'aria-label': 'Create a Moodle account',
                             onclick: event => task(() => moodleRequests.open(person.id.value,

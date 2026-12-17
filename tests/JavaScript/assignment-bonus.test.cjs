@@ -17,7 +17,8 @@ async function fixture(excused = false, bonusOnly = false) {
     vm.runInNewContext(fs.readFileSync("public/assets/js/gradebook-calculation.js", "utf8"), { window });
     vm.runInNewContext(fs.readFileSync("public/assets/js/student-directory-privacy.js", "utf8"), { window });
     vm.runInNewContext(fs.readFileSync("public/assets/js/teaching-worksheet.js", "utf8"), { window });
-    vm.runInNewContext(fs.readFileSync("public/assets/js/workspace-teaching.js", "utf8"), { window });
+    vm.runInNewContext(fs.readFileSync("public/assets/js/workspace-teaching.js", "utf8"),
+        require('./support/workflows.cjs').workflows(window));
     let body, pending, lastFlow, delayed, release;
     const score = {
         assignment_id: "task",
@@ -71,7 +72,7 @@ async function fixture(excused = false, bonusOnly = false) {
             lastFlow = { args, form };
             return form;
         },
-        request: async (path) => {
+        request: async (path, method, data) => {
             if (path.endsWith("/attendance-roster/"))
                 return {
                     term: { starts_on: "2026-08-01", ends_on: "2026-12-31" },
@@ -106,6 +107,8 @@ async function fixture(excused = false, bonusOnly = false) {
                 };
             if (path.includes("/roster/"))
                 return {
+                    roster_scope: { section_id: "section", after: data.after || null,
+                        search: data.search, grade_status: data.grade_status },
                     items: [
                         {
                             student_id: "student",
@@ -115,7 +118,7 @@ async function fixture(excused = false, bonusOnly = false) {
                             family_name: "Student",
                         },
                     ],
-                    can_grade: true,
+                    can_grade: true, next_after: null,
                 };
             if (path.includes("/context/assignments/")) return { items: [{ id: "task", ...score }] };
             if (path.endsWith("/attendance/")) return { items: [], counts: {} };

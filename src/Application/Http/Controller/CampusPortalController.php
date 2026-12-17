@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Application\Http\Controller;
 
 use Application\Http\FormInput;
+use Application\Http\Security\PortalContinuation;
 use Application\View\CampusRenderer;
 use Codefy\Framework\Auth\Gate;
 use Domain\Finance\ValueObject\AccountId;
@@ -41,17 +42,17 @@ final readonly class CampusPortalController
         if (!$this->gate->isLoggedIn()) {
             return new RedirectResponse($this->renderer->loginUrl());
         }
-        if (($request->getQueryParams()["continue"] ?? null) === "apply") {
+        if (PortalContinuation::fields($request->getQueryParams()) !== []) {
             return new RedirectResponse(
-                \Application\Http\Security\ApplicationContinuation::target($request->getQueryParams()),
+                PortalContinuation::target($request->getQueryParams()),
             );
         }
         return new RedirectResponse($this->renderer->canUseWorkspace() ? "/admin/" : "/portal/student/");
     }
 
-    public function catalog(): ResponseInterface
+    public function catalog(ServerRequest $request): ResponseInterface
     {
-        return $this->renderer->render("catalog", "Explore courses", $this->service->publicData());
+        return $this->renderer->render("catalog", "Explore courses", $this->service->publicData($this->linkedId($request, 'term')));
     }
 
     public function news(ServerRequest $request): ResponseInterface
@@ -75,8 +76,8 @@ final readonly class CampusPortalController
 
     public function apply(ServerRequest $request): ResponseInterface
     {
-        $data = $this->service->publicData();
-        $selected = new FormInput($request->getQueryParams())->optionalId('program');
+        $data = $this->service->publicData($this->linkedId($request, 'term'));
+        $selected = $this->linkedId($request, 'program');
         if ($selected !== null && !in_array($selected->value, array_column($data['programs'], 'id'), true)) {
             foreach ($this->service->programs($selected->value)['items'] as $item) {
                 if ($item['id'] === $selected->value) {
@@ -92,10 +93,12 @@ final readonly class CampusPortalController
         ]);
     }
 
-    public function student(string $section = "overview"): ResponseInterface
+    public function student(ServerRequest $request, string $section = "overview"): ResponseInterface
     {
         if (!$this->gate->isLoggedIn()) {
-            return new RedirectResponse($this->renderer->loginUrl());
+            $query = $section === 'registration'
+            ? PortalContinuation::query(['continue' => 'registration'] + $request->getQueryParams()) : '';
+            return new RedirectResponse($this->renderer->loginUrl() . $query);
         }
         if ($section === 'timetable') {
             return $this->timetable();
@@ -115,9 +118,11 @@ final readonly class CampusPortalController
         ) {
             throw new InvalidArgumentException("Unknown student service.");
         }
+        $include = in_array($section, ['registration', 'applications'], true) ? $this->linkedId($request, 'term') : null;
         return $this->renderer->render("workspace", "My campus", [
             "section" => $section,
-            "public" => $section === 'agreements' ? ['programs' => [], 'terms' => []] : $this->service->publicData(),
+            "public" => $section === 'agreements'
+            ? ['programs' => [], 'terms' => []] : $this->service->publicData($include),
             "applicationPage" => false,
         ]);
     }
@@ -253,6 +258,19 @@ final readonly class CampusPortalController
     {
         return $this->standalone('admissionsupdates', 'Admissions updates');
     }
+    private function linkedId(ServerRequest $request, string $field): ?EntityId
+    {
+        $value = $request->getQueryParams()[$field] ?? null;
+        if (!is_string($value)) {
+            return null;
+        }
+        try {
+            return new EntityId($value);
+        } catch (InvalidArgumentException) {
+            return null;
+        }
+    }
+
     private function standalone(string $section, string $title): ResponseInterface
     {
         if (!$this->gate->isLoggedIn()) {
@@ -265,6 +283,15 @@ final readonly class CampusPortalController
     public function publicData(): ResponseInterface
     {
         return new JsonResponse($this->service->publicData());
+    }
+
+    public function terms(ServerRequest $request): ResponseInterface
+    {
+        $code = $request->getQueryParams()['q'] ?? null;
+        if (!is_string($code)) {
+            throw new InvalidArgumentException('Invalid academic term search.');
+        }
+        return new JsonResponse($this->service->searchTerms($code, $this->after($request)));
     }
 
     public function programs(ServerRequest $request): ResponseInterface
@@ -462,10 +489,21 @@ final readonly class CampusPortalController
                 trans('Choose an academic or CEU transcript.'),
             );
         }
-        return new JsonResponse(['items' => $this->service->transcript(
-            new EntityId($id),
-            $purpose === 'continuing_education'
-        )]);
+        $student = new EntityId($id);
+        $ceu = $purpose === 'continuing_education';
+        $items = $this->service->transcript($student, $ceu);
+        return new JsonResponse([
+            'student_id' => $student->value,
+            'purpose' => $purpose,
+            'items' => $items,
+            ...$ceu ? [
+                'award_count' => count($items),
+                'earned_ceu_milli' => $items === [] ? null : array_sum(array_map(
+                    static fn(array $item): int => $item['earned_ceus']['earned_milli'],
+                    $items,
+                )),
+            ] : [],
+        ]);
     }
 
     public function scores(ServerRequest $request, string $id, string $section): ResponseInterface

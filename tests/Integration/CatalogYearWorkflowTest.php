@@ -9,6 +9,7 @@ use Domain\Audit\Repository\AuditTrail;
 use Domain\Catalog\CatalogYear;
 use Domain\Catalog\Service\ProgramCatalogService;
 use Domain\Catalog\Service\InitialCatalogEnrollment;
+use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
 use Domain\Shared\Exception\RecordNotFoundException;
@@ -35,7 +36,7 @@ final class CatalogYearWorkflowTest extends TestCase
             $f->audit
         );
     }
-    private function registrar(HiatusFixture $h): StudentCatalogService
+    private function registrar(HiatusFixture $h, ?AuditTrail $audit = null): StudentCatalogService
     {
         $f = $h->sis;
         return new StudentCatalogService(
@@ -43,7 +44,7 @@ final class CatalogYearWorkflowTest extends TestCase
             new SqlStudentRecordRepository($f->sql),
             $f->access,
             $f->transactions,
-            $f->audit,
+            $audit ?? $f->audit,
             $h->cipher,
             $f->programStatusLedger(),
             new \Domain\Catalog\Service\PublishedProgramReader(
@@ -170,6 +171,26 @@ final class CatalogYearWorkflowTest extends TestCase
             'Fictional reversal of reference', $back['review_token']);
         $service->commit($student->id, $assignment, $b, $op, 0, $note, $review['review_token']);
         self::assertSame($a->value, $service->view($student->id, $assignment)['current']['catalog_id']);
+        $receipt = $service->receipt($student->id, $assignment, $op);
+        self::assertSame($b->value, $receipt['catalog']['catalog_id']);
+        $audit = $this->createMock(AuditTrail::class);
+        $audit->expects(self::once())->method('record')->with(
+            $f->access->actor,
+            'student.catalog_receipt_read',
+            $assignment,
+        )->willReturnCallback(static function () use ($f, $op): void {
+            $f->sql->update(
+                'sis_student_catalog_changes',
+                ['encrypted_note' => 'fictional invalid cohort receipt'],
+                ['id' => $op->value],
+            );
+        });
+        try {
+            $this->registrar($h, $audit)->receipt($student->id, $assignment, $op);
+            self::fail('Lookup returned the cohort receipt after its supporting record changed.');
+        } catch (CorruptHistoryException) {
+            self::assertSame($receipt, $service->receipt($student->id, $assignment, $op));
+        }
         self::assertSame($student->entryTermId->value, $f->admissions->student($student->id)->entryTermId->value);
         self::assertSame($events, array_slice($f->sql->rows('sis_history_events'), 0, count($events)));
         self::assertCount(count($events) + 3, $f->sql->rows('sis_history_events'));

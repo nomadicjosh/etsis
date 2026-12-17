@@ -57,6 +57,14 @@ test('failed publication pages retry exactly and keep the reason and accepted cu
     await expect(note(page)).toHaveValue(raw);
     expect(writes(f)).toEqual([]);
 });
+test('an empty publication page for a different position retires the private requirements draft', async ({ page }) => {
+    const f = await fixture(page);
+    await choose(page);
+    f.damage('choices', value => ({ ...value, cursor: null, items: [], next_cursor: null }));
+    await b(page, 'Next requirements page').click();
+    await denied(page);
+    expect(writes(f)).toEqual([]);
+});
 for (const phase of ['review', 'commit'])
     test(`definite ${phase} refusal retains the selected publication and requires source refresh`, async ({
         page,

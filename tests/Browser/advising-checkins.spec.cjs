@@ -14,9 +14,9 @@ async function accessibility(page) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0);
 }
-async function fixture(page, channel = 'staff', { invalidCreate = false, paged = false } = {}) {
+async function fixture(page, channel = 'staff', { invalidCreate = false, paged = false, today = '2026-08-10', due = '2026-08-20' } = {}) {
     const calls = [], errors = [];
-    let items = channel === 'staff' ? [] : [original()], stale = true, sequence = 20;
+    let items = channel === 'staff' ? [] : [{ ...original(), due_on: due }], stale = true, sequence = 20;
     let failContinuation = paged;
     page.on('pageerror', error => errors.push(error.message));
     await page.route(channel === 'staff' ? '**/sis/**' : '**/portal/api/**', async route => {
@@ -28,30 +28,33 @@ async function fixture(page, channel = 'staff', { invalidCreate = false, paged =
         if (path === '/sis/ui/metrics/') result = { cards: [], intake: [], pipeline: [], queue: [] };
         else if (path === '/sis/ui/data/students/') result = { items: [{ id: student, person_id: person, given_name: 'Alex', family_name: 'Example', institutional_id: 'S-FICTIONAL', active: true }], next_after: null };
         else if (path === `/sis/students/${student}/` || path === `/sis/students/${student}/record/`) result = { id: student, person_id: person, given_name: 'Alex', family_name: 'Example', institutional_id: 'S-FICTIONAL', active: true, primary_program: { id: program, code: 'BS.CS', title: 'Computing' }, entry_term: { id: term, code: '26/FA' }, revision: 'student' };
-        else if (path.endsWith('/programs/') || path.endsWith('/degree-programs/')) result = { items: [{ id: pursuit, program_id: program, program_code: 'BS.CS', program_title: 'Computing', term_code: '26/FA', status: 'active', is_primary: true }], next_after: null };
+        else if (path.endsWith('/programs/') || path.endsWith('/degree-programs/')) result = { student_id: path.split('/')[4], after: null, items: [{ id: pursuit, program_id: program, program_code: 'BS.CS', program_title: 'Computing', term_code: '26/FA', status: 'active', is_primary: true }], next_after: null };
         else if (['/portal/api/me/', '/portal/api/student-links/'].includes(path)) result = { students: channel === 'owner' ? [{ id: student, primary_program_id: program }] : [] };
         else if (path === '/portal/api/advising/') result = { items: [{ student_id: student, pursuit_id: pursuit, name: 'Alex Example', institutional_id: 'S-FICTIONAL', program: { code: 'BS.CS', title: 'Computing' }, entry_term: { code: '26/FA' } }], next_after: null };
-        else if (path.endsWith('/advisors/')) result = { items: [], as_of: '2026-08-10', pursuit_status: 'active' };
-        else if (path.endsWith('/standing/')) result = { items: [], as_of: '2026-08-10' };
+        else if (path.endsWith('/advisors/')) result = { student_id: student, pursuit_id: pursuit, items: [], as_of: '2026-08-10', pursuit_status: 'active' };
+        else if (path.endsWith('/standing/')) result = { pursuit_status: 'active', student_id: student, pursuit_id: pursuit, items: [], as_of: '2026-08-10' };
         else if (path.endsWith('/progress/') || path.endsWith('/degree-progress/')) return route.fulfill({ status: 409, json: { error: 'Fictional degree review unavailable.' } });
         else if (path.endsWith('/checkins/list/')) {
             if (data.after && failContinuation) {
                 failContinuation = false;
                 return route.fulfill({ status: 503, json: { error: 'Fictional private continuation detail.' } });
             }
-            result = { student_id: student, pursuit_id: pursuit, items: items.filter(i => data.finished ? ['closed', 'cancelled'].includes(i.status) : ['open', 'responded'].includes(i.status)).map(i => {
+            result = { finished: data.finished, after: data.after, selected_id: data.checkin_id ?? null, student_id: student, pursuit_id: pursuit, items: items.filter(i => data.finished ? ['closed', 'cancelled'].includes(i.status) : ['open', 'responded'].includes(i.status)).map(i => {
                 if (channel !== 'owner') return i;
                 const { private_note, owner_changed, ...publicItem } = i;
                 return publicItem;
-            }), next_after: null, new_id: id(sequence++), today: '2026-08-10', can_record: channel !== 'owner' };
+            }), next_after: null, new_id: id(sequence++), today, can_record: channel !== 'owner' };
             if (paged && !data.finished) {
-                if (data.after) result.items = result.items.map(item => ({ ...item, id: id(11), next_step: 'Fictional older check-in.' }));
-                else result.next_after = id(10);
+                if (data.after) result.items = result.items.map(item => ({ ...item, id: id(9), next_step: 'Fictional older check-in.' }));
+                else {
+                    result.items = Array.from({ length: 10 }, (_, index) => ({ ...result.items[0], id: id(19 - index) }));
+                    result.next_after = id(10);
+                }
             }
         }
         else if (path.endsWith('/checkins/record/')) {
             if (invalidCreate) { invalidCreate = false; return route.fulfill({ status: 422, json: { error: 'Please correct the highlighted fields.', errors: [{ field: 'next_step', message: 'Fictional instructions need more detail.' }] } }); }
-            items.push({ ...original(), id: data.checkin_id, held_on: data.held_on, due_on: data.due_on, next_step: data.next_step, private_note: data.private_note });
+            items.unshift({ ...original(), id: data.checkin_id, held_on: data.held_on, due_on: data.due_on, next_step: data.next_step, private_note: data.private_note });
             result = { id: data.checkin_id, status: 'open', version: 0 };
         } else if (path.endsWith('/checkins/act/')) {
             if (stale) { stale = false; return route.fulfill({ status: 409, json: { error: 'This check-in changed. Refresh check-ins and review its current status.' } }); }
@@ -132,7 +135,7 @@ test('a failed check-in continuation retains the student response draft and retr
     await page.goto('/portal/student/progress/');
     await page.getByRole('button', { name: /Review progress · BS.CS/ }).click();
     await page.getByRole('button', { name: 'Advising check-ins', exact: true }).click();
-    const response = page.getByLabel('Your response', { exact: true });
+    const response = page.getByLabel('Your response', { exact: true }).first();
     await response.fill('Fictional unsent response.');
     await page.getByRole('button', { name: 'Older check-ins', exact: true }).press('Enter');
     await expect(page.getByText('This check-in page could not be loaded. The previous page is still available.',
@@ -265,5 +268,31 @@ test('staff check-in access loss retires the privacy notice, private draft and p
     await page.evaluate(() => window.retiredCheckInBack.click());
     await expect(alert).toBeVisible();
     await expect(drawer).not.toContainText(/Alex Example|S-FICTIONAL|Fictional private note/);
+    expect(f.errors).toEqual([]);
+});
+
+for (const [today, due, expected] of [
+    ['2026-08-20', '2026-08-20', 'Follow-up is due today (2026-08-20).'],
+    ['2026-08-21', '2026-08-20', 'The follow-up date has passed as of 2026-08-21. You can still respond.'],
+    ['2026-08-19', '2026-08-20', 'Follow-up due 2026-08-20'],
+    ['2026-02-29', '2026-08-20', null],
+    ['2026-08-20', '2026-08-09', null],
+    ['2026-08-20', '2026-09-31', null],
+]) test('owner compares a check-in due ' + due + ' to the office date ' + today, async ({ page }) => {
+    const f = await fixture(page, 'owner', { today, due });
+    await page.goto('/portal/student/progress/');
+    await page.getByRole('button', { name: /Review progress · BS.CS/ }).press('Enter');
+    await expect(page.getByRole('button', { name: 'Retry degree progress', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Advising check-ins', exact: true }).press('Enter');
+    const panel = page.locator('.advising-checkins');
+    if (expected) {
+        await expect(panel).toContainText(expected);
+        await expect(panel.getByLabel('Your response', { exact: true })).toBeEnabled();
+        if (today < due) await expect(panel).not.toContainText(/due today|date has passed/);
+    } else {
+        await expect(page.getByRole('alert')).toContainText('Your pursuit choices and selected private details have been cleared');
+        await expect(page.locator('main')).not.toContainText('your course plan');
+        await expect(panel.locator('textarea')).toHaveCount(0);
+    }
     expect(f.errors).toEqual([]);
 });

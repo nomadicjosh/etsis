@@ -50,6 +50,7 @@ final class StudentRegistrationJourneySetup
         string $mode,
         bool $withdrawal = false,
         bool $planWaitlist = false,
+        bool $selectable = false,
     ): array {
         StudentJourneyStaffSetup::grant(
             $sis,
@@ -63,6 +64,11 @@ final class StudentRegistrationJourneySetup
                 'points_milli' => 0, 'passes' => false, 'counts_gpa' => true],
         ]);
         $section = $sis->section(capacity: $mode === 'batch' ? 3 : 1);
+        if ($selectable) {
+            require_once __DIR__ . '/OfferingCreditFixture.php';
+            $offering = new OfferingCreditFixture($sis, section: $section);
+            $offering->range();
+        }
         $version = $sis->publishCourse($section->courseId);
         $bindings = new SectionCourseBindingService(
             new SqlCatalogRevisionRepository($sis->sql),
@@ -77,6 +83,10 @@ final class StudentRegistrationJourneySetup
         );
         $review = $bindings->review($section->id, $version, 'Fictional original course definition.');
         $bindings->commit($section->id, $review['review_token']);
+        if ($selectable) {
+            $offering->choose(null, true);
+            $offering->select($offering->publish());
+        }
         if ($mode !== 'early-return' || $withdrawal) {
             $sis->publishDropPolicy($sis->term, -1, new DropWindows([
                 ['through' => null, 'grade_code' => 'W'],
@@ -85,9 +95,17 @@ final class StudentRegistrationJourneySetup
         $extra = [];
         if ($planWaitlist) {
             $other = $sis->section();
+            if ($selectable) {
+                $otherOffering = new OfferingCreditFixture($sis, section: $other);
+                $otherOffering->range();
+            }
             $version = $sis->publishCourse($other->courseId);
             $review = $bindings->review($other->id, $version, 'Fictional second course definition.');
             $bindings->commit($other->id, $review['review_token']);
+            if ($selectable) {
+                $otherOffering->choose(null, true);
+                $otherOffering->select($otherOffering->publish());
+            }
             $extra['planning_section'] = $other->id->value;
             $extra['replacement_section_code'] = $other->code;
         }
@@ -103,7 +121,7 @@ final class StudentRegistrationJourneySetup
             $admission = $sis->decisionService()->review($application->id, true, 'Fictional occupant admission.');
             $sis->decisionService()->commit($application->id, $admission['review_token']);
             $student = $sis->matriculate($application->id);
-            $sis->service->register($student->id, $section->id, true);
+            $sis->service->register($student->id, $section->id, true, creditsMilli: $selectable ? 3000 : null);
             $extra['occupant_student'] = $student->id->value;
             $person = $sis->admissionsService()->createPerson($sis->user(), 'Fictional', 'Later Student');
             $application = $sis->admissionsService()->apply(

@@ -63,7 +63,8 @@ final readonly class SqlRegistrationUpdatesRepository implements RegistrationUpd
         }
         $fields = array_map(
             static fn (string $f): string => 'n.' . $q($f),
-            ['id', 'revision', 'status', 'recorded_at', 'read_at'],
+            ['id', 'student_id', 'person_id', 'section_id', 'entry_id', 'operation_id',
+                'revision', 'status', 'recorded_at', 'read_at'],
         );
         return $this->sql->fetch(
             'SELECT ' . implode(', ', $fields)

@@ -12,6 +12,7 @@ use Domain\Advising\Repository\BookingPolicyRepository;
 use Domain\Audit\Repository\AuditTrail;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\Exception\ValidationException;
 use Domain\Shared\Persistence\UnitOfWork;
 use Domain\Shared\Security\StudentAccess;
@@ -172,14 +173,47 @@ final readonly class BookingPolicyService
             $rows = $this->records->page($before);
             $items = array_slice($rows, 0, 10);
             $this->audit->record($actor, 'advising.booking_policy_history_read', new EntityId(self::SCOPE));
-            foreach ($items as $item) {
+            $facts = static fn(BookingPolicyRevision $item): array => $item->facts();
+            if (array_map($facts, $rows) !== array_map($facts, $this->records->page($before))) {
+                throw new ConcurrentModificationException(trans('Booking-policy history changed. Refresh it.'));
+            }
+            foreach ($rows as $item) {
                 if ($this->records->find(new EntityId($item->facts()['id']))?->facts() !== $item->facts()) {
                     throw new ConcurrentModificationException(trans('Booking-policy history changed. Refresh it.'));
                 }
             }
             $this->authorize($actor);
-            return ['items' => array_map(static fn(BookingPolicyRevision $r): array => $r->view(), $items),
-                'next_before' => count($rows) > 10 ? end($items)->facts()['revision'] : null];
+            return [
+                'before' => $before,
+                'items' => array_map(static fn(BookingPolicyRevision $r): array => $r->view(), $items),
+                'next_before' => count($rows) > 10 ? end($items)->facts()['revision'] : null,
+            ];
+        });
+    }
+
+    public function receipt(EntityId $id): array
+    {
+        $actor = $this->authorize();
+        return $this->transactions->run(function () use ($id, $actor): array {
+            $this->roles->lock();
+            $this->authorize($actor);
+            $item = $this->records->find($id);
+            if ($item === null || $item->facts()['receipt']['actor_id'] !== $actor->value) {
+                throw new RecordNotFoundException(trans('Saved booking policy change not found.'));
+            }
+            $current = $this->snapshot();
+            $this->audit->record($actor, 'advising.booking_policy_receipt_read', $id);
+            $this->authorize($actor);
+            $this->assertCurrent($current);
+            $original = $item->snapshot();
+            if (
+                $current->revision < $original->revision
+                || ($current->revision === $original->revision && $current->facts() !== $original->facts())
+                || $this->records->find($id)?->facts() !== $item->facts()
+            ) {
+                throw new ConcurrentModificationException(trans('Booking policy changed. Refresh the current rules.'));
+            }
+            return $original->facts() + ['at' => $item->facts()['at'], 'current' => $current->facts()];
         });
     }
 

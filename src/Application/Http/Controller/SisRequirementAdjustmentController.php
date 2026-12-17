@@ -174,13 +174,18 @@ final readonly class SisRequirementAdjustmentController
         ]);
     }
 
-    public function history(ServerRequest $request, string $student, string $assignment): ResponseInterface
-    {
+    public function history(
+        ServerRequest $request,
+        string $student,
+        string $assignment,
+        ?string $specialization = null,
+    ): ResponseInterface {
         return new JsonResponse(
             $this->service->history(
                 new EntityId($student),
                 new EntityId($assignment),
                 FormInput::from($request)->optionalText("cursor", 16384),
+                $specialization === null ? null : new EntityId($specialization),
             ),
         );
     }

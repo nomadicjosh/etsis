@@ -16,13 +16,19 @@ async function fixture(page, options = {}) {
         let result = {}, status = 200;
         const stage = path.split('/').at(-2);
         if (state.failures[stage]) return route.fulfill({ status: state.failures[stage], json: { error: 'Fictional private policy source trace.' } });
-        if (path.startsWith('/sis/ui/data/') || path === '/sis/transcript-worklist/') result = { items: [], next_after: null };
+        if (path === '/sis/transcript-worklist/') {
+            const query = new URL(route.request().url()).searchParams;
+            result = { scope: query.get('scope') ?? 'all', status: query.get('status') ?? 'active',
+                search: query.get('search') ?? '', after: query.get('after') || null, items: [], next_after: null };
+        } else if (path.startsWith('/sis/ui/data/')) result = { items: [], next_after: null };
         else if (path === '/sis/ui/metrics/') result = { cards: [], intake: [], pipeline: [], queue: [] };
         else if (path === '/sis/transcript-calculations/editor/') result = { version, publication_id: publication, definition, level_labels: levels };
         else if (path === '/sis/transcript-calculations/profile-id/') result = { id: id(++sequence) };
         else if (path === '/sis/transcript-calculations/levels/') {
-            const more = new URL(route.request().url()).searchParams.has('after');
-            result = { items: [levels[more ? 1 : 0]], next_after: more ? null : levels[0].id };
+            const query = new URL(route.request().url()).searchParams;
+            const after = query.get('after');
+            result = { search: query.get('search') ?? '', after,
+                items: [levels[after ? 1 : 0]], next_after: after ? null : levels[0].id };
         } else if (path === '/sis/transcript-calculations/review/') {
             result = { ...data, before: definition, operation_id: id(++sequence), revision: 'a'.repeat(64), review_token: 'fictional-policy-review' };
         } else if (path === '/sis/transcript-calculations/confirm/') {

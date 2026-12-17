@@ -105,21 +105,30 @@ final readonly class EnrollmentReinstatementService
         EntityId $operation,
     ): array {
         $actor = $this->authorize();
-        if ($this->enrollments->notificationSection($enrollment, $student)?->value !== $section->value) {
-            throw new RecordNotFoundException();
-        }
-        $budget = self::budget();
-        $accepted = $this->enrollments->reinstatementReceipt($enrollment, $operation, $budget);
-        if ($accepted === null || $accepted["actor_id"] !== $actor->value) {
-            throw new RecordNotFoundException();
-        }
-        $facts = $this->enrollments->evaluationFacts($enrollment, $student, $budget)["facts"];
-        if ($facts["section_id"] !== $section->value) {
-            throw new RecordNotFoundException();
-        }
-        $result = $this->verifyReceipt($accepted["result"], $enrollment, $operation, $budget);
-        $this->authorize($actor);
-        return $result;
+        return $this->transactions->run(function () use ($student, $section, $enrollment, $operation, $actor): array {
+            $this->roles->lock();
+            $this->records->lockStudent($student);
+            $this->authorize($actor);
+            if ($this->enrollments->notificationSection($enrollment, $student)?->value !== $section->value) {
+                throw new RecordNotFoundException();
+            }
+            $budget = self::budget();
+            $accepted = $this->enrollments->reinstatementReceipt($enrollment, $operation, $budget);
+            if ($accepted === null || $accepted["actor_id"] !== $actor->value) {
+                throw new RecordNotFoundException();
+            }
+            $this->audit->record($actor, 'registration.reinstatement_receipt_read', $enrollment);
+            $this->authorize($actor);
+            $facts = $this->enrollments->evaluationFacts($enrollment, $student, $budget)["facts"];
+            if ($facts["section_id"] !== $section->value) {
+                throw new RecordNotFoundException();
+            }
+            $this->enrollments->verifyReinstatementOperation($operation);
+            $result = $this->verifyReceipt($accepted["result"], $enrollment, $operation, $budget);
+            $this->authorize($actor);
+            $budget->checkTime();
+            return $result;
+        });
     }
 
     public function confirm(
@@ -270,6 +279,7 @@ final readonly class EnrollmentReinstatementService
                 $intent,
             );
             $this->notifications->verify($notification, $budget);
+            $this->enrollments->verifyReinstatementOperation($operation);
             return [
                 "operation_id" => $operation->value,
                 "enrollment_id" => $enrollment->value,

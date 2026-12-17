@@ -113,6 +113,7 @@ return [
     'receipt_reading' => trans('Checking the recorded budget decision…'),
     'receipt_missing' => trans('Check the budget and reference or try again. The decision could not be verified.'),
     'receipt_title' => trans('Original budget decision'),
+    'receipt_current' => trans('Current budget details'),
     'receipt_help' => trans('Save the reference in the protected case record. Confirm to create a receipt.'),
     'receipt_history' => trans('This is the estimate at the time. Check the current budget above for changes.'),
     'reload_budget' => trans('Reload recorded budget'),

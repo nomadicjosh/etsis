@@ -188,10 +188,10 @@ test('photo filename matching queues a background import with CSRF and opens imp
     await page.route('**/sis/people/photos/import/review/', async route => {
         staged = route.request().postDataBuffer().toString('utf8');
         await route.fulfill({ json: { ready: true, job_id: id(100), review_token: 'fictional-import-proof', plan: [
-            { filename: person + '.png', issue: null, basis: { person_label: 'Fictional Person' } }] } });
+            { filename: person + '.png', issue: null, basis: { person_id: person, person_label: 'Fictional Person' } }] } });
     });
     await page.route('**/sis/imports/commit/', async route => { submitted = route.request().headers()['x-csrf-token'] === 'fictional-test-token';
-        await route.fulfill({ json: { id: id(100), state: 'queued' } }); });
+        await route.fulfill({ json: { id: id(100), state: 'queued', target: 'photos', total: 1 } }); });
     await page.route(`**/sis/imports/jobs/${id(100)}/`, route => route.fulfill({ json: {
         id: id(100), target: 'photos', state: 'completed', processed: 1, total: 1, imported: 1, linked: 0, skipped: 0, omitted: 0 } }));
     await page.locator('.workspace-nav-link[data-workspace="imports"]').click();
@@ -210,7 +210,7 @@ test('photo filename matching queues a background import with CSRF and opens imp
 test('import activity cancels remaining steps and reports the retained completed count', async ({ page }) => {
     const f = await fixture(page); let state = 'queued', csrf = null;
     const summary = () => ({ id: id(150), target: 'photos', state, processed: 1, total: 2, imported: 1, linked: 0, skipped: 0, omitted: 0 });
-    await page.route('**/sis/imports/jobs/', route => route.fulfill({ json: { items: [summary()], next_after: null } }));
+    await page.route('**/sis/imports/jobs/', route => route.fulfill({ json: { after: null, items: [summary()], next_after: null } }));
     await page.route(`**/sis/imports/jobs/${id(150)}/`, route => route.fulfill({ json: summary() }));
     await page.route(`**/sis/imports/jobs/${id(150)}/cancel/`, async route => {
         csrf = route.request().headers()['x-csrf-token']; state = 'cancelled'; await route.fulfill({ json: summary() });
@@ -222,6 +222,35 @@ test('import activity cancels remaining steps and reports the retained completed
     await expect(page.getByText('Remaining import steps were cancelled. Completed records have not been changed.', { exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Cancel remaining import steps', exact: true })).toHaveCount(0);
     expect(csrf).toBe('fictional-test-token'); expect(f.errors).toEqual([]);
+});
+
+test('a lost import cancellation reply can be checked without submitting cancellation again', async ({ page }) => {
+    const f = await fixture(page);
+    let state = 'running', writes = 0, reads = 0;
+    const job = id(150);
+    const summary = () => ({ id: job, target: 'photos', state, processed: 1, total: 2, imported: 1, linked: 0, skipped: 0, omitted: 0 });
+    await page.route('**/sis/imports/jobs/', route => route.fulfill({ json: { after: null, items: [summary()], next_after: null } }));
+    await page.route(`**/sis/imports/jobs/${job}/`, route => {
+        reads++;
+        return route.fulfill({ json: summary() });
+    });
+    await page.route(`**/sis/imports/jobs/${job}/cancel/`, async route => {
+        writes++;
+        state = 'cancelled';
+        await route.abort();
+    });
+    await page.locator('.workspace-nav-link[data-workspace="imports"]').click();
+    await page.getByRole('button', { name: 'Import activity', exact: true }).click();
+    const drawer = page.locator('#drawer-body');
+    await drawer.getByRole('button', { name: 'View progress' }).click();
+    await drawer.getByRole('button', { name: 'Cancel remaining import steps' }).click();
+    await expect(drawer.getByRole('alert')).toContainText('Cancellation could not be confirmed.');
+    await expect(drawer.getByRole('button', { name: 'Cancel remaining import steps' })).toHaveCount(0);
+    await drawer.getByRole('button', { name: 'Check import progress' }).click();
+    await expect(drawer).toContainText('Remaining import steps were cancelled. Completed records have not been changed.');
+    await expect(drawer).toContainText('Processed1');
+    expect({ writes, reads }).toEqual({ writes: 1, reads: 2 });
+    expect(f.errors).toEqual([]);
 });
 
 test('the account profile mounts the owner editor with the same private crop and confirmation workflow', async ({ page }) => {
@@ -278,3 +307,122 @@ test('accepted photo confirmation with lost current read recovers through refres
     expect(f.state.calls.filter(c => c.path.endsWith('/confirm/'))).toHaveLength(1);
     expect(f.errors).toEqual([]);
 });
+
+test('photo import checks one current student at a time and retires the notice with the match', async ({ page }) => {
+    const f = await fixture(page);
+    const plan = Array.from({ length: 21 }, (_, index) => ({
+        filename: id(index + 1) + '.png', issue: null,
+        basis: { person_id: id(index + 1), person_label: 'Photo match ' + (index + 1) },
+    }));
+    plan[2] = { filename: 'unmatched.png', issue: 'unmatched', basis: null };
+    await page.route('**/sis/people/photos/import/review/', route => route.fulfill({
+        json: { ready: false, review_token: null, plan },
+    }));
+    const reads = [];
+    let denied = false;
+    await page.route('**/sis/people/*/photo-import/directory-privacy/', async route => {
+        const selected = new URL(route.request().url()).pathname.split('/')[3];
+        reads.push(selected);
+        if (denied) return route.fulfill({ status: 403, json: {} });
+        if (selected === id(2)) return route.fulfill({ json: { student_id: null, person_id: selected } });
+        return route.fulfill({ json: { person_id: selected === id(4) ? id(1) : selected, student_id: id(110),
+            name: 'Fictional restricted student', institutional_id: 'FIC.009', directory_sharing_restricted: true,
+            status: 'restricted', as_of: '2026-08-10', timezone: 'UTC' } });
+    });
+    await page.locator('.workspace-nav-link[data-workspace="imports"]').click();
+    await page.getByRole('button', { name: 'Import institution photos', exact: true }).click();
+    await page.getByLabel('Photo or ZIP file', { exact: true }).setInputFiles({ name: 'photos.zip', mimeType: 'application/zip', buffer: picture });
+    const reason = page.getByLabel('Reason for institution photo import', { exact: true });
+    await reason.fill('Fictional review.');
+    await page.getByRole('button', { name: 'Review photo matches', exact: true }).click();
+    const group = page.locator('#drawer-body');
+    const check = index => group.getByRole('button', { name: 'Check directory privacy for Photo match ' + index, exact: true });
+    await expect(group.getByRole('button', { name: /Check directory privacy for/ })).toHaveCount(19);
+    expect(reads).toEqual([]);
+    await check(1).press('Enter');
+    await expect(group).toContainText('FERPA directory restriction recorded');
+    await check(2).click();
+    await expect(group).toContainText('No student record is linked to this photo match.');
+    await expect(group).not.toContainText('FIC.009');
+    await check(4).click();
+    await expect(group).toContainText('Privacy status is unavailable.');
+    await expect(group).not.toContainText('FIC.009');
+    await check(1).click();
+    await expect(group).toContainText('FIC.009');
+    denied = true;
+    await group.getByRole('button', { name: 'Refresh privacy status' }).click();
+    await expect(group).toContainText('Student privacy status is no longer available to this account.');
+    await expect(group).not.toContainText('FIC.009');
+    await expect(reason).toHaveValue('Fictional review.');
+    await group.getByRole('button', { name: /^Next/ }).click();
+    await expect(check(21)).toBeVisible();
+    await expect(group).not.toContainText('Student privacy status is no longer available');
+    denied = false;
+    await check(21).click();
+    await expect(group).toContainText('FIC.009');
+    await reason.fill('Changed.');
+    await expect(group).not.toContainText('FIC.009');
+    await expect(check(21)).toHaveCount(0);
+    expect(reads).toEqual([1, 2, 4, 1, 1, 21].map(id));
+    expect(f.errors).toEqual([]);
+});
+
+for (const outcome of ['completed', 'denied', 'expired']) {
+    test('photo import retries only its original queue request after a lost response · ' + outcome, async ({ page }) => {
+        const f = await fixture(page);
+        const job = { id: id(101), target: 'photos', total: 1, state: 'completed', processed: 1, imported: 1 };
+        const calls = [];
+        let reviews = 0;
+        await page.route('**/sis/people/photos/import/review/', async route => {
+            reviews++;
+            await route.fulfill({ json: { ready: true, job_id: job.id, review_token: 'fictional-original', plan: [
+                { filename: person + '.png', issue: null, basis: { person_id: person, person_label: 'Fictional Person' } },
+            ] } });
+        });
+        await page.route('**/sis/imports/commit/', async route => {
+            const request = route.request();
+            expect(request.headers()['x-csrf-token']).toBe('fictional-test-token');
+            calls.push(JSON.parse(new URLSearchParams(request.postData()).get('_workspace_json')));
+            if (calls.length === 1) return route.abort('failed');
+            if (outcome === 'denied') return route.fulfill({ status: 403, json: {} });
+            if (outcome === 'expired') return route.fulfill({ status: 409, json: { error: 'Review expired.' } });
+            if (calls.length === 2) return route.fulfill({ json: { ...job, id: id(102) } });
+            await route.fulfill({ json: job });
+        });
+        await page.locator('.workspace-nav-link[data-workspace="imports"]').click();
+        await page.getByRole('button', { name: 'Import institution photos', exact: true }).click();
+        await page.getByLabel('Photo or ZIP file', { exact: true }).setInputFiles({ name: person + '.png', mimeType: 'image/png', buffer: picture });
+        const reason = page.getByLabel('Reason for institution photo import', { exact: true });
+        await reason.fill('Fictional retained reason.');
+        const review = page.getByRole('button', { name: 'Review photo matches', exact: true });
+        await review.click();
+        await page.getByRole('button', { name: 'Queue photo import', exact: true }).click();
+        const retry = page.getByRole('button', { name: 'Retry original request', exact: true });
+        await expect(retry).toBeEnabled();
+        await expect(reason).toBeDisabled();
+        await expect(review).toBeDisabled();
+        await page.keyboard.press('Escape');
+        await expect(page.locator('#record-drawer')).toBeVisible();
+        await retry.press('Enter');
+        const host = page.locator('#drawer-body');
+        if (outcome === 'completed') {
+            await expect(retry).toBeEnabled();
+            await expect(host).not.toContainText('Open import activity');
+            await retry.press('Enter');
+            await expect(host.getByRole('status').filter({ hasText: 'Original photo import found' })).toBeFocused();
+            await expect(reason).toHaveValue('');
+            await expect(host.getByRole('button', { name: 'Open import activity' })).toBeVisible();
+        } else if (outcome === 'expired') {
+            await expect(review).toBeEnabled();
+            await expect(reason).toHaveValue('Fictional retained reason.');
+            await expect(host).not.toContainText('Fictional Person');
+        } else {
+            await expect(host).toContainText('Private workflow details have been cleared');
+            await expect(reason).toHaveCount(0);
+            await expect(host).not.toContainText('Fictional Person');
+        }
+        expect(calls).toEqual(Array(outcome === 'completed' ? 3 : 2).fill({ review_token: 'fictional-original' }));
+        expect(reviews).toBe(1);
+        expect(f.errors).toEqual([]);
+    });
+}

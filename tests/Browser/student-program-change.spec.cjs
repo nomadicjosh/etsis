@@ -11,7 +11,7 @@ test('a program change reviews the replacement and closes the former pursuit in 
         const body = JSON.parse(new URLSearchParams(route.request().postData()).get('_workspace_json'));
         calls.push({ path: new URL(route.request().url()).pathname, body,
             csrf: route.request().headers()['x-csrf-token'] });
-        await route.fulfill({ json: { receiving: { id: id(153), program_code: 'BA.ART',
+        await route.fulfill({ json: { student_id: student, after: body.after ?? null, receiving: { id: id(153), program_code: 'BA.ART',
             program_title: 'Fictional new <b>program</b>', entry_term_code: '27/FA', status: 'active' },
             items: [], next_after: null } });
     });

@@ -23,11 +23,12 @@ final readonly class PersonEducationController
         private StudentAccess $access,
     ) {
     }
-    public function mine(): ResponseInterface
+    public function mine(ServerRequest $request): ResponseInterface
     {
         $person = $this->people->findByUser($this->access->authenticatedUserId())
         ?? throw new AccessDeniedException('The account needs its person record.');
-        return new JsonResponse($this->service->view($person->id));
+        $expected = FormInput::profileOwner($request) ?? $person->id;
+        return new JsonResponse(['person_id' => $expected->value] + $this->service->view($expected));
     }
     public function mineReceipt(ServerRequest $request): ResponseInterface
     {
@@ -50,31 +51,34 @@ final readonly class PersonEducationController
             'entry_key' => $action === 'details_updated' ? '' : $form->text('entry_key', 40),
             'reason' => $this->reason($request),
         ];
-        return new JsonResponse(['receipt' => $this->service->receipt($person, $version, $submission)]);
+        $expected = $person === null ? FormInput::profileOwner($request) : null;
+        return new JsonResponse(['receipt' => $this->service->receipt($person, $version, $submission, $expected)]);
     }
 
     public function saveMine(ServerRequest $request): ResponseInterface
     {
-        $this->service->save(
+        $version = $this->service->save(
             $this->entries($request),
             FormInput::from($request)->integer('version'),
-            $this->reason($request)
+            $this->reason($request),
+            FormInput::profileOwner($request),
         );
-        return new JsonResponse(['status' => 'saved']);
+        return new JsonResponse(['status' => 'saved', 'version' => $version]);
     }
     public function staff(string $id): ResponseInterface
     {
-        return new JsonResponse($this->service->staffView(new EntityId($id)));
+        $person = new EntityId($id);
+        return new JsonResponse(['person_id' => $person->value] + $this->service->staffView($person));
     }
     public function saveStaff(ServerRequest $request, string $id): ResponseInterface
     {
-        $this->service->staffSave(
+        $version = $this->service->staffSave(
             new EntityId($id),
             $this->entries($request),
             FormInput::from($request)->integer('version'),
             $this->reason($request)
         );
-        return new JsonResponse(['status' => 'saved']);
+        return new JsonResponse(['status' => 'saved', 'version' => $version]);
     }
     public function review(ServerRequest $request, string $id): ResponseInterface
     {
@@ -85,14 +89,14 @@ final readonly class PersonEducationController
         ) {
             throw new InvalidArgumentException('Choose an institution and review outcome.');
         }
-        $this->service->review(
+        $version = $this->service->review(
             new EntityId($id),
             $body['entry_key'],
             $body['review_status'],
             FormInput::from($request)->integer('version'),
             $this->reason($request)
         );
-        return new JsonResponse(['status' => 'saved']);
+        return new JsonResponse(['status' => 'saved', 'version' => $version]);
     }
     private function reason(ServerRequest $request): string
     {

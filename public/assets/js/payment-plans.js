@@ -71,11 +71,13 @@ window.createPaymentPlans = function (ui) {
                 && label(r.plan.name) && validSources(r.plan.sources) && validInstallments(r.plan.installments)
                 && r.plan.installments.every(row => integer(row.outstanding_minor) && integer(row.covered_minor))));
     const currentTemplate = (body, key) => read(body, `templates/${key}/`, "GET", undefined,
-        r => r?.id === key && integer(r.version) && label(r.definition?.name) && validPeriods(r.definition.periods));
-    const currentAssignment = (body, key) => read(body, `assignment/${key}/`, "GET", undefined, r => r?.schedule_id === key);
-    async function reader(body, fetch, render, moveFocus = false) {
+        r => r?.id === key && integer(r.version) && settingDefinition(r.definition, null));
+    const currentAssignment = (body, key) => read(body, `assignment/${key}/`, "GET", undefined,
+        r => r?.schedule_id === key && label(r.label) && (r.record === null
+            || id(r.record?.id) && integer(r.record.version) && settingDefinition(r.record.definition, key)));
+    async function reader(body, fetch, render, moveFocus = false, container = body) {
         const host = node("div"), status = node("p", { role:"status",tabindex:"-1","aria-live":"polite" });
-        body.append(host); let busy = false;
+        container.append(host); let busy = false;
         const retry = button(L.retry_read, () => load(true), "arrow-clockwise");
         async function load(focus = false) {
             if (!active(body) || !body.contains(host) || busy) return;
@@ -102,11 +104,13 @@ window.createPaymentPlans = function (ui) {
                 if (active(body) && (typeof result?.review_token !== "string" || !result.definition
                     || options.bill && result.definition.bill_id !== options.bill
                     || options.currency && result.definition.currency !== options.currency
+                    || options.schedule && result.definition.schedule_id !== options.schedule
                     || options.kind === "templates" && (!label(result.definition.name) || !validPeriods(result.definition.periods)))) invalid();
                 return result;
             }),
             comparison: result => [card(L.review_title, ...describe(result.definition), text(result.reason),
-                ...(options.checkSaved && id(result.operation_id) ? reference(result.operation_id) : []))],
+                ...(options.checkSaved && id(result.operation_id)
+                    ? reference(result.operation_id, options.referenceHelp) : []))],
             commit: proof => read(body,"confirm/","POST",{review_token:proof},r => id(r?.id) && r.kind === options.kind
                 && (!options.expectedId || r.id === options.expectedId)
                 && (options.bill ? r.bill_id === options.bill : r.bill_id === null)),
@@ -119,10 +123,69 @@ window.createPaymentPlans = function (ui) {
             ...(r.outstanding_minor === undefined ? [] : [text(`${L.covered}: ${money(r.covered_minor, currency)}`),
                 text(`${L.outstanding}: ${money(r.outstanding_minor, currency)}`), text(L[r.status])])));
     }
-    const reference = operation => [
+    const reference = (operation, help = L.receipt_help) => [
         node('p', { class: 'text-break' }, L.receipt_reference + ' · ', node('code', { class: 'text-body' }, operation)),
-        text(L.receipt_help),
+        text(help),
     ];
+    const setupReceiptLabels = { ...L, receipt_find: L.setting_receipt_find, receipt_submit: L.receipt_check };
+    const settingSources = ["term_tuition", "term_fee", "section_fee", "credit_fee"];
+    function settingDefinition(definition, schedule) {
+        if (schedule !== null) return definition?.schedule_id === schedule
+            && (definition.template_id === null || id(definition.template_id));
+        return label(definition?.name) && /^[A-Z]{3}$/.test(definition.currency) && validPeriods(definition.periods)
+            && Array.isArray(definition.sources) && definition.sources.length > 0
+            && definition.sources.every(source => settingSources.includes(source));
+    }
+    function templatePage(body, after) {
+        const query = after === null ? '' : '?after=' + encodeURIComponent(after);
+        return read(body, 'templates/' + query, 'GET', undefined, page => page?.after === after
+            && Array.isArray(page.items) && page.items.length <= 20
+            && page.items.every((item, index) => id(item?.id) && integer(item.version)
+                && item.id > (index ? page.items[index - 1].id : after ?? '')
+                && settingDefinition(item.definition, null))
+            && (page.next_after === null || page.items.length === 20 && page.next_after === page.items.at(-1).id));
+    }
+    async function settingReceipt(body, operation, schedule, expectedId = null, reviewed = null) {
+        const response = await read(body, 'settings/receipt/', 'POST', { operation_id: operation, schedule_id: schedule }, result => {
+            const saved = result?.receipt;
+            if (saved === null) return true;
+            return saved?.operation_id === operation && saved.schedule_id === schedule && id(saved.id)
+                && (!expectedId || saved.id === expectedId) && saved.kind === (schedule === null ? 'templates' : 'assignments')
+                && integer(saved.version) && saved.version > 0 && Number.isFinite(Date.parse(saved.recorded_at))
+                && saved.current?.id === saved.id && integer(saved.current.version) && saved.current.version >= saved.version
+                && settingDefinition(saved.definition, schedule) && settingDefinition(saved.current.definition, schedule)
+                && (!reviewed || (schedule !== null ? saved.definition.template_id === reviewed.template_id
+                    : saved.definition.name === reviewed.name && saved.definition.currency === reviewed.currency
+                        && saved.definition.sources.join() === reviewed.sources.join()
+                        && saved.definition.periods.length === reviewed.periods.length
+                        && saved.definition.periods.every((row, i) => row.due_day === reviewed.periods[i].due_day
+                            && row.basis_points === reviewed.periods[i].basis_points)));
+        });
+        if (!response?.receipt) throw new Error(L.receipt_missing);
+        return response.receipt;
+    }
+    function showSettingReceipt(saved, back) {
+        const body = open(L.receipt_title);
+        const heading = node('h3', { class: 'h5', tabindex: '-1' }, L.setting_receipt_original);
+        const detail = definition => saved.schedule_id !== null
+            ? [text(definition.template_id ? L.select + ' · ' + definition.template_id : L.none)]
+            : [text(definition.name + ' · ' + definition.currency), text(definition.sources.map(source => L[source]).join(', ')),
+                ...definition.periods.map(period => text(L.due_day + ' · ' + period.due_day + ' · ' + period.basis_points / 100 + '%'))];
+        body.append(heading, text(L.receipt_reference + ' · ' + saved.operation_id),
+            text(new Date(saved.recorded_at).toLocaleString()), ...detail(saved.definition),
+            card(L.setting_receipt_current, ...detail(saved.current.definition)),
+            button(L.back, back, 'arrow-left'));
+        heading.focus();
+    }
+    const checkSetting = (body, schedule, expectedId, back) => ({
+        label: L.receipt_check, failed: L.receipt_missing,
+        read: review => settingReceipt(body, review.operation_id, schedule, expectedId, review.definition),
+        show: saved => showSettingReceipt(saved, back),
+    });
+    const settingFinder = (body, schedule, back) => window.privateReceiptFinder({
+        node, task, body, labels: setupReceiptLabels, read: operation => settingReceipt(body, operation, schedule),
+        show: saved => showSettingReceipt(saved, back),
+    });
     async function receipt(body, r, operation, review = null) {
         const data = ui.staff || !review ? { operation_id: operation } : review;
         const result = await read(body, 'bills/' + r.bill_id + '/receipt/', 'POST', data, response => {
@@ -159,7 +222,27 @@ window.createPaymentPlans = function (ui) {
         if (saved.installments) body.append(card(saved.name, text(L.scheduled + ' · ' + money(saved.scheduled_minor, r.currency))),
             ...schedule(saved.installments, r.currency));
         else body.append(text(L.count + ' · ' + saved.installment_count), text(L.first + ' · ' + saved.first_due_on));
-        body.append(button(L.receipt_back, () => back(), 'arrow-left'));
+        const comparison = node('div', { class: 'mt-3' });
+        const compare = button(L.receipt_compare, async () => {
+            compare.disabled = true;
+            try {
+                comparison.replaceChildren();
+                await reader(body, () => currentBill(body, r.bill_id, r), (current, host) => {
+                    if (!active(body) || !current || !body.contains(comparison)) return;
+                    const plan = current.plan, request = current.request;
+                    host.append(node('section', { 'aria-label': L.receipt_current },
+                        node('h3', { class: 'h5' }, L.receipt_current),
+                        request ? text((request.request_id === saved.request_id ? L.receipt_same_request
+                            : L.receipt_latest_request) + ' · ' + L[request.status]) : text(L.receipt_no_request),
+                        plan ? card(plan.name, text(L[plan.status]),
+                            text(L.remaining + ' · ' + money(plan.current_minor, r.currency))) : text(L.empty)));
+                }, true, comparison);
+            } finally {
+                if (active(body) && body.contains(compare)) compare.disabled = false;
+            }
+        }, 'arrow-repeat');
+        // Retain the original receipt while refreshing the current billing summary.
+        body.append(actions(compare, button(L.receipt_back, () => back(), 'arrow-left')), comparison);
         heading.focus();
     }
     const checkSaved = (body, r, back) => ({
@@ -285,13 +368,13 @@ window.createPaymentPlans = function (ui) {
         let next = null;
         const more = button(L.more, () => load(next), "chevron-right");
         async function load(after = null) {
-            const r = await read(body, `templates/${after ? `?after=${encodeURIComponent(after)}` : ""}`); if (!active(body)) return;
+            const r = await templatePage(body, after); if (!active(body)) return;
             for (const t of r.items) if (![...select.options].some(o => o.value === t.id)) select.append(node("option", { value: t.id }, `${t.definition.name} · ${t.definition.currency}`));
             next = r.next_after; more.hidden = !next;
         }
         await load();
         if (selected && ![...select.options].some(o => o.value === selected)) {
-            const r = await read(body, `templates/${selected}/`); if (!active(body)) return more;
+            const r = await currentTemplate(body, selected); if (!active(body)) return more;
             select.append(node("option", { value: r.id }, `${r.definition.name} · ${r.definition.currency}`));
         }
         if (selected) select.value = selected;
@@ -300,7 +383,8 @@ window.createPaymentPlans = function (ui) {
     async function templates(back, after = null) {
         const body = open(L.templates); body.append(actions(button(L.back, back, "arrow-left"),
             ...(setup() ? [button(L.new, () => template(null, () => templates(back, after)), "plus-circle")] : [])));
-        const r = await read(body, `templates/${after ? `?after=${encodeURIComponent(after)}` : ""}`); if (!active(body)) return;
+        if (setup()) body.append(settingFinder(body, null, () => templates(back, after)));
+        const r = await templatePage(body, after); if (!active(body)) return;
         for (const t of r.items) body.append(card(t.definition.name, text(t.definition.currency),
             ...(setup() ? [button(L.edit, () => template(t, () => templates(back, after)), "pencil")] : [])));
         if (!r.items.length) body.append(text(L.empty_templates));
@@ -308,7 +392,7 @@ window.createPaymentPlans = function (ui) {
     }
     async function template(saved, back) {
         const body = open(saved ? L.edit : L.new); body.append(button(L.back, back, "arrow-left"), text(L.help), text(L.calculation));
-        const sources = ["term_tuition", "term_fee", "section_fee", "credit_fee"];
+        const sources = settingSources;
         const fields = [["name", L.name], ["currency", L.currency, "currency"], ...sources.map(k => [k, L[k], "checkbox"]), ["reason", L.reason, "textarea"]];
         const form = await ui.buildForm(fields, { name: saved?.definition.name || "", currency: saved?.definition.currency || "USD",
             ...Object.fromEntries(sources.map(k => [k, saved ? saved.definition.sources.includes(k) : k === "term_tuition"])) });
@@ -334,19 +418,22 @@ window.createPaymentPlans = function (ui) {
             periods: rows.map(r => { const d = ui.formData(form, r.fields); return { due_day: d[r.fields[0][0]], basis_points: d[r.fields[1][0]] }; }) }),
         d => [text(`${d.name} · ${d.currency}`), ...d.periods.map(p => text(`${L.due_day}: ${p.due_day} · ${p.basis_points / 100}%`))], back, {
             kind:"templates", expectedId:saved?.id, current: result => currentTemplate(body,result.id),
-            refresh: async () => { if (saved) saved = await currentTemplate(body,saved.id); else await read(body,"templates/"); },
+            checkSaved: checkSetting(body, null, saved?.id, back), referenceHelp: L.setting_receipt_help,
+            refresh: async () => { if (saved) saved = await currentTemplate(body,saved.id); else await templatePage(body, null); },
         });
     }
     async function assignment(id, back) {
         const body = open(L.assign); body.append(button(L.back, back, "arrow-left"), text(L.calculation));
         let r = await currentAssignment(body,id); if (!active(body)) return;
+        if (setup()) body.append(settingFinder(body, id, () => assignment(id, back)));
         const form = await ui.buildForm([["reason", L.reason, "textarea"]]); if (!active(body)) return;
         const select = node("select", { class: "form-select", id: "payment-plan-default" }, node("option", { value: "" }, L.none));
         form.prepend(node("div", { class: "mb-3" }, node("label", { class: "form-label", for: select.id }, L.select), select));
         form.append(await choices(body, select, r.record?.definition.template_id));
         reviewed(body, form, () => read(body, "assignment/review/", "POST", { schedule_id: id, template_id: select.value || null,
             version: r.record?.version || 0, reason: form.elements.reason.value }), () => [text(r.label), text(select.selectedOptions[0].textContent)], back, {
-            kind:"assignments", current: () => currentAssignment(body,id),
+            kind:"assignments", schedule: id, current: () => currentAssignment(body,id),
+            checkSaved: checkSetting(body, id, r.record?.id, back), referenceHelp: L.setting_receipt_help,
             refresh: async () => { r = await currentAssignment(body,id); },
         });
     }

@@ -115,14 +115,25 @@ final readonly class SisWaitlistController
     public function ownerReceipt(string $student, string $section, string $id): ResponseInterface
     {
         return new JsonResponse(
-            $this->service->ownerReceipt(new EntityId($student), new EntityId($section), new EntityId($id)),
+            $this->service->requestReceipt(new EntityId($student), new EntityId($section), new EntityId($id), false),
         );
     }
 
     public function ownerReceiptByReference(string $student, string $id): ResponseInterface
     {
         return new JsonResponse(
-            $this->service->ownerReceiptByReference(new EntityId($student), new EntityId($id)),
+            $this->service->requestReceiptByReference(new EntityId($student), new EntityId($id), false),
+            200,
+            ['Cache-Control' => 'private, no-store']
+        );
+    }
+
+    public function staffRequestReceipt(string $student, string $id): ResponseInterface
+    {
+        return new JsonResponse(
+            $this->service->requestReceiptByReference(new EntityId($student), new EntityId($id), true),
+            200,
+            ['Cache-Control' => 'private, no-store']
         );
     }
 

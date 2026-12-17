@@ -24,6 +24,14 @@ final readonly class IsirCaseController
     {
         return $this->json($this->service->show(new EntityId($id)));
     }
+
+    public function receipt(ServerRequest $request, string $id): ResponseInterface
+    {
+        return $this->json(['receipt' => $this->service->receipt(
+            new EntityId($id),
+            FormInput::from($request)->id('operation_id')
+        )]);
+    }
     private function values(FormInput $f, string $action): array
     {
         return match ($action) {

@@ -2,6 +2,16 @@
 (() => {
     'use strict';
     let sequence = 0;
+    const reference = value => typeof value === 'string' && /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(value);
+    const label = value => typeof value === 'string' && value.length > 0;
+    const day = value => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)
+        && Number.isFinite(Date.parse(value)) && new Date(value).toISOString().slice(0, 10) === value;
+    const term = value => reference(value?.id) && label(value.code) && label(value.name)
+        && day(value.starts_on) && day(value.ends_on) && value.starts_on <= value.ends_on
+        && (value.year_code === null || label(value.year_code));
+    const sameTerm = (a, b) => term(a) && term(b)
+        && ['id', 'code', 'name', 'starts_on', 'ends_on', 'year_code'].every(key => a[key] === b[key]);
+    const validPerson = value => ['given_name', 'family_name', 'institutional_id'].every(key => label(value?.[key]));
     const defaults = {
         "loading": "Loading entry term…",
         "load_failed": "The intake could not be loaded. Return to the application and try again.",
@@ -30,6 +40,8 @@
         "finding_intakes": "Finding available intakes…",
         "finding_later": "Finding later intakes…",
         "search_changed": "Search changed. Choose Find terms.",
+        "application_changed": "The application changed. Reload the intake and review your choice again.",
+        "reload": "Reload entry term",
         "first": "First results",
         "more": "More terms",
         "choose_reason": "Choose an intake, then add the reason.",
@@ -80,12 +92,28 @@
             const body = node('div'); container.append(status, body);
             const text = key => labels[key] || defaults[key];
             const format = (key, values) => text(key).replace(/\{([a-z_]+)\}/g, (_, name) => String(values[name] ?? ''));
-            let busy = true, searching = false, dirty = false, generation = 0;
+            let busy = true, searching = false, dirty = false, generation = 0, draft = null;
             const decisions = window.createPrivateDecisionControls({ node, task, root: body, status,
-                onDenied: () => { generation++; busy = false; searching = false; dirty = false; } });
-            function failed(error, fallback) {
-                if ([401, 403].includes(error.status)) {
+                onDenied: () => { generation++; busy = false; searching = false; dirty = false; draft = null; } });
+            const verify = (value, matches) => {
+                if (!matches(value)) throw Object.assign(new Error(text('denied')), { status: 403 });
+                return value;
+            };
+            function verifyRevision(data, expected) {
+                verify(data, value => value?.application_id === application && Number.isSafeInteger(value.version));
+                if (data.version > expected) throw Object.assign(new Error(text('application_changed')), { intakeChanged: true });
+                return data.version === expected;
+            }
+            function failed(error, fallback, retained = null) {
+                if (error.intakeChanged) {
+                    generation++; busy = false; searching = false; draft = retained;
+                    const reload = button(text('reload'), load);
+                    body.replaceChildren(reload);
+                    status.textContent = text('application_changed');
+                    reload.focus();
+                } else if ([401, 403].includes(error.status)) {
                     body.replaceChildren(); dirty = false; busy = false; searching = false; generation++;
+                    draft = null;
                     status.textContent = text('denied');
                 } else status.textContent = text(fallback);
             }
@@ -102,15 +130,23 @@
             async function load() {
                 const ticket = ++generation; busy = true; status.textContent = text('loading');
                 try {
-                    const data = await decisions.guard(() => request(base));
+                    const data = await decisions.guard(async () => verify(await request(base), value =>
+                        value?.application_id === application && reference(value.person_id) && validPerson(value.person)
+                        && Number.isSafeInteger(value.version) && value.version >= 0 && term(value.current)
+                        && (value.approved === null || term(value.approved) && value.approved.id === value.current.id)
+                        && ['accepted', 'submitted', 'rejected', 'withdrawn', 'matriculated'].includes(value.application_status)
+                        && ['needs_review', 'answers_pending', 'withdrawal_pending'].every(key => typeof value[key] === 'boolean')));
                     if (!alive(ticket)) return;
-                    render(data); status.textContent = '';
+                    busy = false; status.textContent = ''; render(data);
                 } catch (error) {
                     if (alive(ticket)) failed(error, 'load_failed');
                     throw error;
                 } finally { if (alive(ticket)) busy = false; }
             }
             function render(data) {
+                const retained = draft;
+                draft = null;
+                dirty = false;
                 const person = data.person;
                 const correction = data.application_status === 'submitted';
                 body.replaceChildren(node('h2', { class: 'h5' }, `${person.given_name} ${person.family_name}`),
@@ -123,14 +159,19 @@
                     return;
                 }
                 const editor = node('div'); body.append(editor);
+                const updated = correction ? 'recheck' : 'reconfirm';
+                const change = correction ? 'correct' : 'defer';
                 if (data.needs_review) {
                     body.append(node('p', { class: 'alert alert-warning' }, text('calendar_changed')));
-                    body.append(button(text('review_current'), () => edit(correction ? 'recheck' : 'reconfirm'), 'btn-outline-primary'));
+                    body.append(button(text('review_current'), () => edit(updated), 'btn-outline-primary'));
                 }
-                const defer = button(text(correction ? 'choose_term' : 'choose_later'), () => edit(correction ? 'correct' : 'defer'), 'btn-primary'); body.append(defer);
-                function edit(kind) {
+                const defer = button(text(correction ? 'choose_term' : 'choose_later'), () => edit(change), 'btn-primary'); body.append(defer);
+                if (retained && (retained.kind === change || data.needs_review && retained.kind === updated)) {
+                    edit(retained.kind, retained.reason);
+                }
+                function edit(kind, draftReason = '') {
                     if (dirty && !window.confirm(text('replace_draft'))) return;
-                    generation++; dirty = false; editor.replaceChildren(); status.textContent = '';
+                    generation++; dirty = draftReason !== ''; editor.replaceChildren(); status.textContent = '';
                     const form = node('form', { class: 'record-form mt-3' }), controls = node('fieldset', { class: 'record-form-section' }), preview = node('div', { class: 'mt-3' });
                     controls.append(node('legend', { class: 'h6' }, text(kind === 'defer' ? 'later_title' : kind === 'correct' ? 'correct_title' : 'updated_title')));
                     let selected = ['reconfirm', 'recheck'].includes(kind) ? data.current : null;
@@ -147,10 +188,21 @@
                         search.addEventListener('keydown', event => { if (event.key === 'Enter') { event.preventDefault(); if (!busy && !searching) task(() => list()); } });
                         async function list(after = null) {
                             const ticket = generation, serial = ++searchGeneration; searching = true; find.disabled = true;
-                            const searchText = search.value, query = new URLSearchParams({ search: searchText }); if (after) query.set('after', after);
+                            const searchText = search.value, normalized = searchText.trim();
+                            const query = new URLSearchParams({ search: normalized }); if (after) query.set('after', after);
                             chosen.textContent = text(correction ? 'finding_intakes' : 'finding_later');
                             try {
-                                const packet = await decisions.guard(() => request(`${base}terms/?${query}`));
+                                const packet = await decisions.guard(async () => {
+                                    const response = await request(`${base}terms/?${query}`);
+                                    if (!alive(ticket) || searchText !== search.value) return response;
+                                    return verify(response, value => verifyRevision(value, data.version) && value.term_id === data.current.id
+                                        && value.search === normalized && value.after === after
+                                        && Array.isArray(value.items) && value.items.length <= 20
+                                        && value.items.every((item, index) => term(item) && label(item.year_code)
+                                            && item.id !== data.current.id
+                                            && (index ? item.id > value.items[index - 1].id : after === null || item.id > after))
+                                        && (value.next === null || value.items.length === 20 && value.next === value.items.at(-1).id));
+                                });
                                 if (!alive(ticket) || !form.isConnected || serial !== searchGeneration) return;
                                 if (searchText !== search.value) { chosen.textContent = text('search_changed'); return; }
                                 choices.replaceChildren(); pages.replaceChildren();
@@ -166,14 +218,15 @@
                                 if (packet.next) pages.append(button(text('more'), () => list(packet.next)));
                                 chosen.textContent = selected ? format('selected', { code: selected.code }) : packet.items.length ? text('choose_reason') : text(correction ? 'no_intakes' : 'no_later');
                             } catch (error) {
-                                if (alive(ticket)) failed(error, 'search_failed');
-                                throw error;
+                                if (alive(ticket)) failed(error, 'search_failed', { kind, reason: reason.value });
+                                if (!error.intakeChanged) throw error;
                             } finally { if (alive(ticket)) { searching = false; find.disabled = false; } }
                         }
                         task(() => list());
                     } else summary(controls, data.current, text('updated_calendar'));
                     const reasonId = `intake-reason-${++sequence}`;
                     const reason = node('textarea', { id: reasonId, class: 'form-control mb-3', rows: 3, maxlength: 2000, required: true });
+                    reason.value = draftReason;
                     reason.addEventListener('input', () => { dirty = true; });
                     const review = node('button', { type: 'submit', class: 'btn btn-primary' }, text('review'));
                     controls.append(chosen, node('label', { class: 'form-label', for: reasonId }, text(correction ? 'correction_reason' : 'approval_reason')), reason, review);
@@ -181,11 +234,19 @@
                     form.addEventListener('submit', event => {
                         event.preventDefault(); if (busy || searching || controls.disabled || !form.reportValidity()) return;
                         if (!selected) { chosen.textContent = text(correction ? 'choose_first' : 'later_first'); return; }
-                        const ticket = generation; busy = true; dirty = true; controls.disabled = true;
+                        const ticket = generation, target = selected.id;
+                        busy = true; dirty = true; controls.disabled = true;
                         status.textContent = text('preparing');
                         task(async () => {
                             try {
-                                const reviewed = await decisions.guard(() => request(`${base}review/`, 'POST', { target_term: selected.id, kind, reason: reason.value }));
+                                const reviewed = await decisions.guard(async () => {
+                                    const response = await request(`${base}review/`, 'POST', { target_term: target, kind, reason: reason.value });
+                                    return !alive(ticket) ? response : verify(response, value => value?.person_id === data.person_id
+                                        && verifyRevision(value, data.version) && validPerson(value.person)
+                                        && value.kind === kind && reference(value.decision_id) && label(value.review_token)
+                                        && term(value.before) && value.before.id === (data.approved || data.current).id
+                                        && term(value.after) && value.after.id === target);
+                                });
                                 if (!alive(ticket) || !form.isConnected) return;
                                 preview.replaceChildren(node('h3', { class: 'h6' }, text('review_heading')));
                                 preview.append(node('p', { class: 'fw-semibold' }, `${reviewed.person.given_name} ${reviewed.person.family_name} · ${reviewed.person.institutional_id}`));
@@ -198,9 +259,14 @@
                                     revise: [...body.querySelectorAll('button')],
                                     commit: async () => {
                                         status.textContent = '';
-                                        await request(`${base}commit/`, 'POST', { review_token: reviewed.review_token });
+                                        const accepted = await request(`${base}commit/`, 'POST', { review_token: reviewed.review_token });
                                         if (!alive(ticket) || !form.isConnected) return null;
-                                        return request(`/sis/applications/${application}/review/`);
+                                        verify(accepted, value => value?.application_id === application && value.decision_id === reviewed.decision_id
+                                            && value.kind === kind && value.status === data.application_status && value.version === data.version + 1
+                                            && sameTerm(value.before, reviewed.before) && sameTerm(value.after, reviewed.after));
+                                        const current = await request(`/sis/applications/${application}/review/`);
+                                        return !alive(ticket) || !form.isConnected ? null : verify(current,
+                                            value => value?.application?.id?.value === application && value.person?.id?.value === data.person_id);
                                     }, saved: async observed => {
                                         if (!alive(ticket) || !form.isConnected) return;
                                         dirty = false; notify(text(correction ? 'corrected' : 'approved')); await onComplete(observed);
@@ -208,8 +274,8 @@
                                 });
                                 status.textContent = text('ready'); confirm.focus();
                             } catch (error) {
-                                if (alive(ticket)) { controls.disabled = false; failed(error, 'review_failed'); }
-                                throw error;
+                                if (alive(ticket)) { controls.disabled = false; failed(error, 'review_failed', { kind, reason: reason.value }); }
+                                if (!error.intakeChanged) throw error;
                             } finally { if (alive(ticket)) busy = false; }
                         });
                     });
@@ -226,7 +292,7 @@
                 if (!beforeLeave()) event.preventDefault();
             };
             const hidden = () => {
-                generation++; dirty = false; busy = false; searching = false; detach();
+                generation++; dirty = false; busy = false; searching = false; draft = null; detach();
             };
             drawer?.addEventListener('hide.bs.offcanvas', leaving);
             drawer?.addEventListener('hidden.bs.offcanvas', hidden);

@@ -32,9 +32,11 @@ final readonly class AdmissionUpdatesController
     }
     public function read(ServerRequest $request, string $id): ResponseInterface
     {
+        $form = FormInput::from($request);
         return new JsonResponse($this->service->read(
             new EntityId($id),
-            FormInput::from($request)->integer('revision', 1)
+            $form->id('application_id'),
+            $form->integer('revision', 1)
         ));
     }
     public function detail(string $id): ResponseInterface
@@ -43,9 +45,11 @@ final readonly class AdmissionUpdatesController
     }
     public function delete(ServerRequest $request, string $id): ResponseInterface
     {
+        $form = FormInput::from($request);
         return new JsonResponse($this->service->delete(
             new EntityId($id),
-            FormInput::from($request)->integer('revision', 1)
+            $form->id('application_id'),
+            $form->integer('revision', 1)
         ));
     }
 }

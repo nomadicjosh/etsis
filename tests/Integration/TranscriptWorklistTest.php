@@ -12,12 +12,33 @@ use Domain\Shared\Exception\ValidationException;
 use Domain\Shared\ValueObject\EntityId;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\TranscriptWorklistFixture;
+use Tests\Support\WorkflowRecoveryFixture;
 
 final class TranscriptWorklistTest extends TestCase
 {
+    private ?WorkflowRecoveryFixture $qualification = null;
+
     public static function setUpBeforeClass(): void
     {
         require_once dirname(__DIR__) . "/Support/TranscriptWorklistFixture.php";
+    }
+
+    protected function tearDown(): void
+    {
+        $this->qualification?->close();
+    }
+
+    private function pagedFixture(): TranscriptWorklistFixture
+    {
+        if (getenv('ETSIS_WORKFLOW_NATIVE_QUALIFICATION') !== '1') {
+            return new TranscriptWorklistFixture();
+        }
+        require_once dirname(__DIR__) . '/Support/TranscriptFixture.php';
+        require_once dirname(__DIR__) . '/Support/WorkflowRecoveryFixture.php';
+        $this->qualification = new WorkflowRecoveryFixture();
+        return new TranscriptWorklistFixture(
+            new \TranscriptFixture(new \CampusFixture($this->qualification->sis))
+        );
     }
     public function testAssignmentClaimClearAndScopedQueuePreserveBusinessFactsAndDoNotGrantAccess(): void
     {
@@ -70,7 +91,7 @@ final class TranscriptWorklistTest extends TestCase
     }
     public function testEligibleSearchRequiresBothDutiesBeforePagingAndOmitsDisabledAndUnlinkedAccounts(): void
     {
-        $t = new TranscriptWorklistFixture();
+        $t = $this->pagedFixture();
         $f = $t->transcripts->sis;
         for ($i = 0; $i < 21; $i++) {
             $t->colleague("Registrar partial " . $i, ["sis:transcript:manage"]);
@@ -86,9 +107,13 @@ final class TranscriptWorklistTest extends TestCase
         $service = $t->service();
         $page = $service->assignees("Registrar");
         self::assertCount(20, $page["items"]);
+        self::assertSame('Registrar', $page['search']);
+        self::assertNull($page['after']);
+        self::assertSame($f->access->actor->value, $page['actor_id']);
         self::assertNotNull($page["next_after"]);
         $last = $service->assignees("Registrar", new EntityId($page["next_after"]));
         self::assertCount(1, $last["items"]);
+        self::assertSame($page["next_after"], $last['after']);
         self::assertEqualsCanonicalizing($valid, array_column([...$page["items"], ...$last["items"]], "id"));
         self::assertArrayHasKey("person_id", $page["items"][0]);
         self::assertSame([], $service->assignees("R")["items"]);
@@ -233,12 +258,13 @@ final class TranscriptWorklistTest extends TestCase
     }
     public function testQueueFiltersApplyBeforePagingAndIdentityChangesDoNotTransferMyWork(): void
     {
-        $t = new TranscriptWorklistFixture();
+        $t = $this->pagedFixture();
         $f = $t->transcripts->sis;
         [$user, $person] = $t->colleague();
         $service = $t->service();
         $record = $t->transcripts->repository->request($t->request);
-        for ($index = 0; $index < 23; $index++) {
+        $assigned = [];
+        for ($index = 0; $index < 103; $index++) {
             $id = $index === 0 ? $t->request : EntityId::generate();
             if ($index > 0) {
                 $t->transcripts->campus->service->requestTranscript(
@@ -248,19 +274,29 @@ final class TranscriptWorklistTest extends TestCase
                     "",
                 );
             }
-            if ($index < 22) {
+            if ($index < 102) {
                 $service->save($id, 0, 0, $user, $person);
+                $assigned[] = $id->value;
             }
         }
         self::assertCount(1, $service->page("unassigned")["items"]);
         $f->access->actor = $user;
-        $first = $service->page("mine");
-        self::assertCount(20, $first["items"]);
-        $last = $service->page("mine", after: new EntityId($first["next_after"]));
-        self::assertCount(2, $last["items"]);
-        self::assertNull($last["next_after"]);
-        self::assertCount(22, array_unique(array_column([...$first["items"], ...$last["items"]], "id")));
-        self::assertArrayNotHasKey("assignee_id", $first["items"][0]);
+        $after = null;
+        $discovered = [];
+        foreach ([20, 20, 20, 20, 20, 2] as $count) {
+            $page = $service->page("mine", after: $after);
+            self::assertCount($count, $page["items"]);
+            self::assertSame("mine", $page["scope"]);
+            self::assertSame("active", $page["status"]);
+            self::assertSame("", $page["search"]);
+            self::assertSame($after?->value, $page["after"]);
+            self::assertArrayNotHasKey("assignee_id", $page["items"][0]);
+            $discovered = [...$discovered, ...array_column($page["items"], "id")];
+            $after = $page["next_after"] === null ? null : new EntityId($page["next_after"]);
+        }
+        self::assertNull($after);
+        rsort($assigned, SORT_STRING);
+        self::assertSame($assigned, $discovered);
         $newOwner = $f->user();
         $f->sql->update("sis_persons", ["owner_user_id" => $newOwner->value], ["id" => $person->value]);
         $f->legacyPerson($user, "Fictional", "Replacement");

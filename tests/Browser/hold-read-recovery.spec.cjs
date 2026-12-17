@@ -498,11 +498,14 @@ test('handoff reference lookup retires edited replies and retries only the selec
     await expect(finder).not.toContainText('Earlier Library');
 });
 
-for (const fault of ['denied', 'different hold', 'different operation']) {
+for (const fault of ['denied', 'different hold', 'different operation', 'different current hold']) {
     test('handoff reference clears private history on ' + fault, async ({ page }) => {
         const f = await fixture(page);
         await history(page);
         if (fault === 'denied') f.fault('find', 403);
+        else if (fault === 'different current hold') f.damage('find', value => ({
+            ...value, current: { ...value.current, id: id(91) },
+        }));
         else f.damage('find', value => ({
             ...value, [fault === 'different hold' ? 'id' : 'operation_id']: id(91),
         }));

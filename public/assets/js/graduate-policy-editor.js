@@ -68,6 +68,11 @@ window.createGraduatePolicyEditor = function (ui) {
                 if (saved === null) throw new Error(labels.receipt_missing);
                 if (saved?.status !== 'published' || saved.publication_id !== publication || !rules(saved.rules)
                     || !integer(saved.version, 2000) || saved.version < 1
+                    || !saved.current || !id(saved.current.publication_id) || !rules(saved.current.rules)
+                    || !integer(saved.current.version, 2000) || saved.current.version < saved.version
+                    || (saved.current.version === saved.version
+                        ? saved.current.publication_id !== publication || !same(saved.current.rules, saved.rules)
+                        : saved.current.publication_id === publication)
                     || (command && (saved.version !== command.version + 1 || !same(command.rules, saved.rules)))) {
                     s.deny(); return;
                 }
@@ -84,6 +89,7 @@ window.createGraduatePolicyEditor = function (ui) {
             const title = node('h3', { class: 'h5', tabindex: '-1' }, labels.receipt_title);
             s.root.replaceChildren(s.status, title, node('p', { class: 'text-break' }, saved.publication_id),
                 node('p', {}, labels.receipt_history), summary(saved.rules, [], L.policy),
+                summary(saved.current.rules, [...names.values()], T('Current institutional policy') + ' · ' + saved.current.version),
                 button(turn, labels.receipt_back, () => edit()));
             s.announce(''); title.focus();
         }
@@ -178,7 +184,8 @@ window.createGraduatePolicyEditor = function (ui) {
                 try {
                     const page = await request(`${base}levels/`, 'POST', { search: raw.trim(), ...(after ? { after } : {}) });
                     if (!s.current(turn) || serial !== choiceSerial || raw !== draft.search) return;
-                    if (!page || !Array.isArray(page.items) || page.items.length > 20 || !page.items.every((row, index, rows) => level(row)
+                    if (!page || page.search !== raw.trim() || page.after !== after || !Array.isArray(page.items)
+                        || page.items.length > 20 || !page.items.every((row, index, rows) => level(row)
                         && (!after || row.id > after) && (index === 0 || row.id > rows[index - 1].id))
                         || !(page.next_after === null || page.items.length === 20 && page.next_after === page.items[19].id)) {
                         s.deny(); return;

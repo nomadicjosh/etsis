@@ -201,10 +201,13 @@ final readonly class StudentStandingService
         [$s, $p] = $this->scope($student, $pursuit);
         $root = $this->ledger->load($student, $pursuit);
         $result = [
+            'student_id' => $student->value,
+            'pursuit_id' => $pursuit->value,
             "rows" => $root->rows(),
             "revision" => $this->revision($s, $p, $root),
             "program" => $this->students->program($p->programId),
             "status" => $p->status,
+            "version" => $root->playhead(),
             "known_history" => $root->playhead() > 0,
             "editable" => $this->canEdit($s, $p),
             "historical_correction" => $p->status === "closed",
@@ -266,6 +269,8 @@ final readonly class StudentStandingService
             );
             $this->staff($actor);
             return [
+                'student_id' => $student->value,
+                'pursuit_id' => $pursuit->value,
                 "operation_id" => $operation->value,
                 "rows" => $next->rows,
                 "revision" => $revision,
@@ -434,9 +439,6 @@ final readonly class StudentStandingService
             if ($receipt['historical_correction']) {
                 $this->authorize(self::CORRECT, $actor);
             }
-            if ($this->history->verifyOperation($reference) !== 1) {
-                throw new CorruptHistoryException();
-            }
             $this->audit->record($actor, 'standing.decision_receipt_read', $pursuit);
             $proposal = $root->selectedProposal($reference, $actor);
             if ($proposal !== null) {
@@ -453,6 +455,9 @@ final readonly class StudentStandingService
             $this->scope($student, $pursuit);
             if ($receipt['historical_correction']) {
                 $this->authorize(self::CORRECT, $actor);
+            }
+            if ($this->history->verifyOperation($reference) !== 1) {
+                throw new CorruptHistoryException();
             }
             $budget->checkTime();
             return ['student_id' => $student->value, 'pursuit_id' => $pursuit->value] + $receipt;
@@ -521,7 +526,14 @@ final readonly class StudentStandingService
         $this->current($s, $p);
         $rows = $this->proposalTerms->page(trim($search), $after);
         $this->staff($actor);
-        return ['items' => array_slice($rows, 0, 20), 'next_after' => count($rows) > 20 ? $rows[19]['id'] : null];
+        return [
+            'student_id' => $student->value,
+            'pursuit_id' => $pursuit->value,
+            'after' => $after?->value,
+            'search' => trim($search),
+            'items' => array_slice($rows, 0, 20),
+            'next_after' => count($rows) > 20 ? $rows[19]['id'] : null,
+        ];
     }
 
     private function proposalEvidence(
@@ -593,8 +605,53 @@ final readonly class StudentStandingService
         bool $advisor = false,
         ?int $expectedVersion = null,
         ?EntityId $expectedOperation = null,
+        ?string $expectedNoticeStatus = null,
     ): array {
         $actor = $this->reader($student, $pursuit, $advisor);
+        if ($advisor) {
+            return $this->transactions->run(function () use (
+                $student,
+                $pursuit,
+                $expectedVersion,
+                $expectedOperation,
+                $expectedNoticeStatus,
+                $actor,
+            ): array {
+                $this->audit->record($actor, "advising.standing_read", $student);
+                if ($this->reader($student, $pursuit, true)->value !== $actor->value) {
+                    throw new AccessDeniedException();
+                }
+                return $this->readStanding(
+                    $student,
+                    $pursuit,
+                    true,
+                    $actor,
+                    $expectedVersion,
+                    $expectedOperation,
+                    $expectedNoticeStatus,
+                );
+            });
+        }
+        return $this->readStanding(
+            $student,
+            $pursuit,
+            false,
+            $actor,
+            $expectedVersion,
+            $expectedOperation,
+            $expectedNoticeStatus,
+        );
+    }
+
+    private function readStanding(
+        EntityId $student,
+        EntityId $pursuit,
+        bool $advisor,
+        EntityId $actor,
+        ?int $expectedVersion,
+        ?EntityId $expectedOperation,
+        ?string $expectedNoticeStatus,
+    ): array {
         [, $p] = $this->scope($student, $pursuit);
         $this->programs->verify($p);
         $latest = $this->ledger->latest($student, $pursuit);
@@ -611,6 +668,13 @@ final readonly class StudentStandingService
             throw new ConcurrentModificationException(\Codefy\Framework\Helpers\trans_html(
                 'The standing changed. Reopen the notification.'
             ));
+        }
+        if ($expectedOperation !== null && $this->history->verifyOperation($expectedOperation) !== 1) {
+            throw new CorruptHistoryException();
+        }
+        $noticeStatus = $latest?->event instanceof StudentStandingWasCorrected ? 'corrected' : 'recorded';
+        if ($expectedNoticeStatus !== null && ($latest === null || $noticeStatus !== $expectedNoticeStatus)) {
+            throw new ConcurrentModificationException(trans('The standing changed. Reopen the notification.'));
         }
         $rows = $latest === null ? [] : new StandingPeriods($latest->event->payload()["rows"])->rows;
         $program = $this->students->program($p->programId);
@@ -629,9 +693,6 @@ final readonly class StudentStandingService
             "pursuit_status" => $p->status,
             "as_of" => $this->clock->now()->format("Y-m-d"),
         ];
-        if ($advisor) {
-            $this->audit->record($actor, "advising.standing_read", $student);
-        }
         if ($actor->value !== $this->reader($student, $pursuit, $advisor)->value) {
             throw new AccessDeniedException();
         }
@@ -652,12 +713,12 @@ final readonly class StudentStandingService
             $root = $this->ledger->load($student, $pursuit, $budget, $reference);
             $decision = $root->selectedDecision($reference)
                 ?? throw new RecordNotFoundException(trans('Saved standing decision not found.'));
-            if ($this->history->verifyOperation($reference) !== 1) {
-                throw new CorruptHistoryException();
-            }
             $this->audit->record($actor, 'standing.owner_decision_read', $pursuit);
             if ($this->reader($student, $pursuit, false)->value !== $actor->value) {
                 throw new AccessDeniedException();
+            }
+            if ($this->history->verifyOperation($reference) !== 1) {
+                throw new CorruptHistoryException();
             }
             $budget->checkTime();
             return [
@@ -682,7 +743,17 @@ final readonly class StudentStandingService
                 $data = $stored->event->payload(),
                 $stored->event instanceof StudentStandingWasCorrected,
             );
-            if ($data["student_id"] !== $student->value) {
+            if (
+                $data['student_id'] !== $student->value
+                || $data['pursuit_id'] !== $pursuit->value
+                || $stored->context->origin !== 'command'
+                || $stored->context->actor === null
+                || $stored->context->reason === null
+                || $stored->context->effectiveAt === null
+                || $stored->context->correlation?->value !== $data['operation_id']
+                || !($stored->event instanceof StudentStandingWasRecorded
+                    || $stored->event instanceof StudentStandingWasCorrected)
+            ) {
                 throw new CorruptHistoryException();
             }
             $items[] = [
@@ -712,7 +783,13 @@ final readonly class StudentStandingService
         }
         $this->staff($actor);
         $this->authorize("sis:audit:read", $actor);
-        return ["items" => $items, "next_cursor" => $page->nextCursor];
+        return [
+            'student_id' => $student->value,
+            'pursuit_id' => $pursuit->value,
+            'cursor' => $cursor,
+            'items' => $items,
+            'next_cursor' => $page->nextCursor,
+        ];
     }
 
     private function eligible(array $before, array $after): void

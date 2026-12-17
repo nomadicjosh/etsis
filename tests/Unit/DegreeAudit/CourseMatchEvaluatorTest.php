@@ -144,7 +144,15 @@ final class CourseMatchEvaluatorTest extends TestCase
         $work["transfer_institution_id"] = self::id(90);
         self::assertSame("candidate", $this->first($work, $r, $e)["status"]);
         $work["transfer_institution_id"] = self::id(91);
-        self::assertSame("transfer_institution_excluded", $this->first($work, $r, $e)["status"]);
+        $outside = $this->first($work, $r, $e);
+        self::assertSame("transfer_institution_excluded", $outside["status"]);
+        self::assertStringContainsString("recorded sending institution", $outside["explanation"]);
+        unset($work['transfer_institution_id']);
+        $r['group_details'][self::id(4)]['definition']['rules'][0]['min_course_grade_points_milli'] = 1000;
+        $internal = $this->first($work + ['transfer_source' => 'same_institution'], $r, $e);
+        self::assertSame("transfer_institution_excluded", $internal['status']);
+        self::assertStringContainsString('between programs here', $internal['explanation']);
+        self::assertSame($internal['explanation'], $internal['named_card_checks'][0]['explanation']);
         $work["credit_type"] = "institutional";
         self::assertSame("candidate", $this->first($work, $r, $e)["status"]);
     }

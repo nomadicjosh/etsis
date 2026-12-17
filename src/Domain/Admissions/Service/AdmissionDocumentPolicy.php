@@ -6,6 +6,8 @@ namespace Domain\Admissions\Service;
 
 final readonly class AdmissionDocumentPolicy
 {
+    public const int MAX_PER_APPLICATION = 20;
+    public const int MAX_PER_PERSON = 50;
     public const int MAX_BYTES = 5242880;
     public function __construct(public bool $enabled, public int $retentionDays, public bool $scannerReviewed = false)
     {

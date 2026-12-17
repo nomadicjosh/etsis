@@ -79,6 +79,10 @@ return [
     'credential_receipt_missing' => trans('No saved credential decision was found for this reference.'),
     'credential_receipt_failed' => trans('This decision could not be read. Check the same reference again.'),
     'saved_credential_decision' => trans('Original credential decision'),
+    'compare_credential_decision' => trans('Check current credential'),
+    'current_credential_comparison' => trans('Current credential on this pursuit'),
+    'credential_comparison_ready' => trans('Current credential status verified.'),
+    'credential_comparison_failed' => trans('The current credential could not be checked. Try again from the original decision.'),
     'saved_credential_help' => trans(
         'This is the original accepted decision, not the current credential. Later decisions remain separate.'
     ),
@@ -103,6 +107,8 @@ return [
     'evaluation_not_found' => trans('No recorded evaluation was found for this selection.'),
     'evaluation_lookup_failed' => trans('This evaluation could not be read. Retry the same selection.'),
     'view_evaluation' => trans('View recorded evaluation'),
+    'view_correction_evaluation' => trans('View original evaluation for the corrected credential'),
+    'view_revocation_evaluation' => trans('View original evaluation for the revoked credential'),
     'view_conferral_evaluation' => trans('View evaluation used for this conferral'),
     'verify_evaluation' => trans('Verify recorded calculation'),
     'progress_reference_label' => trans('Saved degree progress reference (optional)'),

@@ -169,6 +169,10 @@ test('registrar graduation survives a lost response and owners retain original e
     await page.getByRole('button', { name: 'Graduation & credentials', exact: true }).click();
     await expect(page.locator('main')).toContainText('With distinction');
     await page.getByRole('button', { name: 'Credential decision history', exact: true }).click();
+    const correctedLink = page.getByRole('button', { name: 'View original evaluation for the corrected credential' });
+    await correctedLink.press('Enter');
+    await expect(page.locator('main')).toContainText(`Credential title: ${original.proposal.title}`);
+    await correctedLink.press('Enter');
     const requestedEvaluation = page.waitForRequest(request => request.url().endsWith('/evaluation/')
         && request.method() === 'POST');
     await page.getByRole('button', { name: 'View evaluation used for this conferral', exact: true }).press('Enter');
@@ -250,9 +254,37 @@ test('registrar graduation survives a lost response and owners retain original e
         await expect(newHistory.getByRole('heading', { name: 'Original credential decision', exact: true })).toBeFocused();
         await expect(newHistory).toContainText(wording);
         await expect(newHistory).not.toContainText('Fictional verified credential wording.');
+        const comparisonPath = `**${base}credential-receipts/${key}/?compare=1`;
+        const compare = newHistory.getByRole('button', { name: 'Check current credential', exact: true });
+        if (key === conferralReference) {
+            await fresh.route(comparisonPath, route => route.fulfill({ status: 409, json: {} }), { times: 1 });
+            await compare.press('Enter');
+            await expect(newHistory.getByRole('alert')).toContainText('Try again from the original decision.');
+            await expect(newHistory.getByRole('heading', { name: 'Original credential decision', exact: true })).toBeVisible();
+        }
+        const compared = fresh.waitForResponse(comparisonPath);
+        await compare.press('Enter');
+        const read = await compared;
+        expect(read.headers()['cache-control']).toContain('no-store');
+        const result = await read.json();
+        expect(result.current).toMatchObject({ pursuit_id: ids.pursuit, channel: 'staff', credential: null });
+        await expect(newHistory.getByRole('region', { name: 'Current credential on this pursuit', exact: true }))
+            .toContainText('No current credential');
+        await expect(newHistory).toContainText(wording);
         await newHistory.getByRole('button', { name: 'Back to the history page', exact: true }).press('Enter');
         await expect(findDecision).toBeFocused();
     }
+    await findDecision.press('Enter');
+    await newHistory.getByLabel('Credential decision reference', { exact: true }).fill(conferralReference);
+    await newHistory.locator('form').getByRole('button', { name: 'Find saved credential decision', exact: true }).press('Enter');
+    await expect(newHistory.getByRole('heading', { name: 'Original credential decision', exact: true })).toBeVisible();
+    await fresh.route(`**${conferralReceiptPath}?compare=1`, async route => {
+        const actual = await route.fetch();
+        const result = await actual.json();
+        await route.fulfill({ response: actual, json: { ...result, current: { ...result.current, pursuit_id: ids.student } } });
+    }, { times: 1 });
+    await newHistory.getByRole('button', { name: 'Check current credential', exact: true }).press('Enter');
+    await expect(fresh.getByRole('heading', { name: 'Original credential decision', exact: true })).toHaveCount(0);
     expect((await owner.request.get(conferralReceiptPath)).status()).toBe(403);
     await fresh.close();
     expect(await facts(page)).toEqual(revoked);
@@ -263,6 +295,11 @@ test('registrar graduation survives a lost response and owners retain original e
     await page.getByRole('button', { name: 'Credential decision history', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Credential revoked', exact: true })).toBeVisible();
     const ownerHistory = page.locator('[data-graduation-history]');
+    const revokedLink = ownerHistory.getByRole('button', { name: 'View original evaluation for the revoked credential' });
+    await revokedLink.press('Enter');
+    await expect(ownerHistory).toContainText(`Credential title: ${original.proposal.title}`);
+    await expect(ownerHistory).toContainText('Evaluation version: 1');
+    await revokedLink.press('Enter');
     await ownerHistory.getByRole('button', { name: 'Find recorded evaluation', exact: true }).press('Enter');
     const version = ownerHistory.getByLabel('Evaluation version', { exact: true });
     const search = ownerHistory.locator('form').getByRole('button', { name: 'Find recorded evaluation', exact: true });
@@ -295,6 +332,8 @@ test('registrar graduation survives a lost response and owners retain original e
     await expect(noticeDialog.getByRole('link', { name: 'Open graduation history' })).toHaveCount(0);
     await noticeDialog.getByRole('button', { name: 'Retry opening graduation decision', exact: true }).press('Enter');
     await expect(noticeDialog.getByRole('heading', { name: 'Credential revoked', exact: true })).toBeFocused();
+    await expect(noticeDialog.getByRole('link', { name: 'Open original eligibility evaluation' }))
+        .toHaveAttribute('href', originalEvaluation);
     expect(reads).toHaveLength(2);
     expect(reads[1]).toEqual(reads[0]);
     await expect(noticeDialog.getByRole('link', { name: 'Open graduation history', exact: true })).toHaveAttribute('href', scopedHistory);
@@ -527,11 +566,31 @@ test('an awarded pursuit supports a separate receiving transfer and exact privat
     await drawer.getByRole('button', { name: 'Review evaluation', exact: true }).click();
     await expect(drawer).toContainText('Fictional first certificate');
     await page.route('**' + base + '*/history/', route => route.abort('failed'), { times: 1 });
-    const saved = page.waitForResponse(response => response.url().endsWith(base + 'confirm/'));
+    const award = await drawer.locator('.internal-transfer-workbench code').textContent();
+    const receiptPath = base + award + '/decisions/' + award + '/';
+    expect((await page.request.get(receiptPath, { headers: staff })).status()).toBe(404);
+    let writes = 0;
+    await page.route('**' + base + 'confirm/', async route => {
+        writes++;
+        const response = await route.fetch();
+        expect(response.status()).toBe(200);
+        expect((await response.json()).award_id).toBe(award);
+        await route.abort('failed');
+    });
     await drawer.getByRole('button', { name: 'Confirm evaluation', exact: true }).click();
-    const response = await saved;
-    expect(response.status()).toBe(200);
-    const award = (await response.json()).award_id;
+    const check = drawer.getByRole('button', { name: 'Check saved receiving decision', exact: true });
+    await expect(check).toBeEnabled();
+    await expect(drawer.getByRole('button', { name: 'Revise evaluation', exact: true })).toBeDisabled();
+    await page.keyboard.press('Escape');
+    await expect(check).toBeVisible();
+    await page.route('**' + receiptPath, route => route.abort('failed'), { times: 1 });
+    await check.press('Enter');
+    await expect(drawer).toContainText('The saved decision could not be verified.');
+    await check.press('Enter');
+    const original = drawer.getByRole('heading', { name: 'Original receiving decision', exact: true });
+    await expect(original).toBeFocused();
+    await expect(drawer).not.toContainText('Fictional receiving decision.');
+    await drawer.getByRole('button', { name: 'Open current evaluation', exact: true }).click();
     await expect(retry).toBeVisible();
     const after = await facts(page);
     expect(after.student_credits).toBe(before.student_credits + 1);
@@ -539,11 +598,182 @@ test('an awarded pursuit supports a separate receiving transfer and exact privat
     await retry.press('Enter');
     await expect(drawer).toContainText('Fictional receiving decision.');
     await expect(privacy).toContainText('Fictional Browser Student');
+    const owner = await page.context().newPage();
+    await owner.goto('/portal/student/progress/');
+    await owner.getByRole('button', { name: /^Review progress · NEXT\.UG ·/ }).click();
+    const reviewResidency = owner.getByRole('button', { name: 'Review coursework for residency' });
+    await reviewResidency.press('Enter');
+    await expect(owner.getByRole('heading', { name: 'Recorded work in this review' })).toBeFocused();
+    await expect(owner.getByRole('columnheader', { name: 'Credit origin' })).toBeVisible();
+    const transferRow = owner.getByRole('row').filter({ hasText: 'Transfer from another program at this institution' });
+    await expect(transferRow).toBeVisible();
+    await expect(transferRow).toContainText('These credits do not count toward institutional residency.');
+    const filter = owner.getByRole('combobox', { name: 'Filter recorded work' });
+    await filter.selectOption('transfer');
+    await expect(transferRow).toBeVisible();
+    await expect(owner.getByRole('columnheader', { name: 'Attempted credits', exact: true })).toBeVisible();
+    await owner.getByRole('button', { name: 'Return to the residency minimum' }).press('Enter');
+    await expect(reviewResidency).toBeFocused();
+    const contributions = owner.getByRole('button', { name: 'Review earned credit contributions', exact: true });
+    await contributions.press('Enter');
+    await expect(filter).toHaveValue('credit');
+    await expect(transferRow).toContainText('Included once in this total');
+    await owner.getByRole('button', { name: /Return to earned credits and restore/ }).press('Enter');
+    await expect(contributions).toBeFocused();
+    await expect(filter).toHaveValue('transfer');
+    const report = await post(owner, `/portal/api/students/${ids.student}/programs/${ids.target_pursuit}/degree-progress/`, {});
+    expect(report.status()).toBe(200);
+    const progress = await report.json();
+    expect(progress.minimums.find(row => row.key === 'min_resident_milli')).toMatchObject({
+        actual_minimum_milli: 0, actual_maximum_milli: 0, required_milli: 3000, status: 'below_minimum',
+    });
+    expect(progress.minimums.find(row => row.key === 'min_credits_milli')).toMatchObject({
+        actual_minimum_milli: 3000, actual_maximum_milli: 3000, required_milli: 3000, status: 'satisfied',
+    });
+    expect(progress.records).toMatchObject([{ credit_type: 'transfer', transfer_source: 'same_institution',
+        recorded_earned_milli: 3000 }]);
+    for (const secret of [award, ids.pursuit, ids.target_pursuit, 'Fictional receiving decision.']) {
+        expect(JSON.stringify(progress)).not.toContain(secret);
+    }
+    expect(await facts(page)).toEqual(after);
     const detail = await page.request.get(base + award + '/', { headers: staff });
     expect(detail.headers()['cache-control']).toContain('no-store');
     expect(await detail.json()).toMatchObject({ id: award, student_id: ids.student,
         receiving_assignment_id: ids.target_pursuit, source: { source_pursuit_id: ids.pursuit } });
     expect(await facts(page)).toEqual(after);
+    await page.unroute('**' + base + 'confirm/');
+    const recorded = await recordProgress(page, { ...ids, pursuit: ids.target_pursuit });
+    const targetPath = `/portal/api/students/${ids.student}/programs/${ids.target_pursuit}/`;
+    const savedPath = targetPath + `degree-progress-records/${recorded}/`;
+    const retained = await owner.request.get(savedPath, { headers: { Accept: 'application/json' } });
+    expect(retained.status()).toBe(200);
+    const originalSummary = await retained.json();
+    const amendedTitle = 'Fictional amended first certificate';
+    const titleReview = await post(page, graduation + 'review/', {
+        action: 'correct', request: { title: amendedTitle, honors: '' }, reason: 'Fictional credential wording correction.',
+    }, staff);
+    expect(titleReview.status()).toBe(200);
+    expect((await post(page, graduation + 'confirm/', await titleReview.json(), staff)).status()).toBe(200);
+    await drawer.getByRole('button', { name: 'Correct receiving units or grade', exact: true }).click();
+    await page.getByLabel('Academic credits to accept', { exact: false }).fill('1');
+    await reason.fill('Fictional reviewed reduction in the receiving pursuit.');
+    await drawer.getByRole('button', { name: 'Review evaluation', exact: true }).click();
+    const region = name => drawer.getByRole('region', { name, exact: true });
+    await expect(region('Source evidence retained with this award')).toContainText('Fictional first certificate');
+    await expect(region('Source evidence verified for this review')).toContainText(amendedTitle);
+    await expect(region('Current receiving award')).toContainText('Receiving credits3');
+    await expect(region('Proposed receiving award')).toContainText('Receiving credits1');
+    await drawer.getByRole('button', { name: 'Confirm evaluation', exact: true }).click();
+    await expect(drawer).toContainText('Fictional reviewed reduction in the receiving pursuit.');
+    const amended = await page.request.get(base + award + '/', { headers: staff });
+    expect(await amended.json()).toMatchObject({ source: { credential_title: 'Fictional first certificate' },
+        credit: { completed_milli: 1000, grade_code: 'A' } });
+    const revised = await post(owner, targetPath + 'degree-progress/', {});
+    expect((await revised.json()).records).toMatchObject([{ transfer_source: 'same_institution', recorded_earned_milli: 1000 }]);
+    const previous = await owner.request.get(savedPath, { headers: { Accept: 'application/json' } });
+    expect(await previous.json()).toEqual(originalSummary);
+    const corrections = [];
+    for (const kind of ['receiving course', 'posting term']) {
+        const courseChange = kind === 'receiving course';
+        await drawer.getByRole('button', { name: 'Correct ' + kind, exact: true }).click();
+        if (courseChange) {
+            await drawer.locator('summary').filter({ hasText: 'Find receiving course' }).click();
+            await search.fill('REC.301');
+            await search.press('Enter');
+            await drawer.getByRole('button', { name: /^Select course: REC.301/ }).click();
+            await expect(publication.locator('option').last()).toContainText('REC.301');
+            await publication.selectOption({ index: 1 });
+        } else {
+            const term = drawer.getByRole('combobox', { name: 'Posting term', exact: true });
+            const value = await term.locator('option').filter({ hasText: 'REC.27' }).getAttribute('value');
+            await term.selectOption(value);
+        }
+        await reason.fill('Fictional change of ' + kind + '.');
+        await drawer.getByRole('button', { name: 'Review ' + kind, exact: true }).click();
+        const reference = await drawer.locator('.internal-transfer-workbench code').textContent();
+        expect(reference.startsWith(award + '/')).toBe(true);
+        const path = '/sis/students/' + ids.student + '/transfer-awards/' + award
+            + (courseChange ? '/accepted-course/commit/' : '/source-period/commit/');
+        await page.route('**' + path, async route => {
+            const accepted = await route.fetch();
+            expect(accepted.status()).toBe(200);
+            corrections.push((await accepted.json()).operation_id);
+            await route.abort('failed');
+        });
+        await drawer.getByRole('button', { name: 'Confirm ' + kind, exact: true }).click();
+        await check.press('Enter');
+        await expect(original).toBeFocused();
+        await expect(drawer).toContainText(courseChange ? 'REC.301' : 'REC.27');
+        await expect(drawer).toContainText(reference);
+        await drawer.getByRole('button', { name: 'Open current evaluation', exact: true }).click();
+        await expect(drawer).toContainText('Fictional change of ' + kind + '.');
+        await expect(drawer).toContainText('2027-12-15');
+    }
+    await owner.getByRole('button', { name: 'Refresh degree progress', exact: true }).click();
+    await reviewResidency.press('Enter');
+    await expect(transferRow).toContainText('REC.301');
+    await expect(transferRow).toContainText('REC.27');
+    await expect(transferRow).toContainText('Recorded grade: A');
+    const correctedReport = await post(owner, targetPath + 'degree-progress/', {});
+    const current = await correctedReport.json();
+    expect(current.records).toMatchObject([{ transfer_source: 'same_institution', recorded_earned_milli: 1000,
+        course_code: 'REC.301', term_code: 'REC.27', retained_grade: { code: 'A' } }]);
+    expect(current.minimums.find(row => row.key === 'min_resident_milli')).toMatchObject({
+        actual_minimum_milli: 0, actual_maximum_milli: 0, status: 'below_minimum',
+    });
+    for (const secret of [award, ...corrections, 'Fictional change of', 'Fictional reviewed reduction']) {
+        expect(JSON.stringify(current)).not.toContain(secret);
+    }
+    const unchanged = await owner.request.get(savedPath, { headers: { Accept: 'application/json' } });
+    expect(await unchanged.json()).toEqual(originalSummary);
+    await owner.close();
+    const history = region('Receiving decision history');
+    await expect(history.getByText('Previous receiving course', { exact: true })).toBeVisible();
+    await expect(history.getByText('Previous posting term', { exact: true })).toBeVisible();
+    await expect(history).toContainText('REC.301');
+    await expect(history).toContainText('REC.27');
+    expect(new Set(corrections).size).toBe(2);
+    const corrected = await facts(page);
+    expect(corrected.student_credits).toBe(after.student_credits);
+    expect(corrected.balance_minor).toBe(after.balance_minor);
+    await page.reload();
+    await page.locator('#directory-search').fill('Fictional');
+    await page.locator('#directory-search').press('Enter');
+    await page.getByRole('button', { name: 'Fictional Browser Student', exact: true }).click();
+    await chooseAction(page.getByRole('article', { name: /^NEXT\.UG/ }), 'Same-institution transfer evaluation');
+    await drawer.getByText('Find a saved receiving decision', { exact: true }).click();
+    await drawer.getByLabel('Receiving decision reference', { exact: true }).fill(award.toLowerCase());
+    await check.press('Enter');
+    await expect(original).toBeFocused();
+    await expect(drawer).toContainText(award);
+    const compare = drawer.getByRole('button', { name: 'Compare current receiving award', exact: true });
+    await page.route('**/internal-transfers/' + award + '/', route => route.fulfill({ status: 503, json: {} }), { times: 1 });
+    await compare.press('Enter');
+    await expect(original).toBeVisible();
+    await drawer.getByRole('button', { name: 'Retry transfer read', exact: true }).press('Enter');
+    const currentAward = drawer.getByRole('region', { name: 'Current receiving award', exact: true });
+    await expect(currentAward).toContainText('REC.301');
+    await expect(currentAward).toContainText('REC.27');
+    await expect(original).toBeVisible();
+    await expect(currentAward.getByRole('heading')).toBeFocused();
+    await page.setViewportSize({ width: 320, height: 850 });
+    const magnification = await page.addStyleTag({ content: 'html { font-size: 200%; }' });
+    expect((await new AxeBuilder({ page }).include('#record-drawer')
+        .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations.map(v => v.id)).toEqual([]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await magnification.evaluate(style => style.remove());
+    await page.setViewportSize({ width: 1280, height: 900 });
+    for (const [index, operation] of corrections.entries()) {
+        await drawer.getByRole('button', { name: 'Back to evaluations', exact: true }).click();
+        await drawer.getByText('Find a saved receiving decision', { exact: true }).click();
+        await drawer.getByLabel('Receiving decision reference', { exact: true }).fill(award + '/' + operation);
+        await check.press('Enter');
+        await expect(original).toBeFocused();
+        await expect(drawer).toContainText(index === 0 ? 'REC.301' : 'REC.27');
+        await expect(drawer).toContainText(award + '/' + operation);
+    }
+    expect(writes).toBe(1);
+    expect(await facts(page)).toEqual(corrected);
     expect((await page.request.post('/fixture/transfer-authority/')).ok()).toBe(true);
     await drawer.getByRole('button', { name: 'Back to evaluations', exact: true }).click();
     await expect(drawer).toContainText('Private details have been cleared');

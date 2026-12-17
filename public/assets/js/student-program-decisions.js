@@ -271,7 +271,28 @@ window.createStudentProgramDecisions = function (ui) {
                     if (!historyOnly) return load(true);
                     const view = s.next();
                     if (view === null) return;
-                    s.root.replaceChildren(s.status, ...acknowledgement(), button(view, historyTitle, () => history()));
+                    const comparison = node('div');
+                    const compare = button(view, T('Compare current program decision'), async () => {
+                        compare.disabled = true;
+                        comparison.replaceChildren();
+                        s.announce(T('Reading current program decisions…'));
+                        try {
+                            const current = await request(base + 'history/', 'POST', {});
+                            if (!s.current(view)) return;
+                            if (!validHistory(current) || current.version < saved.version) { s.deny(); return; }
+                            const title = heading(primary ? T('Current primary program') : T('Current pursuit status'));
+                            comparison.append(title, recordSummary(primary
+                                ? [[T('Selected pursuit'), describe(current.current_selection)]]
+                                : [[T('Selected pursuit'), describe(current.current_assignment)],
+                                    [T('Current pursuit status'), state(current.current_assignment.status)]]));
+                            s.announce(''); title.focus();
+                        } catch (error) {
+                            if (!s.current(view)) return;
+                            if ([401, 403, 404].includes(error.status)) s.deny();
+                            else s.announce(T('The current program decision could not be read. Try the same comparison again.'), true);
+                        } finally { if (s.current(view)) compare.disabled = false; }
+                    });
+                    s.root.replaceChildren(s.status, ...acknowledgement(), actions(compare, button(view, historyTitle, () => history())), comparison);
                     s.announce('');
                     s.root.querySelector('h3').focus();
                 },

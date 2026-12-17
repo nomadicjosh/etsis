@@ -30,7 +30,8 @@ async function fixture(page, action = 'create', portal = false) {
                 if(s.lost){s.lost=false;throw Object.assign(new Error('Fictional accepted reply lost.'),{status:503});}return s.receipts[intent];
             }
             const items=(body.after?s.older:s.items).filter(item=>(item.status==='closed')===body.finished);
-            return {items:s.malformed?[{...row,time:null}]:structuredClone(items),next_after:body.after?null:'older',new_id:s.newId,host_name:'Fictional original advisor',can_create:s.canCreate,timezone:'America/Los_Angeles'};
+            return {items:s.malformed?[{...row,time:null}]:structuredClone(items),next_after:body.after?null:'older',new_id:s.newId,host_name:'Fictional original advisor',can_create:s.canCreate,timezone:'America/Los_Angeles',
+                host_person_id:'01K00000000000000000000011',finished:body.finished,after:s.mismatchedPage?'substituted page':body.after};
         }}).manage(document.getElementById('availability'),'/fictional/availability/',{portal,back:()=>{s.returned=true;}});
     },{action,portal});
     await expect(page.getByRole('button',{name:'Refresh availability',exact:true})).toBeEnabled();

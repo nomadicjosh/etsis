@@ -7,10 +7,13 @@ namespace Tests\Integration;
 use Defuse\Crypto\Crypto;
 use Defuse\Crypto\Key;
 use Domain\Shared\Backup\BackupBudget;
+use EventStoreFixture;
 use Infrastructure\Backup\BackupConfiguration;
 use PHPUnit\Framework\TestCase;
+use Qubus\Expressive\Connection\Pdo\Sqlite;
 use Symfony\Component\Process\Process;
 use Tests\Support\BackupFixture;
+use Tests\Support\FictionalStudentBackupRecords;
 
 final class EncryptedBackupTest extends TestCase
 {
@@ -124,6 +127,37 @@ final class EncryptedBackupTest extends TestCase
                 );
             }
         }
+    }
+
+    public function testRestoredArchiveAndLegacyRestrictionKeepTheirOriginalEvidenceAndUnresolvedCases(): void
+    {
+        require_once dirname(__DIR__) . '/Support/FictionalStudentBackupRecords.php';
+        $f = $this->fixture;
+        $actor = $f->history->sis->access->actor;
+        $source = FictionalStudentBackupRecords::open($f->connection, $f->project, $actor);
+        $verify = FictionalStudentBackupRecords::record($source);
+        $digest = EventStoreFixture::historyDigest($source->sql);
+
+        $f->engine->initialize($f->config->budget());
+        $backup = $f->service->capture($f->config->plan, $f->config->budget(), true);
+        $destination = $f->root . '/student-record-restore';
+        self::assertSame('restored', $f->service->restore(
+            $backup['snapshot'],
+            $destination,
+            $f->config->plan->scope,
+            $f->config->budget(),
+        )['status']);
+        $file = $f->root . '/restored-students.sqlite';
+        $process = new Process(['/usr/bin/sqlite3', $file], input: fopen($destination . '/database.dump', 'rb'), timeout: 10);
+        $process->run();
+        self::assertSame(0, $process->getExitCode());
+        $copy = FictionalStudentBackupRecords::open(
+            new Sqlite(['driver' => 'pdo_sqlite', 'dsn' => 'sqlite:' . $file]),
+            $destination . '/files' . $f->project,
+            $actor,
+        );
+        $verify($copy);
+        self::assertSame($digest, EventStoreFixture::historyDigest($source->sql));
     }
 
     public function testMissingQuiescenceAndWrongScopeNeverCreateOrOverwriteRecoveryOutput(): void

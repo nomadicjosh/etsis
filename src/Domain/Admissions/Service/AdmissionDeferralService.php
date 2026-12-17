@@ -53,7 +53,8 @@ final readonly class AdmissionDeferralService
             $a = $this->lock($route, $actor, $correction);
             $current = $this->terms->snapshot($a->entryTermId);
             $entry = $this->ledger->entryApproval($a);
-            $result = ['person' => $this->person($a), 'current' => $current, 'approved' => $entry['after'] ?? null,
+            $result = ['application_id' => $a->id->value, 'person_id' => $a->personId->value, 'version' => $a->version,
+                'person' => $this->person($a), 'current' => $current, 'approved' => $entry['after'] ?? null,
                 'application_status' => $a->status->value,
                 'answers_pending' => $this->answers->pending($a->id) !== null,
                     'withdrawal_pending' => $this->requests->pending($a->id) !== null,
@@ -79,9 +80,10 @@ final readonly class AdmissionDeferralService
             $a = $this->lock($route, $actor, $correction);
             $this->eligible($a, $correction);
             $current = $this->terms->snapshot($a->entryTermId);
+            $query = trim($search);
             $rows = $this->admissions->entryTerms(
                 $this->clock->now()->format('Y-m-d'),
-                trim($search),
+                $query,
                 $a->entryTermId,
                 $after,
                 $correction ? null : $current['starts_on']
@@ -89,7 +91,9 @@ final readonly class AdmissionDeferralService
             $more = count($rows) > 20;
             $rows = array_slice($rows, 0, 20);
             $this->authorize($actor, $correction);
-            return ['items' => $rows, 'next' => $more ? $rows[array_key_last($rows)]['id'] : null];
+            return ['application_id' => $a->id->value, 'version' => $a->version, 'term_id' => $a->entryTermId->value,
+                'search' => $query, 'after' => $after?->value,
+                'items' => $rows, 'next' => $more ? $rows[array_key_last($rows)]['id'] : null];
         });
     }
     public function review(EntityId $id, EntityId $target, string $kind, #[\SensitiveParameter] string $reason): array
@@ -110,16 +114,18 @@ final readonly class AdmissionDeferralService
             $plan = $this->plan($a, $target, $kind);
             $after = $a->approveEntryTerm($target);
             $source = $this->context->source($after);
+            $operation = EntityId::generate()->value;
             $token = $this->cipher->seal(json_encode(
                 ['purpose' => 'admission-entry-term',
                 'application' => $a->id->value,
-                'actor' => $actor->value, 'operation' => EntityId::generate()->value, 'target' => $target->value,
+                'actor' => $actor->value, 'operation' => $operation, 'target' => $target->value,
                 'kind' => $kind, 'reason' => trim($reason), 'context' => $this->fingerprint($a, $plan, $source),
                 'expires' => $this->clock->now()->getTimestamp() + 1200],
                 JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE
             ));
             $this->authorize($actor, $correction);
-            return $plan + ['person' => $this->person($a),
+            return $plan + ['application_id' => $a->id->value, 'person_id' => $a->personId->value,
+                'version' => $a->version, 'decision_id' => $operation, 'person' => $this->person($a),
                 'source' => AdmissionDecisionSchema::displaySource($source), 'review_token' => $token];
         });
     }

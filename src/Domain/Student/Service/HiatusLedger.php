@@ -241,6 +241,13 @@ final readonly class HiatusLedger
         return $result;
     }
 
+    public function verifyReceiptOperation(EntityId $operation): void
+    {
+        if ($this->history->verifyOperation($operation) !== 1) {
+            throw new CorruptHistoryException();
+        }
+    }
+
     /** Pure reconstruction input for the existing encrypted case-evidence projection.
      * @return array<string,mixed> */
     public static function evidencePayload(StoredEvent $stored): array

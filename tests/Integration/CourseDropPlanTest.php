@@ -8,6 +8,7 @@ use Domain\Audit\Repository\AuditTrail;
 use Domain\Finance\ValueObject\AccountId;
 use Domain\Gradebook\GradeDefinition;
 use Domain\Registration\ValueObject\RegistrationPlanSelection;
+use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
 use Domain\Shared\Exception\RecordNotFoundException;
@@ -216,6 +217,9 @@ final class CourseDropPlanTest extends TestCase
         $first = $s->drops->planChoices($student->id, true);
         self::assertCount(20, $first['items']);
         $second = $s->drops->planChoices($student->id, true, after: new EntityId($first['next_after']));
+        self::assertSame($student->id->value, $second['student_id']);
+        self::assertSame($first['next_after'], $second['after']);
+        self::assertSame('%', $s->drops->planChoices($student->id, true, ' % ')['search']);
         self::assertCount(2, $second['items']);
         self::assertNull($second['next_after']);
         self::assertCount(22, array_unique(array_column([...$first['items'], ...$second['items']], 'id')));
@@ -244,6 +248,51 @@ final class CourseDropPlanTest extends TestCase
             self::assertSame($before, $this->snapshot($s));
         }
     }
+    public function testDropPlanRollsBackWhenTheGroupOrAChildReceiptChangesDuringAudit(): void
+    {
+        foreach (['during_child', 'after_child', 'plan'] as $changed) {
+            [$sis, $selection] = $this->fixture();
+            $audit = $this->createStub(AuditTrail::class);
+            $audit->method('record')->willReturnCallback(
+                static function (EntityId $actor, string $action, EntityId $subject) use ($sis, $changed): void {
+                    if ($changed === 'during_child' && $action === 'registration.removed') {
+                        $sis->sql->update(
+                            'sis_course_drop_receipts',
+                            ['encrypted_content' => 'fictional damaged drop receipt'],
+                            ['enrollment_id' => $subject->value],
+                        );
+                    }
+                    if ($changed === 'after_child' && $action === 'registration.drop_plan_completed') {
+                        $child = $sis->sql->rows('sis_course_drop_receipts', limit: 1)[0];
+                        $sis->sql->update(
+                            'sis_course_drop_receipts',
+                            ['encrypted_content' => 'fictional damaged drop receipt'],
+                            ['id' => $child['id']],
+                        );
+                    }
+                    if ($changed === 'plan' && $action === 'registration.drop_plan_completed') {
+                        $sis->sql->update(
+                            'sis_registration_batches',
+                            ['result_json' => '{}'],
+                            ['id' => $subject->value],
+                        );
+                    }
+                },
+            );
+            $drops = $sis->dropService(audit: $audit);
+            $review = $drops->reviewPlan($selection, true);
+            $before = $this->snapshot($sis);
+            try {
+                $this->confirm($drops, $selection, $review);
+                self::fail('A changed drop receipt left a partial drop plan.');
+            } catch (CorruptHistoryException) {
+                self::assertSame($before, $this->snapshot($sis));
+            }
+            $accepted = $this->confirm($sis->drops, $selection, $review);
+            self::assertCount(2, $accepted['drops']);
+        }
+    }
+
     public function testAcademicVerificationSharesOneBoundedAllowanceAcrossTheSelection(): void
     {
         [$s, $selection] = $this->fixture();

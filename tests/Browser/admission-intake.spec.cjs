@@ -5,13 +5,14 @@ const id = n => String(n).padStart(26, '0');
 const term = (n, year) => ({ id: id(n), code: `${year}/FA`, name: `Fictional fall ${year}`, starts_on: `${year}-08-15`, ends_on: `${year}-12-15`, year_code: `${year}-${year + 1}` });
 async function fixture(page, options = {}) {
     const original = term(3, 2026), target = term(4, 2027);
-    let current = original, reviewedTarget = target, commits = 0, reviews = 0, failedRead = false;
+    let current = original, reviewed = null, commits = 0, reviews = 0, revision = 0, failedRead = false;
     let release;
     const held = new Promise(resolve => { release = resolve; });
     const posted = [], errors = [], reads = [];
     page.on('pageerror', error => errors.push(error.message));
     await page.route('**/sis/**', async route => {
-        const path = new URL(route.request().url()).pathname;
+        const url = new URL(route.request().url());
+        const path = url.pathname;
         const raw = route.request().postData();
         const data = raw ? JSON.parse(new URLSearchParams(raw).get('_workspace_json')) : null;
         if (data) posted.push({ path, data });
@@ -30,19 +31,32 @@ async function fixture(page, options = {}) {
             person: { id: { value: id(2) }, givenName: 'Fictional', familyName: 'Applicant', institutionalId: { value: 'F-123' } },
             labels: { program_code: 'ARTS-UG', program_title: 'Fictional Arts', term_code: current.code },
         };
-        else if (path.endsWith('/entry/terms/')) result = { items: [target], next: null };
+        else if (path.endsWith('/entry/terms/')) result = {
+            application_id: id(1), version: revision, term_id: current.id, search: url.searchParams.get('search'),
+            after: options.damage === 'terms' ? id(9) : url.searchParams.get('after'), items: [target], next: null,
+        };
         else if (path.endsWith('/entry/review/')) {
             if (options.denied) return route.fulfill({ status: 403, json: { message: 'Fictional access loss.' } });
-            reviewedTarget = data.target_term === current.id ? current : target;
-            result = { person: { given_name: 'Fictional', family_name: 'Applicant', institutional_id: 'F-123' }, before: options.calendar ? { ...current, starts_on: '2026-08-14' } : current, after: reviewedTarget,
-                review_token: options.commitFailure === 409 ? `fictional-private-intake-${++reviews}` : 'fictional-private-intake' };
+            if (options.damage === 'newer' && !reviews) revision++;
+            const reviewedTarget = data.target_term === current.id ? current : target;
+            reviewed = { application_id: id(1), decision_id: id(20 + ++reviews), version: revision, person_id: id(2),
+                kind: data.kind, person: { given_name: 'Fictional', family_name: 'Applicant', institutional_id: 'F-123' },
+                before: options.calendar ? { ...current, starts_on: '2026-08-14' } : current,
+                after: options.damage === 'review' ? term(9, 2028) : reviewedTarget,
+                review_token: options.commitFailure === 409 ? `fictional-private-intake-${reviews}` : 'fictional-private-intake' };
+            result = reviewed;
         } else if (path.endsWith('/entry/commit/')) {
             commits++;
             if (commits === 1 && options.commitFailure) return route.fulfill({ status: options.commitFailure, json: { message: 'Fictional confirmation failure.' } });
             if (options.delayed) await held;
-            current = reviewedTarget; result = { status: options.accepted ? 'accepted' : 'submitted' };
+            current = reviewed.after;
+            revision = reviewed.version + 1;
+            result = { application_id: id(1), decision_id: options.damage === 'commit' ? id(9) : reviewed.decision_id,
+                kind: reviewed.kind, status: options.accepted ? 'accepted' : 'submitted', version: revision,
+                before: reviewed.before, after: reviewed.after };
         }
         else if (path.endsWith('/entry/')) result = {
+            application_id: id(1), person_id: id(2), version: revision,
             person: { given_name: 'Fictional', family_name: 'Applicant', institutional_id: 'F-123' }, current,
             approved: options.calendar ? { ...original, starts_on: '2026-08-14' } : null,
             application_status: options.accepted ? 'accepted' : 'submitted', needs_review: !!options.calendar,
@@ -145,6 +159,43 @@ test('ordinary admissions management offers no intake-correction control', async
     await expect(page.getByRole('button', { name: 'Accept application', exact: true })).toBeVisible();
     await expect(page.locator('#drawer-body').getByRole('button', { name: 'Entry term', exact: true, includeHidden: true })).toHaveCount(0);
     expect(f.posted.filter(item => item.path.includes('/entry/'))).toEqual([]);
+    expect(f.errors).toEqual([]);
+});
+
+for (const stage of ['terms', 'review', 'commit']) {
+    test('intake correction clears a mismatched ' + stage + ' response', async ({ page }) => {
+        const f = await fixture(page, { damage: stage });
+        if (stage === 'terms') {
+            await page.getByRole('button', { name: 'Correct entry term', exact: true }).press('Enter');
+        } else {
+            await choose(page);
+            if (stage === 'commit') {
+                await page.getByRole('button', { name: 'Confirm entry-term correction', exact: true }).click();
+            }
+        }
+        const body = page.locator('#drawer-body');
+        await expect(body).toContainText('Private workflow details have been cleared');
+        await expect(body).not.toContainText('Fictional fall 2028');
+        await expect(page.getByLabel('Reason for correction', { exact: true })).toHaveCount(0);
+        expect(f.posted.filter(row => row.path.endsWith('/entry/commit/'))).toHaveLength(stage === 'commit' ? 1 : 0);
+        expect(f.errors).toEqual([]);
+    });
+}
+
+test('a newer intake keeps the reason and requires another target selection', async ({ page }) => {
+    const f = await fixture(page, { damage: 'newer' });
+    await choose(page);
+    const reload = page.getByRole('button', { name: 'Reload entry term', exact: true });
+    await expect(reload).toBeFocused();
+    await expect(page.getByRole('button', { name: 'Confirm entry-term correction', exact: true })).toHaveCount(0);
+    await reload.press('Enter');
+    await expect(page.getByLabel('Reason for correction', { exact: true })).toHaveValue('Fictional private reason.');
+    const target = page.getByRole('radio').first();
+    await expect(target).not.toBeChecked();
+    await target.check();
+    await page.getByRole('button', { name: 'Review intake', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Confirm entry-term correction', exact: true })).toBeFocused();
+    expect(f.posted.filter(row => row.path.endsWith('/entry/commit/'))).toHaveLength(0);
     expect(f.errors).toEqual([]);
 });
 

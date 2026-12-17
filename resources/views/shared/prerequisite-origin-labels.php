@@ -5,6 +5,10 @@ declare(strict_types=1);
 use function Codefy\Framework\Helpers\trans_html;
 
 return [
+    'matched_courses' => trans_html('Verified course matches'),
+    'matched_by' => trans_html('Satisfied by'),
+    'matched_directly' => trans_html('Completed as listed'),
+    'match_unavailable' => trans_html('Course match details are unavailable. Refresh the registration review.'),
     'equivalents_title' => trans_html('Equivalent courses'),
     'equivalents_for' => trans_html('Equivalent courses for'),
     'equivalents_help' => trans_html(

@@ -27,8 +27,11 @@ window.createWorkspaceStanding = function (ui) {
     const validRows = rows => Array.isArray(rows) && rows.length <= 50 && rows.every(row => row && id(row.id) && id(row.definition_id)
         && text(row.code, 32) && text(row.title, 120) && date(row.starts_on) && (row.ends_on === null || date(row.ends_on) && row.ends_on >= row.starts_on)
         && (row.policy_reference === null || text(row.policy_reference, 200))) && new Set(rows.map(row => row.id)).size === rows.length;
-    const validView = data => data && validRows(data.rows) && typeof data.revision === 'string' && /^[a-f0-9]{64}$/.test(data.revision)
+    const inScope = (data, student, pursuit) => id(student) && id(pursuit)
+        && data?.student_id === student && data.pursuit_id === pursuit;
+    const validView = (data, student, pursuit) => inScope(data, student, pursuit) && validRows(data.rows) && typeof data.revision === 'string' && /^[a-f0-9]{64}$/.test(data.revision)
         && typeof data.editable === 'boolean' && typeof data.historical_correction === 'boolean'
+        && data.historical_correction === (data.status === 'closed')
         && data.program && text(data.program.code, 2000) && text(data.program.title, 2000);
     const validLoad = load => load && (load.restricted === true || id(load.record_id) && date(load.determined_on) && text(load.term_code, 2000)
         && integer(load.credits_milli) && (load.classification === null || load.classification && text(load.classification.code, 2000) && text(load.classification.label, 2000)));
@@ -68,7 +71,7 @@ window.createWorkspaceStanding = function (ui) {
             return;
         }
         if (work !== standingSequence || !window.privateWorkflowActive(loading)) return;
-        if (!validView(saved)) { retire(loading); loadingStatus.textContent = R.denied; loadingStatus.setAttribute('role', 'alert'); return; }
+        if (!validView(saved, student, pursuit)) { retire(loading); loadingStatus.textContent = R.denied; loadingStatus.setAttribute('role', 'alert'); return; }
         let serial = 0, activeBody = loading, delegated = false;
         const choiceState = { terms: {}, loads: new Map(), loadTerm: null };
         const current = (turn, body) => work === standingSequence && turn === serial && window.privateWorkflowActive(body);
@@ -268,7 +271,7 @@ window.createWorkspaceStanding = function (ui) {
                 }
                 if (!current(turn, body)) return;
                 if (stamp !== JSON.stringify([facts(rows), reason, historicalEvidence, proposal])) { showReadError(body, R.changed); return; }
-                if (!result || !id(result.operation_id) || !validRows(result.before) || !validRows(result.rows) || !validRows(result.after)
+                if (!inScope(result, student, pursuit) || !id(result.operation_id) || !validRows(result.before) || !validRows(result.rows) || !validRows(result.after)
                     || !equalRows(result.before, saved.rows) || !equalRows(result.rows, command.rows) || !equalRows(result.rows, result.after)
                     || result.revision !== command.revision || result.reason !== reason.trim()
                     || result.historical_evidence !== historicalEvidence || JSON.stringify(result.proposal || null) !== JSON.stringify(command.proposal || null)
@@ -298,8 +301,29 @@ window.createWorkspaceStanding = function (ui) {
             return result;
         }
         function showReceipt(result, backToLookup = null) {
-            const body = enter(R.saved_title, R.program_context);
+            const body = enter(R.saved_title, R.program_context), turn = serial;
             const title = node('h3', { class: 'h5', tabindex: '-1' }, R.saved_title);
+            const comparison = node('section', { class: 'record-section mt-3', 'aria-label': R.saved_comparison });
+            const compare = action(R.saved_compare, async () => {
+                comparison.replaceChildren(node('p', { role: 'status' }, R.loading));
+                let data;
+                try {
+                    data = await request(base);
+                } catch (error) {
+                    if (!current(turn, body)) return;
+                    if ([401, 403, 404].includes(error.status)) { denySources(); render(); }
+                    else comparison.replaceChildren(node('p', { role: 'alert' }, R.compare_failed));
+                    return;
+                }
+                if (!current(turn, body)) return;
+                if (!validView(data, student, pursuit) || !integer(data.version) || data.version < result.version
+                    || (data.version === result.version && !equalRows(data.rows, result.rows))) {
+                    denySources(); render(); return;
+                }
+                const heading = node('h4', { class: 'h6', tabindex: '-1' }, R.saved_comparison);
+                comparison.replaceChildren(heading, node('p', {}, tr('current_version', { version: data.version })), list(data.rows));
+                heading.focus();
+            });
             body.append(title, node('p', { class: 'text-break' }, R.saved_reference + ' ', node('code', {}, result.operation_id)),
                 node('p', {}, tr('saved_version', { version: result.version })),
                 result.recorded_at ? node('p', {}, tr('saved_recorded_at', {
@@ -308,8 +332,8 @@ window.createWorkspaceStanding = function (ui) {
                 result.historical_correction ? node('p', {}, R.historical) : null,
                 node('p', {}, R.saved_help), list(result.rows),
                 result.proposal ? proposals.summary(result.proposal, true, periodFor(result.proposal, result.rows)) : null,
-                action(R.saved_current, () => open(student, pursuit, back)),
-                backToLookup ? action(R.saved_find, backToLookup) : null);
+                compare, action(R.saved_current, () => open(student, pursuit, back)),
+                backToLookup ? action(R.saved_find, backToLookup) : null, comparison);
             title.focus();
         }
         function findReceipt(value = '') {
@@ -372,7 +396,7 @@ window.createWorkspaceStanding = function (ui) {
                         try {
                             const observed = await request(base);
                             if (!current(turn, body)) return null;
-                            if (!validView(observed)) throw Object.assign(new Error(), { status: 403 });
+                            if (!validView(observed, student, pursuit)) throw Object.assign(new Error(), { status: 403 });
                             return observed;
                         } catch (error) { if (![401, 403, 404].includes(error.status)) error.status = 503; throw error; }
                     } catch (error) {
@@ -404,7 +428,9 @@ window.createWorkspaceStanding = function (ui) {
                 return;
             }
             if (!current(turn, body)) return;
-            if (!page || !Array.isArray(page.items) || page.items.length > 20 || !page.items.every(item => item && integer(item.version) && item.version > 0
+            if (!inScope(page, student, pursuit) || page.cursor !== cursor || !Array.isArray(page.items)
+                || page.items.length > 20 || !page.items.every(item => item
+                && ['determination', 'historical_correction'].includes(item.kind) && integer(item.version) && item.version > 0
                 && text(item.recorded_at, 2000) && Number.isFinite(Date.parse(item.recorded_at)) && text(item.reason) && validRows(item.rows)
                 && (item.proposal === undefined || validRetainedProposal(item.proposal, item.rows)))
                 || new Set(page.items.map(item => item.version)).size !== page.items.length
@@ -425,7 +451,7 @@ window.createWorkspaceStanding = function (ui) {
         }
         function pick(purpose) {
             handoff();
-            return proposals.evidence.open({ base, purpose, state: choiceState, back: render,
+            return proposals.evidence.open({ base, student, pursuit, purpose, state: choiceState, back: render,
                 choose: value => { if (work === standingSequence) return purpose === 'load' ? changeLoad(value) : changeTerm({ id: value.id, code: value.code }); },
                 denied: () => { if (work === standingSequence) { denySources(); render(); } }, retire: denySources });
         }

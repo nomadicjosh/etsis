@@ -8,6 +8,9 @@ return [
     'denied' => trans_html('Application documents are no longer available with your current access.'),
     'retained' => trans_html('Used in an admissions decision. Ordinary file removal is unavailable.'),
     'scan_rejected' => trans_html('This file did not pass the safety scan and is unavailable.'),
+    'upload_unavailable' => trans_html(
+        'New uploads are unavailable. Contact admissions for document delivery instructions.'
+    ),
     'scan_rejected_upload' => trans_html('Choose a replacement file'),
     'scan_rejected_contact' => trans_html('Contact admissions for instructions on providing a replacement.'),
     'loading_list' => trans_html('Loading the document list for this application…'),

@@ -135,7 +135,8 @@ $identityRead = $app->router->match($identityRoute);
 $identity = json_decode((string) $identityRead->getBody(), true, flags: JSON_THROW_ON_ERROR);
 if (
     $identityRead->getStatusCode() !== 200
-    || array_keys($identity) !== ['given_name', 'family_name', 'institutional_id']
+    || array_keys($identity) !== ['person_id', 'channel', 'given_name', 'family_name', 'institutional_id']
+    || $identity['person_id'] !== $identityPerson->id->value || $identity['channel'] !== 'owner'
     || $identity['given_name'] !== 'Alex' || !str_contains($identityRead->getHeaderLine('Cache-Control'), 'no-store')
     || str_contains((string) $identityRead->getBody(), 'phpdebugbar')
 ) {
@@ -158,6 +159,8 @@ $otherPerson = $sis->admissions->person($person);
 if (
     $otherIdentity->getStatusCode() !== 200
     || json_decode((string) $otherIdentity->getBody(), true, flags: JSON_THROW_ON_ERROR) !== [
+        'person_id' => $otherPerson->id->value,
+        'channel' => 'owner',
         'given_name' => $otherPerson->givenName,
         'family_name' => $otherPerson->familyName,
         'institutional_id' => $otherPerson->institutionalId->value,

@@ -9,6 +9,7 @@ use Domain\Person\Repository\AddressBookRepository;
 use Domain\Person\Repository\PersonContactRepository;
 use Domain\Person\Repository\PersonProfileRepository;
 use Domain\Person\ValueObject\AddressBook;
+use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\Exception\ValidationException;
 use Domain\Shared\Persistence\UnitOfWork;
 use Domain\Shared\Service\Clock;
@@ -47,7 +48,8 @@ final readonly class PersonAddressService
         }
         asort($countries);
         $this->authorization->person($actor, $person, $staff);
-        return ['addresses' => $book->addresses ?? [], 'version' => $book->version ?? 0,
+        return [
+            'person_id' => $record->id->value, 'addresses' => $book->addresses ?? [], 'version' => $book->version ?? 0,
             'mailing_managed' => $book->mailingManaged ?? false, 'today' => $today,
             'mailing_address' => $book?->mailingManaged ? $book->mailingOn($today) : ($contact->address ?? ''),
             'earlier_mailing_address' => $book?->mailingManaged ? '' : ($contact->address ?? ''),
@@ -103,7 +105,20 @@ final readonly class PersonAddressService
             }
             $this->addresses->save($person->id, $next, $version);
             $this->audit->record($actor, 'person.addresses_updated', $person->id);
-            $this->authorization->person($actor, $person->id, $staff);
+            $current = $this->authorization->person($actor, $person->id, $staff);
+            $verified = $this->history->contactChange(
+                $current,
+                $actor,
+                'addresses',
+                $next->version,
+                $this->contacts->current($person->id),
+                $this->addresses->current($person->id),
+                null,
+                $intent,
+            );
+            if ($verified === null) {
+                throw new CorruptHistoryException();
+            }
         });
     }
 }

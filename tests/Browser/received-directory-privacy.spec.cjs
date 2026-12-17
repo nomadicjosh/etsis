@@ -4,7 +4,7 @@ const id = n => String(n).padStart(26, '0');
 const student = id(1), person = id(3);
 const drawer = page => page.locator('#record-drawer');
 
-async function fixture(page) {
+async function fixture(page, legacy = []) {
     const state = { version: 0, reads: 0, stack: [], posts: [], errors: [], failure: null, reviewFailure: null, hold: null };
     page.on('pageerror', error => state.errors.push(error.message));
     await page.route('**/sis/**', async route => {
@@ -25,7 +25,9 @@ async function fixture(page) {
             if (state.readFailure) return route.fulfill({status:state.readFailure,json:{error:'Fictional private current-read detail'}});
             result = { person_id: person, student_id: state.mismatch ? id(99) : student, name: 'Fictional Student', institutional_id: 'F-1',
                 identity_version: 0, version: state.version, revision: 'a'.repeat(64), operation_id: id(10 + state.reads), today: '2026-08-10',
-                online_status: 'none_recorded', legacy_status: 'none_recorded', legacy_review_required: false, external: state.stack.at(-1) || null };
+                online_status: 'none_recorded', legacy_status: legacy.length ? 'needs_review' : 'none_recorded', legacy_review_required: !!legacy.length, legacy_restriction_ids: legacy, legacy_restriction_revisions: Object.fromEntries(legacy.map(id => [id, 'b'.repeat(64)])),
+                legacy_restriction_dates: Object.fromEntries(legacy.map(id => [id, { starts_on: '2026-08-01', ends_on: null }])),
+                pending_legacy_holds: legacy.filter(id => !state.reviewedHolds?.[id]), reviewed_legacy_holds: state.reviewedHolds ?? {}, reviewed_legacy_operations: state.reviewedOperations ?? {}, external: state.stack.at(-1) || null };
         } else if (path.includes('/received/receipts/')) {
             const reference = path.split('/').at(-2), accepted = state.accepted?.get(reference);
             if (!accepted) return route.fulfill({status:404,json:{}});
@@ -40,10 +42,19 @@ async function fixture(page) {
             state.accepted ||= new Map();
             if (state.accepted.has(data.operation_id)) return route.fulfill({json:state.accepted.get(data.operation_id)});
             if (data.action === 'voided') state.stack.pop();
-            else state.stack.push({ ...data, recorded_at: '2026-08-10T00:00:00+00:00' });
+            else if (data.action === 'hold_verified') {
+                state.reviewedHolds ??= {};
+                state.reviewedHolds[data.legacy_restriction_id] = data.received_on;
+                state.reviewedOperations ??= {};
+                state.reviewedOperations[data.legacy_restriction_id] = data.operation_id;
+            } else if (data.action === 'hold_voided') {
+                delete state.reviewedHolds[data.legacy_restriction_id];
+                delete state.reviewedOperations[data.legacy_restriction_id];
+            } else state.stack.push({ ...data, recorded_at: '2026-08-10T00:00:00+00:00' });
             state.version = data.version + 1;
             result = { person_id: person, student_id: student, action: data.action, operation_id: data.operation_id,
                 version: state.version, effective_at: '2026-08-10T00:00:00+00:00' };
+            if (data.legacy_restriction_id) result.legacy_restriction_id = data.legacy_restriction_id;
             state.accepted.set(data.operation_id,result);await state.afterCommit?.(data);
         }
         await route.fulfill({ json: result, headers: { 'Cache-Control': 'private, no-store' } });
@@ -249,4 +260,38 @@ test('saved received privacy lookup keeps unfinished review fields and supports 
     expect(await panel.evaluate(element => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
     const scan = await new AxeBuilder({page}).include('#record-drawer').withTags(['wcag2a','wcag2aa','wcag21aa','wcag22aa']).analyze();
     expect(scan.violations).toEqual([]);
+});
+
+test('staff can review and retain the exact legacy restriction reference', async ({ page }) => {
+    const reference = id(91);
+    const state = await fixture(page, [reference, id(92)]);
+    await page.setViewportSize({ width: 320, height: 780 });
+    await page.locator('html').evaluate(element => element.style.setProperty('font-size', '200%', 'important'));
+    const panel = drawer(page);
+    await panel.getByRole('combobox', { name: 'Legacy restriction reference', exact: true }).selectOption(reference);
+    await review(page);
+    await expect(panel.getByRole("paragraph").filter({ hasText: reference })).toBeVisible();
+    expect(await panel.evaluate(element => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
+    const accessibility = await new AxeBuilder({ page }).include('#record-drawer')
+        .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze();
+    expect(accessibility.violations).toEqual([]);
+    await panel.getByRole('button', { name: 'Confirm received record', exact: true }).click();
+    await expect(panel).toContainText('Received directory restriction is recorded.');
+    expect(state.posts.filter(post => /\/(review|confirm)\/$/.test(post.path)).map(post => post.data.legacy_restriction_id))
+        .toEqual([reference, reference]);
+    expect(state.errors).toEqual([]);
+});
+
+test('staff verify a legacy hold decision separately from a student request', async ({ page }) => {
+    const reference = id(91);
+    const state = await fixture(page, [reference]);
+    const panel = drawer(page);
+    await panel.getByRole('combobox', { name: 'Receipt action', exact: true }).selectOption('hold_verified');
+    await panel.getByRole('combobox', { name: 'Legacy restriction reference', exact: true }).selectOption(reference);
+    await review(page);
+    await panel.getByRole('button', { name: 'Confirm received record', exact: true }).click();
+    await expect(panel).toContainText('Legacy hold decision verified');
+    await expect(panel).toContainText('No received directory request is currently recorded.');
+    expect(state.reviewedHolds).toEqual({ [reference]: '2026-08-10' });
+    expect(state.errors).toEqual([]);
 });

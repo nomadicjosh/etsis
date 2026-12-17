@@ -277,4 +277,11 @@ final readonly class WorkPursuitLedger
     {
         return new StreamReference(new WorkPursuitId($credit->value), 'work_pursuit');
     }
+
+    public function verifyDecisionOperation(EntityId $operation): void
+    {
+        if ($this->history->verifyOperation($operation) !== 1) {
+            throw new CorruptHistoryException();
+        }
+    }
 }

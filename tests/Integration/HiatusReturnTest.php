@@ -2,9 +2,11 @@
 
 declare(strict_types=1);
 
-require_once dirname(__DIR__) . '/Support/HiatusFixture.php';
+namespace Tests\Integration;
 
+use DateTimeImmutable;
 use Domain\Audit\Repository\AuditTrail;
+use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
 use Domain\Shared\Exception\RecordNotFoundException;
@@ -14,10 +16,18 @@ use Domain\Shared\ValueObject\EntityId;
 use Domain\Student\Enum\HiatusCode;
 use Domain\Student\StudentHiatus;
 use Domain\Student\ValueObject\HiatusReturnPlan;
+use HiatusFixture;
 use PHPUnit\Framework\TestCase;
+use RuntimeException;
+use Tests\Support\WorkflowRecoveryFixture;
 
 final class HiatusReturnTest extends TestCase
 {
+    protected function setUp(): void
+    {
+        require_once dirname(__DIR__) . '/Support/HiatusFixture.php';
+    }
+
     private function hiatus(HiatusFixture $h, ?string $end = null): StudentHiatus
     {
         $student = $h->sis->student();
@@ -70,7 +80,10 @@ final class HiatusReturnTest extends TestCase
         $history = $h->history->history($hiatus->studentId, $hiatus->id)['items'];
         self::assertSame($note, $history[0]['note']);
         self::assertSame($result['result'], $history[0]['return_result']);
-        self::assertSame($plan->operation->value, $h->history->view($hiatus->studentId, $hiatus->id)['return_operation_id']);
+        self::assertSame(
+            $plan->operation->value,
+            $h->history->view($hiatus->studentId, $hiatus->id)['return_operation_id']
+        );
         $this->expectException(ValidationException::class);
         $service->review($hiatus->studentId, $hiatus->id, new DateTimeImmutable('2026-08-10'));
     }
@@ -82,7 +95,12 @@ final class HiatusReturnTest extends TestCase
         $service = $h->returns();
         $review = $service->review($hiatus->studentId, $hiatus->id, new DateTimeImmutable('2026-08-10'));
         self::assertSame('2026-08-03', $review['hiatus_ends_on']);
-        $result = $service->commit($hiatus->studentId, $hiatus->id, $this->plan($review, false), 'Fictional pending activation');
+        $result = $service->commit(
+            $hiatus->studentId,
+            $hiatus->id,
+            $this->plan($review, false),
+            'Fictional pending activation'
+        );
         self::assertFalse($result['result']['student_active']);
         self::assertFalse($h->sis->admissions->student($hiatus->studentId)->active);
     }
@@ -104,7 +122,12 @@ final class HiatusReturnTest extends TestCase
         self::assertTrue($review['staff_registration_blocked']);
         self::assertTrue($review['self_registration_blocked']);
         self::assertStringNotContainsString('PRIVATE-MEDICAL', json_encode($review));
-        $service->commit($hiatus->studentId, $hiatus->id, $this->plan($review), 'Fictional return with a separate hold');
+        $service->commit(
+            $hiatus->studentId,
+            $hiatus->id,
+            $this->plan($review),
+            'Fictional return with a separate hold'
+        );
         self::assertSame($holds, $f->sql->rows('sis_restrictions'));
     }
 
@@ -195,7 +218,7 @@ final class HiatusReturnTest extends TestCase
         $f = $h->sis;
         $hiatus = $this->hiatus($h);
         $audit = $this->createStub(AuditTrail::class);
-        $audit->method('record')->willReturnCallback(static function (EntityId $actor, string $action, EntityId $subject): void {
+        $audit->method('record')->willReturnCallback(static function (EntityId $actor, string $action): void {
             if ($action === 'student.hiatus_returned') {
                 throw new RuntimeException('Fictional audit failure');
             }
@@ -211,5 +234,63 @@ final class HiatusReturnTest extends TestCase
         self::assertFalse($f->admissions->student($hiatus->studentId)->active);
         self::assertNull($h->repository->find($hiatus->id)->dates->end);
         self::assertNull($h->repository->returned($hiatus->id));
+    }
+
+    public function testReturnAndOriginalReceiptRefuseDamagedEvidenceAfterTheRequiredAudit(): void
+    {
+        require_once dirname(__DIR__) . '/Support/WorkflowRecoveryFixture.php';
+        $workflow = new WorkflowRecoveryFixture();
+        try {
+            $this->verifyAuditedReturn(new HiatusFixture($workflow->sis));
+        } finally {
+            $workflow->close();
+        }
+    }
+
+    private function verifyAuditedReturn(HiatusFixture $h): void
+    {
+        $f = $h->sis;
+        $hiatus = $this->hiatus($h);
+        $student = $hiatus->studentId;
+        $id = $hiatus->id;
+        $service = $h->returns();
+        $review = $service->review($student, $id, new DateTimeImmutable('2026-08-10'));
+        $plan = $this->plan($review);
+        $note = 'Fictional verified return after leave.';
+        $damage = static function () use ($f, $plan): void {
+            $f->sql->update(
+                'sis_history_operations',
+                ['sealed_receipt' => 'fictional invalid return receipt'],
+                ['id' => $plan->operation->value]
+            );
+        };
+        $audit = $this->createStub(AuditTrail::class);
+        $audit->method('record')->willReturnCallback(
+            static function (EntityId $actor, string $action) use ($damage): void {
+                if ($action === 'student.hiatus_returned' || $action === 'student.hiatus_return_read') {
+                    $damage();
+                }
+            }
+        );
+        $audited = $h->returns($audit);
+        try {
+            $audited->commit($student, $id, $plan, $note);
+            self::fail('Returned a saved leave change after its proof was damaged.');
+        } catch (CorruptHistoryException) {
+            self::assertFalse($f->admissions->student($student)->active);
+            self::assertNull($h->repository->find($id)->dates->end);
+            self::assertNull($h->repository->returned($id));
+        }
+        $original = $service->commit($student, $id, $plan, $note);
+        try {
+            $audited->saved($student, $id, $plan->operation);
+            self::fail('Read an original leave return after its proof was damaged.');
+        } catch (CorruptHistoryException) {
+            self::assertSame($original, $service->saved($student, $id, $plan->operation));
+            self::assertTrue($f->admissions->student($student)->active);
+        }
+        $auditBefore = $f->sql->rows('sis_audit');
+        self::assertSame($original, $service->commit($student, $id, $plan, $note));
+        self::assertSame($auditBefore, $f->sql->rows('sis_audit'));
     }
 }

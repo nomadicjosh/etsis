@@ -20,6 +20,13 @@ use Tests\Support\EnrollmentReinstatementFixture;
 
 final class EnrollmentUpdatesTest extends TestCase
 {
+    private ?\Tests\Support\WorkflowRecoveryFixture $native = null;
+
+    protected function tearDown(): void
+    {
+        $this->native?->close();
+    }
+
     public static function setUpBeforeClass(): void
     {
         require_once dirname(__DIR__) . '/Support/SisFixture.php';
@@ -296,6 +303,32 @@ final class EnrollmentUpdatesTest extends TestCase
         $service->read(new EntityId($notice['id']), $notice['revision']);
     }
 
+    public function testEnrollmentNoticePageVerifiesTheNextDecisionBeforeOfferingContinuation(): void
+    {
+        if (getenv('ETSIS_WORKFLOW_NATIVE_QUALIFICATION') === '1') {
+            require_once dirname(__DIR__) . '/Support/WorkflowRecoveryFixture.php';
+            $this->native = new \Tests\Support\WorkflowRecoveryFixture();
+        }
+        $s = $this->native?->sis ?? new SisFixture();
+        $student = $s->student();
+        $section = $s->section(fee: 0);
+        for ($index = 0; $index < 21; $index++) {
+            $s->service->register($student->id, $section->id);
+            $s->drops->drop($student->id, $section->id);
+        }
+        $service = $this->service($s);
+        $first = $service->page();
+        self::assertCount(20, $first['items']);
+        $next = $service->page(afterAt: $first['next']['at'], after: new EntityId($first['next']['id']));
+        self::assertCount(1, $next['items']);
+        self::assertNull($next['next']);
+        $s->sql->update('sis_enrollment_updates', ['decision_id' => EntityId::generate()->value], [
+            'id' => $next['items'][0]['id'],
+        ]);
+        $this->expectException(CorruptHistoryException::class);
+        $service->page();
+    }
+
     public function testForgedDecisionCannotBeMarkedReadButItsOperationalNoticeCanBeDeleted(): void
     {
         $s = new SisFixture();
@@ -309,6 +342,12 @@ final class EnrollmentUpdatesTest extends TestCase
             ['id' => $notice['id']],
         );
         $history = \EventStoreFixture::historyDigest($s->sql);
+        try {
+            $service->page();
+            self::fail('A forged decision appeared in the course-registration notice list.');
+        } catch (CorruptHistoryException) {
+            self::assertSame($history, \EventStoreFixture::historyDigest($s->sql));
+        }
         try {
             $service->read(new EntityId($notice['id']), $notice['revision']);
             self::fail('A forged source was accepted.');

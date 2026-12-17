@@ -9,6 +9,7 @@ use Domain\Finance\Service\LedgerService;
 use Domain\Finance\Service\OpeningPositionService;
 use Domain\Finance\ValueObject\AccountId;
 use Domain\Finance\ValueObject\Money;
+use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\ValueObject\EntityId;
 use PHPUnit\Framework\TestCase;
@@ -16,9 +17,26 @@ use SisFixture;
 
 final class OpeningPositionTest extends TestCase
 {
+    private ?\Tests\Support\WorkflowRecoveryFixture $native = null;
+
     public static function setUpBeforeClass(): void
     {
         require_once dirname(__DIR__) . '/Support/SisFixture.php';
+    }
+
+    protected function tearDown(): void
+    {
+        $this->native?->close();
+    }
+
+    private function fixture(): SisFixture
+    {
+        if (getenv('ETSIS_WORKFLOW_NATIVE_QUALIFICATION') !== '1') {
+            return new SisFixture();
+        }
+        require_once dirname(__DIR__) . '/Support/WorkflowRecoveryFixture.php';
+        $this->native = new \Tests\Support\WorkflowRecoveryFixture();
+        return $this->native->sis;
     }
 
     private function service(SisFixture $s, ?\Domain\Audit\Repository\AuditTrail $audit = null): OpeningPositionService
@@ -39,7 +57,7 @@ final class OpeningPositionTest extends TestCase
 
     private function scenario(array $balances = [12500, -3000, 0]): array
     {
-        $s = new SisFixture();
+        $s = $this->fixture();
         $ledger = new LedgerService(
             $s->journalRepository(),
             $s->access,
@@ -127,6 +145,26 @@ final class OpeningPositionTest extends TestCase
         self::assertSame($result, $service->confirm($first['review_token']));
         self::assertSame($accepted, $service->confirm($start['review_token']));
         self::assertSame(12500, $s->accounts->get($accounts[0])->balance()->minor);
+    }
+
+    public function testRecordedPositionsUseTheProtectedStudentAndTermForCurrentLabels(): void
+    {
+        [$s, $service, $input, $accounts] = $this->scenario([12500]);
+        $review = $service->reviewStart('USD', $input, 'Begin independently reviewed fictional conversion.');
+        $service->confirm($review['review_token']);
+        $this->finish($s, $service);
+        $page = $service->positions('USD');
+        self::assertSame('USD', $page['currency']);
+        self::assertNull($page['after']);
+        self::assertSame((string) $accounts[0], $page['items'][0]['account_id']);
+        $other = $s->student();
+        $s->sql->update(
+            'sis_student_accounts',
+            ['student_id' => $other->id->value],
+            ['id' => (string) $accounts[0]],
+        );
+        $this->expectException(CorruptHistoryException::class);
+        $service->positions('USD');
     }
 
     public function testPendingCurrencyRejectsNewMoneyAndActivationRequiresCompleteReconciliation(): void

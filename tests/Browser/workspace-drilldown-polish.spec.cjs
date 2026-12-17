@@ -68,6 +68,7 @@ async function fixture(page, { student = true } = {}) {
             };
         else if (path.endsWith("/hiatuses/"))
             data = {
+                after: null,
                 student: {
                     id: id(1),
                     given_name: "Alex",

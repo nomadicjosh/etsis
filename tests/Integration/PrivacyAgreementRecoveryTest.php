@@ -5,8 +5,12 @@ declare(strict_types=1);
 namespace Tests\Integration;
 
 use Codefy\Framework\Support\Password;
+use Domain\Audit\Repository\AuditTrail;
 use Domain\Person\ValueObject\ReceivedDirectoryPrivacyRequest;
+use Domain\Shared\ValueObject\DateRange;
 use Domain\Shared\ValueObject\EntityId;
+use Domain\Student\Restriction;
+use Infrastructure\Persistence\Repository\SqlRestrictionRepository;
 use Domain\Shared\Exception\ConcurrentModificationException;
 use Domain\Shared\Exception\ValidationException;
 use PDO;
@@ -126,7 +130,7 @@ final class PrivacyAgreementRecoveryTest extends TestCase
         ])) + ['action' => $action, 'confirmed' => true];
     }
 
-    private function received(string $action): array
+    private function received(string $action, ?EntityId $source = null, ?EntityId $target = null): array
     {
         $s = $this->recovery->sis;
         $s->access->actor = $this->staff;
@@ -134,11 +138,15 @@ final class PrivacyAgreementRecoveryTest extends TestCase
         $context = $service->context($this->student);
         $input = array_intersect_key($context, array_flip([
             'person_id', 'student_id', 'identity_version', 'version', 'operation_id', 'revision',
-        ])) + ['action' => $action, 'received_on' => $action === 'voided' ? null : $context['today'],
-            'target_operation_id' => $action === 'voided' ? $context['external']['operation_id'] : null,
+        ])) + ['action' => $action, 'received_on' => str_ends_with($action, 'voided') ? null : $context['today'],
+            'target_operation_id' => $target?->value ?? ($action === 'voided' ? $context['external']['operation_id'] : null),
             'method' => 'paper', 'evidence_reference' => 'Fictional private retained request evidence.',
             'policy_reference' => 'Fictional institutional privacy notice.',
-            'reason' => 'Fictional verified request or correction evidence.', 'verified' => true];
+            'reason' => 'Fictional verified request or correction evidence.', 'verified' => true,
+            ...($source === null ? [] : [
+                'legacy_restriction_id' => $source->value,
+                'legacy_restriction_revision' => $context['legacy_restriction_revisions'][$source->value],
+            ])];
         return ['student_id' => $this->student->value] + $service->review(
             $this->student,
             ReceivedDirectoryPrivacyRequest::from($input)
@@ -326,6 +334,57 @@ final class PrivacyAgreementRecoveryTest extends TestCase
         $s->access->actor = $this->owner;
         self::assertSame('requested', DirectoryPrivacyFixture::owner($s)->view()['choice']);
         self::assertSame($before, $this->businessFacts());
+        self::assertSame($this->academic, $this->academicFacts());
+    }
+
+    public function testLegacyHoldVerificationAndVoidSurviveALostReply(): void
+    {
+        $s = $this->recovery->sis;
+        $person = $s->admissions->student($this->student)->personId;
+        $source = EntityId::generate();
+        new SqlRestrictionRepository($s->sql)->add(new Restriction(
+            $source,
+            $person,
+            'FERPA',
+            0,
+            new DateRange($s->clock->now()->modify('-1 day')),
+        ));
+        $holds = $s->sql->rows('sis_restrictions');
+        $service = DirectoryPrivacyFixture::staff($s);
+        self::assertSame([$source->value], $service->context($this->student)['pending_legacy_holds']);
+        $command = $this->received('hold_verified', $source);
+        $digest = \EventStoreFixture::historyDigest($s->sql);
+        $audit = $this->createMock(AuditTrail::class);
+        $audit->expects(self::once())->method('record')->with(
+            $this->staff,
+            'student.directory_received_hold_verified',
+            $this->student,
+        )->willReturnCallback(static function () use ($s, $source): void {
+            new SqlRestrictionRepository($s->sql)->setEnd($source, $s->clock->now()->format('Y-m-d'));
+        });
+        try {
+            $this->commands->run('confirm_received_privacy', $command, $audit);
+            self::fail('A changed legacy hold escaped the final evidence check.');
+        } catch (ConcurrentModificationException) {
+            self::assertSame($digest, \EventStoreFixture::historyDigest($s->sql));
+            self::assertSame($holds, $s->sql->rows('sis_restrictions'));
+            self::assertSame([$source->value], $service->context($this->student)['pending_legacy_holds']);
+        }
+        $this->interrupted('confirm_received_privacy', $command, 'student.directory_received_hold_verified', true);
+        $verified = $this->commands->run('confirm_received_privacy', $command);
+        $confirmed = $service->context($this->student);
+        self::assertSame([], $confirmed['pending_legacy_holds']);
+        self::assertNull($confirmed['external']);
+        self::assertSame($source->value, $verified['legacy_restriction_id']);
+        $reference = new EntityId($verified['operation_id']);
+        $original = $service->decisionReceipt($this->student, $reference);
+        $void = $this->received('hold_voided', $source, $reference);
+        $this->interrupted('confirm_received_privacy', $void, 'student.directory_received_hold_voided', true);
+        $voided = $this->commands->run('confirm_received_privacy', $void);
+        self::assertSame('hold_voided', $voided['action']);
+        self::assertSame([$source->value], $service->context($this->student)['pending_legacy_holds']);
+        self::assertSame($original, $service->decisionReceipt($this->student, $reference));
+        self::assertSame($holds, $s->sql->rows('sis_restrictions'));
         self::assertSame($this->academic, $this->academicFacts());
     }
 

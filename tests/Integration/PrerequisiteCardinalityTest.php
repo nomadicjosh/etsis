@@ -387,6 +387,14 @@ final class PrerequisiteCardinalityTest extends TestCase
             ->getAggregateHistoryFor(new EnrollmentHistoryId($enrollment->id->value)));
         $evidence = $events[0]->metaParam('prerequisite_evidence');
         self::assertSame([2675, null], $evidence['requirement_grade_points_milli']);
+        $summary = $s->enrollmentLedger()->summary($enrollment->id)['prerequisites'];
+        self::assertSame([[
+            'requirement' => 1,
+            'required_count' => 1,
+            'completed_count' => 1,
+            'credit_origin' => 'either',
+            'minimum_grade_points_milli' => 2675,
+        ]], $summary['coursework_requirements']);
         self::assertCount(1, $evidence['support']);
         self::assertSame(2675, $evidence['support'][0]['grade_points_milli']);
         self::assertTrue(PrerequisiteDecision::fromRetained($evidence)->isMet());

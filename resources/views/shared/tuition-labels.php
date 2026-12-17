@@ -14,7 +14,12 @@ return [
     'receipt_missing' => trans('The billing decision could not be confirmed. Check the reference or try again later.'),
     'receipt_issued' => trans('Invoice issue confirmed'),
     'receipt_repriced' => trans('Term repricing confirmed'),
-    'receipt_history' => trans('This was the original decision. See the term bill for current charges.'),
+    'receipt_history' => trans('This receipt shows the original decision.'),
+    'receipt_compare' => trans('Compare tuition then and now'),
+    'receipt_original_tuition' => trans('Tuition when this decision was recorded'),
+    'receipt_current_tuition' => trans('Current tuition on this bill'),
+    'receipt_comparison_loaded' => trans('Tuition comparison loaded.'),
+    'receipt_comparison_failed' => trans('The tuition comparison could not be loaded. Try again from this receipt.'),
     'receipt_back' => trans('Back to billing receipt'),
     'receipt_date' => trans('Recorded on'),
     'receipt_schedule' => trans('Original schedule'),
@@ -39,10 +44,14 @@ return [
     "reason" => trans("Reason for this billing decision"),
     "brackets" => trans("Credit brackets"),
     "bracket" => trans("Bracket"),
+    'cap_minor' => trans('Tuition cap'),
+    'uncapped_tuition' => trans('Tuition before the cap'),
+    'capped_tuition_at_issue' => trans('Total tuition quote at issue'),
+    'previously_covered_tuition' => trans('Tuition quotes reviewed before this invoice'),
     "bracket_help" => trans(
         "Use contiguous ranges from 0 through 999.999 academic credits. Each bracket calculates "
          . "a flat amount plus its rate for credits above the specified threshold. CEUs are "
-         . "excluded.",
+         . "excluded. A cap limits the total for that bracket.",
     ),
     "from_milli" => trans("From credits (inclusive)"),
     "through_milli" => trans("Through credits (inclusive)"),
@@ -96,6 +105,25 @@ return [
     "invoiced_amount" => trans("Invoiced amount"),
     "excluded_line" => trans("Excluded from this invoice"),
     "pending_total" => trans("Pending total · Not yet payable"),
+    'fee_credits' => trans('Credits for this registration'),
+    'fee_rate' => trans('Fee per credit'),
+    'fee_base' => trans('Registration fee before adjustments'),
+    'calculation' => trans('How tuition was calculated'),
+    'credit_range' => trans('Credit range, including both endpoints'),
+    'rated_credits' => trans('Credits charged at the additional rate'),
+    'variable_amount' => trans('Additional tuition'),
+    'tuition_quote' => trans('Current tuition estimate'),
+    'tuition_increases' => trans('Increases above tuition quotes'),
+    'tuition_reductions' => trans('Tuition discounts and exclusions'),
+    'invoiced_tuition' => trans('Tuition originally invoiced'),
+    'reviewed_quotes' => trans('Tuition quotes already reviewed on invoices'),
+    'tuition_pending' => trans('Tuition still pending'),
+    'zero_credits' => trans('No academic credits are registered. Tuition is zero.'),
+    'calculation_help' => trans(
+        'This estimate excludes separate fees. Reviewed quotes include discounted and excluded lines. '
+        . 'Invoiced tuition includes all original tuition lines for this bill before account credits or payments. '
+        . 'Check your account for the current balance.'
+    ),
     "credits" => trans("Registered academic credits"),
     "reprice" => trans("Review current schedule repricing"),
     "reprice_help" => trans(

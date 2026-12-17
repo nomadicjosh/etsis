@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Application\Http\Controller;
 
-use Application\Http\Security\{ApplicationContinuation, InstitutionalBrowserCookies, LoginCookieReader};
+use Application\Http\Security\{PortalContinuation, InstitutionalBrowserCookies, LoginCookieReader};
 use Codefy\Framework\Auth\Gate;
 use Domain\User\Service\{InstitutionalLoginAttempts, InstitutionalLoginService, InstitutionalSignInException,
 LoginSessionAuthority};
@@ -83,7 +83,7 @@ final readonly class InstitutionalSsoController
                 $this->sessions->current($previous);
             }
             $cookie = $this->login->exchange($provider, $query['state'], $code, $pending->secret, $previous);
-            $response = $this->redirect('/portal/sign-in/' . ApplicationContinuation::query($pending->continuation));
+            $response = $this->redirect('/portal/sign-in/' . PortalContinuation::query($pending->continuation));
             return CookiesResponse::set($this->browser->clear($response), $this->browser->session($cookie));
         } catch (\Throwable) {
             $this->dispose($pending->secret);

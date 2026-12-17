@@ -37,13 +37,15 @@ test('schedule builder preserves precise bracket quantities, keyboard controls a
     await page.getByLabel('Reason for this billing decision').fill('Fictional bracket publication.');
     await page.getByLabel('Through credits (inclusive)').fill('11.999');
     await page.getByLabel('Amount per additional credit').fill('100.00');
+    await page.getByLabel('Tuition cap', { exact: true }).fill('950.00');
     await drawer(page).getByRole('button', { name: 'Add bracket', exact: true }).click();
     await expect(drawer(page).locator('fieldset')).toHaveCount(2);
     await page.getByLabel('From credits (inclusive)').last().fill('12.000');
     await page.getByRole('spinbutton', { name: 'Flat amount', exact: true }).last().fill('1000.00');
     await drawer(page).getByRole('button', { name: 'Review billing decision', exact: true }).click();
-    expect(state.definition.brackets[0]).toMatchObject({ through_milli: 11999, rate_minor: 10000 });
+    await expect.poll(() => state.definition?.brackets?.[0]).toMatchObject({ through_milli: 11999, rate_minor: 10000, cap_minor: 95000 });
     expect(state.definition.brackets[1]).toMatchObject({ from_milli: 12000, flat_minor: 100000 });
+    expect(state.definition.brackets[1]).not.toHaveProperty('cap_minor');
     await page.getByRole('textbox', { name: 'Schedule name', exact: true }).fill('Fictional revised tuition');
     await expect(drawer(page).getByRole('button', { name: 'Confirm billing decision', exact: true })).toHaveCount(0);
     expect(await page.locator('#record-drawer').evaluate(e => e.scrollWidth <= e.clientWidth + 1)).toBeTruthy();

@@ -302,9 +302,14 @@ if (
     ($body["summary"]["bonus_earned_hundredths"] ?? null) !== 0 ||
     ($body["summary"]["dropped"] ?? null) !== 0 ||
     ($body["summary"]["excused"] ?? null) !== 1 ||
-    ($body["summary"]["excused_assignments"][0]["assignment_id"] ?? null) !== $secondId ||
-    (array_column($body["items"], "excused", "assignment_id")[$secondId] ?? null) !== true ||
-    (array_column($body["items"], "earned_hundredths", "assignment_id")[$secondId] ?? null) !== 1100 ||
+    ($body["student_id"] ?? null) !== $student->id->value ||
+    ($body["section_id"] ?? null) !== $section->id->value ||
+    ($body["enrollment_id"] ?? null) !== $courseworkEnrollment->id->value ||
+    array_column($body["items"], "assignment_id") !== [] ||
+    array_column($body["summary"]["excused_assignments"], "assignment_id") !== [] ||
+    ($body["summary"]["excused_assignments"][0]["title"] ?? null) !== "Fictional second quiz" ||
+    (array_column($body["items"], "excused", "title")["Fictional second quiz"] ?? null) !== true ||
+    (array_column($body["items"], "earned_hundredths", "title")["Fictional second quiz"] ?? null) !== 1100 ||
     ($body["items"][0]["category_weight_hundredths"] ?? null) !== 10000 ||
     ($body["summary"]["categories"][0]["title"] ?? null) !== "Coursework"
 ) {
@@ -496,12 +501,16 @@ $sis->access->actor = $sis->admissions->person($student->personId)->ownerUserId;
 $bonusPortal = "/portal/api/students/" . $student->id->value . "/sections/" . $bonusSection->id->value . "/scores/";
 $bonusOwnerResponse = $teachingPost($bonusPortal, ["enrollment_id" => $bonusEnrollment->id->value]);
 $bonusOwner = json_decode((string) $bonusOwnerResponse->getBody(), true, flags: JSON_THROW_ON_ERROR);
-$bonusRows = array_column($bonusOwner["items"] ?? [], null, "assignment_id");
+$bonusRows = array_column($bonusOwner["items"] ?? [], null, "title");
 if (
     $bonusOwnerResponse->getStatusCode() !== 200 ||
     ($bonusOwner["summary"]["percent_hundredths"] ?? null) !== 9700 ||
-    ($bonusRows[$extraId]["bonus_only"] ?? null) !== true ||
-    ($bonusRows[$extraId]["score_limit_hundredths"] ?? null) !== 1000 ||
+    ($bonusOwner["summary"]["bonus_only"] ?? null) !== 1 ||
+    ($bonusOwner["enrollment_id"] ?? null) !== $bonusEnrollment->id->value ||
+    array_column($bonusOwner["items"], "assignment_id") !== [] ||
+    ($bonusRows["Optional reflection"]["possible_hundredths"] ?? null) !== 0 ||
+    ($bonusRows["Optional reflection"]["bonus_hundredths"] ?? null) !== 1000 ||
+    ($bonusRows["Optional reflection"]["earned_hundredths"] ?? null) !== 500 ||
     $teachingPost("/sis/assignments/" . $extraId . "/score-roster/", [])->getStatusCode() !== 403 ||
     $bonusProtected !== [
         $sis->sql->rows("sis_history_events"),

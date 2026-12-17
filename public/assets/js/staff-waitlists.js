@@ -107,7 +107,8 @@ window.createStaffWaitlists = function (ui) {
                     if (ui.historyChecks && ['sis:history:verify', 'sis:audit:read', 'sis:student:read',
                         'sis:registration:waitlist', 'sis:registration:manage'].every(permission => ui.can?.(permission)))
                         actions.append(button(s, turn, ui.historyCheckLabels.check_waitlist, () => handoff(s,
-                            () => ui.historyChecks().open('waitlist', item.entry_id, () => returnHere(item.entry_id)))));
+                            () => ui.historyChecks().open('waitlist', item.entry_id, () => returnHere(item.entry_id),
+                                { studentId: item.student_id }))));
                     return [String(item.rank), node('span', { tabindex: '-1', 'data-waitlist-entry': item.entry_id }, item.current_name),
                         item.current_institutional_id, actions];
                 });
@@ -385,6 +386,9 @@ window.createStaffWaitlists = function (ui) {
                         || !text(data.section_code) || !integer(data.through) || through !== null && data.through !== through
                         || !Array.isArray(data.items) || data.items.length > 20
                         || new Set(data.items.map(item => item?.operation_id)).size !== data.items.length) return false;
+                    if (focus && !data.items.some(item => item?.operation_id === focus
+                        && item.student_id === resume.student && item.enrollment_id === resume.enrollment
+                        && item.entry_id === resume.entry && item.accepted_position === resume.position)) return false;
                     let position = before ?? data.through + 1;
                     for (const item of data.items) {
                         if (!item || !['operation_id', 'entry_id', 'student_id', 'actor_id', 'enrollment_id'].every(key => id(item[key]))
@@ -410,10 +414,14 @@ window.createStaffWaitlists = function (ui) {
                             'data-bypass-operation': item.operation_id, tabindex: '-1' },
                             node('h3', { class: 'h6 text-break' }, item.current_name),
                             paragraph(item.current_institutional_id), details);
-                        if (ui.can?.('sis:student:read')) {
-                            card.append(privacyButton(s, turn, item.student_id, t.back_history,
-                                () => history(section, back, { before, through: data.through, previous, focus: item.operation_id })));
-                        }
+                        const selected = { before, through: data.through, previous, focus: item.operation_id,
+                            student: item.student_id, enrollment: item.enrollment_id, entry: item.entry_id,
+                            position: item.accepted_position };
+                        const returnHere = () => history(section, back, selected);
+                        if (ui.can?.('sis:student:read'))
+                            card.append(privacyButton(s, turn, item.student_id, t.back_history, returnHere));
+                        card.append(button(s, turn, b.enrollment_history, () => handoff(s, () =>
+                            ui.openHistory(selected.student, selected.enrollment, returnHere, { backLabel: t.back_history }))));
                         return card;
                     });
                     const controls = node('div', { class: 'd-flex flex-wrap gap-2 my-3' });

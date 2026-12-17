@@ -39,13 +39,17 @@ Use the deployment's usual console entry point outside DDEV. Each invocation tak
 
 Staff with separate student-read access can choose **Check directory privacy** for one imported result. The notice loads only for that student and clears when staff load another page or leave the list. Opening the result or reviewing a proposed SIS grade checks the same candidate and student before showing the grade and the current privacy notice.
 
+If loading more results fails temporarily, use **More** again to retry the same position in the section. Losing access or receiving results for a different section clears the private view.
+
 The displayed total uses Moodle's original numeric scale; it is not assumed to be a percentage and does not automatically select an SIS grade. The existing grade writer retains the chosen published grading context, academic quantity, effective date, actor and reason. Earlier grades and imported source evidence remain in protected history. Corrections continue to honor independent approval, applicable pursuit/policy rules and existing academic notifications.
 
 **Revise grade decision** preserves the selected grade, pursuit, date and reason. A stale review stays editable and cannot claim success. **Back to record** returns to the section; **Back to imported results** returns to the queue. A grade-change-request status records what this intake requested; its linked correction record shows any later approval, rejection or cancellation.
 
 ### Recover an interrupted grade confirmation
 
-If the confirmation reply or subsequent current read fails, choose **Retry original request**. The same reviewed proof stays in memory until the current result is verified. Revision, return and ordinary navigation controls stay guarded while the outcome is uncertain. A stale confirmation requires a fresh review and keeps the original draft available. If access is withdrawn during confirmation or the current read, the drawer clears the imported grade, confirmation proof and privacy notice.
+If the confirmation reply is interrupted, choose **Check saved Moodle grade decision**. The lookup verifies the original proof and academic receipt without confirming again. If it cannot verify the result, **Retry original request** sends the same reviewed proof. After a verified decision, an interrupted current read offers **Reload recorded Moodle grade result** and reads only the imported result. Revision and navigation stay guarded while confirmation is uncertain. A stale confirmation requires fresh review and keeps the draft available. Losing access clears the private grade, proof and privacy notice.
+
+Keep the **Moodle grade decision reference** shown at review. After leaving the drawer or closing a tab, return to **Review imported grades** for the same section and choose **Find a saved Moodle grade decision**. Enter both parts of the reference, including the slash. Only the original confirming staff account with current intake duties can reopen it. The receipt shows the recorded outcome and time, and **View imported result** opens the exact candidate. The browser, HTTP routes and PostgreSQL checks use fictional Moodle responses.
 
 ## Unavailable or changed evidence
 

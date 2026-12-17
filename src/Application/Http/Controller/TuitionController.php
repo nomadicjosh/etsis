@@ -57,6 +57,7 @@ final readonly class TuitionController
                 "flat_minor" => $b->integer("flat_minor"),
                 "rate_minor" => $b->integer("rate_minor"),
                 "rate_from_milli" => $b->integer("rate_from_milli", 0, 999999),
+                ...($b->has("cap_minor") ? ["cap_minor" => $b->integer("cap_minor")] : []),
             ];
         }
         return $this->json(
@@ -168,8 +169,12 @@ final readonly class TuitionController
     }
     public function billReceipt(ServerRequest $request, string $id): ResponseInterface
     {
-        $operation = FormInput::from($request)->id('operation_id');
-        return $this->json(['receipt' => $this->service->billReceipt(new EntityId($id), $operation)]);
+        $input = FormInput::from($request);
+        return $this->json(['receipt' => $this->service->billReceipt(
+            new EntityId($id),
+            $input->id('operation_id'),
+            $input->boolean('compare'),
+        )]);
     }
 
     public function confirm(ServerRequest $request): ResponseInterface

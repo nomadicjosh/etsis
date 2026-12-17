@@ -374,7 +374,14 @@
                                 const next = await request(base);
                                 if (!alive(ticket)) return;
                                 if (next?.application_id !== application || next.channel !== (staff ? 'staff' : 'owner')
-                                    || !next.enabled || !next.upload_id || next.upload_id === uploadId) return deny();
+                                    || typeof next.enabled !== 'boolean') return deny();
+                                if (!next.enabled) {
+                                    status.setAttribute('role', 'alert');
+                                    status.textContent = uploadLabels.upload_unavailable;
+                                    status.focus();
+                                    return;
+                                }
+                                if (!next.upload_id || next.upload_id === uploadId) return deny();
                                 uploadId = next.upload_id;
                                 reference.textContent = uploadLabels.reference + ' · ' + uploadId;
                             }
@@ -386,7 +393,7 @@
                         }), upload);
                     });
                     controls.append(form);
-                } else controls.append(node('p', { class: 'alert alert-info' }, 'New uploads are not enabled. Follow the admissions office’s document-delivery instructions.'));
+                } else controls.append(node('p', { class: 'alert alert-info' }, uploadLabels.upload_unavailable));
                 controls.append(lookup, receipt);
                 for (const item of data.items) {
                     const card = node('article', { class: 'admission-document-card border rounded p-3 mb-3' }, node('h3', { class: 'h6 private-text text-break' }, item.name),
@@ -401,7 +408,7 @@
                             },
                         }, uploadLabels.scan_rejected_upload) : node('p', {}, uploadLabels.scan_rejected_contact));
                     }
-                    if (staff && (['ready', 'rejected'].includes(item.status) || (data.enabled && item.status === 'quarantined'))) card.append(node('button', {
+                    if (staff && (['ready', 'rejected'].includes(item.status) || (data.can_retry_scan === true && item.status === 'quarantined'))) card.append(node('button', {
                         type: 'button', class: 'btn btn-outline-secondary ms-2', onclick: event => { if (!leave()) return; task(() => write(async () => {
                             await request(`${base}${item.id}/rescan/`, 'POST', { version: item.version });
                             if (alive(ticket)) { await load(); notify('File quarantined for a fresh scan.'); }

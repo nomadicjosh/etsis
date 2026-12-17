@@ -53,7 +53,9 @@ final readonly class CeuRecordService
                 $term = $work['term_code'] ?? ($terms[$work['term_id']] ??=
                     $this->records->term(new EntityId($work['term_id']))['code']);
                 $result[] = ['course_code' => $work['course_code'], 'course_title' => $work['course_title'],
-                    'term_code' => $term, 'earned_ceus' => [
+                    'term_code' => $term,
+                    'term_label_retained' => $work['term_label_retained'],
+                    'earned_ceus' => [
                         'earned_milli' => $work['earned_ceus']['earned_milli'],
                         'completed_on' => $work['earned_ceus']['completed_on'],
                     ]];
@@ -65,6 +67,12 @@ final readonly class CeuRecordService
             ) {
                 throw new CorruptHistoryException();
             }
+            foreach ($terms as $id => $code) {
+                if ($this->records->term(new EntityId($id))['code'] !== $code) {
+                    throw new CorruptHistoryException();
+                }
+            }
+            $budget->checkTime();
             $this->authorize($actor, $student);
             return $result;
         });

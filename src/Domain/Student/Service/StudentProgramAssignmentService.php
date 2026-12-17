@@ -170,15 +170,17 @@ final readonly class StudentProgramAssignmentService
                 ) {
                     throw new CorruptHistoryException();
                 }
-                return $this->ledger->receipt($existing, $id, $actor) ??
+                $accepted = $this->ledger->receipt($existing, $id, $actor) ??
                     throw new ConcurrentModificationException(
                         "This assignment identity already exists. Review the record again.",
                     );
+                $this->checkAssignmentReceipt($s, $existing, $actor, $correlation ?? $id, $accepted);
+                return $accepted;
             }
-            $source = $this->entry->proposal($program, $term);
+            $reviewedSource = $this->entry->proposal($program, $term);
             if (
                 $p["expires"] < $this->clock->now()->getTimestamp() ||
-                !hash_equals($p["context"], $this->context($s, $source))
+                !hash_equals($p["context"], $this->context($s, $reviewedSource))
             ) {
                 throw new ConcurrentModificationException(
                     "The assignment review expired or its context changed. Review it again.",
@@ -187,11 +189,43 @@ final readonly class StudentProgramAssignmentService
             $this->ledger->assertCanAssign($student, $program, $term);
             $assignment = new StudentProgram($id, $student, $program, $term);
             $this->students->addAssignment($assignment);
-            $source = $this->entry->initialize($assignment, $actor, $source);
+            $source = $this->entry->initialize($assignment, $actor, $reviewedSource);
             $result = $this->ledger->assigned($assignment, $source, $actor, $p["reason"], $correlation);
             $this->audit->record($actor, "student.program_assigned", $student);
+            [$current, $pursuit] = $this->checkAssignmentReceipt($s, $assignment, $actor, $correlation ?? $id, $result);
+            $this->entry->verifyInitialized($pursuit, $source);
+            if (
+                $p["expires"] < $this->clock->now()->getTimestamp() ||
+                !hash_equals($p["context"], $this->context($current, $reviewedSource)) ||
+                $this->ledger->verify($pursuit) !== $result["version"]
+            ) {
+                throw new ConcurrentModificationException("The assignment context changed. Review it again.");
+            }
             return $result;
         });
+    }
+
+    /** @return array{Student,StudentProgram} */
+    private function checkAssignmentReceipt(
+        Student $student,
+        StudentProgram $assignment,
+        EntityId $actor,
+        EntityId $correlation,
+        array $expected,
+    ): array {
+        $current = $this->lock($student->id, $assignment->programId, $assignment->entryTermId, $actor);
+        $pursuit = $this->students->assignment($assignment->id);
+        if ($current->personId->value !== $student->personId->value) {
+            throw new AccessDeniedException();
+        }
+        $event = $this->recordedPart($assignment->id, $actor, $correlation);
+        if (
+            $event === null || !$event->event instanceof StudentProgramWasAssigned ||
+            $this->ledger->receipt($pursuit, $assignment->id, $actor) !== $expected
+        ) {
+            throw new CorruptHistoryException();
+        }
+        return [$current, $pursuit];
     }
     /**
      * One reviewed replacement of the current pursuit, using the existing assignment/cohort initializer.
@@ -272,15 +306,22 @@ final readonly class StudentProgramAssignmentService
             );
             $receipt = $this->ledger->receipt($old, $operation, $actor);
             if ($receipt !== null) {
+                $this->changeActor($actor);
+                $current = $this->admissions->student($student);
                 $new = $this->students->assignment($newId);
                 if (
+                    $current->personId->value !== $s->personId->value ||
                     $new->studentId->value !== $student->value ||
-                    $this->ledger->receipt($new, $newId, $actor) === null ||
-                    $this->primary->receipt($s, $primaryOperation, $actor) === null
+                    $this->ledger->receipt($this->students->assignment($oldId), $operation, $actor) !== $receipt ||
+                    ($this->ledger->receipt($new, $newId, $actor)['status'] ?? null) !== 'active' ||
+                    ($this->primary->receipt($current, $primaryOperation, $actor)['selection']['assignment_id'] ?? null)
+                        !== $newId->value
                 ) {
                     throw new CorruptHistoryException();
                 }
-                $this->changeActor($actor);
+                $this->ledger->verifyReceiptOperation($operation);
+                $this->ledger->verifyReceiptOperation($newId);
+                $this->primary->verifyReceiptOperation($primaryOperation);
                 return self::changeResult($receipt, $oldId, $newId);
             }
             if (
@@ -299,7 +340,7 @@ final readonly class StudentProgramAssignmentService
             }
             $new = $this->students->assignment($newId);
             $inner = json_decode($this->cipher->open($p['assignment_review']), true, 8, JSON_THROW_ON_ERROR);
-            $this->primary->select(
+            $selected = $this->primary->select(
                 $s,
                 $new,
                 $this->primary->selection($new),
@@ -311,6 +352,25 @@ final readonly class StudentProgramAssignmentService
             $receipt = $this->ledger->change($old, 'closed', $operation, $actor, $inner['reason'], $newId, $operation);
             $this->audit->record($actor, 'student.program_changed', $student);
             $this->changeActor($actor);
+            $current = $this->admissions->student($student);
+            $closed = $this->students->assignment($oldId);
+            $assigned = $this->students->assignment($newId);
+            if (
+                $p['expires'] <= $this->clock->now()->getTimestamp() ||
+                $current->personId->value !== $s->personId->value ||
+                $closed->studentId->value !== $student->value || $assigned->studentId->value !== $student->value ||
+                $this->ledger->verify($closed) !== $receipt['version'] ||
+                $this->ledger->verify($assigned) !== $result['version'] ||
+                $this->primary->verify($current) !== $selected['version'] ||
+                $this->ledger->receipt($closed, $operation, $actor) !== $receipt ||
+                $this->ledger->receipt($assigned, $newId, $actor) !== $result ||
+                $this->primary->receipt($current, $primaryOperation, $actor) !== $selected
+            ) {
+                throw new ConcurrentModificationException('The program change no longer matches its reviewed outcome.');
+            }
+            $this->ledger->verifyReceiptOperation($operation);
+            $this->ledger->verifyReceiptOperation($newId);
+            $this->primary->verifyReceiptOperation($primaryOperation);
             return self::changeResult($receipt, $oldId, $newId);
         });
     }
@@ -394,6 +454,11 @@ final readonly class StudentProgramAssignmentService
                 || $this->admissions->student($student)->personId->value !== $selectedStudent->personId->value
             ) {
                 throw new AccessDeniedException();
+            }
+            $this->ledger->verifyReceiptOperation($operation);
+            if ($change) {
+                $this->ledger->verifyReceiptOperation($id);
+                $this->primary->verifyReceiptOperation($primaryId);
             }
             return [
                 'student_id' => $student->value,

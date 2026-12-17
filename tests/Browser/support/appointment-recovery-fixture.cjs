@@ -20,10 +20,30 @@ async function fixture(page, action = 'schedule', owner = false, selected = fals
             }
             e.append(...children.flat(Infinity).filter(v => v !== null && v !== undefined)); return e;
         };
-        const time = { start:'2026-12-06T10:00',end:'2026-12-06T10:30',timezone:'America/Los_Angeles' };
-        const row = { id:'original',version:0,status:action === 'correct_held' ? 'no_show' : action === 'correct_no_show' ? 'held' : 'scheduled',time,
-            message:'Fictional original appointment instructions.',host_name:'Fictional advisor',changes:[{ action:'schedule',time,at:'2026-12-05T10:00:00Z',message:'Fictional original scheduled details.' }] };
+        const stamp = '2026-12-05T10:00:00Z';
+        const scheduledTime = (start, end, timezone) => ({ start, end, timezone, starts_at: start + ':00Z', ends_at: end + ':00Z' });
+        const time = scheduledTime('2026-12-06T10:00', '2026-12-06T10:30', 'America/Los_Angeles');
+        const completed = action.startsWith('correct_');
+        const row = { id:'original',version:completed ? 1 : 0, created_at: stamp, updated_at: completed ? time.ends_at : stamp, status:action === 'correct_held' ? 'no_show' : action === 'correct_no_show' ? 'held' : 'scheduled',time,
+            message:'Fictional original appointment instructions.',host_name:'Fictional advisor',changes:[{ action:'schedule',time,at:'2026-12-05T10:00:00Z',message:'Fictional original scheduled details.' },
+                ...(completed ? [{ action: action === 'correct_held' ? 'no_show' : 'held', time: null, at: time.ends_at,
+                    message: 'Fictional original attendance.' }] : [])] };
         const s = window.appointmentState = { calls:[],faults:{},gates:{},release:{},receipts:{},items:action === 'schedule' ? [] : [row],older:[{ ...structuredClone(row),id:'older' }],canSchedule:!owner,newId:'new-appointment',lost:false,switched:false,operation:0 };
+        s.advance = (item, version, finish = false) => {
+            while (item.version < version) {
+                let action = 'reschedule';
+                if (item.status !== 'scheduled') {
+                    item.status = item.status === 'held' ? 'no_show' : 'held';
+                    action = 'correct_' + item.status;
+                } else if (finish && item.version >= 10) {
+                    item.status = action = 'held';
+                }
+                item.version++;
+                item.updated_at = action === 'reschedule' ? stamp : item.time.ends_at;
+                item.changes.push({ action, time: action === 'reschedule' ? item.time : null,
+                    at: item.updated_at, message: `Fictional retained observation ${item.version + 1}.` });
+            }
+        };
         s.pause = stage => { s.gates[stage] = new Promise(resolve => { s.release[stage] = () => { delete s.gates[stage]; resolve(); }; }); };
         document.getElementById('other').onclick = () => { s.switched = true; };
         if (!owner) bootstrap.Offcanvas.getOrCreateInstance(document.getElementById('record-drawer')).show();
@@ -34,10 +54,19 @@ async function fixture(page, action = 'schedule', owner = false, selected = fals
             if (stage === 'write') {
                 const intent = JSON.stringify({url,body});
                 if (!s.receipts[intent]) {
-                    if (url.endsWith('/schedule/')) s.items.push({ ...structuredClone(row),id:body.appointment_id,time:{start:body.start,end:body.end,timezone:body.timezone},message:body.message });
+                    if (url.endsWith('/schedule/')) {
+                        const edited = scheduledTime(body.start, body.end, body.timezone);
+                        s.items.push({ ...structuredClone(row), id: body.appointment_id, time: edited, message: body.message,
+                            changes: [{ action: 'schedule', time: edited, at: stamp, message: body.message }] });
+                    }
                     else { const item = [...s.items,...s.older].find(item => item.id === body.appointment_id); item.version++; item.message = body.message;
-                        if (body.action === 'reschedule') item.time = {start:body.start,end:body.end,timezone:body.timezone};
-                        else item.status = body.action === 'cancel' ? 'cancelled' : body.action.replace(/^correct_/,''); }
+                        if (body.action === 'reschedule') item.time = scheduledTime(body.start, body.end, body.timezone);
+                        else item.status = body.action === 'cancel' ? 'cancelled' : body.action.replace(/^correct_/,'');
+                        item.updated_at = ['held', 'no_show', 'correct_held', 'correct_no_show'].includes(body.action)
+                            ? item.time.ends_at : stamp;
+                        item.changes.push({ action: body.action, time: body.action === 'reschedule' ? item.time : null,
+                            message: body.message, at: item.updated_at });
+                    }
                     const {id, status, version} = [...s.items, ...s.older].find(item => item.id === body.appointment_id);
                     s.receipts[intent] = { id, status, version };
                 }
@@ -47,7 +76,12 @@ async function fixture(page, action = 'schedule', owner = false, selected = fals
             const rows = body.appointment_id ? s.items.filter(item => item.id === body.appointment_id) : (body.after ? s.older : s.items).filter(item => (item.status !== 'scheduled') === body.finished);
             const items = rows.map(item => ({...structuredClone(item),new_operation:`operation-${++s.operation}`,can_act:item.status === 'scheduled',can_reschedule:!owner && item.status === 'scheduled' && !s.cancelOnly,
                 can_correct:!owner && ['held','no_show'].includes(item.status) && !s.noCorrect,cancel_only:owner || !!s.cancelOnly}));
-            return {student_id:s.foreignStudent ? 'other' : 'student',pursuit_id:s.foreignPursuit ? 'other' : 'pursuit',items:s.mismatch ? items.map(item => ({...item,id:'another-record'})) : items,new_id:s.newId,can_schedule:s.canSchedule,can_book:false,next_after:body.after ? null : 'older',timezone:'America/Los_Angeles',
+            const paged = !body.after && !body.finished && !body.appointment_id && items.length === 1;
+                if (paged) items.unshift(...Array.from({ length: 9 }, (_, i) => ({
+                    ...items[0], id: 'z' + (9 - i), can_act: false, can_reschedule: false, message: 'Another booking.'
+                })));
+                return { finished: s.wrongFilter ? !body.finished : body.finished, after: s.wrongPage ? 'other' : body.after,
+                    selected_id: s.wrongSelection ? null : body.appointment_id ?? null, student_id: s.foreignStudent ? 'other' : 'student',pursuit_id:s.foreignPursuit ? 'other' : 'pursuit',items:s.mismatch ? items.map(item => ({...item,id:'another-record'})) : items,new_id:s.newId,can_schedule:s.canSchedule,can_book:false,next_after:s.wrongNext ? 'other' : paged ? items.at(-1).id : null,timezone:'America/Los_Angeles',
                 hosts:owner ? [] : [{advisor_person_id:'host-original',name:'Fictional advisor',starts_on:'2026-01-01',ends_on:null}]};
         } }).mount(document.getElementById('appointments'),'/fictional/appointments/',{student:'student',pursuit:'pursuit',owner,portal:owner,selectedAppointment:selected ? 'original' : null});
         window.appointmentEditor = controller;

@@ -122,7 +122,11 @@ final readonly class DegreeProgressSnapshot implements \JsonSerializable
     /** No individual historical coursework, reasons, source IDs or raw grammar in ordinary readers. */
     public function summary(): array
     {
-        $review = GroupMinimumReductions::combined($this->data['result'], $this->data['components']);
+        $review = DegreeProgressDetails::combined(
+            $this->data['result'],
+            $this->data['components'],
+            $this->data['inputs'],
+        );
         $view = new StudentDegreeProgress($review)->describe();
         $components = [];
         foreach ($view["components"] as $component) {
@@ -133,6 +137,16 @@ final readonly class DegreeProgressSnapshot implements \JsonSerializable
                     $group['course_review'] ?? [],
                     static fn (array $row): bool => $row['waived'],
                 ));
+                $excluded = [];
+                foreach ($group['course_review'] ?? [] as $target) {
+                    foreach ($target['attempts'] as $attempt) {
+                        $status = $attempt['status'];
+                        if ($attempt['via_substitution'] && $status !== CourseMatchStatus::Candidate->value) {
+                            $kind = $attempt['approval_kind'];
+                            $excluded[$kind][$status] = ($excluded[$kind][$status] ?? 0) + 1;
+                        }
+                    }
+                }
                 $substitutions = count(array_filter(
                     $group['placements'],
                     static fn (array $row): bool => $row['via_substitution']
@@ -164,6 +178,9 @@ final readonly class DegreeProgressSnapshot implements \JsonSerializable
                 }
                 if ($waivers > 0) {
                     $summary['waived_course_count'] = $waivers;
+                }
+                if ($excluded !== []) {
+                    $summary['approval_check_reasons'] = $excluded;
                 }
                 if ($substitutions > 0) {
                     $summary['substitution_placement_count'] = $substitutions;

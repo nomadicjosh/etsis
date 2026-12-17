@@ -46,6 +46,10 @@ return [
     'Retry program source' => trans('Retry program source'),
     'Resume program draft' => trans('Resume program draft'),
     'Reading current program decisions…' => trans('Reading current program decisions…'),
+    'Compare current program decision' => trans('Compare current program decision'),
+    'The current program decision could not be read. Try the same comparison again.' => trans(
+        'The current program decision could not be read. Try the same comparison again.'
+    ),
     // phpcs:ignore Generic.Files.LineLength -- Keep the translated message together.
     'Program decisions changed during this read. Retry the source; your reason is retained.' => trans('Program decisions changed during this read. Retry the source; your reason is retained.'),
     // phpcs:ignore Generic.Files.LineLength -- Keep the translated message together.

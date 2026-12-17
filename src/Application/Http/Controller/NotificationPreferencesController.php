@@ -7,6 +7,7 @@ namespace Application\Http\Controller;
 use Application\Http\FormInput;
 use Domain\Person\Service\NotificationPreferencesService;
 use Domain\Person\ValueObject\NotificationPreferences;
+use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\ValueObject\EntityId;
 use Laminas\Diactoros\Response\JsonResponse;
 use Psr\Http\Message\ResponseInterface;
@@ -18,11 +19,9 @@ final readonly class NotificationPreferencesController
     {
     }
 
-    public function view(?string $id = null): ResponseInterface
+    public function view(ServerRequest $request, ?string $id = null): ResponseInterface
     {
-        return new JsonResponse(
-            $this->service->view($id === null ? $this->service->currentPerson() : new EntityId($id)),
-        );
+        return new JsonResponse($this->service->view($this->target($request, $id), ownerOnly: $id === null));
     }
 
     public function save(ServerRequest $request, ?string $id = null): ResponseInterface
@@ -36,10 +35,24 @@ final readonly class NotificationPreferencesController
         }
         return new JsonResponse(
             $this->service->save(
-                $id === null ? $this->service->currentPerson() : new EntityId($id),
+                $this->target($request, $id),
                 FormInput::from($request)->integer("revision", 0, 2147483646),
                 new NotificationPreferences($values),
+                ownerOnly: $id === null,
             ),
         );
+    }
+
+    private function target(ServerRequest $request, ?string $id): EntityId
+    {
+        if ($id !== null) {
+            return new EntityId($id);
+        }
+        $person = $this->service->currentPerson();
+        $expected = FormInput::profileOwner($request);
+        if ($expected !== null && $expected->value !== $person->value) {
+            throw new AccessDeniedException();
+        }
+        return $person;
     }
 }

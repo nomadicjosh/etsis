@@ -252,7 +252,7 @@ final class TranscriptCalculationTest extends TestCase
         $this->publish($t, [$profile]);
         $id = new EntityId($profile['id']);
         $before = $t->sis->sql->rows('sis_history_events');
-        $html = $t->service()->unofficial($student, false, calculationProfile: $id);
+        $html = $t->service()->unofficial($student, staff: true, ceu: false, calculationProfile: $id);
         self::assertStringContainsString('Fictional repeat policy', $html);
         self::assertStringContainsString('Unofficial copy', $html);
         self::assertSame($before, $t->sis->sql->rows('sis_history_events'));
@@ -471,13 +471,13 @@ final class TranscriptCalculationTest extends TestCase
         $t->sis->access->grants = [];
         $person = $t->sis->admissions->student($student)->personId;
         $t->sis->access->actor = $t->sis->admissions->person($person)->ownerUserId;
-        $choices = $t->service()->unofficialChoices($student);
+        $choices = $t->service()->unofficialChoices($student, staff: false);
         self::assertEqualsCanonicalizing(['id', 'code', 'label'], array_keys($choices['calculation_profiles'][0]));
-        $html = $t->service()->unofficial($student, false, calculationProfile: $id);
+        $html = $t->service()->unofficial($student, staff: false, ceu: false, calculationProfile: $id);
         self::assertStringNotContainsString('Fictional transcript rules.', $html);
         $t->sis->access->actor = $t->sis->user();
         $this->expectException(\Domain\Shared\Exception\AccessDeniedException::class);
-        $t->service()->unofficial($student, false, calculationProfile: $id);
+        $t->service()->unofficial($student, staff: false, ceu: false, calculationProfile: $id);
     }
 
     public function testRetainedSettingsMustMatchTheirPublicationAndStayWithinTheSharedReadBudget(): void

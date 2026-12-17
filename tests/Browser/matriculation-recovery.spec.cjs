@@ -75,6 +75,34 @@ test('a mismatched current application clears the confirmation rather than accep
     await button(page, 'Confirm matriculation').click(); await expect(body(page).getByRole('alert')).toContainText('unavailable');
     await expect(button(page, 'Retry original request')).toHaveCount(0); await expect(body(page)).not.toContainText('S-FICTIONAL'); expect(f.errors).toEqual([]);
 });
+test('a review for a different entry term never offers matriculation confirmation', async ({ page }) => {
+    const f = await fixture(page, { control: { mismatchReview: true } });
+    await reason(page).fill('Fictional retained reason.');
+    await button(page, 'Review matriculation').press('Enter');
+    await expect(body(page).getByRole('alert')).toContainText('unavailable');
+    await expect(button(page, 'Confirm matriculation')).toHaveCount(0);
+    await expect(body(page)).not.toContainText('Fictional retained reason');
+    expect(commits(f)).toEqual([]);
+    expect(f.errors).toEqual([]);
+});
+test('a receipt with a substituted pursuit clears the review before loading the current application', async ({ page }) => {
+    const f = await fixture(page, { control: { mismatchReceipt: true } });
+    await review(page);
+    const before = contextReads(f).length;
+    await button(page, 'Confirm matriculation').press('Enter');
+    await expect(body(page).getByRole('alert')).toContainText('unavailable');
+    await expect(body(page)).not.toContainText('Fictional retained initial student creation reason');
+    expect(commits(f)).toHaveLength(1);
+    expect(contextReads(f)).toHaveLength(before);
+    expect(f.errors).toEqual([]);
+});
+test('history for a different person withholds the initial program and cohort', async ({ page }) => {
+    const f = await fixture(page, { status: 'matriculated', control: { mismatchHistoryPerson: true } });
+    await expect(body(page).getByRole('alert')).toContainText('unavailable');
+    await expect(body(page)).not.toContainText('Original cohort');
+    expect(commits(f)).toEqual([]);
+    expect(f.errors).toEqual([]);
+});
 test('a detached reviewed confirmation cannot submit after revision', async ({ page }) => {
     const f = await fixture(page); await review(page); const old = await button(page, 'Confirm matriculation').elementHandle();
     await button(page, 'Revise matriculation').click(); await expect(reason(page)).toBeEnabled(); await old.evaluate(e => e.click());

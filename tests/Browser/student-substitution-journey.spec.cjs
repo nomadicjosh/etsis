@@ -175,21 +175,38 @@ test('an approved substitute must meet the retained card grade floor', async ({ 
     const progress = `/portal/api/students/${ids.student}/programs/${pursuit}/degree-progress/`;
     const excluded = await json(page, progress, {}, {});
     expect(excluded.allocation.outcome).toBe('infeasible');
+    expect(excluded.gpa.cumulative).toMatchObject({ ready: true, credits_milli: 6000, quality_points_milli: 21000 });
     expect(excluded.records.find(row => row.course_code === ids.substitute_code).recorded_earned_milli).toBe(3000);
     await page.goto('/portal/student/progress/');
     await page.getByRole('button', { name: /^Review progress ·/ }).click();
     await page.locator('summary').filter({ hasText: 'Course-group details' }).click();
     await page.locator('summary').filter({ hasText: 'Named-course review' }).click();
+    await expect(page.getByText(/Cumulative GPA uses institutional work only. 6 GPA credits · 21 quality points/)).toBeVisible();
     const named = page.getByRole('region', { name: 'Named-course review table' });
     const required = (await json(office, state.adjustments)).courses.find(row => row.course_id === ids.required_course);
     const target = named.getByRole('row').filter({ has: page.getByRole('rowheader').filter({ hasText: required.title }) });
     await target.locator('summary').filter({ hasText: '1 matching attempt' }).click();
+    const plan = target.getByRole('link', { name: 'Plan registration for ' + required.code, exact: true });
+    await expect(plan).toHaveAttribute('href', '/portal/student/registration/?course=' + ids.required_course);
+    await expect(target).toContainText('Check the minimum grade and any repeat rules');
+    await expect(target.getByRole('link', { name: 'Plan registration for ' + ids.substitute_code })).toHaveCount(0);
     await expect(target).toContainText('This retained grade does not meet any applicable requirement card’s minimum.');
-    await expect(target).toContainText('A reviewed course or publication approval applies. This attempt must still meet the eligibility checks above.');
+    await expect(target).toContainText('The registrar approved this course as a substitute. The eligibility checks above still apply.');
     const review = await json(office, state.records + 'review/', { reason });
     await json(office, state.records + 'confirm/', review);
     const retainedPath = progress.replace('degree-progress/', `degree-progress-records/${review.operation_id}/`);
     const original = await json(page, retainedPath, undefined, {});
+    const failedCheck = { approval_check_reasons: { substitution: { requirement_grade_insufficient: 1 } } };
+    expect(original.summary.components[0].groups).toContainEqual(expect.objectContaining(failedCheck));
+    const decision = await json(office, base + 'graduation/review/', { action: 'eligibility', request: {
+        proposal: { title: 'Fictional grade threshold certificate', awarded_on: '2027-08-20',
+            term_id: ids.term, honors: '' }, attested: true, history_acknowledged: true }, reason });
+    expect(decision.summary.eligible).toBe(false);
+    await json(office, base + 'graduation/confirm/', decision);
+    const evaluationPath = progress.replace('degree-progress/', 'graduation/evaluation/');
+    const prior = await json(page, evaluationPath, { version: 1 }, {});
+    expect(prior.summary.components[0].groups).toContainEqual(expect.objectContaining(failedCheck));
+    expect(JSON.stringify(prior.summary)).not.toContain(ids.substitute_code);
     const before = await facts(page);
     const gradeBase = `/sis/sections/${ids.substitute_section}/`;
     const choices = await json(office, gradeBase + `students/${ids.student}/grade-choices/`, { enrollment_id: substituteEnrollment });
@@ -201,8 +218,22 @@ test('an approved substitute must meet the retained card grade floor', async ({ 
     expect((await json(office, base + 'degree-requirements/combined/', {})).outcome).toBe('feasible');
     const corrected = await json(page, progress, {}, {});
     expect(corrected.allocation.outcome).toBe('feasible');
+    expect(corrected.gpa.cumulative).toMatchObject({ ready: true, credits_milli: 6000, quality_points_milli: 24000 });
+    expect(corrected.allocation.groups.flatMap(group => group.course_review ?? [])
+        .find(row => row.approved_alternative)).not.toHaveProperty('catalog_url');
     expect(corrected.records.find(row => row.course_code === ids.substitute_code).recorded_earned_milli).toBe(3000);
     expect(await json(page, retainedPath, undefined, {})).toEqual(original);
+    expect(await json(page, evaluationPath, { version: 1 }, {})).toEqual(prior);
+    await json(office, base + 'graduation/review/', { action: 'confer', request: {}, reason }, staff, 422);
+    await page.goto('/portal/student/progress/');
+    await page.getByRole('button', { name: /^Recorded reviews ·/ }).click();
+    await page.getByRole('button', { name: /^Open review ·/ }).click();
+    const summary = page.getByRole('region', { name: 'Recorded progress summary', exact: true });
+    await summary.locator('summary').filter({ hasText: 'Why approved coursework' }).press('Enter');
+    await expect(summary).toContainText('6 GPA credits · 21 quality points');
+    await expect(summary).not.toContainText('6 GPA credits · 24 quality points');
+    await expect(summary.getByText(/Approved substitute course · This retained grade does not meet .*Matching checks: 1/)).toBeVisible();
+    await expect(summary).not.toContainText('Placements using approved substitutions');
     expect(identity(await facts(page))).toEqual(identity(before));
 });
 

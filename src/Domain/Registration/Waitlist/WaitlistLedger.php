@@ -22,11 +22,13 @@ final readonly class WaitlistLedger
         private WaitlistOutcomeNotifications $notifications,
     ) {
     }
-    public static function budget(): HistoryReadBudget
+    public static function budget(bool $coordinated = false): HistoryReadBudget
     {
+        // Coordinated confirmation shares one allowance across its initial and final replays.
         return new HistoryReadBudget(
-            maximumEvents: 6000,
-            maximumBytes: 4_194_304,
+            maximumPages: $coordinated ? 550 : 400,
+            maximumEvents: $coordinated ? 9000 : 6000,
+            maximumBytes: $coordinated ? 8_388_608 : 4_194_304,
             maximumMilliseconds: 5000,
         );
     }
@@ -60,6 +62,47 @@ final readonly class WaitlistLedger
                 "The waitlist changed or its source disagrees. Refresh it.",
             );
         }
+        $this->verifyProjection($section, $root, $current);
+        return $root;
+    }
+
+    public function batchRead(EntityId $section, HistoryReadBudget $budget, WaitlistBatchRead $read): SectionWaitlist
+    {
+        $budget->checkTime();
+        if ($read->section->value !== $section->value) {
+            throw new CorruptHistoryException();
+        }
+        if ($read->root === null) {
+            $this->rememberBatchHead($read, $this->load($section, $budget));
+        }
+        $root = $read->root;
+        $head = $this->history->latest($this->stream($section));
+        $current = $this->records->current($section);
+        if (
+            $root === null || $head === null || $current === null || $head->hash !== $read->headHash
+            || $head->event->playhead() !== $root->playhead() || $current['version'] !== $root->playhead()
+        ) {
+            throw new ConcurrentModificationException(
+                \Codefy\Framework\Helpers\trans('The coordinated waitlist changed before completion. Review again.'),
+            );
+        }
+        $this->verifyProjection($section, $root, $current);
+        $budget->checkTime();
+        return $root;
+    }
+
+    public function rememberBatchHead(WaitlistBatchRead $read, SectionWaitlist $root): void
+    {
+        $head = $this->history->latest($this->stream($read->section));
+        if ($head === null || $root->playhead() !== $head->event->playhead()) {
+            throw new CorruptHistoryException();
+        }
+        $read->root = $root;
+        $read->headHash = $head->hash;
+    }
+
+    private function verifyProjection(EntityId $section, SectionWaitlist $root, array $current): void
+    {
         if (
             !hash_equals(
                 WaitlistPolicy::hash($root->projection()),
@@ -80,7 +123,13 @@ final readonly class WaitlistLedger
         ) {
             throw new CorruptHistoryException();
         }
-        return $root;
+    }
+
+    public function verifyOperation(EntityId $operation): void
+    {
+        if ($this->history->verifyOperation($operation) !== 1) {
+            throw new CorruptHistoryException();
+        }
     }
     public function verifyIndexedEntry(array $row, SectionWaitlist $root): array
     {

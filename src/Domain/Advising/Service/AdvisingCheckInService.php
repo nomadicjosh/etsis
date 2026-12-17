@@ -160,6 +160,9 @@ final readonly class AdvisingCheckInService
             return [
                 "student_id" => $student->value,
                 "pursuit_id" => $pursuit->value,
+                "finished" => $finished,
+                "after" => $after?->value,
+                "selected_id" => $selected?->value,
                 "items" => array_map(
                     static fn(AdvisingCheckIn $item): array => $item->view(
                         $channel === "owner",
@@ -322,6 +325,7 @@ final readonly class AdvisingCheckInService
         EntityId $id,
         string $action,
         #[\SensitiveParameter] ?array $submission = null,
+        bool $compare = false,
     ): array {
         $actor = $this->authorize($student, $pursuit, $channel);
         $missing = static fn() => new RecordNotFoundException(
@@ -337,6 +341,7 @@ final readonly class AdvisingCheckInService
             $id,
             $action,
             $submission,
+            $compare,
             $actor,
             $missing
         ): array {
@@ -377,7 +382,7 @@ final readonly class AdvisingCheckInService
                     \Codefy\Framework\Helpers\trans('Student context changed. Refresh advising check-ins.')
                 );
             }
-            return $receipt['result'] + [
+            $result = $receipt['result'] + [
                 'action' => $action,
                 'recorded_at' => match ($action) {
                     'record' => $facts['created_at'],
@@ -385,6 +390,17 @@ final readonly class AdvisingCheckInService
                     default => $facts['resolved_at'],
                 },
             ];
+            if ($compare) {
+                $result['current'] = [
+                    'student_id' => $student->value,
+                    'pursuit_id' => $pursuit->value,
+                    'id' => $id->value,
+                    'status' => $facts['status'],
+                    'version' => $facts['version'],
+                    'updated_at' => $facts['resolved_at'] ?? $facts['responded_at'] ?? $facts['created_at'],
+                ];
+            }
+            return $result;
         });
     }
 

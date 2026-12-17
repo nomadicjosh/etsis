@@ -170,14 +170,23 @@ final readonly class StudentActivityLedger
             if (
                 $found !== null || $stored->operation?->value !== $operation->value
                 || $stored->context->correlation?->value !== $operation->value || $stored->context->origin !== 'command'
-                || $stored->context->reason === null || $this->history->verifyOperation($operation) !== 1
+                || $stored->context->reason === null
             ) {
                 throw new CorruptHistoryException();
             }
+            $this->verifyReceiptOperation($operation);
             $found = $this->result($root, $operation, $p['active'], $p['effective_on']);
         });
         return $found;
     }
+
+    public function verifyReceiptOperation(EntityId $operation): void
+    {
+        if ($this->history->verifyOperation($operation) !== 1) {
+            throw new CorruptHistoryException();
+        }
+    }
+
     /** Curated staff read; freeform reasons and raw event/context fields are deliberately excluded.
      * @return array<string,mixed> */
     public function timeline(Student $student, ?string $cursor): array

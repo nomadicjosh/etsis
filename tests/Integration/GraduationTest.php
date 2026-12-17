@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Integration;
 
 use Tests\Support\GraduationFixture;
+use Tests\Support\WorkflowRecoveryFixture;
 use SisFixture;
 use TranscriptFixture;
 use RuntimeException;
@@ -17,9 +18,16 @@ use PHPUnit\Framework\TestCase;
 
 final class GraduationTest extends TestCase
 {
+    private ?WorkflowRecoveryFixture $native = null;
+
     public static function setUpBeforeClass(): void
     {
         require_once dirname(__DIR__) . "/Support/GraduationFixture.php";
+    }
+
+    protected function tearDown(): void
+    {
+        $this->native?->close();
     }
 
     public function testReviewedEligibilityAndIndependentConferralCloseOnlyTheAwardedPursuit(): void
@@ -180,6 +188,34 @@ final class GraduationTest extends TestCase
         self::assertSame($before, $f->facts());
     }
 
+    public function testCredentialHistoryRefusesChangedSourceDuringItsRequiredAudit(): void
+    {
+        $f = new GraduationFixture();
+        $f->confirm($f->review());
+        $f->confirm($f->review('confer'));
+        $f->confirm($f->review('revoke'));
+        $pursuit = $f->curriculum->assignment;
+        $student = $f->curriculum->student;
+        $saved = $f->service->timeline($student, $pursuit, 'staff');
+        self::assertSame(['eligibility', 'confer', 'revoke'], array_column($saved['items'], 'action'));
+        $audit = $this->createMock(\Domain\Audit\Repository\AuditTrail::class);
+        $audit->expects(self::once())->method('record')
+            ->with($f->sis->access->actor, 'graduation.history_read', $pursuit)
+            ->willReturnCallback(static function () use ($f, $pursuit): void {
+                $f->sis->sql->update(
+                    'sis_graduation_cases',
+                    ['source_hash' => str_repeat('0', 64)],
+                    ['id' => $pursuit->value],
+                );
+            });
+        try {
+            $f->service($audit)->timeline($student, $pursuit, 'staff');
+            self::fail('Credential history was returned from inconsistent evidence.');
+        } catch (CorruptHistoryException) {
+            self::assertSame($saved, $f->service->timeline($student, $pursuit, 'staff'));
+        }
+    }
+
     public function testRequiredAuditFailureRollsBackAllChanges(): void
     {
         $f = new GraduationFixture();
@@ -331,6 +367,27 @@ final class GraduationTest extends TestCase
             array_diff_key($before, ['sis_audit' => true]),
             array_diff_key($f->facts(), ['sis_audit' => true]),
         );
+
+        foreach ([$reference->value, $receipt['items'][1]['operation_id']] as $damaged) {
+            $beforeAudit = $f->facts();
+            $audit = $this->createMock(\Domain\Audit\Repository\AuditTrail::class);
+            $audit->expects(self::once())->method('record')->willReturnCallback(
+                static function () use ($f, $damaged): void {
+                    $f->sis->sql->update(
+                        'sis_history_operations',
+                        ['sealed_receipt' => 'fictional invalid receipt'],
+                        ['id' => $damaged],
+                    );
+                }
+            );
+            try {
+                $f->service(audit: $audit)->groupReceipt($reference);
+                self::fail('A group receipt cannot omit damaged group or member evidence.');
+            } catch (CorruptHistoryException) {
+                self::assertSame($beforeAudit, $f->facts());
+                self::assertSame($receipt, $f->service->groupReceipt($reference));
+            }
+        }
 
         $f->confirm($f->review('revoke'));
         self::assertSame($receipt, $f->service->groupReceipt($reference));
@@ -622,7 +679,11 @@ final class GraduationTest extends TestCase
 
     public function testTenCompletedCandidatesFitOneBoundedAtomicConferral(): void
     {
-        $first = new GraduationFixture();
+        if (getenv('ETSIS_WORKFLOW_NATIVE_QUALIFICATION') === '1') {
+            require_once dirname(__DIR__) . '/Support/WorkflowRecoveryFixture.php';
+            $this->native = new WorkflowRecoveryFixture();
+        }
+        $first = new GraduationFixture(sis: $this->native?->sis);
         $candidates = [$first];
         for ($index = 1; $index < 10; $index++) {
             $candidates[] = $first->anotherCandidate();
@@ -642,6 +703,22 @@ final class GraduationTest extends TestCase
         $before = $first->facts();
         self::assertCount(10, $first->service->confirmGroup($reviews["reviews"])["items"]);
         self::assertSame($before, $first->facts());
+        $receipt = $first->service->groupReceipt(new EntityId($reviews['group_id']));
+        $operations = array_column($reviews['reviews'], 'operation_id');
+        self::assertSame($operations, array_column($receipt['items'], 'operation_id'));
+        self::assertCount(10, array_unique(array_column(array_column($receipt['items'], 'credential'), 'id')));
+        $first->sis->sql->update(
+            'sis_history_operations',
+            ['sealed_receipt' => 'fictional invalid receipt'],
+            ['id' => $operations[9]],
+        );
+        $damaged = $first->facts();
+        try {
+            $first->service->confirmGroup($reviews['reviews']);
+            self::fail('A group retry returned an accepted result with a damaged member receipt.');
+        } catch (CorruptHistoryException) {
+            self::assertSame($damaged, $first->facts());
+        }
     }
 
     public function testDuplicateAndOversizedGroupSelectionsCannotMutate(): void

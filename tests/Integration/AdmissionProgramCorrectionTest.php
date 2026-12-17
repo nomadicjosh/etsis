@@ -100,10 +100,19 @@ final class AdmissionProgramCorrectionTest extends TestCase
         $intake = $f->sql->rows('sis_application_intake');
         $decision = $f->decisionService();
         $oldDecision = $decision->review($id, true, 'Fictional earlier decision review.');
-        $token = $s->review($id, $target, 'Fictional private correction reason.')['review_token'];
+        $current = $s->current($id);
+        $review = $s->review($id, $target, 'Fictional private correction reason.');
+        $token = $review['review_token'];
+        self::assertSame($id->value, $current['application_id']);
+        self::assertSame($person->id->value, $current['person_id']);
+        self::assertSame($current['application_id'], $review['application_id']);
+        self::assertSame($current['person_id'], $review['person_id']);
+        self::assertSame($current['version'], $review['version']);
         self::assertSame($before, $f->sql->rows('sis_history_events'));
         $receipt = $s->commit($id, $token);
         self::assertSame('submitted', $receipt['status']);
+        self::assertSame($review['decision_id'], $receipt['decision_id']);
+        self::assertSame($review['version'] + 1, $receipt['version']);
         try {
             $decision->commit($id, $oldDecision['review_token']);
             self::fail('An earlier decision review survived a program correction.');
@@ -242,12 +251,20 @@ final class AdmissionProgramCorrectionTest extends TestCase
         }
         $s = $this->service($f);
         $page = $s->choices($id, '');
+        self::assertSame($id->value, $page['application_id']);
+        self::assertSame($f->program->value, $page['program_id']);
+        self::assertSame($s->current($id)['version'], $page['version']);
+        self::assertNull($page['after']);
         self::assertCount(20, $page['items']);
-        self::assertNotNull($page['next']);
-        self::assertCount(3, $s->choices($id, '', new EntityId($page['next']))['items']);
+        self::assertSame($page['items'][19]['id'], $page['next']);
+        $next = $s->choices($id, '', new EntityId($page['next']));
+        self::assertCount(3, $next['items']);
+        self::assertSame($page['next'], $next['after']);
         self::assertNotContains($f->program->value, array_column($page['items'], 'id'));
         self::assertSame([], $s->choices($id, '%')['items']);
-        self::assertSame($target->value, $s->choices($id, 'ARTS-UG')['items'][0]['id']);
+        $search = $s->choices($id, ' ARTS-UG ');
+        self::assertSame('ARTS-UG', $search['search']);
+        self::assertSame($target->value, $search['items'][0]['id']);
     }
 
     public function testExpiryProgramRenameAndCompetingDecisionRejectWithoutPartialWrites(): void

@@ -17,9 +17,15 @@ An existing term bill retains the selected schedule, assignment, accounting publ
 
 ## Credit brackets
 
+Open **How tuition was calculated** on the student or staff term bill to see the retained schedule, inclusive range, flat amount and any credits priced above the threshold. Separate fees do not count toward this figure. The estimate uses registered academic credits and rounds the variable amount once to the nearest minor unit, with halves rounded up.
+
+For example, a flat 100.00 plus half a credit at 100.01 gives 150.01. If the office reviews that quote and invoices only 120.00, a later estimate of 180.00 leaves 29.99 of tuition pending. The earlier discount stays settled. A lower estimate can also fall below a previously reviewed quote, even when the office excluded the whole charge. Check the account for actual credits or refunds.
+
 Each bracket uses:
 
 **Flat amount + amount per additional credit × academic credits above the specified threshold.**
+
+A bracket may also set a **Tuition cap**. Apply it to the flat amount plus rounded variable tuition, before any separate fees or invoice adjustments. The term bill shows the amount before the cap, the cap and the resulting quote. An issued invoice with capped tuition shows those amounts as of issuance and the earlier quotes already reviewed.
 
 Ranges include both endpoints. Cover **0 through 999.999 academic credits** exactly once, without gaps or overlaps, using up to twelve brackets. Amounts use the selected currency's decimal precision. Credit quantities support thousandths; the final calculated amount rounds once to the nearest minor currency unit, with halves rounded up.
 
@@ -36,6 +42,8 @@ This example charges 300.00 for three academic credits, 1,000.00 for twelve thro
 Zero academic credits produce zero tuition. Auditing does not contribute academic credits; its accepted audit/section fee can still be pending. CEUs are a separate measurement and do not increase the tuition credit quantity. Accepted offering and student-selected academic credits supply the quantity; later academic corrections do not silently reprice an issued invoice.
 
 ## Additional fees and existing records
+
+On student and staff term bills and issued invoice screens, each per-credit fee shows that registration’s credits, retained rate and full fee before adjustments. For example, three credits at 5.00 give a 15.00 fee. If the office invoices 10.00, an early drop reverses the charged 10.00. A later registration has a separate fee. Opening the earlier invoice continues to show the original calculation and charge.
 
 **Term billing** continues to define additional fees, either once per term or per registered academic credit. New tuition authoring uses **Tuition schedules**. Earlier tuition-rule definitions and their charges remain readable and can be retired; they are not converted into invented schedule publications. Resolve active earlier tuition rules before using a schedule for the same term/program.
 
@@ -54,6 +62,8 @@ Activation refuses to start a term bill alongside other already-recorded registr
 
 A zero line remains on the issued invoice as an explicit exclusion. Its quoted quantity is settled by that review, so the excluded or discounted amount does not silently reappear on the next invoice. A later course produces only new positive pending increments against the previously reviewed quote. An invoice containing only excluded lines creates no student account, money posting or GL journal.
 
+In **How tuition was calculated**, students and staff can reconcile the reviewed tuition quotes with **Tuition originally invoiced**. All original tuition lines on this term bill count, including those outside the current invoice page. Increases and reductions are shown separately. A $300 quote excluded in full contributes $300 to reviewed quotes and $0 to invoiced tuition. Separate fees, account credits, payments and refunds do not change these original tuition amounts.
+
 When a later withdrawal lowers the estimated tuition below the quotes already reviewed, the staff term bill shows the difference between those quotes. A positive difference can also appear after an invoice excluded the entire tuition charge. Use the issued invoice, withdrawal credit and account records to verify the actual financial outcome.
 
 For positive lines, confirmation commits the retained invoice, student-account charges, original income counterparts, balanced journals, invoice index and audit together. A missing/closed accounting period, stale registration/account/profile, expired review or failed required write rolls the entire new issue back. Pending charges remain available for a fresh review. An already accepted original confirmation can be retried after its twenty-minute review expiry without issuing or charging again; current authority still applies.
@@ -65,6 +75,8 @@ In the student portal and staff workspace, an adjusted invoice line shows the re
 ## Recover a billing confirmation
 
 Schedule publications, assignments, unissued repricing and invoice issue share the same reviewed-form recovery as [invoice refund decisions](tuition-refund-policies.md#recover-a-refund-decision). If a response is interrupted, choose **Retry original request**. The original proof, due date, line amounts/exclusions, bracket values/order, income selection, assignment target and schedule remain locked. Refresh, return, native drawer closure and workspace navigation cannot abandon an uncertain confirmation. An accepted command must also complete its current-source read before leaving the comparison; a failed or conflicting read retains that exact original retry.
+
+On a saved billing receipt, choose **Compare tuition then and now**. Finance can see the verified registered credits, quote, reviewed amount, originally invoiced amount and pending tuition at the original decision and today. The comparison uses the original decision’s position in protected billing history. It is a review of recorded facts and does not post another charge. Retry the comparison from the same receipt if the current read fails.
 
 A definite refusal disables the old confirmation. Choose **Refresh billing details** to read the current schedule, assignment or term bill before reviewing again. Failed reads retain the comparison and draft. Successful invoice refresh preserves proposed amounts by their source keys, including zero exclusions, while displaying any new pending lines. Schedule and assignment refresh retain draft values and selections; accepted repricing or issue can return to its verified current record. Another review stays paused while a source refresh or earlier review is pending. Edits, target changes and fresh reads invalidate obsolete review responses.
 
@@ -82,6 +94,8 @@ a retry.
 **Retry billing read** repeats the exact term-bill directory page, invoice list page or selected invoice. Temporary errors keep the last accepted page visible but pause its actions. Retry the requested page or choose **Keep the last loaded billing view** to return to the accepted page. **Previous page**, **Next page** and **Refresh this billing view** use the same scoped, bounded reads. Going back from an invoice rereads its originating bill page and focuses the original invoice if it is still listed. Going back from the bill similarly returns to the selected term bill. These reads never issue an invoice or act on a payment plan.
 
 Opening an invoice verifies its bill, currency and original line total before showing a print link. On a denied or mismatched response, private billing content is cleared, while unrelated account services remain separate. Closing or replacing the billing task retires pending responses.
+
+An invoice page can continue only from an issued invoice on the selected bill. The bill and schedule worklists verify the next record before offering another page. A changed invoice route or inconsistent retained bill stops the read.
 
 ## Registration changes and refunds
 

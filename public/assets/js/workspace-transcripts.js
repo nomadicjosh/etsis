@@ -392,8 +392,13 @@ window.createWorkspaceTranscripts = function (ui) {
                 [ui.ceuLabels?.record_term || 'Term', ui.ceuLabels?.record_course || 'Course',
                     ui.ceuLabels?.record_title || 'Title', ui.ceuLabels?.earned_completion || 'Verified actual completion',
                     ui.ceuLabels?.earned_title || 'Earned CEUs'],
-                snapshot.credits.map(row => [row.term_code, row.course_code, row.course_title,
-                    row.earned_ceus.completed_on, window.earnedCeuText(row.earned_ceus, ui.ceuLabels)]),
+                snapshot.credits.map(row => [
+                    row.term_label_retained === false ? row.term_code + ' · ' + ui.ceuLabels.record_current : row.term_code,
+                    row.course_code,
+                    row.course_title,
+                    row.earned_ceus.completed_on,
+                    window.earnedCeuText(row.earned_ceus, ui.ceuLabels),
+                ]),
                 ui.ceuLabels?.ceu_transcript || 'Continuing education transcript',
             ) : grid(
                 ["Term", "Course", "Title", "Attempted", "Earned", "Grade", "History"],
@@ -525,7 +530,9 @@ window.createWorkspaceTranscripts = function (ui) {
         if (current.document)
             actions.append(
                 taskCard("Prepared document", "Review the retained document, download its protected PDF or record actual delivery.",
-                    "file-earmark-check", button("Review transcript", () => document(id, current.document.id, original.student_id), "btn-primary")),
+                    "file-earmark-check", node("div", { class: "inline-actions" },
+                        button("Review transcript", () => document(id, current.document.id, original.student_id), "btn-primary"),
+                        button(ui.preparationReceiptLabels.find, () => findPreparation(id, original.student_id)))),
             );
         if (["pending", "ready"].includes(current.status))
             actions.append(
@@ -766,7 +773,29 @@ window.createWorkspaceTranscripts = function (ui) {
         });
         update();
     }
-    async function document(id, documentId, student) {
+    const preparedPath = (id, documentId) => `/sis/transcript-requests/${id}/documents/${documentId}/`;
+    async function findPreparation(id, student) {
+        const labels = ui.preparationReceiptLabels;
+        const body = panel(labels.find, "OFFICIAL TRANSCRIPT");
+        const source = await context(body, id, student);
+        if (source === null || !active(body)) return;
+        const finder = window.privateReceiptFinder({
+            node, task, body, available: () => active(body),
+            labels: { receipt_find: labels.find, receipt_reference: labels.reference, receipt_submit: labels.submit,
+                receipt_reading: labels.loading, receipt_missing: labels.missing },
+            read: async reference => {
+                const saved = await request(preparedPath(id, reference));
+                if (saved?.id !== reference || saved.request_id !== id) throw Object.assign(new Error(), { status: 403 });
+                return saved;
+            },
+            denied: error => invalidContext(body, error.status),
+            show: saved => task(() => document(id, saved.id, source.student_id, saved)),
+        });
+        finder.open = true;
+        body.append(finder, button("Back to transcript request", () => record(id, student), "btn-link"));
+        finder.querySelector('input').focus();
+    }
+    async function document(id, documentId, student, observed = null) {
         const body = panel("Prepared transcript", "OFFICIAL TRANSCRIPT", {
             record: { key: `transcript-document:${id}:${documentId}`, label: "Prepared transcript", run: () => document(id, documentId, student) },
         });
@@ -774,19 +803,21 @@ window.createWorkspaceTranscripts = function (ui) {
         body.append(loading);
         const source = await context(body, id, student);
         if (source === null) return;
-        const value = await guarded(body, () => request(`/sis/transcript-requests/${id}/documents/${documentId}/`));
+        const value = observed ?? await guarded(body, () => request(preparedPath(id, documentId)));
         if (!active(body)) return;
         if (value?.id !== documentId || value.request_id !== id) invalidContext(body);
         const current = await guarded(body, () => request(`/sis/transcript-requests/${id}/fulfillment/`));
         if (!active(body)) return;
         if (current?.request_id !== id) invalidContext(body);
+        const latest = value.is_latest && current.document?.id === documentId;
+        const identity = node("h3", { tabindex: "-1" }, value.snapshot.student.name);
         loading.remove();
         body.append(
             node("div", { class: "transcript-document-identity" },
                 node("span", { class: "icon-soft", "aria-hidden": "true" }, node("i", { class: "bi bi-file-earmark-check" })),
-                node("div", {}, node("h3", {}, value.snapshot.student.name),
+                node("div", {}, identity,
                     node("p", { class: "form-text" }, `Institutional ID: ${value.snapshot.student.institutional_id}`)),
-                badge(value.is_latest ? "Current document" : "Earlier document")),
+                badge(latest ? "Current document" : "Earlier document")),
             recordSummary([
                 ["Prepared at", value.created_at],
                 ["Document layout", value.snapshot.presentation.label],
@@ -809,7 +840,7 @@ window.createWorkspaceTranscripts = function (ui) {
                     gpaLabels.changed,
                 ),
             );
-        if (!value.is_latest)
+        if (!latest)
             body.append(
                 node(
                     "p",
@@ -846,7 +877,7 @@ window.createWorkspaceTranscripts = function (ui) {
         );
         if (
             current.status === "ready" &&
-            value.is_latest &&
+            latest &&
             value.academic_changed === false &&
             ["verified", "history_gaps"].includes(value.academic_check)
         )
@@ -874,6 +905,7 @@ window.createWorkspaceTranscripts = function (ui) {
                 ),
             );
         body.append(button("Back to transcript request", () => record(id, student), "btn-link"));
+        if (observed) identity.focus();
     }
     const deliveryReceiptPath = (id, documentId, operation) =>
         `/sis/transcript-requests/${id}/documents/${documentId}/delivery-receipts/${operation}/`;

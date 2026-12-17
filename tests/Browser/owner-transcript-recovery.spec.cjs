@@ -33,7 +33,7 @@ for (const code of [409, 503]) test(`an accepted cancellation with unavailable c
 });
 for (const status of ['ready', 'fulfilled', 'cancelled', 'pending']) test(`cancellation recovery shows a newer ${status} request without replaying the obsolete write`, async ({ page }) => {
     const s = await submitted(page); s.faults.cancel = 503; await button(page, 'Cancel request').click(); await button(page, 'Confirm cancellation').click(); const check = button(page, 'Check cancellation status'); await expect(check).toBeEnabled();
-    s.requests[0].status = status; s.requests[0].version++; s.faults = {}; await check.click(); await expect(check).toHaveCount(0);
+    s.requests[0].status = status; s.requests[0].version += status === 'fulfilled' ? 2 : 1; s.faults = {}; await check.click(); await expect(check).toHaveCount(0);
     await expect(page.getByRole('table', { name: 'Your transcript requests' })).toContainText(status); expect(count(s, 'cancel')).toBe(1);
     if (status === 'pending') { await button(page, 'Cancel request').click(); await button(page, 'Confirm cancellation').click(); await expect(button(page, 'Cancel request')).toHaveCount(0); expect(s.calls.filter(c => c.stage === 'cancel').at(-1).data.version).toBe(1); }
     else await expect(button(page, 'Cancel request')).toHaveCount(0); expect(s.errors).toEqual([]);
@@ -270,4 +270,29 @@ test('denied transcript controls retire even when a delayed event targets the de
     expect(count(state, 'prepare')).toBe(0);
     expect(count(state, 'request')).toBe(0);
     expect(state.errors).toEqual([]);
+});
+
+for (const [problem, delta] of [
+    ['changed request time', { requested_at: '2026-08-11T17:00:00Z' }],
+    ['impossible date', { requested_at: '2026-02-30T10:00:00-07:00' }],
+    ['changed status at the same version', { status: 'cancelled' }],
+    ['delivery without a preparation revision', { status: 'fulfilled', version: 2 }],
+    ['older revision', { version: 0 }],
+]) test('cancellation recovery clears a ' + problem + ' without another write', async ({ page }) => {
+    const s = await submitted(page);
+    s.requests[0].version = 1;
+    await button(page, 'Refresh transcript requests').press('Enter');
+    await expect(button(page, 'Cancel request')).toBeEnabled();
+    s.faults.cancel = 503;
+    await button(page, 'Cancel request').click();
+    await button(page, 'Confirm cancellation').click();
+    const check = button(page, 'Check cancellation status');
+    await expect(check).toBeEnabled();
+    Object.assign(s.requests[0], delta);
+    s.faults = {};
+    await check.press('Enter');
+    await expect(body(page)).toContainText('Private workflow details have been cleared');
+    await expect(button(page, 'Cancel request')).toHaveCount(0);
+    expect(count(s, 'cancel')).toBe(1);
+    expect(s.errors).toEqual([]);
 });

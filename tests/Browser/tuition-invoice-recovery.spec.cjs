@@ -49,7 +49,7 @@ for (const kind of ['invoice', 'reprice', 'new', 'edit', 'assignment']) {
         await button(page, 'Refresh billing details').click(); await expect(button(page, 'Refresh billing details')).toBeEnabled();
         await expect(body(page)).toContainText(reason); await expect(button(page, 'Confirm billing decision')).toBeDisabled(); await expect(button(page, 'Review billing decision')).toBeDisabled();
         s.faults = {}; s.bill.version++; s.schedule.version++;
-        if (kind === 'invoice') { s.bill.lines.reverse(); s.bill.lines.push({ key: 'new-fee', name: 'Fictional new pending fee', minor: 500, quoted_minor: 500 }); }
+        if (kind === 'invoice') { s.bill.pending_minor += 500; s.bill.lines.reverse(); s.bill.lines.push({ key: 'new-fee', name: 'Fictional new pending fee', minor: 500, quoted_minor: 500 }); }
         await button(page, 'Refresh billing details').click(); await expect(button(page, 'Review billing decision')).toBeEnabled();
         await expect(body(page).getByLabel('Reason for this billing decision', { exact: false })).toHaveValue(reason);
         if (kind === 'invoice') {
@@ -165,7 +165,9 @@ test('owner invoice paging keeps the accepted page through a failed continuation
     let failures = 2;
     const reads = [];
     const billData = invoiceRows => ({ id: id(2), student_label: 'Fictional Alex', term_label: 'Fictional August',
-        currency: 'USD', pending_minor: 1000, lines: [], invoices: invoiceRows,
+        schedule_name: 'Fictional estimate', credits_milli: 0, adjustment_minor: 0,
+        tuition_calculation: { bracket: null, rated_milli: 0, variable_minor: 0, quote_minor: 0, covered_minor: 0, increases_minor: 0, reductions_minor: 0, invoiced_minor: 0 },
+        currency: 'USD', pending_minor: 1000, lines: [{ key: 'section', name: 'Fictional course', minor: 1000 }], invoices: invoiceRows,
         next_invoice_after: invoiceRows.length === 20 ? after : null });
     await page.route('**' + bill + '**', route => {
         const next = new URL(route.request().url()).searchParams.get('invoice_after');
@@ -224,5 +226,64 @@ test('the owner reader suppresses print and clears the term-bill inventory after
     await dialog.getByRole('button', { name: 'Close details', exact: true }).click();
     await expect(bill).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Refresh balances and accounts', exact: true })).toBeVisible();
+    expect(state.errors).toEqual([]);
+});
+
+test('an inconsistent pending total clears the owner bill before invoice selection', async ({ page }) => {
+    const state = await ownerFixture(page);
+    state.alter = { bill: data => ({ ...data, pending_minor: 999 }) };
+    await page.goto('/portal/student/accounts/');
+    await page.getByRole('button', { name: 'Review term bill', exact: true }).click();
+    const dialog = page.locator('#campus-dialog');
+    await expect(dialog.getByRole('alert')).toContainText('Private workflow details have been cleared');
+    await expect(dialog.getByRole('button', { name: 'Student invoice', exact: true })).toHaveCount(0);
+    await expect(dialog).not.toContainText('Fictional course');
+    expect(state.errors).toEqual([]);
+});
+
+test('a bracket that excludes the registered credits blocks staff invoice review', async ({ page }) => {
+    const state = await fixture(page);
+    state.bill.tuition_calculation.bracket.through_milli = 2999;
+    await button(page, 'Review term bill').click();
+    await expect(body(page)).toContainText('Private workflow details have been cleared');
+    await expect(button(page, 'Review and issue invoice')).toHaveCount(0);
+    expect(state.errors).toEqual([]);
+});
+
+test('the owner cannot print a credit fee with a mismatched recorded rate', async ({ page }) => {
+    const state = await ownerFixture(page);
+    state.alter = { invoice: data => ({ ...data, lines: [{
+        key: 'credit:' + id(4) + ':' + id(5), name: 'Fictional fee', minor: 30000, quoted_minor: 30000,
+        credit_fee: { credits_milli: 3000, rate_minor: 9999, base_minor: 30000 },
+    }] }) };
+    await page.goto('/portal/student/accounts/');
+    await page.getByRole('button', { name: 'Review term bill', exact: true }).click();
+    const dialog = page.locator('#campus-dialog');
+    await dialog.getByRole('button', { name: 'Student invoice', exact: true }).click();
+    await expect(dialog.getByRole('alert')).toContainText('Private workflow details have been cleared');
+    await expect(dialog.getByRole('link', { name: 'Print invoice' })).toHaveCount(0);
+    await expect(dialog).not.toContainText('Fictional fee');
+    expect(state.errors).toEqual([]);
+});
+
+test('inconsistent invoiced tuition clears the owner bill before invoice selection', async ({ page }) => {
+    const state = await ownerFixture(page);
+    state.alter = { bill: data => ({ ...data, tuition_calculation: {
+        ...data.tuition_calculation, covered_minor: 10000, reductions_minor: 2000, invoiced_minor: 9000,
+    }, adjustment_minor: 10000 }) };
+    await page.goto('/portal/student/accounts/');
+    await page.getByRole('button', { name: 'Review term bill', exact: true }).click();
+    const dialog = page.locator('#campus-dialog');
+    await expect(dialog.getByRole('alert')).toContainText('Private workflow details have been cleared');
+    await expect(dialog.getByRole('button', { name: 'Student invoice', exact: true })).toHaveCount(0);
+    expect(state.errors).toEqual([]);
+});
+
+test('unsupported adjustments without reviewed tuition clear staff invoice actions', async ({ page }) => {
+    const state = await fixture(page);
+    Object.assign(state.bill.tuition_calculation, { increases_minor: 500, invoiced_minor: 500 });
+    await button(page, 'Review term bill').click();
+    await expect(body(page)).toContainText('Private workflow details have been cleared');
+    await expect(button(page, 'Review and issue invoice')).toHaveCount(0);
     expect(state.errors).toEqual([]);
 });

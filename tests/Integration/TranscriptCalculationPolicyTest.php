@@ -12,6 +12,7 @@ use Domain\Shared\EventSourcing\HistoryReadBudget;
 use Domain\Shared\EventSourcing\HistoryReadLimitException;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\Exception\ValidationException;
 use Domain\Shared\Service\ReviewProof;
 use Domain\Shared\ValueObject\EntityId;
@@ -151,6 +152,41 @@ final class TranscriptCalculationPolicyTest extends TestCase
         }
     }
 
+    public function testSavedPublicationComparesExactOriginalWithCurrentAndProtectsBothOperations(): void
+    {
+        $f = new SisFixture();
+        $service = $this->service($f);
+        $first = $this->profile();
+        $original = $this->confirm($service, $service->review(0, [$first], 'Fictional original private reason.'));
+        $latest = array_replace($first, ['active' => false, 'repeat_gpa' => 'latest_eligible']);
+        $current = $this->confirm($service, $service->review(1, [$latest], 'Fictional later private reason.'));
+        $reference = new EntityId($original['publication_id']);
+        $saved = $service->publicationReceipt($reference);
+        self::assertSame($original, array_intersect_key($saved, $original));
+        self::assertEquals([$first], $saved['definition']);
+        self::assertEquals($current + ['definition' => [$latest]], $saved['current']);
+        self::assertArrayNotHasKey('reason', $saved);
+        self::assertArrayNotHasKey('actor_id', $saved);
+        $before = $this->facts($f);
+        foreach ([$original, $current] as $operation) {
+            $audit = $this->createStub(AuditTrail::class);
+            $audit->method('record')->willReturnCallback(static function () use ($f, $operation): void {
+                $f->sql->update('sis_history_operations', ['sealed_receipt' => 'Fictional damaged receipt'], [
+                    'id' => $operation['publication_id'],
+                ]);
+            });
+            try {
+                $this->service($f, $audit)->publicationReceipt($reference);
+                self::fail('A damaged comparison returned a saved publication.');
+            } catch (CorruptHistoryException) {
+                self::assertSame($before, $this->facts($f));
+            }
+        }
+        $f->access->actor = $f->user();
+        $this->expectException(RecordNotFoundException::class);
+        $service->publicationReceipt($reference);
+    }
+
     public function testPolicyPermissionDoesNotReplaceIndependentTranscriptAndStudentReadDuties(): void
     {
         $f = new SisFixture();
@@ -260,8 +296,11 @@ final class TranscriptCalculationPolicyTest extends TestCase
             ), true, true);
         }
         $service = $this->service($f);
-        $page = $service->levels('FICT');
+        $page = $service->levels(' FICT ');
         $next = $service->levels('FICT', new EntityId($page['next_after']));
+        self::assertSame('FICT', $page['search']);
+        self::assertNull($page['after']);
+        self::assertSame($page['next_after'], $next['after']);
         self::assertCount(20, $page['items']);
         self::assertCount(2, $next['items']);
         self::assertNull($next['next_after']);

@@ -123,11 +123,15 @@ final readonly class DegreeProgressEvaluator
             $byId = array_column($inputs->items, null, "id");
             $workReview = $this->workReview->review($inputs->items, $resolved);
             $cumulative = array_column($institutional->dispositions, null, "id");
+            $repeatDates = $overall->repeatDates + $institutional->repeatDates;
             $records = [];
             foreach ($overall->dispositions as $d) {
                 $work = $byId[$d["id"]];
                 $records[] = $workReview["records"][$d["id"]] + [
                     "id" => $d["id"],
+                    ...(array_key_exists($d['id'], $repeatDates) ? ['ordering_on' => $repeatDates[$d['id']]] : []),
+                    ...(($work['transfer_source'] ?? null) === 'same_institution'
+                        ? ['transfer_source' => 'same_institution'] : []),
                     "course_code" => $work["course_code"],
                     "course_title" => $work["course_title"],
                     "grading_republication_verified" =>

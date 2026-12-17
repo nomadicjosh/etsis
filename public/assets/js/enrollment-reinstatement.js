@@ -50,11 +50,11 @@ window.createEnrollmentReinstatement = function (ui) {
         return typeof value === 'object' && Object.keys(value).length <= 1000 && Object.values(value).every(item => bounded(item, depth + 1, budget));
     }
     let session = null;
-    function start(title, eyebrow = labels.eyebrow, inline = null) {
+    function start(title, eyebrow = labels.eyebrow, inline = null, drawerOptions = {}) {
         if (session && !session.beforeLeave()) return null;
         session?.dispose();
         session = window.createRegistrationChangeSession({ node, request, task,
-            open: title => inline?.host ?? openDrawer(title, eyebrow),
+            open: title => inline?.host ?? openDrawer(title, eyebrow, drawerOptions),
             isCurrent: inline?.active,
             onDenied: inline?.denied ?? ui.onDenied,
             labels: { ...common, refresh: labels.refresh, loading: labels.loading, read_failed: labels.read_failed,
@@ -181,6 +181,9 @@ window.createEnrollmentReinstatement = function (ui) {
             let reviewedReason = reason;
             return s.review({ label: labels.confirm,
                 read: () => request(base + 'review/', 'POST', { reason }),
+                reviewIssue: error => error.status === 422
+                    && error.fields?.some(field => field.code === 'withdrawal_credit_requires_finance')
+                    ? labels.finance_resolution : null,
                 valid: plan => validReview(plan, student, record, reason), blocked: plan => !plan.can_confirm,
                 present: plan => { reviewedReason = plan.reason;
                     return [node('h3', { class: 'text-break' }, `${plan.section.code} · ${plan.student.given_name} ${plan.student.family_name}`),

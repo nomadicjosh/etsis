@@ -106,8 +106,8 @@ test('assigned advisors search their portal worklist and open a private on-deman
         if (path === '/portal/api/advising/') result = { items: [{ student_id: id(1), pursuit_id: id(3),
             name: 'Fictional <b>Learner</b>', institutional_id: 'S-FICTIONAL',
             program: { code: 'BS.CS', title: 'Fictional computing' }, entry_term: { code: '26/FA' } }], next_after: null };
-        else if (path.endsWith('/standing/')) result = { items: [{ code: 'GOOD', title: 'Fictional good standing', starts_on: '2026-08-01', ends_on: null }], as_of: '2026-08-10' };
-        else if (path.endsWith('/progress/')) result = { status: 'needs_selection' };
+        else if (path.endsWith('/standing/')) result = { student_id: id(1), pursuit_id: id(3), items: [{ code: 'GOOD', title: 'Fictional good standing', starts_on: '2026-08-01', ends_on: null }], as_of: '2026-08-10' };
+        else if (path.endsWith('/progress/')) result = { student_id: id(1), pursuit_id: id(3), status: 'needs_selection' };
         await route.fulfill({ json: result, headers: { 'Cache-Control': 'private, no-store' } });
     });
     await page.goto('/portal/student/advising/');

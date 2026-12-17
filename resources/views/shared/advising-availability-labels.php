@@ -143,6 +143,7 @@ return [
     ),
     'add_recurring' => trans_html('Add recurring availability'),
     'refresh_recurring' => trans_html('Refresh recurring offers'),
+    'recurring_retry_list' => trans_html('Retry recurring availability page'),
     'back_availability' => trans_html('Back to availability'),
     'back_recurring' => trans_html('Back to recurring offers'),
     'view_recurring' => trans_html('View recurring offer'),

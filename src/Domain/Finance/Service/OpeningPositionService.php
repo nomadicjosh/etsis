@@ -89,13 +89,18 @@ final readonly class OpeningPositionService
             if ($opening['definition']['book_id'] !== $book['id'] || $opening['definition']['currency'] !== $currency) {
                 throw new CorruptHistoryException();
             }
-            $items[] = array_intersect_key($opening['definition'], array_flip(['account_id', 'student_id', 'term_id',
+            $definition = $opening['definition'];
+            $label = $this->control->records->openingLabel(
+                $row['id'],
+                $definition['student_id'],
+                $definition['term_id']
+            );
+            $items[] = array_intersect_key($definition, array_flip(['account_id', 'student_id', 'term_id',
                 'balance_minor', 'account_position', 'posted_on', 'reference', 'journal_id',
-                'receivable', 'counterpart', 'charge', 'payment',
-                    'refund'])) + $this->control->records->openingLabel($row['id']);
+                'receivable', 'counterpart', 'charge', 'payment', 'refund'])) + $label;
         }
         $this->fresh($actor);
-        return ['items' => $items, 'next_after' => $next];
+        return ['currency' => $currency, 'after' => $after, 'items' => $items, 'next_after' => $next];
     }
 
     private function selected(string $id, string $currency): array
@@ -282,7 +287,7 @@ final readonly class OpeningPositionService
                 $row,
                 array_flip(['account_id', 'student_id', 'term_id', 'account_position', 'balance_minor', 'journal_id'])
             )
-                + $this->control->records->openingLabel($row['account_id']), $rows),
+                + $this->control->records->openingLabel($row['account_id'], $row['student_id'], $row['term_id']), $rows),
             'reason' => $claim['reason'], 'review_token' => $token];
         $this->fresh($actor);
         return $response;

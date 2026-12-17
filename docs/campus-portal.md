@@ -20,11 +20,21 @@ See the consolidated [public campus event workflow](public-campus-events.md) for
 - `/portal/events/` — explicitly published public campus events, with institution-timezone week/month views, day selection, search and daily pages. Forms and links work without JavaScript; AJAX enhances the same server-rendered calendar.
 - `/portal/apply/` — program selection, paged program search, entry term and review before submission. Signed-in applicants can reopen their own submitted answers on demand, including staff-assisted applications, without losing a new application being edited. Existing application forms and conditional rules are reused.
 - `/portal/student/` — signed-in overview, applications, personal information, grades/status, degree progress, registration, transcripts, accounts, and campus updates.
-- `/login/` and `/register/` — matching campus account screens, retaining configured authentication and CSRF protection. An allowlisted application continuation returns applicants to the application page. Staff otherwise land in the staff workspace; students and prospects land in My campus.
+- `/login/` and `/register/` — matching campus account screens, retaining configured authentication and CSRF protection. An allowlisted application continuation returns applicants to the application page. Without a continuation, staff land in the staff workspace and students and prospects land in My campus.
 
 Apply the new `20261107000000_CreateCampusPortalTables.php` migration through the existing migration workflow before opening the portal. It adds audiences, encrypted contact information, transcript requests, and checkout checkpoints. It also adds the protected `sis:transcript:manage` permission. No live migration is run by the tests or by rendering a page.
 
 Set `PORTAL_NAME` and `PORTAL_THEME` in the environment. Campus Harbor is the default. Keep the existing application encryption key: contacts, transcript recipients, application answers, and payment checkpoints depend on it. Personal information belongs to the canonical person record; sign-in credentials remain attached through its owner account. Assigned institutional IDs continue to resolve from the person identity table.
+
+## Find the right application program
+
+Open **Search all academic programs** to look up a program by code or title. Choose **Show more programs** to continue through a long list. If the page fails or repeats a program, **Retry program search** uses the same query and page. Editing the search cancels that retry. The selected program, entry term and unsent answers stay in place while searching. Changing the selected intake with unfinished answers requires confirmation.
+
+## Continue from the public course catalog
+
+Choose **View registration options** to open the selected section and term. If sign-in is needed, password login and institutional sign-in carry the public selection through the portal landing page. A credential retry retains the selection. The portal accepts only canonical section, course and term identifiers for this route. It ignores outside return addresses and private enrollment or student references. Registration checks access, availability, eligibility and fees for the signed-in student before confirmation.
+
+When the initial term list reaches 100 records, open **Search all academic terms** in the application, catalog or registration screen. Enter part of a term code and choose **Find terms**. Each page contains up to 20 matches. Choose a result to update the term picker, then submit the form separately. An interrupted page leaves the current selection in place. Searching and selecting a term leave enrollment and billing unchanged.
 
 ## Private student workspace reads
 

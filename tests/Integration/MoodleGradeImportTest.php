@@ -12,6 +12,13 @@ use Tests\Support\MoodleGradeImportFixture;
 
 final class MoodleGradeImportTest extends TestCase
 {
+    private ?\Tests\Support\WorkflowRecoveryFixture $native = null;
+
+    protected function tearDown(): void
+    {
+        $this->native?->close();
+    }
+
     public function testMaximumLengthUnicodeReasonCanBeReviewedAndConfirmed(): void
     {
         $f = new MoodleGradeImportFixture();
@@ -108,7 +115,11 @@ final class MoodleGradeImportTest extends TestCase
 
     public function testReviewedGradeRetainsSourceAndOriginalRetryAfterDisableAndExpiry(): void
     {
-        $f = new MoodleGradeImportFixture();
+        if (getenv('ETSIS_WORKFLOW_NATIVE_QUALIFICATION') === '1') {
+            require_once dirname(__DIR__) . '/Support/WorkflowRecoveryFixture.php';
+            $this->native = new \Tests\Support\WorkflowRecoveryFixture();
+        }
+        $f = new MoodleGradeImportFixture($this->native?->sis);
         $row = $f->collect();
         $section = $f->offering->section->id;
         $id = new EntityId($row["id"]);
@@ -145,10 +156,44 @@ final class MoodleGradeImportTest extends TestCase
         );
         $f->policy->on = false;
         $f->sis->clock->time = $f->sis->clock->time->modify("+2 days");
+        $before = EventStoreFixture::historyDigest($f->sis->sql);
         self::assertSame(
             $receipt,
             $f->service()->confirm($section, $id, $review["review_token"]),
         );
+        self::assertSame($receipt, $f->service()->confirm($section, $id, $review['review_token'], readOnly: true));
+        self::assertSame($review['operation_id'], $f->service()->view($section, $id)['decision_operation_id']);
+        $operation = new EntityId($receipt['operation_id']);
+        $found = $f->service()->findReceipt($section, $id, $operation);
+        self::assertSame('accepted', $found['state']);
+        self::assertSame($f->student->value, $found['student_id']);
+        $actor = $f->sis->access->actor;
+        $f->sis->access->actor = $f->sis->user();
+        try {
+            $f->service()->findReceipt($section, $id, $operation);
+            self::fail('A different registrar reopened the original Moodle grade receipt.');
+        } catch (\Domain\Shared\Exception\RecordNotFoundException) {
+            self::assertSame($before, EventStoreFixture::historyDigest($f->sis->sql));
+        } finally {
+            $f->sis->access->actor = $actor;
+        }
+        $audit = $this->createMock(\Domain\Audit\Repository\AuditTrail::class);
+        $audit->expects(self::once())->method('record')->willReturnCallback(
+            static function () use ($f, $id): void {
+                $f->sis->sql->update(
+                    'sis_moodle_grade_candidates',
+                    ['accepted_hash' => str_repeat('0', 64)],
+                    ['id' => $id->value],
+                );
+            }
+        );
+        try {
+            $f->service($audit)->confirm($section, $id, $review['review_token'], readOnly: true);
+            self::fail('A changed Moodle result was returned after the receipt audit.');
+        } catch (ConcurrentModificationException) {
+            self::assertSame($receipt, $f->service()->confirm($section, $id, $review['review_token'], readOnly: true));
+        }
+        self::assertSame($before, EventStoreFixture::historyDigest($f->sis->sql));
         self::assertSame(1, $f->remote->calls);
     }
 

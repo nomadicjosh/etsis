@@ -78,4 +78,25 @@ if (
 ) {
     throw new RuntimeException('The actual release workflow failed.');
 }
+$noHold = $teachingPost($base . 'receipt/', $lookup + ['compare' => true]);
+$closed = json_decode((string) $noHold->getBody(), true, flags: JSON_THROW_ON_ERROR);
+if ($noHold->getStatusCode() !== 200 || ($closed['current']['original_active'] ?? null) !== false
+    || !array_key_exists('active_hold_id', $closed['current']) || $closed['current']['active_hold_id'] !== null) {
+    throw new RuntimeException('The original receipt did not show the recorded hold release.');
+}
+$latest = json_decode((string) $read($base)->getBody(), true, flags: JSON_THROW_ON_ERROR);
+$replacement = $teachingPost($base . 'review/', array_replace($values, ['revision' => $latest['revision']]));
+$replacementProof = json_decode((string) $replacement->getBody(), true, flags: JSON_THROW_ON_ERROR);
+if ($replacement->getStatusCode() !== 200 || $teachingPost($base . 'confirm/', $replacementProof)->getStatusCode() !== 200) {
+    throw new RuntimeException('The actual replacement hold closed unexpectedly.');
+}
+$comparison = $teachingPost($base . 'receipt/', $lookup + ['compare' => true]);
+$current = json_decode((string) $comparison->getBody(), true, flags: JSON_THROW_ON_ERROR);
+if ($comparison->getStatusCode() !== 200 || $current['receipt'] !== $found['receipt']
+    || $current['current'] !== [
+        'scope' => 'person', 'hold_id' => $proof['operation_id'], 'original_active' => false,
+        'active_hold_id' => $replacementProof['operation_id'],
+    ] || str_contains((string) $comparison->getBody(), 'Fictional private preservation reason.')) {
+    throw new RuntimeException('The comparison did not preserve the original receipt and current scope.');
+}
 echo "Document hold privacy, CSRF, review, release and original retries verified.\n";

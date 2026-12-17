@@ -63,6 +63,20 @@ $money = static fn(int $v): string => (string) $format->formatCurrency($v / 10 *
                     </tr>
                 </tfoot>
             </table>
+            <?php $cap = array_column($invoice['lines'], 'tuition_cap')[0] ?? null; ?>
+            <?php if ($cap !== null) : ?>
+                <h2><?= trans_html('Tuition cap calculation') ?></h2>
+                <dl>
+                    <dt><?= trans_html('Tuition before the cap') ?></dt>
+                    <dd><?= esc_html($money($cap['uncapped_minor'])) ?></dd>
+                    <dt><?= trans_html('Tuition cap') ?></dt>
+                    <dd><?= esc_html($money($cap['cap_minor'])) ?></dd>
+                    <dt><?= trans_html('Total tuition quote at issue') ?></dt>
+                    <dd><?= esc_html($money($cap['quote_minor'])) ?></dd>
+                    <dt><?= trans_html('Tuition quotes reviewed before this invoice') ?></dt>
+                    <dd><?= esc_html($money($cap['covered_minor'])) ?></dd>
+                </dl>
+            <?php endif; ?>
             <p><?= trans_html('This invoice retains its issued charges. Your current account balance includes later payments, credits and refunds.') ?></p>
             <p class="screen-help"><?= trans_html('Use your browser’s Print action to print or save this invoice.') ?></p>
         </main>

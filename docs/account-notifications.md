@@ -15,6 +15,10 @@ or the portal's **Personal information** screen.
 those settings. Emails contain only a generic sign-in prompt. They default off and require a
 verified current email; reading or deleting an eligible notice cancels pending delivery when possible.
 
+## Recover display preferences
+
+The editor checks the selected person before displaying sound and screen preferences. After a lost save reply, use **Check saved notification preferences**. The editor checks the person, revision and requested values before applying them. The check reads the saved preferences without submitting the change again.
+
 ## Read and return
 
 Use a notice's action to open its existing owner-authorized workflow. Academic, standing,
@@ -64,6 +68,13 @@ New accepted ordinary registrations produce **Course registration accepted**. An
 reinstatement produces **Course registration reinstated**. Each replaces the earlier notice for
 that enrollment. A different enrollment remains separate. Waitlist allocation keeps its existing
 waitlist outcome notice without a duplicate ordinary-registration notice.
+
+The course-registration and waitlist sources verify the protected decision behind each returned
+notice and the next eligible notice before offering a continuation. Marking a waitlist outcome read
+also rechecks its accepted source after the required audit.
+
+Advising notices similarly verify the saved check-in outcome behind each returned notice and the
+next eligible notice. The list keeps the private conversation on its existing access-controlled page.
 
 Notice creation is atomic with the accepted registration, academic, financial and required audit
 changes. Reviews, failed decisions, timetable previews and original-result retries stay silent.
@@ -116,7 +127,7 @@ A **Course registration is open** notice appears automatically in the existing b
 
 The card shows the term label retained in the publication, the opening time and the closing deadline in the browser’s timezone. Its date in the combined list is the published window’s actual opening instant. Dates use exact UTC comparisons, including the opening and closing instant; the notice disappears after closing. Future windows, unapproved legacy setup and unavailable owner/student relationships stay silent. Publishing a changed policy provides a new revision; it can appear unread even if the earlier publication was read or deleted. An already open, genuinely published window can appear when this feature is installed or a student first qualifies: this is current availability, not a fabricated historical delivery.
 
-Use **Find sections for this term** to acknowledge the displayed revision and open **Course registration** with that term selected when it is present in the current term picker. A stale or unavailable publication stops acknowledgement and offers refresh instead of silently marking a newer notice. Ordinary modified-link navigation can open registration directly without acknowledging the notice. The notice never grants registration permission, reserves a seat, enrolls someone, approves a prerequisite or changes a charge. Holds, student activity, section web-registration choices, prerequisites, course limits, capacity and fee review still apply through normal registration readiness.
+Use **Find sections for this term** to acknowledge the displayed revision and open **Course registration** with that term selected even when 100 newer terms fill the initial picker. The picker looks up that specific term. If it is unavailable, choose a replacement or **All terms** and submit the search. A stale or unavailable publication stops acknowledgement and offers refresh instead of silently marking a newer notice. Ordinary modified-link navigation can open registration directly without acknowledging the notice. The notice never grants registration permission, reserves a seat, enrolls someone, approves a prerequisite or changes a charge. Holds, student activity, section web-registration choices, prerequisites, course limits, capacity and fee review still apply through normal registration readiness.
 
 Read notices stay in the combined list until deleted or the window is no longer current/open. **Delete notification** physically removes the personal read record and retains only a current-publication suppression marker, so the same shared window does not immediately reappear. It does not delete the term, publication or protected registration history. There is no notification archive or delivery history. Republished windows use their new identity/revision; old read/delete actions cannot suppress the new publication.
 

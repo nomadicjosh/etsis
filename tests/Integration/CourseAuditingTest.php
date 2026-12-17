@@ -160,6 +160,14 @@ final class CourseAuditingTest extends TestCase
         $s = $f->sis;
         $s->service->register($student->id, $f->section->id, true, basis: EnrollmentBasis::Audit);
         $s->clock->time = new \DateTimeImmutable('2026-08-20T10:00:00-07:00');
+        $enrollment = $s->registration->enrollment($student->id, $f->section->id)->id;
+        $plan = $s->drops->reviewPlan(
+            new \Domain\Registration\ValueObject\RegistrationPlanSelection($student->id, $f->section->id),
+            true,
+            expectedEnrollments: [$f->section->id->value => $enrollment]
+        );
+        self::assertSame('audit', $plan['courses'][0]['basis']);
+        self::assertSame($enrollment->value, $plan['courses'][0]['enrollment_id']);
         $drop = $s->service->drop($student->id, $f->section->id);
         self::assertSame(EnrollmentBasis::Audit, $drop->basis);
         $credit = $s->sql->rows('sis_academic_credits')[0];
@@ -170,6 +178,31 @@ final class CourseAuditingTest extends TestCase
         $rows = new \Infrastructure\Persistence\Repository\SqlTransferRepository($s->sql, $s->gradeCatalog())
             ->transcript($student->id);
         self::assertSame('AU/W', $rows[0]['grade_code']);
+    }
+
+    public function testHiatusRecordsAnAuditWithdrawalWithoutAssigningThePolicyGrade(): void
+    {
+        require_once dirname(__DIR__) . '/Support/HiatusFixture.php';
+        [$f, $student] = $this->fixture();
+        $s = $f->sis;
+        $registered = $s->service->register($student->id, $f->section->id, true, basis: EnrollmentBasis::Audit);
+        $s->clock->time = new \DateTimeImmutable('2026-08-20T10:00:00-07:00');
+        $h = new \HiatusFixture($s);
+        $workflow = $h->workflow();
+        $dates = new \Domain\Shared\ValueObject\DateRange(new \DateTimeImmutable('2026-08-19'), null);
+        $code = \Domain\Student\Enum\HiatusCode::Withdrawal;
+        $review = $workflow->review($student->id, $code, $dates);
+        self::assertSame('audit', $review['courses'][0]['basis']);
+        $case = new \Domain\Student\StudentHiatus(new EntityId($review['operation_id']), $student->id, $code, $dates);
+        $impact = new \Domain\Student\ValueObject\HiatusImpact(true, $review['revision'], [], $f->section->id);
+        $result = $workflow->commit($case, 'Fictional withdrawal', $impact, $review['review_token']);
+        $change = $result['impact']['course_changes'][0];
+        self::assertSame($registered->id->value, $change['enrollment_id']);
+        self::assertSame('audit', $change['basis']);
+        self::assertNull($change['grade_code']);
+        self::assertSame('kept', $change['course_charge']);
+        self::assertSame($result, $workflow->commit($case, 'Fictional withdrawal', $impact, $review['review_token']));
+        self::assertSame($result['impact'], $h->history->view($student->id, $case->id)['impact']);
     }
 
     public function testPolicyEditInvalidatesUnacceptedReviewButPreservesAcceptedRetryAndFacts(): void

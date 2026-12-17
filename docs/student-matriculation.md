@@ -20,6 +20,8 @@ After a changed or invalid confirmation, the old confirmation stays disabled. **
 
 ## Recover initial student creation
 
+Review verifies the applicant, program and entry term on the selected application. Confirmation checks the original student and pursuit references before loading the current application. **Matriculation history** verifies the application and person before displaying the retained first pursuit and cohort.
+
 An uncertain confirmation keeps its exact original proof in page memory. **Retry original request** resends it without preparing a new review. The same recovery applies when creation succeeds but the required current-application read fails, including a conflicting or unavailable read. Revision, Back, competing workspace/navigation actions, drawer closure and page leave stay guarded until the original receipt and current application are recovered. Retrying cannot create another student or restore an earlier pursuit, activity or primary-program decision.
 
 A definite refusal releases that pending state and requires the fresh context/review described above. Lost or denied access clears the private reason and reviewed source and focuses a local alert; an expired session follows the workspace sign-in redirect. A different application in the current read is refused. Detached, replaced, closed or exited controls cannot restore private details or begin another read/write. Page exit removes the pending view. The successful handoff uses the verified current application already read after creation; it does not perform a second required read after abandoning the proof.

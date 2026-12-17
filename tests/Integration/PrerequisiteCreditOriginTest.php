@@ -111,10 +111,14 @@ final class PrerequisiteCreditOriginTest extends TestCase
                 )
             );
             $before = $s->sql->rows('sis_history_events');
+            $atAcceptance = $s->enrollmentLedger()->summary($enrollment->id)['prerequisites'];
+            $rules = $atAcceptance['coursework_requirements'] ?? [];
+            self::assertSame($origin === null ? [] : [$origin], array_column($rules, 'credit_origin'));
             $newOrigin = $origin === 'transfer' ? 'institutional' : 'transfer';
             $this->policy($s, $target->courseId, $required->courseId, $newOrigin);
             $retried = $s->service->register($student, $target->id);
             self::assertSame($enrollment->id->value, $retried->id->value);
+            self::assertSame($atAcceptance, $s->enrollmentLedger()->summary($enrollment->id)['prerequisites']);
             self::assertSame($proof, $this->proof($s, $enrollment->id));
             self::assertSame($before, $s->sql->rows('sis_history_events'));
         }
@@ -590,6 +594,15 @@ final class PrerequisiteCreditOriginTest extends TestCase
         $enrollment = $s->service->register($student, $target->id);
         $facts = $this->proof($s, $enrollment->id);
         self::assertSame(['institutional'], $facts['requirement_credit_origins']);
+        $accepted = $s->enrollmentLedger()->summary($enrollment->id)['prerequisites'];
+        self::assertSame('permission', $accepted['status']);
+        self::assertSame([[
+            'requirement' => 1,
+            'required_count' => 1,
+            'completed_count' => 0,
+            'credit_origin' => 'institutional',
+            'minimum_grade_points_milli' => null,
+        ]], $accepted['coursework_requirements']);
         self::assertSame([], $facts['support']);
         self::assertArrayHasKey('permission', $facts);
     }

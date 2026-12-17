@@ -29,6 +29,9 @@ use Domain\Shared\Service\Clock;
 use Domain\Shared\Service\ReviewProof;
 use Domain\Shared\ValueObject\EntityId;
 use Domain\Student\Repository\StudentRecordRepository;
+use Domain\Transfer\Event\TransferCourseWasAccepted;
+use Domain\Transfer\Event\TransferCourseWasReplaced;
+use Domain\Transfer\Event\TransferPostingTermWasChanged;
 use Domain\Transfer\Event\TransferCreditWasEstablished;
 use Domain\Transfer\Event\TransferCreditWasChanged;
 use Domain\Transfer\Repository\TransferCreditRepository;
@@ -153,7 +156,10 @@ final readonly class InternalTransferService
             $rows = $this->records->internalPage($student, $assignment, $after);
             $items = [];
             $budget = new HistoryReadBudget();
-            foreach (array_slice($rows, 0, 10) as $row) {
+            if ($after !== null) {
+                $this->read($student, $assignment, $after, $budget);
+            }
+            foreach ($rows as $row) {
                 $items[] = $this->read(
                     $student,
                     $assignment,
@@ -164,7 +170,7 @@ final readonly class InternalTransferService
             $this->authorize($actor);
             return [
                 "after" => $after?->value,
-                "items" => $items,
+                "items" => array_slice($items, 0, 10),
                 "next_after" => count($rows) > 10 ? $rows[9]["id"] : null,
                 "receiving" => $target,
             ];
@@ -434,6 +440,8 @@ final readonly class InternalTransferService
             }
             $event = $stored->event;
             $payload = $event->payload();
+            $details = [];
+            $quantity = null;
             if ($event instanceof TransferCreditWasEstablished && $operation->value === $award->value) {
                 $action = "grant";
                 $quantity = $payload["credit"]["completed_milli"];
@@ -443,6 +451,17 @@ final readonly class InternalTransferService
             ) {
                 $action = $payload["action"];
                 $quantity = $payload["credits_milli"];
+            } elseif ($event instanceof TransferCourseWasAccepted || $event instanceof TransferCourseWasReplaced) {
+                $action = "course_history";
+                $details = [
+                    "course_id" => $payload["course_id"],
+                    "course_version_id" => $payload["course_version_id"],
+                    "course_code" => $payload["course_code"],
+                    "course_title" => $payload["course_title"],
+                ];
+            } elseif ($event instanceof TransferPostingTermWasChanged) {
+                $action = "posting_term_changed";
+                $details = ["term_id" => $payload["term_id"], "term_code" => $payload["term_code"]];
             } else {
                 throw new RecordNotFoundException("Receiving decision not found.");
             }
@@ -453,10 +472,11 @@ final readonly class InternalTransferService
                 "award_id" => $award->value,
                 "operation_id" => $operation->value,
                 "action" => $action,
+                "position" => $event->playhead(),
                 "recorded_at" => $stored->recordedAt->format(DATE_ATOM),
                 "credits_milli" => $quantity,
                 "grade_code" => $payload["grade"]["code"] ?? null,
-            ];
+            ] + $details;
         });
     }
 
@@ -475,19 +495,41 @@ final readonly class InternalTransferService
             $actor,
         ): array {
             $this->lock($student, $actor);
-            $this->read($student, $assignment, $award);
-            $page = $this->history->page($this->stream($award), $cursor, 20);
+            $budget = new HistoryReadBudget();
+            $record = $this->read($student, $assignment, $award, $budget);
+            $page = $budget->page($this->history, $this->stream($award), $cursor);
+            if ($page->throughVersion > $record['history_version']) {
+                throw new CorruptHistoryException();
+            }
             $items = [];
             foreach ($page->events as $stored) {
-                $p = $stored->event->payload();
+                $event = $stored->event;
+                $p = $event->payload();
+                $details = match (true) {
+                    $event instanceof TransferCreditWasEstablished => [
+                        'action' => 'grant',
+                        'course_code' => $p['credit']['course_code'],
+                        'course_title' => $p['credit']['course_title'],
+                        'term_code' => $p['source']['term_code'],
+                    ],
+                    $event instanceof TransferCreditWasChanged => ['action' => $p['action']],
+                    $event instanceof TransferPostingTermWasChanged => [
+                        'action' => 'posting_term_changed',
+                        'previous_term_code' => $p['previous_term_code'],
+                        'term_code' => $p['term_code'],
+                    ],
+                    $event instanceof TransferCourseWasAccepted, $event instanceof TransferCourseWasReplaced => [
+                        'action' => 'course_history',
+                        'previous_course_code' => $p['previous_course_code'] ?? null,
+                        'previous_course_title' => $p['previous_course_title'] ?? null,
+                        'course_code' => $p['course_code'],
+                        'course_title' => $p['course_title'],
+                    ],
+                    default => throw new CorruptHistoryException(),
+                };
                 $items[] = [
-                    "action" =>
-                        $stored->event instanceof TransferCreditWasEstablished
-                            ? "grant"
-                            : ($stored->event instanceof
-                            \Domain\Transfer\Event\TransferPostingTermWasChanged
-                                ? "posting_term_changed"
-                                : $p["action"] ?? "course"),
+                    ...$details,
+                    'position' => $event->playhead(),
                     "recorded_at" => $stored->recordedAt->format(DATE_ATOM),
                     "effective_at" => $stored->context->effectiveAt?->format(
                         DATE_ATOM,
@@ -504,6 +546,7 @@ final readonly class InternalTransferService
                 "student_id" => $student->value,
                 "receiving_assignment_id" => $assignment->value,
                 "award_id" => $award->value,
+                'through_version' => $page->throughVersion,
                 "cursor" => $cursor,
                 "items" => $items,
                 "next_cursor" => $page->nextCursor,
@@ -891,25 +934,7 @@ final readonly class InternalTransferService
             return null;
         }
         $this->read($student, $assignment, $award);
-        $budget = new HistoryReadBudget();
-        $cursor = null;
-        do {
-            $page = $budget->page(
-                $this->history,
-                $this->stream($award),
-                $cursor,
-            );
-            foreach ($page->events as $event) {
-                if (
-                    ($event->event->payload()["decision_id"] ?? null) ===
-                    $operation->value
-                ) {
-                    return $event;
-                }
-            }
-            $cursor = $page->nextCursor;
-        } while ($cursor !== null);
-        return null;
+        return $this->credits->decisionEvent($award, $operation, new HistoryReadBudget());
     }
     private function eligible(
         array $work,

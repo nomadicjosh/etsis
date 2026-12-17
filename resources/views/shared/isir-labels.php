@@ -84,6 +84,12 @@ return [
     'yes' => trans('Yes'),
     'no' => trans('No'),
     'denied' => trans('This restricted ISIR record is no longer available to your account.'),
+    'receipt_reference' => trans('ISIR decision reference'),
+    'receipt_find' => trans('Find a saved ISIR decision'),
+    'receipt_check' => trans('Check saved ISIR decision'),
+    'receipt_unverified' => trans('The ISIR decision could not be verified. Check the reference or try again.'),
+    'receipt_saved' => trans('Original ISIR decision verified'),
+    'receipt_later' => trans('Later history is recorded for this application.'),
     'verification_title' => trans('Verification follow-up'),
     'resolution_title' => trans('Conflicts and C flags'),
     'resolution_help' => trans(

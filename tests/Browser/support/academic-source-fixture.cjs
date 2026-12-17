@@ -15,7 +15,7 @@ async function fixture(page, options = {}) {
         expected_completed_milli: 0,
         expected_grade_points_milli: 12000,
     };
-    let gradeReviews = 0;
+    let gradeReviews = 0, correctionStatus = "pending", correctionOutcome;
     let date = options.known ? "2026-08-01" : null,
         version = 3,
         reviewed;
@@ -77,8 +77,11 @@ async function fixture(page, options = {}) {
             };
         else if (path.endsWith("/transcript/"))
             result = {
+                student_id: student,
                 credits: [
                     {
+                        id: id(81),
+                        student_id: student,
                         credit_type: "institutional",
                         source_id: enrollment,
                         section_id: section,
@@ -158,7 +161,7 @@ async function fixture(page, options = {}) {
                 student_id: student,
                 institutional_id: "FICTIONAL",
                 course_code: "CS.101",
-                status: "pending",
+                status: correctionStatus,
                 before: { code: "W" },
                 grade: { code: "A" },
                 effective_at: "2026-08-11T00:00:00Z",
@@ -182,13 +185,21 @@ async function fixture(page, options = {}) {
                 };
             }
         } else if (path.endsWith("/grade-changes/" + id(8) + "/review/")) {
+            correctionOutcome = data.outcome;
             result = {
                 request_id: id(8),
                 student_id: student,
+                operation_id: id(23),
+                version: 3,
+                before: { code: "W" },
+                grade: { code: "A" },
                 outcome: data.outcome,
                 reason: data.reason,
                 review_token: "fictional-independent-review",
             };
+        } else if (path.endsWith("/grade-changes/" + id(8) + "/commit/")) {
+            correctionStatus = correctionOutcome;
+            result = { operation_id: id(23), first_version: 3, last_version: 3 };
         } else if (path.endsWith("/academic-details/review/")) {
             if (options.reject)
                 return route.fulfill({
@@ -233,11 +244,15 @@ async function fixture(page, options = {}) {
             date = reviewed;
         } else if (path.endsWith("/course-publication/courses/"))
             result = {
+                student_id: student, section_id: section, enrollment_id: enrollment,
+                search: data.search, after: data.after ?? null,
                 items: [{ id: id(data.after ? 15 : 13), code: "ENG.201", title: "Fictional writing" }],
                 next_after: data.after ? null : id(13),
             };
         else if (path.endsWith("/course-publication/choices/"))
             result = {
+                student_id: student, section_id: section, enrollment_id: enrollment,
+                course_id: data.course_id ?? id(12), cursor: data.cursor ?? null,
                 items: [
                     {
                         version_id: id(data.course_id === id(13) ? 14 : data.cursor ? 7 : 6),
@@ -261,7 +276,8 @@ async function fixture(page, options = {}) {
             result = {student_id:student, section_id:section, enrollment_id:enrollment, operation_id:reference,
                 first_version:version, kind:courseReceiptReview.course_correction ? "corrected" : "accepted",
                 effective_at:"2026-08-10T17:00:00Z", before:{...courseReceiptReview.before,course_version_id:null},
-                after:{...courseReceiptReview.after,course_version_id:courseReceiptReview.course_version_id}};
+                after:{...courseReceiptReview.after,course_version_id:courseReceiptReview.course_version_id},
+                current:{...courseReceiptReview.after,course_version_id:courseReceiptReview.course_version_id,version}};
         }
         else if (path.endsWith("/course-publication/review/")) {
             if (options.rejectCourse)

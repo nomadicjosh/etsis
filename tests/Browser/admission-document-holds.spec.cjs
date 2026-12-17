@@ -474,6 +474,7 @@ test("a refused confirmation retains its reason through failed context refresh",
   const refresh = page.getByRole("button",{name:"Refresh hold context",exact:true});
   options.historyStatus = 503;
   await refresh.click();
+  await expect(page.getByText("The hold context could not be read. Your reason is still here.", { exact: true })).toBeVisible();
   await expect(reason).toHaveValue("  Fictional exact working reason.  ");
   await expect(page.getByRole("button",{name:"Review hold change",exact:true})).toHaveCount(0);
   delete options.historyStatus;
@@ -573,3 +574,35 @@ for (const mismatch of ["application_id", "operation_id", "hold_id", "denied"]) 
     expect(f.errors).toEqual([]);
   });
 }
+
+test("an original hold receipt shows a later hold in the same scope and rejects mismatched status", async ({ page }) => {
+  const fixtureState = await fixture(page);
+  const panel = page.getByRole("region", { name: "Document preservation", exact: true });
+  const original = id(7), replacement = id(8);
+  const packet = { application_id: id(1), operation_id: original,
+    receipt: { hold_id: original, scope: "case", action: "place", recorded_at: "2026-12-14T01:02:03Z" } };
+  let comparisons = 0;
+  await page.route("**/document-holds/receipt/", route => {
+    const command = JSON.parse(new URLSearchParams(route.request().postData()).get("_workspace_json"));
+    if (!command.compare) return route.fulfill({ json: packet });
+    expect(command).toEqual({ operation_id: original, compare: true });
+    if (++comparisons === 1) return route.fulfill({ status: 503, json: {} });
+    return route.fulfill({ json: { ...packet, current: { scope: "case", hold_id: original,
+      original_active: false, active_hold_id: comparisons === 2 ? replacement : original } } });
+  });
+  await panel.getByLabel("Hold decision reference", { exact: true }).fill(original);
+  await panel.getByRole("button", { name: "Find my hold decision", exact: true }).press("Enter");
+  const compare = panel.getByRole("button", { name: "Check current hold status", exact: true });
+  const originalHeading = panel.getByRole("heading", { name: "Hold placement recorded", exact: true });
+  await compare.press("Enter");
+  await expect(panel.getByRole("alert")).toBeFocused();
+  await expect(originalHeading).toBeVisible();
+  await compare.press("Enter");
+  await expect(panel).toContainText("The original hold was released.");
+  await expect(panel).toContainText("A different hold is active in this scope · " + replacement);
+  await expect(originalHeading).toBeVisible();
+  await compare.press("Enter");
+  await expect(page.getByText("Application documents are no longer available with your current access.", { exact: true })).toBeFocused();
+  await expect(originalHeading).toHaveCount(0);
+  expect(fixtureState.errors).toEqual([]);
+});

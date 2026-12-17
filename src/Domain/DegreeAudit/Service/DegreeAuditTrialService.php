@@ -585,9 +585,12 @@ final readonly class DegreeAuditTrialService
     private function authorize(EntityId $student, EntityId $assignment, ?EntityId $expected = null): EntityId
     {
         $actor = $this->access->requirePermission("sis:catalog:manage");
-        $this->access->requirePermission("sis:student:read");
         $this->requirements->authorizeRead($student, $assignment);
-        if ($expected !== null && $actor->value !== $expected->value) {
+        if (
+            $this->access->requirePermission("sis:student:read")->value !== $actor->value
+            || $this->access->authenticatedUserId()->value !== $actor->value
+            || ($expected !== null && $actor->value !== $expected->value)
+        ) {
             throw new AccessDeniedException("The signed-in account changed. Reload before testing.");
         }
         return $actor;

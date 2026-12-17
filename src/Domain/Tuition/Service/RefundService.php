@@ -23,6 +23,8 @@ use Domain\Shared\Persistence\UnitOfWork;
 use Domain\Shared\Security\StudentAccess;
 use Domain\Shared\Service\Clock;
 use Domain\Shared\ValueObject\EntityId;
+use Domain\Tuition\Event\RefundAssignmentWasRecorded;
+use Domain\Tuition\Event\RefundPolicyWasRecorded;
 use Domain\Tuition\ValueObject\RefundCredit;
 use Domain\Tuition\ValueObject\RefundSchema;
 
@@ -69,18 +71,24 @@ final readonly class RefundService
     public function policies(?EntityId $after = null): array
     {
         $actor = $this->staff();
-        $rows = $this->settings->records->page("policies", $after);
-        $items = [];
-        foreach (array_slice($rows, 0, 20) as $r) {
-            $items[] =
-            $this->settings->setting("policies", new EntityId($r["id"])) ??
-            throw new CorruptHistoryException();
-        }
-        $this->same($actor);
-        return [
-            "items" => $items,
-            "next_after" => count($rows) > 20 ? $rows[19]["id"] : null,
-        ];
+        return $this->transactions->run(function () use ($after, $actor): array {
+            $rows = $this->settings->records->page("policies", $after);
+            $this->audit->record($actor, 'tuition.refund_policies_read', $actor);
+            $this->same($actor);
+            if ($this->settings->records->page("policies", $after) !== $rows) {
+                throw new ConcurrentModificationException();
+            }
+            $items = [];
+            foreach ($rows as $row) {
+                $items[] = $this->settings->setting("policies", new EntityId($row["id"])) ??
+                    throw new CorruptHistoryException();
+            }
+            return [
+                "after" => $after?->value,
+                "items" => array_slice($items, 0, 20),
+                "next_after" => count($rows) > 20 ? $rows[19]["id"] : null,
+            ];
+        });
     }
     public function policy(EntityId $id): array
     {
@@ -90,6 +98,74 @@ final readonly class RefundService
         throw new RecordNotFoundException();
         $this->same($actor);
         return $record;
+    }
+
+    public function settingReceipt(
+        EntityId $operation,
+        ?string $scope = null,
+        ?EntityId $target = null,
+    ): ?array {
+        $actor = $this->staff(true, true);
+        if (
+            ($scope === null) !== ($target === null) ||
+            $scope !== null && !in_array($scope, ['account', 'schedule'], true)
+        ) {
+            throw new \InvalidArgumentException();
+        }
+        return $this->transactions->run(function () use ($operation, $scope, $target, $actor): ?array {
+            $this->control->records->lock();
+            $this->same($actor, true, true);
+            $events = $this->evidence->operationEvents($operation);
+            $stored = $events[0] ?? null;
+            if ($stored === null || $stored->context->actor?->value !== $actor->value) {
+                return null;
+            }
+            $kind = $target === null ? 'policies' : 'assignments';
+            $event = $stored->event;
+            if (
+                $target === null ? !$event instanceof RefundPolicyWasRecorded
+                    : !$event instanceof RefundAssignmentWasRecorded
+            ) {
+                return null;
+            }
+            $id = new EntityId((string) $event->aggregateId());
+            $p = $event->payload();
+            $definition = $p['definition'];
+            if (
+                $target !== null && ($definition['scope'] !== $scope || $definition['scope_id'] !== $target->value ||
+                    RefundLedger::assignmentId($scope, $target)->value !== $id->value)
+            ) {
+                return null;
+            }
+            if (
+                count($events) !== 1 || $stored->operation?->value !== $operation->value ||
+                $p['operation_id'] !== $operation->value ||
+                $stored->context->correlation?->value !== $operation->value ||
+                $stored->context->origin !== 'command' || $stored->context->reason === null ||
+                $p['intent'] !== LedgerSchema::hash([$definition, $stored->context->reason])
+            ) {
+                throw new CorruptHistoryException();
+            }
+            $context = $target === null ? null : $this->target($scope, $target);
+            $current = $this->settings->setting($kind, $id) ?? throw new CorruptHistoryException();
+            $this->audit->record($actor, 'tuition.refund_setting_receipt_read', $id);
+            $this->same($actor, true, true);
+            $verified = $this->evidence->operationEvents($operation);
+            if (
+                count($verified ?? []) !== 1 ||
+                (string) $verified[0]->event->eventId() !== (string) $event->eventId() ||
+                $this->settings->setting($kind, $id) !== $current || $current['version'] < $event->playhead() ||
+                ($target !== null && $this->target($scope, $target) !== $context)
+            ) {
+                throw new CorruptHistoryException();
+            }
+            return ['kind' => $kind, 'id' => $id->value, 'scope' => $scope, 'scope_id' => $target?->value,
+                'student_id' => $context['student_id'] ?? null, 'bill_id' => $context['bill_id'] ?? null,
+                'person_id' => $context['person_id'] ?? null,
+                'operation_id' => $operation->value, 'version' => $event->playhead(),
+                'recorded_at' => $stored->recordedAt->format(DATE_ATOM),
+                'definition' => $definition, 'current' => $current];
+        });
     }
     private function target(string $scope, EntityId $id): array
     {
@@ -118,6 +194,8 @@ final readonly class RefundService
         return [
             "label" => $detail["student_label"] . " · " . $detail["term_label"],
             "bill_id" => $bill->value,
+            'student_id' => $account->studentId()->value,
+            'person_id' => $this->admissions->student($account->studentId())->personId->value,
         ];
     }
     public function assignment(string $scope, EntityId $id): array
@@ -326,7 +404,11 @@ final readonly class RefundService
             maximumBytes: 8388608,
         );
         foreach (array_slice($rows, 0, 20) as $r) {
-            $items[] = $this->case(new EntityId($r["id"]), $mode, $budget);
+            $detail = $this->case(new EntityId($r["id"]), $mode, $budget);
+            $items[] = array_intersect_key($detail, array_flip([
+                'id', 'bill_id', 'student_id', 'term_id', 'status', 'student_label', 'currency',
+                'section_label', 'effective_on',
+            ]));
         }
         if ($mode === "staff") {
             $this->same($actor);
@@ -378,14 +460,17 @@ final readonly class RefundService
                 $case["effective_on"],
             ),
             "lines" => array_map(
-                static fn(array $line): array => $mode === 'staff'
-                    ? array_intersect_key(
-                        $line,
-                        array_flip(['source_id', 'invoice_id', 'name', 'eligible_minor', 'minor']),
-                    )
-                    : [
+                static fn(array $line): array =>
+                    ($mode === 'staff' ? ['source_id' => $line['source_id']] : []) + [
                         'name' => $line['name'],
                         'invoice_id' => $line['invoice_id'],
+                        'original_minor' => $line['original_minor'],
+                        'eligible_minor' => $line['eligible_minor'],
+                        'offset_minor' => $line['offset_minor'],
+                        'available_minor' => max(
+                            0,
+                            $line['original_minor'] - $line['credited_minor'] - $line['reserved_minor'],
+                        ),
                         'minor' => $line['minor'],
                         'approved_minor' => $approved === null ? null : $approved[$line['source_id']],
                     ],
@@ -396,6 +481,29 @@ final readonly class RefundService
                 : null,
         ];
     }
+
+    public function ownerWithdrawal(EntityId $operation): array
+    {
+        $actor = $this->access->authenticatedUserId();
+        $id = RefundCalculator::withdrawalId($operation);
+        [$bill, , $case] = $this->captured($id, 'owner');
+        if ($case['drop_operation_id'] !== $operation->value || $case['id'] !== $id->value) {
+            throw new CorruptHistoryException();
+        }
+        $this->scope($bill, 'owner', $actor);
+        return [
+            'operation_id' => $operation->value,
+            'id' => $id->value,
+            'enrollment_id' => $case['enrollment_id'],
+            'effective_on' => $case['effective_on'],
+            'early' => $case['early'],
+            'status' => $case['status'],
+            'currency' => $case['currency'],
+            'minor' => array_sum(array_column($case['lines'], 'minor')),
+            'decision_minor' => isset($case['decision']) ? array_sum(array_column($case['decision'], 'minor')) : null,
+        ];
+    }
+
     private function account(EntityId $bill): \Domain\Finance\StudentAccount
     {
         $state = $this->bills->bill($bill)->state();
@@ -516,7 +624,8 @@ final readonly class RefundService
     {
         $actor = $this->staff(true);
         return $this->transactions->run(function () use ($id, $operation, $actor): ?array {
-            [$bill, $root, $case] = $this->captured($id, 'staff');
+            $budget = new \Domain\Shared\EventSourcing\HistoryReadBudget();
+            [$bill, $root, $case] = $this->captured($id, 'staff', $budget);
             $this->scope($bill, 'staff', $actor);
             $this->same($actor, true);
             if (($case['decision_operation_id'] ?? null) !== $operation->value) {
@@ -535,7 +644,19 @@ final readonly class RefundService
             ) {
                 throw new CorruptHistoryException();
             }
+            $this->audit->record($actor, 'tuition.refund_decision_receipt_read', $id);
             $this->same($actor, true);
+            [$currentBill, $currentRoot, $currentCase] = $this->captured($id, 'staff', $budget);
+            $this->scope($bill, 'staff', $actor);
+            $verified = $this->bills->decisionEvidence($currentRoot, $bill, $operation, $actor, $this->evidence);
+            if (
+                $currentBill->value !== $bill->value || $currentCase !== $case || $verified === null
+                || (string) $verified[1]->event->eventId() !== (string) $stored->event->eventId()
+            ) {
+                throw new CorruptHistoryException();
+            }
+            $this->same($actor, true);
+            $budget->checkTime();
             return [
                 'operation_id' => $operation->value,
                 'case_id' => $id->value,
@@ -595,6 +716,7 @@ final readonly class RefundService
             $id = new EntityId($p["id"]);
             $operation = new EntityId($p["operation"]);
             $d = $p["definition"];
+            $assignmentTarget = $p["kind"] === "assignments" ? new EntityId($d["scope_id"]) : null;
             if (!$setup) {
                 $this->lockBill($id, $actor);
             } else {
@@ -627,6 +749,7 @@ final readonly class RefundService
                 $operation,
                 $p["reason"],
             );
+            $targetContext = null;
             if ($setup) {
                 if (
                     ($this->settings->setting($p["kind"], $id)["version"] ??
@@ -635,21 +758,9 @@ final readonly class RefundService
                 ) {
                     throw new ConcurrentModificationException();
                 }
-                if ($p["kind"] === "assignments") {
-                    $this->target($d["scope"], new EntityId($d["scope_id"]));
-                    $source =
-                        $d["policy_id"] === null
-                            ? null
-                            : $this->settings->setting(
-                                "policies",
-                                new EntityId($d["policy_id"]),
-                            );
-                    if (
-                        ($source["event_id"] ?? null) !==
-                        $p["basis"]["policy_event_id"]
-                    ) {
-                        throw new ConcurrentModificationException();
-                    }
+                if ($assignmentTarget !== null) {
+                    $targetContext = $this->target($d["scope"], $assignmentTarget);
+                    $this->verifyAssignmentPolicy($d, $p["basis"]["policy_event_id"]);
                 }
                 $this->settings->publish(
                     $p["kind"],
@@ -715,11 +826,39 @@ final readonly class RefundService
             $this->same($actor, true, $setup);
             if (!$setup) {
                 $this->tuition->bill($id);
+            } else {
+                $verified = $this->evidence->operationEvents($operation);
+                $setting = $this->settings->setting($p["kind"], $id);
+                if (
+                    count($verified ?? []) !== 1 || $setting === null ||
+                    $setting['event_id'] !== (string) $verified[0]->event->eventId() ||
+                    $setting['version'] !== $p['version'] + 1 ||
+                    LedgerSchema::hash($setting['definition']) !== LedgerSchema::hash($d)
+                ) {
+                    throw new CorruptHistoryException();
+                }
+                if ($assignmentTarget !== null) {
+                    if ($this->target($d["scope"], $assignmentTarget) !== $targetContext) {
+                        throw new ConcurrentModificationException();
+                    }
+                    $this->verifyAssignmentPolicy($d, $p["basis"]["policy_event_id"]);
+                }
             }
             return [
                 "id" => $setup ? $id->value : $d["case_id"],
                 "kind" => $p["kind"],
             ];
         });
+    }
+
+    private function verifyAssignmentPolicy(array $definition, ?string $event): void
+    {
+        $policy = null;
+        if ($definition["policy_id"] !== null) {
+            $policy = $this->settings->setting("policies", new EntityId($definition["policy_id"]));
+        }
+        if (($policy["event_id"] ?? null) !== $event) {
+            throw new ConcurrentModificationException();
+        }
     }
 }

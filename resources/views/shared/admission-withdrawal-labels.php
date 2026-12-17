@@ -19,6 +19,14 @@ return [
     'declined' => trans('Request closed'),
     'cancelled' => trans('Request cancelled'),
     'withdrawn' => trans('Application withdrawn'),
+    'reference' => trans('Withdrawal confirmation reference'),
+    'lookup' => trans('Find a saved withdrawal confirmation'),
+    'check' => trans('Check saved withdrawal confirmation'),
+    'checking' => trans('Checking the saved withdrawal confirmation…'),
+    'not_found' => trans('The confirmation could not be verified. Check the reference or try again.'),
+    'original' => trans('Original withdrawal confirmation'),
+    'current_request' => trans('Current status of this withdrawal request'),
+    'original_help' => trans('This was the result at confirmation. Check the current application for later changes.'),
     'loading' => trans('Loading withdrawal requests…'),
     'load_error' => trans('Could not load withdrawal requests. Refresh this panel to try again.'),
     'refresh' => trans('Refresh withdrawal requests'),
@@ -36,6 +44,10 @@ return [
     'direct_policy' => trans('Institutional policy allows you to withdraw directly after review and confirmation.'),
     'request_policy' => trans(
         'Admissions staff must approve your request. The application stays open while they review it.'
+    ),
+    'pending_office' => trans('A withdrawal request is awaiting review. Contact admissions for help with this request.'),
+    'pending_elsewhere' => trans(
+        'A withdrawal request is awaiting review. Open the page containing the pending request to act on it.'
     ),
     'pending_help' => trans(
         'A withdrawal request is awaiting review. Matriculation and offer responses are paused until it is resolved.'

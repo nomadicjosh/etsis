@@ -1,7 +1,7 @@
 const { test, expect } = require('@playwright/test');
 const AxeBuilder = require('@axe-core/playwright').default;
 const { start, facts, post, register } = require('./student-workflows-helpers.cjs');
-const { recordAction } = require('./support/workspace-actions.cjs');
+const { chooseAction, recordAction } = require('./support/workspace-actions.cjs');
 const staff = { 'X-Fictional-Staff': '1' }, reason = 'Fictional reviewed private receipt evidence.';
 const body = page => page.locator('#drawer-body');
 const button = (page, name) => body(page).getByRole('button', { name, exact: true });
@@ -27,16 +27,41 @@ test('an owner can trace each part of an actual split refund to its original sta
             type: 'payment', amount_minor: minor, payment_method: 'cash', reason }, staff);
         payments.push((await json(office, account + 'entries/commit/', { review_token: payment.review_token }, staff)).operation_id);
     }
-    const current = await json(office, account, undefined, staff);
     const refund = account + `entries/${payments[0]}/refund/`;
-    const reviewed = await json(office, refund + 'review/', { position: current.position, currency: 'USD',
-        amount_minor: 1500, reason, refund_allocations: [
-            { payment_operation_id: payments[0], amount_minor: 500 },
-            { payment_operation_id: payments[1], amount_minor: 1000 },
-        ] }, staff);
-    await json(office, refund + 'commit/', { review_token: reviewed.review_token }, staff);
+    await office.goto('/admin/workspace/accounts/');
+    await office.getByRole('button', { name: 'Fictional Browser Student', exact: true }).click();
+    const paymentRow = body(office).locator(`code[title="${payments[0]}"]`).locator('xpath=ancestor::tr[1]');
+    await chooseAction(paymentRow, 'Refund payment');
+    await body(office).getByLabel('Amount to refund (USD)', { exact: false }).fill('15');
+    await button(office, 'Add payment ' + payments[1].slice(-8) + ' · $65.00 available').click();
+    for (const [index, amount] of ['5', '10'].entries()) {
+        await body(office).getByLabel(`Allocation for payment ${payments[index].slice(-8)} (USD)`, { exact: true }).fill(amount);
+    }
+    await body(office).getByLabel('Reason for payment refund', { exact: false }).fill(reason);
+    const beforeRefund = await facts(page);
+    const reviewPath = '**' + refund + 'review/';
+    await office.route(reviewPath, async route => {
+        const response = await route.fetch();
+        expect(response.status()).toBe(200);
+        const review = await response.json();
+        review.refund_allocations = review.refund_allocations.map((item, index) => ({
+            ...item, amount_minor: item.amount_minor + (index === 0 ? 1 : -1),
+        }));
+        await route.fulfill({ response, json: review });
+    }, { times: 1 });
+    await button(office, 'Review payment refund').click();
+    await expect(body(office)).toContainText('account decision could not be verified');
+    await expect(button(office, 'Confirm payment refund')).toHaveCount(0);
+    expect(await facts(page)).toEqual(beforeRefund);
+    await button(office, 'Review payment refund').click();
+    await button(office, 'Confirm payment refund').click();
+    await expect(body(office)).toContainText('Account statement');
+    const afterSplit = await json(office, account, undefined, staff);
+    const secondRefund = await json(office, refund + 'review/', { position: afterSplit.position, currency: 'USD',
+        amount_minor: 300, reason }, staff);
+    await json(office, refund + 'commit/', { review_token: secondRefund.review_token }, staff);
     const recorded = await facts(page);
-    expect(recorded.balance_minor).toBe(-499);
+    expect(recorded.balance_minor).toBe(-199);
     expect(identity(recorded)).toEqual(identity(registered));
     const path = `/portal/api/accounts/${registered.account_id}/`;
     let reads = 0;
@@ -46,15 +71,17 @@ test('an owner can trace each part of an actual split refund to its original sta
     const dialog = page.locator('#campus-dialog');
     const statement = dialog.getByRole('table', { name: 'Your student account entries', exact: true });
     await expect(statement).toBeVisible();
-    for (const [i, payment, share] of [[0, '$55.00', '$5.00'], [1, '$65.00', '$10.00']]) {
+    for (const [i, payment, share, total] of [[0, '$55.00', '$5.00', '$8.00'], [1, '$65.00', '$10.00', '$10.00']]) {
         const allocation = statement.getByRole('button', { name: `For payment ${payments[i].slice(-8)} · ${share}`, exact: true });
         await allocation.press('Enter');
         await expect(dialog.getByRole('heading', { name: 'Payment linked to this refund' })).toBeFocused();
         await expect(statement).toBeHidden();
         const detail = dialog.getByRole('region', { name: 'Payment linked to this refund', exact: true });
-        await expect(detail.getByText(payment, { exact: true })).toBeVisible();
-        await expect(detail.getByText('$15.00', { exact: true })).toBeVisible();
-        await expect(detail.getByText(share, { exact: true })).toBeVisible();
+        const fact = label => detail.getByText(label, { exact: true }).locator('..').locator('dd');
+        await expect(fact('Original payment amount')).toHaveText(payment);
+        await expect(fact('Total refund amount')).toHaveText('$15.00');
+        await expect(fact('Part of the refund linked to this payment')).toHaveText(share);
+        await expect(fact('Current refunds linked to this receipt')).toHaveText(total);
         await expect(dialog).not.toContainText(reason);
         if (i === 1) {
             await page.setViewportSize({ width: 320, height: 900 });
@@ -174,7 +201,7 @@ test('genuine owner checkout and recorded payment retain one original receipt th
     test.setTimeout(180000); const s = await setup(page); await privateOwner(s, page, 'Delivery outcome needs review');
     await review(s); const first = await recover(s); await expect(body(s.office)).toContainText('Queued for email');
     expect(await facts(page)).toEqual(s.paid); const sent = await worker(page, 'mail', true); expect(sent.sent).toBe(1); expect(sent.mail_hashes).toEqual([s.hash, s.hash]);
-    expect(await json(s.office, '/sis/payment-receipts/confirm/', first, staff)).toEqual({ status: 'sent' });
+    expect(await json(s.office, '/sis/payment-receipts/confirm/', first, staff)).toMatchObject({ status: 'sent' });
     await privateOwner(s, page, 'Accepted by mail transport');
     const account = `/sis/accounts/${s.paid.account_id}/`, current = await json(s.office, account, undefined, staff);
     const r = await json(s.office, account + 'entries/review/', { position: current.position, currency: 'USD', type: 'charge', amount_minor: 500, reason: 'Fictional later legitimate charge.' }, staff);
@@ -202,8 +229,11 @@ test('genuine owner checkout and recorded payment retain one original receipt th
     await review(s); const second = await recover(s, true); const delivered = await worker(page, 'mail', true); expect(delivered.mail_hashes).toEqual([s.hash, s.hash, s.hash]);
     await json(s.office, '/sis/payment-receipts/status/', first, staff, 409);
     await json(s.office, '/sis/payment-receipts/confirm/', first, staff, 409); expect(await facts(page)).toEqual(later);
-    await page.request.post('/fixture/advance/'); expect(await json(s.office, '/sis/payment-receipts/confirm/', second, staff)).toEqual({ status: 'sent' });
+    await page.request.post('/fixture/advance/');
+    const confirmed = await json(s.office, '/sis/payment-receipts/confirm/', second, staff);
     const status = await json(s.office, '/sis/payment-receipts/status/', second, staff);
+    expect(confirmed).toEqual(status);
+    expect(confirmed.status).toBe('sent');
     expect(status).toMatchObject({ status: 'sent', role: 'student', receipt_id: s.receipt.id, payment_id: s.payment });
     expect(Object.keys(status).sort()).toEqual(['attempt_id', 'payment_id', 'receipt_id', 'role', 'status', 'version']);
     expect((await post(page, '/sis/payment-receipts/status/', second)).status()).toBe(403);
@@ -228,7 +258,7 @@ test('a competing resend and independently revoked finance duties refuse unfinis
         await page.request.post('/fixture/account-authority/' + (query ? '?read=1&restore=1' : '?restore=1'));
     }
     await review(s); const recovered = await recover(s, true); const sent = await worker(page, 'mail', true); expect(sent.sent).toBe(1); expect(sent.mail_hashes).toEqual([s.hash, s.hash, s.hash]);
-    expect(await json(p, '/sis/payment-receipts/confirm/', recovered, staff)).toEqual({ status: 'sent' }); await privateOwner(s, page, 'Accepted by mail transport'); expect(await facts(page)).toEqual(s.paid);
+    expect(await json(p, '/sis/payment-receipts/confirm/', recovered, staff)).toMatchObject({ status: 'sent' }); await privateOwner(s, page, 'Accepted by mail transport'); expect(await facts(page)).toEqual(s.paid);
 });
 
 test('owner account reads recover through genuine payment, later reviewed charges and current payment availability while original receipts retain every fact', async ({ page }) => {

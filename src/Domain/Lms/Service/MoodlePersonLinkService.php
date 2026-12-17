@@ -97,6 +97,7 @@ final readonly class MoodlePersonLinkService
             "expires_at" => $this->clock->now()->getTimestamp() + 1200,
         ];
         return [
+            "person_id" => $id->value,
             "review_token" => $this->cipher->seal(json_encode($data, JSON_THROW_ON_ERROR)),
             "moodle_user_id" => $external->value,
             "status" => $record->describe(),
@@ -104,7 +105,7 @@ final readonly class MoodlePersonLinkService
         ];
     }
 
-    /** @return array{link:array<string,string>} */
+    /** @return array{person_id:string,link:array<string,string>} */
     public function confirm(EntityId $id, #[\SensitiveParameter] string $token): array
     {
         [$actor, $person] = $this->authorize($id);
@@ -120,7 +121,7 @@ final readonly class MoodlePersonLinkService
         $existing = $this->completed($binding, $id, $external, $data["id"], $actor);
         if ($existing !== null) {
             $this->actor($actor, $id);
-            return ["link" => $existing->describe()];
+            return ["person_id" => $existing->person->value, "link" => $existing->describe()];
         }
         $this->unexpired($data["expires_at"]);
         $this->assertLocal($actor, $id, $binding, $data["person_revision"]);
@@ -172,7 +173,7 @@ final readonly class MoodlePersonLinkService
         } else {
             $link = $this->accounts->update($person->ownerUserId, $save);
         }
-        return ["link" => $link->describe()];
+        return ["person_id" => $link->person->value, "link" => $link->describe()];
     }
 
     private function read(

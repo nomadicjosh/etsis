@@ -18,11 +18,16 @@ async function fixture(page,phase='confirmation'){
         const snapshot=()=>({publication_id:s.publication,revision:s.revision,rules:structuredClone(s.rules)});
         const rules=body=>Object.fromEntries(['maximum_active','notice_minutes','horizon_days','student_class_mode','advisor_teaching_mode'].map(key=>[key,body[key]]));
         const request=async(url,method,body)=>{
-            const stage=url.endsWith('/view/')?'view':url.endsWith('/review/')?'review':url.endsWith('/history/')?'history':'write';s.calls.push({stage,url,body:structuredClone(body)});
+            const stage=url.endsWith('/view/')?'view':url.endsWith('/review/')?'review':url.endsWith('/history/')?'history':url.endsWith('/receipt/')?'receipt':'write';s.calls.push({stage,url,body:structuredClone(body)});
             if(s.gates[stage])await s.gates[stage];if(s.faults[stage])throw Object.assign(new Error('Fictional private upstream diagnostic.'),{status:s.faults[stage]});
             if(stage==='view')return{current:s.malformed?{...snapshot(),rules:{maximum_active:'bad'}}:snapshot(),defaults};
-            if(stage==='history'){const rows=s.history.filter(row=>body.before===null||row.revision<body.before);return{items:structuredClone(rows.slice(0,10)),next_before:rows.length>10?rows[9].revision:null};}
-            if(stage==='review')return{id:`policy-${s.sequence}`,version:body.version,before:snapshot(),rules:rules(body),reason:s.mismatch?'Fictional altered review reason.':body.reason.replace(/^[ \t\r\n]+|[ \t\r\n]+$/g,''),review_token:`fictional-proof-${s.sequence++}`};
+            if(stage==='history'){const rows=s.history.filter(row=>body.before===null||row.revision<body.before);return{before:body.before,items:structuredClone(rows.slice(0,10)),next_before:rows.length>10?rows[9].revision:null};}
+            if(stage==='receipt'){
+                const record=s.history.find(row=>row.id===body.id);
+                if(!record)throw Object.assign(new Error('Fictional missing change.'),{status:404});
+                return{publication_id:record.id,revision:record.revision,rules:structuredClone(record.rules),at:record.at,current:snapshot()};
+            }
+            if(stage==='review')return{id:String(s.sequence).padStart(26,'0'),version:body.version,before:snapshot(),rules:rules(body),reason:s.mismatch?'Fictional altered review reason.':body.reason.replace(/^[ \t\r\n]+|[ \t\r\n]+$/g,''),review_token:`fictional-proof-${s.sequence++}`};
             const key=JSON.stringify(body);if(!s.receipts[key]){s.revision++;s.publication=body.id;s.rules=rules(body);s.history.unshift({id:body.id,revision:s.revision,rules:s.rules,reason:body.reason,at:'2026-12-05T10:00:00Z'});s.receipts[key]={id:body.id,revision:s.revision};}
             if(s.lost){s.lost=false;throw Object.assign(new Error('Fictional accepted reply lost.'),{status:503});}return s.receipts[key];
         };

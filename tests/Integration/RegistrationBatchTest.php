@@ -320,6 +320,45 @@ final class RegistrationBatchTest extends TestCase
         }
     }
 
+    public function testBatchReceiptChangedDuringAuditRollsBackTheEntireRegistration(): void
+    {
+        $fixture = new SisFixture();
+        $student = $fixture->student();
+        $section = $fixture->section();
+        $selection = new RegistrationBatchSelection($section->id, $student->id);
+        $service = $this->service($fixture);
+        $review = $service->review($selection);
+        $operation = new EntityId($review['operation_id']);
+        $audit = $this->createStub(AuditTrail::class);
+        $audit->method('record')->willReturnCallback(
+            static function (EntityId $actor, string $action, EntityId $subject) use ($fixture): void {
+                if ($action === 'registration.batch_completed') {
+                    $fixture->sql->update(
+                        'sis_registration_batches',
+                        ['result_json' => '{}'],
+                        ['id' => $subject->value],
+                    );
+                }
+            },
+        );
+        try {
+            $this->service($fixture, $audit)->commit(
+                $operation,
+                $selection,
+                $review['revision'],
+                $review['review_token'],
+            );
+            self::fail('A batch with an inconsistent receipt committed.');
+        } catch (ConcurrentModificationException) {
+            $tables = [
+                'sis_enrollments', 'sis_academic_credits', 'sis_student_accounts', 'sis_registration_batches',
+            ];
+            self::assertSame([[], [], [], []], array_map($fixture->sql->rows(...), $tables));
+        }
+        $accepted = $service->commit($operation, $selection, $review['revision'], $review['review_token']);
+        self::assertSame($accepted, $service->receipt($operation));
+    }
+
     public function testEveryBatchEligibilityLockPrecedesConsistentReads(): void
     {
         $f = new SisFixture();

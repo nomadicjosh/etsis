@@ -15,6 +15,12 @@ A schedule default supplies the starting template for staff review. It does not 
 
 Template percentages operate on integer minor currency units. Each installment except the last is rounded down; the last receives the exact remaining amount. Zero amounts are omitted for very small balances. No money is lost to rounding. For example, 100.01 split as 33.33%, 33.33% and 33.34% yields 33.33, 33.33 and 33.35.
 
+### Find a saved template or schedule default
+
+Keep the publication reference shown at review. After a lost reply, choose **Check saved payment plan receipt**. To check later, open **Find a payment plan publication** from the template list or the same schedule’s default editor. The lookup verifies the original publisher, current setup authority and the protected operation. It shows the approved definition next to the current settings, including a cleared schedule default or a later replacement. It saves no new publication or account arrangement.
+
+Template and pending-request pages recheck their selected position after audit, including the record that determines whether another page exists. The template picker refuses a reply for a different position even when it contains no rows.
+
 ## Student request
 
 In **My campus → Student accounts**, open **Review term bill → Payment plan → Request a payment plan**. Enter a preferred installment count, preferred first payment date and an optional note for finance. The account needs an issued invoice and a positive balance. A student can have one pending request per account; after a decision they may submit another request, including a request to revise an active arrangement.
@@ -120,4 +126,4 @@ Isolated PostgreSQL passed **3 tests with 54 assertions** across payment plan an
 
 Keep the **Payment plan reference** shown before you submit a request or confirm a decision. Choose **Check saved payment plan receipt** after a lost reply. If you have already left the page, open the same term bill, choose **Payment plan**, and use **Find payment plan receipt**. Nothing is sent to Finance or posted to the account by a lookup.
 
-Students can verify their own original submission, preferred installment count and first date even after a new request. Submission alone does not activate an arrangement. Finance staff with current student read, finance read and posting permissions can recover their own decline, recorded schedule or cancellation. A schedule receipt shows the installments at the time of that decision. Use **Back to payment plan** to see later changes and current coverage. Private notes and reasons stay out of receipts.
+Students can verify their own original submission, preferred installment count and first date even after a new request. Submission alone does not activate an arrangement. Finance staff with current student read, finance read and posting permissions can recover their own decline, recorded schedule or cancellation. A schedule receipt shows the installments at the time of that decision. Choose **Check current payment plan** to compare the original action with the latest request and arrangement status on the same term bill. A different request is identified as a separate submission. If the read fails, retry without leaving the receipt. **Back to payment plan** opens the full current view. Private notes and reasons stay out of receipts.

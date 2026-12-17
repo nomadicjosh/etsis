@@ -440,3 +440,7 @@ Keep Pell and optional workforce/peripheral qualification separate from the stud
 ## Qualification scope
 
 The focused fictional Person test exercises two branches with unchanged keys and database writes prohibited. A damaged contact view produces a contact issue while the selected journal still verifies. Corrupting an authoritative event then produces a journal failure rather than another projection issue. Separate financial projection and checkpoint tests exercise existing repair and comparison primitives. The [native restore drill](encrypted-backups.md#bounds-and-qualification) exercises the PostgreSQL restore and the journal gate on fictional data. It is not institution-led acceptance or evidence of traffic switching and worker resumption for every domain.
+
+An encrypted SQLite restore exercise recovered a fictional archived-mark attribution and legacy restriction verification. It reopened both original receipts using the restored keys and verified an accepted retry against the original proof. A second mark and restriction stayed pending. Comparing the restored records confirmed that the academic credit, enrollment, financial facts and protected journal were preserved.
+
+The same restore exercise recovered a cancelled self-booked appointment. The original booking and cancellation receipts reopened, an exact booking retry returned the original acceptance, and the selected appointment retained both changes in order.

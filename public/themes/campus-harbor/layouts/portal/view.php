@@ -100,8 +100,10 @@ foreach (['primary', 'secondary', 'footer'] as $menuSlot) {
         <script defer src="/assets/js/aid-eligibility.js"></script>
         <script defer src="/assets/js/attendance-budgets.js"></script>
         <script defer src="/assets/js/account-payments.js"></script>
+        <script defer src="/assets/js/tuition-calculation.js"></script>
         <script defer src="/assets/js/tuition-invoices.js"></script>
         <script defer src="/assets/js/payment-activity.js"></script>
+        <script defer src="/assets/js/tax-form-requests.js"></script>
         <script defer src="/assets/js/service-fees.js"></script>
         <script defer src="/assets/js/graduation.js"></script>
         <script defer src="/assets/js/person-emergency-contacts.js"></script>
@@ -207,6 +209,7 @@ foreach (['primary', 'secondary', 'footer'] as $menuSlot) {
             require dirname(__DIR__, 5) . '/resources/views/shared/enrollment-load-labels.php',
             JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_THROW_ON_ERROR,
         ) ?></script>
+        <script defer src="/assets/js/enrollment-load-evidence.js"></script>
         <script defer src="/assets/js/enrollment-load.js"></script>
         <script defer src="/assets/vendor/purify.min.js"></script>
         <script defer src="/assets/js/campus-rich-text.js"></script>

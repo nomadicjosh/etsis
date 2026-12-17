@@ -87,6 +87,9 @@ final class PrerequisiteEquivalentsTest extends TestCase
             self::assertSame('missing', $review['students'][0]['prerequisites']['status']);
             self::assertSame(1, $review['students'][0]['prerequisites']['groups'][0]['completed_count']);
             self::assertCount(3, $review['section']['prerequisite_courses']);
+            $matches = $review['students'][0]['prerequisites']['groups'][0]['matches'];
+            self::assertCount(1, $matches);
+            self::assertSame([2], array_column($matches, 'course_position'));
             self::assertCount(2, $review['students'][0]['prerequisites']['groups'][0]['equivalents']);
             self::assertStringNotContainsString('credit_id', json_encode($review));
         }
@@ -100,6 +103,13 @@ final class PrerequisiteEquivalentsTest extends TestCase
         $this->pass($s, $student, $a);
         $review = $s->registrationBatches()->review($selection);
         self::assertSame('met', $review['students'][0]['prerequisites']['status']);
+        $named = [$a->courseId->value, $b->courseId->value];
+        sort($named, SORT_STRING);
+        $aPosition = array_search($a->courseId->value, $named, true);
+        $matches = $review['students'][0]['prerequisites']['groups'][0]['matches'];
+        $byRequirement = array_column($matches, 'course_position', 'required_position');
+        self::assertSame($aPosition, $byRequirement[$aPosition]);
+        self::assertSame(2, $byRequirement[1 - $aPosition]);
         $accepted = $s->service->register($student, $target->id);
         $events = iterator_to_array(\EventStoreFixture::framework($s->connection->queryBuilder())
             ->getAggregateHistoryFor(new EnrollmentHistoryId($accepted->id->value)));

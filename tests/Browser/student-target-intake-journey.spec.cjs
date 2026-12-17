@@ -137,7 +137,14 @@ async function matriculate(page, office, application, program, term, year, expec
     expect(review.source.cohort.year_code).toBe(year);
     const result = await json(office, base + 'commit/', { review_token: review.review_token }, staff, 201);
     expect(result).toMatchObject(expected);
-    await register(page); const recorded = await facts(page);
+    await page.reload();
+    const row = page.getByRole('row').filter({ hasText: term }).filter({ hasText: 'Student record linked' });
+    await row.getByRole('button', { name: /^Next steps for / }).press('Enter');
+    const link = row.getByRole('link', { name: 'Check registration options', exact: true });
+    await expect(link).toHaveAttribute('href', '/portal/student/registration/?term=' + expected.entry_term_id);
+    await link.press('Enter');
+    await register(page, expected.entry_term_id);
+    const recorded = await facts(page);
     expect(recorded).toMatchObject({ persons: 2, students: 1, credits: 1, balance_minor: 10000 });
     return recorded;
 }
@@ -203,8 +210,13 @@ test('deferment and calendar reapproval require current authority and a fresh of
     await admit(office, application); const oldOffer = await letter(page, office, application);
     const oldMatriculation = await json(office, `/sis/applications/${application}/matriculate/review/`, { reason: 'Fictional original intake matriculation review.' }, staff);
     const beforeFollowUp = await facts(page);
-    await page.getByRole('button', { name: /^Application correction requests/ }).click();
+    const steps = page.getByRole('button', { name: /^Next steps for / });
+    await steps.press('Enter');
+    await page.getByRole('button', { name: 'Review entry term questions' }).press('Enter');
     const topic = follow(page).getByLabel('What needs attention?', { exact: true });
+    await expect(topic).toBeFocused();
+    await expect(page.getByRole('button', { name: 'Review program questions' })).toHaveCount(0);
+    await steps.press('Enter');
     await expect(topic).toHaveValue('entry_term');
     await expect(topic.locator('option')).toHaveText(['Entry term', 'Admission offer']);
     const question = 'Fictional request to move my accepted intake.';
@@ -233,6 +245,15 @@ test('deferment and calendar reapproval require current authority and a fresh of
     const deferred = await interrupted(office, '**/entry/commit/', 'Approve intake');
     await expect(staffQuestion.getByLabel('Reply visible to the applicant', { exact: true })).toHaveValue(reply);
     const afterDeferment = await facts(page);
+    await page.getByRole('button', { name: /^Next steps for / }).press('Enter');
+    const stale = page.getByRole('region', { name: 'Application next steps', exact: true });
+    await expect(stale.getByRole('alert')).toContainText('The program or entry term has changed');
+    await expect(stale.getByRole('button', { name: 'Check this application’s admission offer' })).toHaveCount(0);
+    await stale.getByRole('button', { name: 'Refresh this application' }).press('Enter');
+    await expect(page.getByRole('heading', { name: 'Your applications', exact: true })).toBeFocused();
+    await page.getByRole('button', { name: /^Next steps for .*29\/FA/ }).press('Enter');
+    await expect(stale).toContainText('Admission accepted');
+    expect(await facts(page)).toEqual(afterDeferment);
     await staffQuestion.getByRole('button', { name: 'Reply and close follow-up', exact: true }).click();
     await expect(staffQuestion).toHaveCount(0);
     expect(await facts(page)).toEqual(afterDeferment);

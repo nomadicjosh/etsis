@@ -18,6 +18,7 @@ final readonly class WaitlistClaim implements \JsonSerializable
         #[\SensitiveParameter] public HistoryReadBudget $budget,
         #[\SensitiveParameter] public ?WaitlistBypass $bypass = null,
         public ?int $creditsMilli = null,
+        #[\SensitiveParameter] public ?WaitlistBatchRead $batch = null,
     ) {
     }
     public function jsonSerialize(): array

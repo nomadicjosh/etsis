@@ -102,6 +102,10 @@ final class RegistrationPlanTest extends TestCase
         $id = new EntityId($receipt["plan_id"]);
         $before = $this->snapshot($f);
         self::assertCount(2, $receipt["registrations"]);
+        $credits = array_column(array_column($review['sections'], 'section'), 'credits_milli', 'id');
+        foreach ($receipt['registrations'] as $row) {
+            self::assertSame($credits[$row['section_id']], $row['registered_milli']);
+        }
         self::assertSame($receipt, $service->ownerPlanReceipt($selection->student, $id));
 
         $f->access->actor = $f->user();
@@ -303,7 +307,7 @@ final class RegistrationPlanTest extends TestCase
 
     public function testFinalAuditExpiryPermissionLossAndSectionChangesRollBackTheWholePlan(): void
     {
-        foreach (["expiry", "permission", "section", "owner", "policy", "term_count"] as $failure) {
+        foreach (["expiry", "permission", "section", "owner", "policy", "term_count", "receipt"] as $failure) {
             [$f, $plan] = $this->fixture();
             $review = $f->registrationBatches()->reviewPlan($plan, true);
             $before = $this->snapshot($f);
@@ -343,6 +347,13 @@ final class RegistrationPlanTest extends TestCase
                     }
                     if ($this->failure === 'term_count' && $action === 'registration.plan_completed') {
                         $this->f->service->register($this->plan->student, $this->f->section()->id);
+                    }
+                    if ($this->failure === 'receipt' && $action === 'registration.plan_completed') {
+                        $this->f->sql->update(
+                            'sis_registration_batches',
+                            ['result_json' => '{}'],
+                            ['id' => $subject->value],
+                        );
                     }
                 }
                 public function forSubject(EntityId $subject): array

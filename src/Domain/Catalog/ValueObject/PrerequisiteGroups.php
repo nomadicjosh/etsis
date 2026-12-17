@@ -248,7 +248,7 @@ final readonly class PrerequisiteGroups
         $met = [];
         $counts = $this->counts();
         foreach ($this->groups as $index => $group) {
-            $met[$index] = count($this->completedInGroup($index, $completed, $points)) >= $counts[$index];
+            $met[$index] = count($this->courseMatches($index, $completed, $points)) >= $counts[$index];
         }
         return $this->missingFromOutcomes($met);
     }
@@ -318,8 +318,8 @@ final readonly class PrerequisiteGroups
 
     /** @param list<string> $completed
      * @param array<string,int> $points Retained per-course grade points, never credit-weighted quality totals.
-     * @return list<string> */
-    public function completedInGroup(int $index, array $completed, array $points = []): array
+     * @return array<string,string> Named prerequisite to the actual qualifying course. */
+    public function courseMatches(int $index, array $completed, array $points = []): array
     {
         $floor = $this->minimumGradePointsMilli[$index] ?? null;
         $available = array_values(array_filter(
@@ -347,9 +347,9 @@ final readonly class PrerequisiteGroups
             $seen = [];
             $visit($required, $seen);
         }
-        $met = array_values($matches);
-        sort($met, SORT_STRING);
-        return $met;
+        $byRequirement = array_flip($matches);
+        ksort($byRequirement, SORT_STRING);
+        return $byRequirement;
     }
 
     /** Preserve original minima when cloning or removing an indexed course.

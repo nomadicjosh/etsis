@@ -187,12 +187,13 @@ final readonly class AidService
         $actor = $this->actor();
         $rows = $this->aid->records->page("funds", after: $after);
         $items = [];
-        foreach (array_slice($rows, 0, 20) as $row) {
-            $items[] = $this->aid->load("funds", new EntityId($row["id"]));
+        foreach ($rows as $row) {
+            $items[] = $this->aid->load("funds", new EntityId($row["id"])) ?? throw new RecordNotFoundException();
         }
         $this->actor(expected: $actor);
         return [
-            "items" => $items,
+            "items" => array_slice($items, 0, 20),
+            "after" => $after?->value,
             "next_after" => count($rows) > 20 ? $rows[19]["id"] : null,
         ];
     }
@@ -563,8 +564,8 @@ final readonly class AidService
         $scope = $this->scope($account, $mode, $actor);
         $rows = $this->aid->records->page("packages", $account, $after);
         $items = [];
-        foreach (array_slice($rows, 0, 20) as $row) {
-            $r = $this->aid->load("packages", new EntityId($row["id"]));
+        foreach ($rows as $row) {
+            $r = $this->aid->load("packages", new EntityId($row["id"])) ?? throw new RecordNotFoundException();
             $this->verifyPackageScope($r["definition"], $scope);
             $items[] = [
                 "id" => $r["id"],
@@ -579,7 +580,8 @@ final readonly class AidService
         $this->actor(mode: $mode, expected: $actor);
         return [
             ...($mode === "staff" ? ["student_id" => $scope["student"]->id->value] : []),
-            "items" => $items,
+            "items" => array_slice($items, 0, 20),
+            "after" => $after?->value,
             "next_after" => count($rows) > 20 ? $rows[19]["id"] : null,
             "account_id" => $account->value,
             "term_code" => $this->aid->records->termCode(
@@ -660,7 +662,13 @@ final readonly class AidService
             }
             $this->audit->record($actor, 'aid.publication_receipt_read', $id);
             $this->actor('funds', expected: $actor);
-
+            $verified = $this->evidence->operationEvents($operation);
+            if (
+                $verified === null || count($verified) !== 1 || $verified[0]->hash !== $stored->hash
+                || $this->aid->load('funds', $id) !== end($history)
+            ) {
+                throw new CorruptHistoryException();
+            }
             return [
                 'id' => $id->value,
                 'operation_id' => $operation->value,
@@ -671,10 +679,14 @@ final readonly class AidService
         });
     }
 
-    public function packageReceipt(EntityId $account, EntityId $operation, string $mode): ?array
-    {
+    public function packageReceipt(
+        EntityId $account,
+        EntityId $operation,
+        string $mode,
+        bool $compare = false,
+    ): ?array {
         $actor = $this->actor(mode: $mode);
-        return $this->transactions->run(function () use ($account, $operation, $mode, $actor): ?array {
+        return $this->transactions->run(function () use ($account, $operation, $mode, $actor, $compare): ?array {
             $scope = $this->scope($account, $mode, $actor);
             $events = $this->evidence->operationEvents($operation);
             $stored = $events[0] ?? null;
@@ -704,10 +716,17 @@ final readonly class AidService
             }
             $this->actor($action, $mode, $actor);
             $this->verifyPackageScope($d, $scope);
+            $this->audit->record($actor, 'aid.package_receipt_read', $id);
+            $scope = $this->scope($account, $mode, $actor);
+            $this->verifyPackageScope($d, $scope);
+            $this->actor($action, $mode, $actor);
+            $verifiedEvents = $this->evidence->operationEvents($operation);
             $latest = $this->aid->load('packages', $id) ?? throw new CorruptHistoryException();
             $history = $this->aid->history($id);
+            $this->verifyPackageScope($latest['definition'], $scope);
             if (
-                count($events) !== 1 || $stored->operation?->value !== $operation->value
+                $verifiedEvents === null || count($verifiedEvents) !== 1 || $verifiedEvents[0]->hash !== $stored->hash
+                || $stored->operation?->value !== $operation->value
                 || ($history[$record['version'] - 1] ?? null) !== $record || end($history) !== $latest
             ) {
                 throw new CorruptHistoryException();
@@ -723,10 +742,7 @@ final readonly class AidService
                     }
                 }
             }
-            $this->audit->record($actor, 'aid.package_receipt_read', $id);
-            $this->verifyPackageScope($d, $this->scope($account, $mode, $actor));
-            $this->actor($action, $mode, $actor);
-            return [
+            $result = [
                 'id' => $id->value,
                 'operation_id' => $operation->value,
                 'account_id' => $account->value,
@@ -738,6 +754,14 @@ final readonly class AidService
                 'currency' => $d['currency'],
                 ...($mode === 'staff' ? ['student_id' => $d['student_id']] : []),
             ];
+            if ($compare) {
+                $result['current'] = [
+                    'id' => $id->value, 'account_id' => $account->value,
+                    'status' => $latest['definition']['status'], 'version' => $latest['version'],
+                    'recorded_on' => $latest['recorded_on'],
+                ];
+            }
+            return $result;
         });
     }
 

@@ -23,6 +23,8 @@ use Domain\Transfer\Service\TransferService;
 use DomainException;
 use InvalidArgumentException;
 
+use function Codefy\Framework\Helpers\trans;
+
 final readonly class CampusService
 {
     public function __construct(
@@ -58,13 +60,23 @@ final readonly class CampusService
     }
 
     /** @return array<string, mixed> */
-    public function publicData(): array
+    public function publicData(?EntityId $includeTerm = null): array
     {
         return [
-            "terms" => $this->repository->terms(),
+            "terms" => $this->repository->terms($includeTerm),
             "programs" => $this->repository->programs(),
             "news" => $this->repository->news(null),
         ];
+    }
+
+    /** @return array{items: list<array<string, mixed>>, next_after: ?string} */
+    public function searchTerms(string $code, ?EntityId $after = null): array
+    {
+        if (mb_strlen($code) > 22 || trim($code) === '' || preg_match('/[\x00-\x1f\x7f]/', $code)) {
+            throw new InvalidArgumentException('Invalid academic term search.');
+        }
+        $items = $this->repository->searchTerms(trim($code), $after);
+        return ['items' => array_slice($items, 0, 20), 'next_after' => isset($items[20]) ? $items[19]['id'] : null];
     }
 
     /** @return array{items: list<array<string, mixed>>, next_after: ?string} */
@@ -672,12 +684,8 @@ final readonly class CampusService
             if (!$this->matchesTranscriptRequest($record, $user, $student, $delivery, $recipient)) {
                 return null;
             }
-            if (
-                $this->access->authenticatedUserId()->value !== $user->value ||
-                $this->repository->personForUser($user)->value !== $person->value
-            ) {
-                throw new AccessDeniedException();
-            }
+            $this->fees->verifyTranscript($record);
+            $this->verifyPortalOwner($user, $person->value);
             $this->repository->ownedStudent($user, $student);
             return ['request_id' => $request->value, 'student_id' => $student->value, 'delivery' => $delivery];
         });
@@ -687,7 +695,7 @@ final readonly class CampusService
         EntityId $request,
         EntityId $student,
         string $delivery,
-        string $recipient,
+        #[\SensitiveParameter] string $recipient,
     ): void {
         $user = $this->access->authenticatedUserId();
         $this->repository->ownedStudent($user, $student);
@@ -706,9 +714,7 @@ final readonly class CampusService
             $person = $this->repository->personForUser($user);
             $this->repository->lockPerson($person);
             $this->repository->ownedStudent($user, $student);
-            if ($this->access->authenticatedUserId()->value !== $user->value) {
-                throw new AccessDeniedException();
-            }
+            $this->verifyPortalOwner($user, $person->value);
             try {
                 $existing = $this->repository->transcriptRequest($request);
             } catch (RecordNotFoundException) {
@@ -718,11 +724,13 @@ final readonly class CampusService
                 if (!$this->matchesTranscriptRequest($existing, $user, $student, $delivery, $recipient)) {
                     throw new DomainException("This request identifier has already been used.");
                 }
+                $this->fees->verifyTranscript($existing);
+                $this->verifyPortalOwner($user, $person->value);
                 return;
             }
             $feeTarget = ['student_id' => $student->value];
             $fee = $this->fees->apply('transcript', $person, $user, $feeTarget, $request, $user);
-            $this->repository->addTranscriptRequest($request, [
+            $record = [
                 "student_id" => $student->value,
                 "fee_id" => $fee["fee_id"] ?? null,
                 "owner_user_id" => $user->value,
@@ -731,13 +739,13 @@ final readonly class CampusService
                 "status" => "pending",
                 "requested_at" => $this->clock->now()->format("Y-m-d\TH:i:sP"),
                 "version" => 0,
-            ]);
+            ];
+            $this->repository->addTranscriptRequest($request, $record);
             $this->audit->record($user, "transcript.requested", $request);
             $this->repository->ownedStudent($user, $student);
-            if ($this->access->authenticatedUserId()->value !== $user->value) {
-                throw new AccessDeniedException();
-            }
             $this->fees->assertApplied($fee, 'transcript', $person, $user, $feeTarget, $request);
+            $this->verifyPortalOwner($user, $person->value);
+            $this->verifyTranscriptRequestRecord($request, $record);
         });
     }
 
@@ -772,22 +780,24 @@ final readonly class CampusService
         $this->transactions->run(function () use ($id, $status, $version): void {
             $actor = $this->access->authenticatedUserId();
             $record = $this->repository->transcriptRequest($id);
-            if ($status === "cancelled") {
-                if ($record["owner_user_id"] !== $actor->value) {
-                    throw new AccessDeniedException("Access denied.");
-                }
-                $student = new EntityId($record['student_id']);
-                $this->repository->lockTranscriptStudent($student);
-                $this->repository->lockPerson($this->repository->personForUser($actor));
-                $this->repository->ownedStudent($actor, $student);
-                if ($record["status"] !== "pending") {
-                    throw new DomainException("Only pending requests can be cancelled.");
-                }
-            } else {
+            if ($status !== "cancelled") {
                 $this->access->requirePermission("sis:transcript:manage");
                 throw new DomainException(
                     "Prepare a protected document and record delivery evidence through transcript fulfillment.",
                 );
+            }
+            if ($record["owner_user_id"] !== $actor->value) {
+                throw new AccessDeniedException("Access denied.");
+            }
+            $student = new EntityId($record['student_id']);
+            $this->repository->lockTranscriptStudent($student);
+            $person = $this->repository->personForUser($actor);
+            $this->repository->lockPerson($person);
+            $this->repository->ownedStudent($actor, $student);
+            $this->verifyPortalOwner($actor, $person->value);
+            $this->verifyTranscriptRequestRecord($id, $record);
+            if ($record["status"] !== "pending") {
+                throw new DomainException("Only pending requests can be cancelled.");
             }
             if ((int) $record["version"] !== $version) {
                 throw new ConcurrentModificationException("Reload the current transcript request.");
@@ -795,9 +805,24 @@ final readonly class CampusService
             $this->repository->changeTranscriptStatus($id, $status, $version);
             $this->audit->record($actor, "transcript." . $status, $id);
             $this->repository->ownedStudent($actor, $student);
-            if ($this->access->authenticatedUserId()->value !== $actor->value) {
-                throw new AccessDeniedException();
-            }
+            $this->fees->verifyTranscript($record);
+            $this->verifyPortalOwner($actor, $person->value);
+            $this->verifyTranscriptRequestRecord($id, array_replace($record, [
+                'status' => $status,
+                'version' => $version + 1,
+            ]));
         });
+    }
+
+    private function verifyTranscriptRequestRecord(EntityId $id, #[\SensitiveParameter] array $expected): void
+    {
+        $saved = $this->repository->transcriptRequest($id);
+        if (
+            !array_all($expected, static fn(mixed $value, string $key): bool =>
+                array_key_exists($key, $saved)
+                && ($key === 'version' ? (int) $saved[$key] === (int) $value : $saved[$key] === $value))
+        ) {
+            throw new ConcurrentModificationException(trans('The transcript request changed. Review it again.'));
+        }
     }
 }

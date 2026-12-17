@@ -1,7 +1,7 @@
 const { test, expect } = require('@playwright/test');
 const AxeBuilder = require('@axe-core/playwright').default;
 const { start, facts, post, register } = require('./student-workflows-helpers.cjs');
-const { recordAction } = require('./support/workspace-actions.cjs');
+const { recordAction, workspaceTool } = require('./support/workspace-actions.cjs');
 const staff = { 'X-Fictional-Staff': '1' };
 const body = page => page.locator('#drawer-body');
 const button = (page, name) => body(page).getByRole('button', { name, exact: true });
@@ -46,12 +46,12 @@ async function setup(page) {
     const office = await page.context().newPage(); await office.setExtraHTTPHeaders(staff); await feeView(office);
     return { ids, before, fee, base: `/sis/service-fees/${fee}/`, office };
 }
-async function review(page, action, amount = null, payment = null) {
+async function review(page, action, amount = null, payment = null, receiptReference = reference) {
     await button(page, { payment: 'Record received payment', waive: 'Review fee waiver', void_waiver: 'Correct a mistaken waiver', refund: 'Record completed refund' }[action]).click();
     if (amount !== null) await body(page).getByLabel('Amount', { exact: false }).fill(amount);
     if (action === 'payment') await body(page).getByLabel('Payment method', { exact: false }).selectOption('check');
     if (action === 'refund') await body(page).locator('select[name="payment_id"]').selectOption(payment);
-    if (['payment', 'refund'].includes(action)) await body(page).getByLabel(action === 'payment' ? 'Receipt reference' : 'Completed refund reference', { exact: false }).fill(reference);
+    if (['payment', 'refund'].includes(action)) await body(page).getByLabel(action === 'payment' ? 'Receipt reference' : 'Completed refund reference', { exact: false }).fill(receiptReference);
     await body(page).getByLabel('Reason', { exact: false }).fill(reason);
     await button(page, 'Review decision').click(); await expect(button(page, 'Confirm decision')).toBeVisible();
 }
@@ -103,6 +103,33 @@ async function minimized(page, fee) {
     return owner;
 }
 
+test('a lost fee policy save refreshes the published figures and preserves the outstanding quote', async ({ page }) => {
+    const { office, fee } = await setup(page);
+    expect((await office.request.post('/fixture/fee-authority/?configure=1&restore=1')).status()).toBe(200);
+    const recorded = await minimized(page, fee);
+    const before = await facts(page);
+    await office.goto('/admin/workspace/applications/');
+    await workspaceTool(office, 'Service fee policies');
+    const form = body(office).locator('form').last();
+    await form.getByLabel('Amount', { exact: false }).fill('30.00');
+    let writes = 0;
+    await office.route('**/sis/service-fees/policies/transcript/', async route => {
+        ++writes;
+        const response = await route.fetch();
+        expect(response.status()).toBe(200);
+        await route.abort('failed');
+    });
+    await form.getByRole('button', { name: 'Save policy', exact: true }).press('Enter');
+    await form.getByRole('button', { name: 'Refresh current fee policy', exact: true }).press('Enter');
+    await expect(form).toContainText('The current fee policy matches this draft.');
+    await expect(form).toContainText('Current fee policy · $30.00');
+    expect(writes).toBe(1);
+    const outstanding = await minimized(page, fee);
+    expect(outstanding.policy).toEqual(recorded.policy);
+    expect(outstanding.policy_changed).toBe(true);
+    expect(identity(await facts(page))).toEqual(identity(before));
+});
+
 test('an outstanding transcript fee retains its quote after a fee policy change and a new request uses the new policy', async ({ page }) => {
     const { ids, office, base, fee } = await setup(page);
     const notice = 'The fee policy has changed. This assessment keeps its original amount and currency.';
@@ -133,6 +160,13 @@ test('an outstanding transcript fee retains its quote after a fee policy change 
 
 test('staff reassess an unused quote in a new currency and retain both quotes after payment and acceptance', async ({ page }) => {
     const { office, base, fee, before } = await setup(page);
+    const draft = await page.context().newPage();
+    await draft.setExtraHTTPHeaders(staff);
+    await feeView(draft, fee);
+    await review(draft, 'payment', '10');
+    const earlier = await page.context().newPage();
+    await earlier.goto('/portal/student/transcripts/?fee=' + fee);
+    await expect(earlier.locator('#campus-service-content')).toContainText('$25.00');
     await office.request.post('/fixture/fee-authority/?configure=1&restore=1');
     const policies = await json(office, '/sis/service-fees/policies/');
     await json(office, '/sis/service-fees/policies/transcript/', {
@@ -147,6 +181,16 @@ test('staff reassess an unused quote in a new currency and retain both quotes af
     await expect(body(office)).toContainText('€12.00');
     const saved = await confirm(office, base, 'lost');
     await expect(body(office)).toContainText('€12.00');
+    await button(draft, 'Back to fee').press('Enter');
+    await expect(body(draft).getByRole('alert').filter({ hasText: 'The assessed fee changed' })).toBeFocused();
+    const oldPayment = body(draft).getByRole('region', { name: 'Unsubmitted draft under the previous quote' });
+    await expect(oldPayment).toContainText('$10.00 · USD');
+    await expect(oldPayment).not.toContainText('€10.00');
+    await expect(button(draft, 'Confirm decision')).toHaveCount(0);
+    await button(draft, 'Back to fee').press('Enter');
+    await button(draft, 'Record received payment').press('Enter');
+    await expect(body(draft).getByLabel('Amount', { exact: false })).toHaveValue('0');
+    await expect(body(draft)).toContainText('€12.00');
     await expect(button(office, 'Review fee reassessment')).toHaveCount(0);
     await page.getByRole('button', { name: 'Refresh payment status', exact: true }).click();
     await expect(page.getByRole('region', { name: 'Payment required', exact: true })).toContainText('€12.00');
@@ -155,6 +199,14 @@ test('staff reassess an unused quote in a new currency and retain both quotes af
     });
     await review(office, 'payment', '12');
     await confirm(office, base);
+    await earlier.getByRole('button', { name: 'Fee decision history', exact: true }).press('Enter');
+    const paymentRow = earlier.getByRole('listitem').filter({ hasText: 'Payment received' });
+    await expect(paymentRow).toContainText('Fee at the time of the payment · €12.00');
+    await expect(paymentRow).not.toContainText('$12.00');
+    await paymentRow.getByRole('button', { name: 'View payment breakdown 3' }).press('Enter');
+    await expect(earlier.getByRole('heading', { name: 'Original fee payment' })).toBeFocused();
+    await expect(earlier.locator('#campus-service-content')).toContainText('€12.00');
+    await earlier.close();
     const accepted = await accept(page, fee);
     expect(await minimized(page, fee)).toMatchObject({
         applied_to: accepted.id, net_minor: 1200, payments: [{ minor: 1200, currency: 'EUR' }], refunds: [],
@@ -162,8 +214,12 @@ test('staff reassess an unused quote in a new currency and retain both quotes af
     expect(identity(await facts(page))).toEqual(identity(before));
     await page.reload();
     await page.getByRole('button', { name: 'Fee decision history', exact: true }).click();
+    await expect(page.getByRole('listitem').filter({ hasText: 'Fee assessed' })).toContainText(/Fee assessed · [\d-]+ · \$25\.00/);
+    await expect(body(office).locator('[data-fee-history]')).toContainText(/Fee assessed · [\d-]+ · \$25\.00/);
     await expect(page.getByRole('listitem').filter({ hasText: 'Fee reassessed' }))
         .toContainText('Previous quote $25.00 · New quote €12.00');
+    await expect(page.getByRole('listitem').filter({ hasText: 'Fee reassessed' }))
+        .toContainText('Remaining fee after reassessment · €12.00');
     expect(await json(office, base + 'confirm/', saved.command)).toEqual(saved.receipt);
 });
 
@@ -222,9 +278,93 @@ test('staff reassess a manually paid unapplied fee and record the completed exce
     await expect(amount('Total completed refunds')).toHaveText('$10.00');
     await expect(amount('Excess payment on this fee')).toHaveCount(0);
     await expect(amount('Quoted fee')).toHaveText('$15.00');
+    await feePage.getByRole('button', { name: 'Fee decision history', exact: true }).press('Enter');
+    const historical = feePage.getByRole('listitem').filter({ hasText: 'Fee reassessed' });
+    await expect(historical).toContainText('Payments less refunds and returns at that time $25.00');
+    await expect(historical).toContainText('Excess payment after reassessment · $10.00');
+    await feePage.getByRole('button', { name: 'View payment breakdown 2', exact: true }).press('Enter');
+    await expect(feePage.getByRole('heading', { name: 'Original fee payment', exact: true })).toBeFocused();
+    await expect(feePage.locator('#campus-service-content')).toContainText('Fee at the time of the payment · $25.00');
+    await expect(feePage.locator('#campus-service-content')).toContainText('Remaining fee after the payment · $0.00');
     await feePage.close();
+    const referenceField = body(office).getByLabel('Fee decision reference', { exact: true });
+    await referenceField.fill(reassessed.command.operation_id);
+    await referenceField.press('Enter');
+    const receipt = body(office).getByRole('heading', { name: 'Recorded fee decision', exact: true });
+    await expect(receipt.locator('..')).toContainText('Excess payment after reassessment · $10.00');
+    await referenceField.fill(payment.command.operation_id);
+    await referenceField.press('Enter');
+    await expect(receipt.locator('..')).toContainText('Fee at the time of the payment · $25.00');
+    await expect(receipt.locator('..')).toContainText('Remaining fee after the payment · $0.00');
     expect(await json(office, base + 'confirm/', reassessed.command)).toEqual(reassessed.receipt);
     expect(await minimized(page, fee)).toEqual(final);
+});
+
+test('refund balances keep their own quotes through reassessment and a later refund', async ({ page }) => {
+    test.setTimeout(150000);
+    const { before, office, base, fee } = await setup(page);
+    await review(office, 'payment', '25');
+    const paid = await confirm(office, base);
+    const refund = async amount => {
+        await review(office, 'refund', amount, paid.command.operation_id, 'Fictional completed refund ' + amount);
+        return confirm(office, base, 'lost');
+    };
+    const first = await refund('5');
+    await office.request.post('/fixture/fee-authority/?configure=1&restore=1');
+    const policies = await json(office, '/sis/service-fees/policies/');
+    await json(office, '/sis/service-fees/policies/transcript/', {
+        version: policies.transcript.revision, minor: 1000, currency: 'USD', waivers: true,
+    });
+    await feeView(office, fee);
+    await button(office, 'Review fee reassessment').click();
+    await body(office).getByLabel('Reason', { exact: false }).fill('Fictional updated policy.');
+    await button(office, 'Review decision').click();
+    await confirm(office, base);
+    const second = await refund('3');
+    await refund('7');
+    const trace = body(office).locator('details').filter({ hasText: 'View original payment 2 · Fee decision 5' });
+    await trace.locator('summary').press('Enter');
+    const verifyRefunds = async host => {
+        const changes = host.getByRole('list', { name: 'Refunds and bank returns for this payment' }).getByRole('listitem');
+        await expect(changes).toHaveCount(3);
+        for (const [index, net] of ['20', '17', '10'].entries()) {
+            await expect(changes.nth(index)).toContainText('Net from this payment after this decision · $' + net + '.00');
+        }
+    };
+    await verifyRefunds(trace);
+    await expect(trace).toContainText('Fee at the time of the payment · $25.00');
+    await expect(trace.getByText('Net from this payment immediately after this decision', { exact: true })
+        .locator('..')).toContainText('$17.00');
+    await expect(trace.getByText('Net from this payment', { exact: true }).locator('..')).toContainText('$10.00');
+    await trace.locator('summary').press('Enter');
+    await expect(trace.locator('dl')).toHaveCount(0);
+    const current = await minimized(page, fee);
+    expect(current).toMatchObject({ policy: { minor: 1000 }, net_minor: 1000, applied_to: null });
+    const saved = await facts(page);
+    expect(saved.balance_minor).toEqual(before.balance_minor);
+    await page.goto('/portal/student/transcripts/?fee=' + fee);
+    await page.getByRole('button', { name: 'Fee decision history', exact: true }).press('Enter');
+    const earlier = 'Fee at the time of the refund · $25.00 · Remaining payment on this fee after the refund · $5.00';
+    const later = 'Fee at the time of the refund · $10.00 · Remaining payment on this fee after the refund · $0.00 · Excess payment on this fee after the refund · $7.00';
+    const items = page.getByRole('listitem');
+    await expect(items.filter({ hasText: 'Refund recorded' })).toHaveCount(3);
+    await expect(items.filter({ hasText: earlier })).toHaveCount(1);
+    const selected = items.filter({ hasText: later });
+    await selected.getByRole('button', { name: 'View original payment 2' }).press('Enter');
+    await expect(page.getByRole('heading', { name: 'Original fee payment' })).toBeFocused();
+    await verifyRefunds(page);
+    await expect(page.locator('#campus-service-content')).toContainText(later);
+    const reopened = await page.context().newPage();
+    await reopened.setExtraHTTPHeaders(staff);
+    await openPersonFees(reopened);
+    for (const [refund, comparison] of [[first, earlier], [second, later]]) {
+        const lookup = body(reopened).getByLabel('Fee decision reference', { exact: true });
+        await lookup.fill(refund.command.operation_id);
+        await lookup.press('Enter');
+        await expect(body(reopened)).toContainText(comparison);
+    }
+    expect((await json(page, '/portal/api/transcript-context/', undefined, {})).transcript_requests).toEqual([]);
+    expect(await facts(page)).toEqual(saved);
 });
 
 test('partial receipts and completed refunds gate official requests while later refunds retain accepted transcripts and original receipts', async ({ page }) => {
@@ -238,7 +378,11 @@ test('partial receipts and completed refunds gate official requests while later 
     await page.getByRole('button', { name: 'Refresh payment status', exact: true }).click();
     await expect(page.getByRole('region', { name: 'Payment required', exact: true })).toContainText('$15.00');
     expect((await json(page, '/portal/api/transcript-context/', undefined, {})).transcript_requests).toEqual([]);
-    await review(office, 'refund', '10', partial.command.operation_id); const beforeRefund = await confirm(office, base, 'current');
+    const refundAmount = label => body(office).getByText(label, { exact: true }).locator('xpath=following-sibling::dd[1]');
+    await review(office, 'refund', '10', partial.command.operation_id);
+    await expect(refundAmount('Net payments on this fee after the refund')).toHaveText('$0.00');
+    await expect(refundAmount('Remaining payment on this fee after the refund')).toHaveText('$25.00');
+    const beforeRefund = await confirm(office, base, 'current');
     expect(await minimized(page, fee)).toMatchObject({ cleared: false, net_minor: 0 });
     await review(office, 'payment', '25'); const paid = await confirm(office, base, 'lost');
     const request = await accept(page, fee); expect(identity(await facts(page))).toEqual(identity(s.before));
@@ -250,6 +394,8 @@ test('partial receipts and completed refunds gate official requests while later 
     const original = await artifacts(office, requestBase, document.id);
     await review(office, 'refund', '10', paid.command.operation_id);
     await expect(body(office)).toContainText('Remaining on this receipt after the refund: $15.00');
+    await expect(refundAmount('Net payments on this fee after the refund')).toHaveText('$15.00');
+    await expect(refundAmount('Remaining payment on this fee after the refund')).toHaveText('$0.00');
     const split = await confirm(office, base, 'lost');
     expect(await minimized(page, fee)).toMatchObject({ applied_to: request.id, net_minor: 1500 });
     await button(office, 'Record completed refund').click();
@@ -332,6 +478,10 @@ test('partial receipts and completed refunds gate official requests while later 
     const lastRefund = page.getByRole('listitem').filter({ hasText: /^Refund recorded · [\d-]+ · \$10\.00 · Payment number 4/ })
         .filter({ hasText: 'Payments less refunds and returns at that time $0.00' });
     await expect(lastRefund).toContainText('Payments less refunds and returns at that time $0.00');
+    await expect(lastRefund).toContainText('Remaining payment on this fee after the refund · $0.00');
+    await expect(lastRefund).toContainText('The fee had already been used for an accepted request or application.');
+    const earlierRefund = page.getByRole('listitem').filter({ hasText: /^Refund recorded .*Payment number 2/ });
+    await expect(earlierRefund).toContainText('Remaining payment on this fee after the refund · $25.00');
     const link = lastRefund.getByRole('button', { name: 'View original payment 4', exact: true });
     await page.route('**' + timelinePath, route => route.abort('failed'), { times: 1 });
     await link.press('Enter');
@@ -342,11 +492,20 @@ test('partial receipts and completed refunds gate official requests while later 
     await expect(page.locator('#campus-service-content')).toContainText('$25.00');
     const fromPayment = label => page.locator('#campus-service-content').getByText(label, { exact: true })
         .locator('xpath=following-sibling::dd[1]');
+    const historical = fromPayment('Net from this payment immediately after this decision');
+    await expect(historical).toHaveText('$0.00');
     await expect(fromPayment('Completed refunds for this payment')).toHaveText('$25.00');
     await expect(fromPayment('Verified bank returns for this payment')).toHaveText('$0.00');
     await expect(fromPayment('Net from this payment')).toHaveText('$0.00');
     await page.getByRole('button', { name: 'Back to fee history' }).press('Enter');
     await expect(link).toBeFocused();
+    const earlier = page.getByRole('listitem').filter({ hasText: 'Payments less refunds and returns at that time $15.00' })
+        .getByRole('button', { name: 'View original payment 4', exact: true });
+    await earlier.press('Enter');
+    await expect(historical).toHaveText('$15.00');
+    await expect(fromPayment('Net from this payment')).toHaveText('$0.00');
+    await page.getByRole('button', { name: 'Back to fee history' }).press('Enter');
+    await expect(earlier).toBeFocused();
     await expect(page.locator('#campus-service-content')).not.toContainText(reason);
     await expect(page.locator('#campus-service-content')).not.toContainText(reference);
     await page.getByRole('button', { name: 'Back to fee list', exact: true }).press('Enter');
@@ -354,10 +513,16 @@ test('partial receipts and completed refunds gate official requests while later 
     expect(reads).toEqual([
         { path: listPath, input: { after: null, purpose: 'transcript', person_id: s.ids.person } }, { path: listPath, input: { after: null, purpose: 'transcript', person_id: s.ids.person } },
         { path: timelinePath, input: { before: 201 } }, { path: timelinePath, input: { before: 201 } },
-        { path: timelinePath, input: { payment_version: 4 } }, { path: timelinePath, input: { payment_version: 4 } },
+        { path: timelinePath, input: { payment_version: 4, adjustment_version: 8 } },
+        { path: timelinePath, input: { payment_version: 4, adjustment_version: 8 } },
+        { path: timelinePath, input: { before: 201 } },
+        { path: timelinePath, input: { payment_version: 4, adjustment_version: 6 } },
         { path: timelinePath, input: { before: 201 } },
         { path: listPath, input: { after: null, purpose: 'transcript', person_id: s.ids.person } },
     ]);
+    const unrelated = await post(page, timelinePath, { payment_version: 2, adjustment_version: 6 });
+    expect(unrelated.status()).toBe(404);
+    expect(unrelated.headers()['cache-control']).toContain('no-store');
     const deniedHistory = await post(page, timelinePath, { before: 201 }, { 'X-Fictional-Outsider': '1' });
     expect(deniedHistory.status()).toBe(403);
     expect(deniedHistory.headers()['cache-control']).toContain('no-store');
@@ -438,8 +603,26 @@ test('stale fee reviews and independently revoked duties require fresh work whil
         expect(JSON.stringify(evidence)).not.toContain(reference);
         await expect(heading).toBeFocused();
         await expect(body(reopened)).toContainText(description);
+        if (command === competing) {
+            const currentRead = reopened.waitForResponse(response => new URL(response.url()).pathname === base
+                && response.request().method() === 'GET');
+            await button(reopened, 'Compare with the current fee').press('Enter');
+            const current = await currentRead;
+            expect(current.status()).toBe(200);
+            expect(current.headers()['cache-control']).toContain('no-store');
+            expect(await current.json()).toMatchObject({ fee_id: fee, applied_to: request.id, net_minor: 0 });
+            await expect(body(reopened).getByRole('heading', { name: 'Current fee balance' })).toBeFocused();
+            const balance = body(reopened).getByRole('region', { name: 'Current fee balance', exact: true });
+            await expect(balance).toContainText('Total completed refunds');
+            await expect(balance).toContainText('Net payments$0.00');
+            await expect(body(reopened)).toContainText('Payment received · $5.00');
+            await expect(balance).not.toContainText(reason);
+            await expect(balance).not.toContainText(reference);
+        }
     }
     await expect(body(reopened)).toContainText('Original payment ' + competing.operation_id);
+    await expect(body(reopened)).toContainText('A waiver covered the remaining fee at that time.');
+    await expect(body(reopened)).toContainText('Remaining payment on this fee after the refund · $0.00');
     expect((await new AxeBuilder({ page: reopened }).include('#record-drawer')
         .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations.map(v => v.id)).toEqual([]);
     await button(reopened, 'Clear fee receipt').click();
@@ -461,6 +644,8 @@ test('stale fee reviews and independently revoked duties require fresh work whil
     expect(await saved.json()).toMatchObject({ ...query, person_id: s.ids.person, fee_id: fee, action: 'refund' });
     await expect(heading).toBeFocused();
     await expect(body(reopened)).toContainText('Original payment ' + competing.operation_id);
+    await expect(body(reopened)).toContainText('A waiver covered the remaining fee at that time.');
+    await expect(body(reopened)).toContainText('Remaining payment on this fee after the refund · $0.00');
     await button(reopened, 'Open original fee assessment').press('Enter');
     await button(reopened, 'View fee').press('Enter');
     await expect(field).toBeVisible();
@@ -569,7 +754,7 @@ for (const correction of ['refund', 'void_waiver']) test(
     `application fee ${correction} returns the applicant to the same draft and preserves later submission clearance`,
     async ({ page }) => {
         test.setTimeout(180000);
-        const ids = await start(page, '?applicant=1&fees=1');
+        const ids = await start(page, '?applicant=1&fees=1' + (correction === 'refund' ? '&assisted_intake=1' : ''));
         await page.goto('/portal/apply/');
         const target = { purpose: 'application', program_id: ids.program, term_id: ids.term };
         const prepare = '/portal/api/service-fees/prepare/';
@@ -664,7 +849,8 @@ for (const correction of ['refund', 'void_waiver']) test(
         expect(Object.keys(receipt).sort()).toEqual(['entry_term_code', 'id', 'program_code', 'recorded_at', 'submission_id']);
         const draft = payload(response.request());
         expect(JSON.stringify(draft.expected.answers)).toContain(answer);
-        await json(page, lookup, { submission_id: fee, person_id: draft.person_id }, staff, 403);
+        // The admissions officer passes the role check but cannot see an applicant's submission receipt.
+        await json(page, lookup, { submission_id: fee, person_id: draft.person_id }, staff, correction === 'refund' ? 404 : 403);
         await expect(page.getByRole('table', { name: 'Your admissions applications' })).toContainText('Submitted');
         expect(attempts).toEqual([fee, fee]);
         const submitted = await json(page, '/portal/api/applications/', undefined, {});
@@ -706,6 +892,36 @@ for (const correction of ['refund', 'void_waiver']) test(
         await expect(link).toBeVisible();
         await assessmentTab.close();
         expect(await facts(page)).toEqual(beforeFeeRead);
+        const follow = page.getByRole('region', { name: 'Application correction requests', exact: true });
+        await page.getByRole('button', { name: 'Review application fee questions', exact: true }).press('Enter');
+        await expect(follow.getByLabel('What needs attention?', { exact: true })).toBeFocused();
+        await expect(follow.getByLabel('What needs attention?', { exact: true })).toHaveValue('fee');
+        const message = follow.getByLabel('Describe the correction you would like', { exact: true });
+        const question = 'Fictional question about the fee applied at submission.';
+        await message.fill(question);
+        await follow.getByRole('button', { name: 'Check my application fee' }).press('Enter');
+        await expect(link).toBeFocused();
+        await expect(link).toHaveAttribute('href', '/portal/apply/?fee=' + fee);
+        await expect(message).toHaveValue(question);
+        await follow.getByRole('button', { name: 'Send request' }).press('Enter');
+        await expect(follow.getByRole('article')).toContainText(question);
+        await expect(follow.getByRole('button', { name: 'Send request' })).toBeDisabled();
+        const changePath = '/sis/applications/' + receipt.id + '/change-requests/';
+        if (correction === 'refund') {
+            const staffPage = await json(office, changePath + '?finished=0');
+            expect(JSON.stringify(staffPage)).not.toContain(fee);
+            expect(staffPage.areas).not.toContain('fee');
+            expect(staffPage.items[0]).toMatchObject({ area: 'fee', message: question });
+            const reply = 'Fictional reply about the original assessment.';
+            await json(office, changePath + 'close/', { request_id: staffPage.items[0].id, version: 0,
+                application_revision: staffPage.application_revision, message: reply });
+            await follow.getByRole('button', { name: 'Closed requests' }).press('Enter');
+            await expect(follow.getByRole('article')).toContainText(reply);
+        } else {
+            await json(office, changePath + '?finished=0', undefined, staff, 403);
+        }
+        expect(await minimized(page, fee)).toMatchObject({ applied_to: receipt.id, net_minor: 1500 });
+        expect(identity(await facts(page))).toEqual(identity(beforeFeeRead));
         await page.getByRole('button', { name: 'Return to latest applications' }).click();
         await expect(page.getByRole('button', { name: 'Return to latest applications' })).toHaveCount(0);
         await page.getByText('Find submission receipt', { exact: true }).first().press('Enter');
@@ -722,6 +938,63 @@ for (const correction of ['refund', 'void_waiver']) test(
         await expect(page.getByRole('table', { name: 'Your admissions applications' })).toContainText('Submitted');
         expect((await json(page, '/portal/api/applications/', undefined, {})).items).toEqual(submitted.items);
         expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0);
+        if (correction === 'refund') {
+            const decision = '/sis/applications/' + receipt.id + '/decision/';
+            const review = await json(office, decision + 'review/', {
+                decision: 'reject', reason: 'Fictional reviewed admission outcome.', documents: [],
+            });
+            await json(office, decision + 'commit/', { review_token: review.review_token });
+            const ownerPath = '/portal/api/applications/' + receipt.id + '/change-requests/';
+            const afterDecision = await json(page, ownerPath + '?finished=0', undefined, {});
+            expect(afterDecision).toMatchObject({ application_status: 'rejected', requestable_areas: ['fee', 'decision'] });
+            await json(page, ownerPath + 'request/', { request_id: afterDecision.new_id, area: 'program',
+                application_revision: afterDecision.application_revision, message: 'Fictional program change.' }, {}, 409);
+            await page.reload();
+            await page.getByRole('button', { name: /^Application correction requests/ }).press('Enter');
+            await expect(follow.getByLabel('What needs attention?')).toHaveValue('fee');
+            const followUp = 'Fictional question about my original fee after the decision.';
+            await message.fill(followUp);
+            await follow.getByRole('button', { name: 'Send request' }).press('Enter');
+            await expect(follow.getByRole('article')).toContainText(followUp);
+            const open = await json(office, changePath + '?finished=0');
+            expect(open.items[0]).toMatchObject({ area: 'fee', message: followUp });
+            expect(JSON.stringify(open)).not.toContain(fee);
+            const reply = 'Fictional reply about the fee after the decision.';
+            await json(office, changePath + 'close/', { request_id: open.items[0].id, version: 0,
+                application_revision: open.application_revision, message: reply });
+            await follow.getByRole('button', { name: 'Closed requests' }).press('Enter');
+            await expect(follow.getByRole('article').filter({ hasText: followUp })).toContainText(reply);
+            await page.getByRole('button', { name: /^Next steps for / }).press('Enter');
+            const shortcut = page.getByRole('button', { name: 'Review decision questions', exact: true });
+            await shortcut.press('Enter');
+            await expect(follow.getByLabel('What needs attention?')).toBeFocused();
+            await expect(follow.getByLabel('What needs attention?')).toHaveValue('decision');
+            await follow.getByLabel('What needs attention?').selectOption('fee');
+            await message.fill('Fictional unsent fee question.');
+            await shortcut.press('Enter');
+            await expect(follow.getByLabel('What needs attention?')).toBeFocused();
+            await expect(follow.getByLabel('What needs attention?')).toHaveValue('fee');
+            await expect(message).toHaveValue('Fictional unsent fee question.');
+            await message.clear();
+            await shortcut.press('Enter');
+            await expect(follow.getByLabel('What needs attention?')).toHaveValue('decision');
+            await expect(follow).toContainText('does not file an appeal');
+            const nextSteps = 'Fictional question about next steps after the decision.';
+            await message.fill(nextSteps);
+            await follow.getByRole('button', { name: 'Send request' }).press('Enter');
+            await expect(follow.getByRole('article')).toContainText(nextSteps);
+            const pending = await json(office, changePath + '?finished=0');
+            expect(pending.items[0]).toMatchObject({ area: 'decision', message: nextSteps });
+            const guidance = 'Fictional admissions guidance for a future application.';
+            await json(office, changePath + 'close/', { request_id: pending.items[0].id, version: 0,
+                application_revision: pending.application_revision, message: guidance });
+            await follow.getByRole('button', { name: 'Admissions replies', exact: true }).press('Enter');
+            await expect(follow.getByRole('article').filter({ hasText: nextSteps })).toContainText(guidance);
+            await expect(follow).not.toContainText('Fictional reviewed admission outcome.');
+            expect((await json(page, ownerPath + '?finished=0', undefined, {})).application_status).toBe('rejected');
+            expect(await minimized(page, fee)).toMatchObject({ applied_to: receipt.id, net_minor: 1500 });
+            expect(identity(await facts(page))).toEqual(identity(beforeFeeRead));
+        }
         expect((await facts(page)).students).toBe(0);
     },
 );
@@ -797,6 +1070,65 @@ test('admissions review without person directory access does not offer assisted 
     await expect(page.locator('#directory-heading')).toHaveText('Admissions');
     await expect(page.locator('#directory-create')).toBeHidden();
     expect(directories).toHaveLength(0);
+});
+
+test('a corrected waiver permits a separate same-currency review and keeps both original decisions', async ({ page }) => {
+    const { office, base, fee, before } = await setup(page);
+    await review(office, 'payment', '5.00'); await confirm(office, base);
+    await review(office, 'waive'); const waiver = await confirm(office, base);
+    await office.request.post('/fixture/fee-authority/?configure=1&restore=1');
+    const policies = await json(office, '/sis/service-fees/policies/');
+    await json(office, '/sis/service-fees/policies/transcript/', {
+        version: policies.transcript.revision, minor: 1500, currency: 'USD', waivers: false,
+    });
+    await feeView(office, fee);
+    await expect(body(office)).toContainText('An active waiver prevents fee reassessment.');
+    await expect(button(office, 'Review fee reassessment')).toHaveCount(0);
+    await json(office, base + 'review/', { action: 'reassess', details: {}, reason }, staff, 422);
+    await review(office, 'void_waiver');
+    const correction = await confirm(office, base);
+    await button(office, 'Review fee reassessment').press('Enter');
+    await body(office).getByLabel('Reason', { exact: false }).fill('Fictional reviewed quote after correction.');
+    await button(office, 'Review decision').press('Enter');
+    await expect(body(office)).toContainText('Remaining fee after reassessment · $10.00');
+    const quote = await confirm(office, base, 'lost');
+    const waiverTrace = body(office).locator('[data-fee-history] details').filter({ hasText: 'View original waiver 3' });
+    await waiverTrace.locator('summary').press('Enter');
+    await expect(waiverTrace).toContainText('Fee at the time of the waiver · $25.00');
+    await expect(waiverTrace).toContainText('Remaining payment after the waiver · $0.00');
+    expect(await minimized(page, fee)).toMatchObject({
+        waived: false, net_minor: 500, refunds: [], policy: { minor: 1500, waivers: false },
+    });
+    await page.getByRole('button', { name: 'Refresh payment status', exact: true }).click();
+    await expect(page.getByRole('region', { name: 'Payment required' })).toContainText('$10.00');
+    await review(office, 'payment', '10'); await confirm(office, base);
+    await accept(page, fee);
+    for (const saved of [waiver, correction, quote]) {
+        expect(await json(office, base + 'confirm/', saved.command)).toEqual(saved.receipt);
+    }
+    expect(await minimized(page, fee)).toMatchObject({ applied_to: fee, net_minor: 1500, refunds: [] });
+    expect((await facts(page)).balance_minor).toBe(before.balance_minor);
+    await page.reload();
+    await page.getByRole('button', { name: 'Fee decision history', exact: true }).press('Enter');
+    const history = page.getByRole('listitem').filter({ hasText: 'Fee reassessed' });
+    await expect(history).toContainText('New quote $15.00');
+    await expect(history).toContainText('Payments less refunds and returns at that time $5.00');
+    await expect(history).toContainText('Remaining fee after reassessment · $10.00');
+    await page.getByRole('button', { name: 'View original waiver 3', exact: true }).press('Enter');
+    const original = page.locator('#campus-service-content');
+    await expect(original.getByRole('heading', { name: 'Original fee waiver', exact: true })).toBeFocused();
+    await expect(original).toContainText('Fee at the time of the waiver · $25.00');
+    await expect(original).toContainText('Remaining payment after the waiver · $0.00');
+    await expect(original).toContainText('Remaining payment after the waiver correction · $20.00');
+    await openPersonFees(office);
+    const decision = body(office).getByLabel('Fee decision reference', { exact: true });
+    await decision.fill(correction.command.operation_id);
+    await decision.press('Enter');
+    await expect(body(office)).toContainText('Fee at the time of the waiver correction · $25.00');
+    await expect(body(office)).toContainText('Remaining payment after the waiver correction · $20.00');
+    await decision.fill(waiver.command.operation_id);
+    await decision.press('Enter');
+    await expect(body(office)).toContainText('Remaining payment after the waiver · $0.00');
 });
 
 test('a mistaken transcript waiver reopens only the unpaid amount and cannot follow an accepted request', async ({ page }) => {

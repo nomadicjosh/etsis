@@ -16,6 +16,7 @@ use Domain\Shared\ValueObject\EntityId;
 use Domain\Transcript\Service\TranscriptDocumentRenderer;
 use Domain\Transcript\ValueObject\TranscriptIssuer;
 use PHPUnit\Framework\TestCase;
+use Tests\Support\WorkflowRecoveryFixture;
 
 final class TranscriptFulfillmentTest extends TestCase
 {
@@ -92,6 +93,27 @@ final class TranscriptFulfillmentTest extends TestCase
             "Fictional pickup receipt",
             json_encode($f->sql->rows("sis_audit")),
         );
+        $original = $service->deliveryReceipt($request, $id, $operation);
+        self::assertSame($delivered['delivered_at'], $original['delivered_at']);
+        $beforeAudit = $f->sql->rows('sis_transcript_deliveries');
+        $audit = $this->createMock(AuditTrail::class);
+        $audit->expects(self::once())->method('record')->willReturnCallback(
+            static function () use ($f, $operation): void {
+                $f->sql->update(
+                    'sis_transcript_deliveries',
+                    ['encrypted_content' => 'fictional invalid delivery evidence'],
+                    ['id' => $operation->value],
+                );
+            }
+        );
+        try {
+            $t->service(audit: $audit)->deliveryReceipt($request, $id, $operation);
+            self::fail('The delivery evidence changed during the required audit.');
+        } catch (ConcurrentModificationException) {
+            self::assertSame($beforeAudit, $f->sql->rows('sis_transcript_deliveries'));
+            self::assertSame($original, $service->deliveryReceipt($request, $id, $operation));
+            self::assertSame($pdf, $service->pdf($request, $id));
+        }
     }
 
     public function testAcademicChangeInvalidatesPreparationAndDeliveryUntilAnUpdatedRevisionIsPrepared(): void
@@ -367,5 +389,60 @@ final class TranscriptFulfillmentTest extends TestCase
         }
         self::assertNull($t->repository->latest($request));
         self::assertSame("pending", $t->repository->request($request)["status"]);
+    }
+
+    public function testChangedEncryptedOriginalAndDeliveryRollBackBeforeReturningConfirmation(): void
+    {
+        require_once dirname(__DIR__) . '/Support/WorkflowRecoveryFixture.php';
+        $fixture = new WorkflowRecoveryFixture();
+        try {
+            $this->verifyFulfillmentAfterAuditChanges(new TranscriptFixture(new \CampusFixture($fixture->sis)));
+        } finally {
+            $fixture->close();
+        }
+    }
+
+    private function verifyFulfillmentAfterAuditChanges(TranscriptFixture $t): void
+    {
+        $request = $t->request();
+        $service = $t->service($this->renderer());
+        $review = $service->review($request);
+        $id = new EntityId($review['operation_id']);
+        $on = $t->sis->clock->now();
+        $evidence = 'Fictional verified collection.';
+        $operation = null;
+        $audit = $this->createStub(AuditTrail::class);
+        $audit->method('record')->willReturnCallback(
+            static function (EntityId $actor, string $action) use ($t, $id, &$operation): void {
+                $table = $action === 'transcript.document_prepared'
+                    ? 'sis_transcript_documents' : 'sis_transcript_deliveries';
+                $reference = $action === 'transcript.document_prepared' ? $id : $operation;
+                $t->sis->sql->update($table, ['encrypted_content' => 'Fictional damaged evidence'], [
+                    'id' => $reference->value,
+                ]);
+            }
+        );
+        $faulty = $t->service($this->renderer(), $audit);
+        try {
+            $faulty->prepare($request, $id, $review['revision'], true, $review['review_token']);
+            self::fail('The changed original was acknowledged.');
+        } catch (ConcurrentModificationException) {
+            self::assertNull($t->repository->latest($request));
+            self::assertSame('pending', $t->repository->request($request)['status']);
+        }
+        $service->prepare($request, $id, $review['revision'], true, $review['review_token']);
+        $original = $service->pdf($request, $id);
+        $delivery = $service->reviewDelivery($request, $id, 1, $on, $evidence);
+        $operation = new EntityId($delivery['operation_id']);
+        try {
+            $faulty->deliver($request, $id, $operation, 1, $on, $evidence, $delivery['review_token']);
+            self::fail('The changed delivery evidence was acknowledged.');
+        } catch (ConcurrentModificationException) {
+            self::assertNull($t->repository->delivery($operation));
+            self::assertSame('ready', $t->repository->request($request)['status']);
+        }
+        $saved = $service->deliver($request, $id, $operation, 1, $on, $evidence, $delivery['review_token']);
+        self::assertSame($saved, $service->deliveryReceipt($request, $id, $operation));
+        self::assertSame($original, $service->pdf($request, $id));
     }
 }

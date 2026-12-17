@@ -198,6 +198,9 @@ final readonly class RequirementAdjustmentService
                 throw new AccessDeniedException("The routing reader changed.");
             }
             return [
+                'student_id' => $student->value,
+                'assignment_id' => $assignment->value,
+                'specialization_id' => null,
                 "routing_components" => $components,
                 "items" => $items,
                 "substitution_details" => $this->substitutionDetails($items, $budget, $publications),
@@ -306,6 +309,9 @@ final readonly class RequirementAdjustmentService
                 throw new AccessDeniedException("The exception reader changed.");
             }
             return [
+                'student_id' => $student->value,
+                'assignment_id' => $assignment->value,
+                'specialization_id' => $specialization?->value,
                 "items" => $items,
                 "component" => $parent["requirements"]["specialization"] ?? null,
                 "targets" => $choices["targets"],
@@ -639,6 +645,15 @@ final readonly class RequirementAdjustmentService
                     $this->projection->revoke($assignment, new EntityId($p["adjustment_id"]));
                 }
                 $this->audit->record($actor, "degree_audit.exception_" . $d["action"], $assignment);
+                $this->assertActor($actor);
+                $currentParent = $this->curriculum->resolve($student, $assignment, $budget, $specialization);
+                if (!$this->same($parent, $currentParent)) {
+                    throw new ConcurrentModificationException('The selected degree requirements changed.');
+                }
+                $this->verifyProjection($assignment, $state);
+                if ($this->history->verifyOperation($op) !== 1) {
+                    throw new CorruptHistoryException();
+                }
             }
             $this->assertActor($actor);
             return $receipt;
@@ -709,9 +724,6 @@ final readonly class RequirementAdjustmentService
             if ($found === null) {
                 return null;
             }
-            if ($this->history->verifyOperation($operation) !== 1) {
-                throw new CorruptHistoryException();
-            }
             $publications = [];
             $found += $this->labels($approval, $publications, $budget);
             if ($found['kind'] === 'minimum') {
@@ -722,9 +734,20 @@ final readonly class RequirementAdjustmentService
             }
             $this->audit->record($actor, 'degree.exception_receipt', $assignment);
             $this->assertActor($actor);
+            $currentParent = $this->curriculum->resolve($student, $assignment, $budget, $specialization);
+            $latest = $this->history->latest($this->stream($assignment));
+            if ($latest?->event->playhead() !== $state->playhead() || !$this->same($parent, $currentParent)) {
+                throw new ConcurrentModificationException('The approval record changed. Check the reference again.');
+            }
+            $this->verifyProjection($assignment, $state);
+            if ($this->history->verifyOperation($operation) !== 1) {
+                throw new CorruptHistoryException();
+            }
+            $budget->checkTime();
             return $found + [
                 'student_id' => $student->value,
                 'assignment_id' => $assignment->value,
+                'specialization_id' => $specialization?->value,
                 'active' => isset($state->active()[$found['adjustment_id']]),
             ];
         });
@@ -734,13 +757,18 @@ final readonly class RequirementAdjustmentService
      * @return array<string, mixed>
      * @throws TypeException
      */
-    public function history(EntityId $student, EntityId $assignment, ?string $cursor = null): array
-    {
-        $parent = $this->requirements->view($student, $assignment);
+    public function history(
+        EntityId $student,
+        EntityId $assignment,
+        ?string $cursor = null,
+        ?EntityId $specialization = null,
+    ): array {
+        $actor = $this->access->authenticatedUserId();
+        $budget = new HistoryReadBudget();
+        $parent = $this->curriculum->resolve($student, $assignment, $budget, $specialization);
         $page = $this->history->page($this->stream($assignment), $cursor, 10);
         $items = [];
         $publications = [];
-        $budget = new HistoryReadBudget();
         foreach ($page->events as $stored) {
             $p = $stored->event->payload();
             if ($p["student_id"] !== $student->value || $p["program_id"] !== $parent["scope"]["program_id"]) {
@@ -759,7 +787,17 @@ final readonly class RequirementAdjustmentService
                 ];
         }
         $this->requirements->authorizeRead($student, $assignment);
-        return ["items" => $items, "next_cursor" => $page->nextCursor];
+        if ($this->access->authenticatedUserId()->value !== $actor->value) {
+            throw new AccessDeniedException('The exception history reader changed.');
+        }
+        return [
+            'student_id' => $student->value,
+            'assignment_id' => $assignment->value,
+            'specialization_id' => $specialization?->value,
+            'cursor' => $cursor,
+            'items' => $items,
+            'next_cursor' => $page->nextCursor,
+        ];
     }
     /**
      * Minimal current catalog search, followed by explicit verified publication selection.
@@ -1672,6 +1710,12 @@ final readonly class RequirementAdjustmentService
             $cursor = $page->nextCursor;
         } while ($cursor !== null);
         $state->assertScope($parent["student_id"], $parent["scope"]["program_id"]);
+        $this->verifyProjection($assignment, $state);
+        return $state;
+    }
+
+    private function verifyProjection(EntityId $assignment, RequirementAdjustments $state): void
+    {
         $rows = $this->projection->active($assignment);
         $expected = $state->active();
         ksort($rows);
@@ -1679,7 +1723,6 @@ final readonly class RequirementAdjustmentService
         if (!$this->same($rows, $expected)) {
             throw new CorruptHistoryException();
         }
-        return $state;
     }
     /**
      * Compare typed projection facts independently of associative JSON key order.

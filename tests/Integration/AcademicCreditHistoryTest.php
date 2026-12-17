@@ -178,12 +178,37 @@ final class AcademicCreditHistoryTest extends TestCase
             self::assertSame('posted', $original['action']);
             self::assertSame($credit->value, $original['credit_id']);
             self::assertNull($original['credit_unit_correction']);
+            self::assertSame([
+                'version' => $original['version'] + 1,
+                'grade_code' => $later['grade']['code'],
+                'attempted_milli' => 1500,
+                'request_status' => null,
+            ], $original['current']);
             $corrected = $read($later['operation_id']);
             self::assertSame('corrected', $corrected['action']);
             self::assertSame(1500, $corrected['credit_unit_correction']['attempted_milli']);
             self::assertSame($later['grade']['code'], $corrected['grade_code']);
             self::assertArrayNotHasKey('reason', $corrected);
             self::assertArrayNotHasKey('actor_id', $corrected);
+            $operation = new EntityId($first['operation_id']);
+            $audit = $this->createMock(AuditTrail::class);
+            $audit->expects(self::once())->method('record')->with(
+                $f->access->actor,
+                'academic.final_grade_receipt_read',
+                $credit,
+            )->willReturnCallback(static function () use ($f, $operation): void {
+                $f->sql->update(
+                    'sis_history_operations',
+                    ['sealed_receipt' => 'fictional invalid final grade receipt'],
+                    ['id' => $operation->value],
+                );
+            });
+            try {
+                $f->academicCredits($audit)->finalGradeReceipt($student, $section, $enrollment, $operation);
+                self::fail('Lookup returned a final grade receipt after its protected evidence changed.');
+            } catch (CorruptHistoryException) {
+                self::assertSame($original, $read($first['operation_id']));
+            }
             self::assertSame($before, $f->sql->rows('sis_history_events'));
             self::assertSame($notifications, $f->sql->rows('sis_academic_updates'));
             $actor = $f->access->actor;

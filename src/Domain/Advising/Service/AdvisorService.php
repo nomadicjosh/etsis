@@ -169,6 +169,7 @@ final readonly class AdvisorService implements AdvisorProgressAccess
             );
             $this->staff($actor);
             if ($receipt !== null) {
+                $this->verifyAssignmentOperation($operation);
                 return $receipt;
             }
             $this->current($s, $p);
@@ -222,6 +223,7 @@ final readonly class AdvisorService implements AdvisorProgressAccess
                 throw new CorruptHistoryException();
             }
             $root->accept($verified);
+            $this->verifyAssignmentOperation($operation);
             return $root->receipt($operation, $actor, $intent) ?? throw new CorruptHistoryException();
         });
     }
@@ -234,6 +236,8 @@ final readonly class AdvisorService implements AdvisorProgressAccess
         $rows = $latest === null ? [] : new AdvisorAssignments($latest->event->payload()["rows"])->rows;
         $this->owner($student, $actor);
         return [
+            "student_id" => $student->value,
+            "pursuit_id" => $pursuit->value,
             "items" => $this->labels($rows),
             "pursuit_status" => $p->status,
             "as_of" => $this->clock->now()->format("Y-m-d"),
@@ -361,16 +365,21 @@ final readonly class AdvisorService implements AdvisorProgressAccess
             );
             $receipt = $root->selectedReceipt($reference, $actor)
                 ?? throw new RecordNotFoundException(trans('Saved advisor assignment decision not found.'));
-            if ($this->history->verifyOperation($reference) !== 1) {
-                throw new CorruptHistoryException();
-            }
             $receipt['rows'] = $this->labels($receipt['rows']);
             $this->audit->record($actor, 'advising.assignment_receipt_read', $pursuit);
             $this->staff($actor);
             $this->scope($student, $pursuit);
+            $this->verifyAssignmentOperation($reference);
             $budget->checkTime();
             return ['student_id' => $student->value, 'pursuit_id' => $pursuit->value] + $receipt;
         });
+    }
+
+    private function verifyAssignmentOperation(EntityId $operation): void
+    {
+        if ($this->history->verifyOperation($operation) !== 1) {
+            throw new CorruptHistoryException();
+        }
     }
 
     public function timeline(EntityId $student, EntityId $pursuit, ?string $cursor = null): array

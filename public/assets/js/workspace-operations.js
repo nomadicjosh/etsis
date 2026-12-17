@@ -331,6 +331,8 @@ window.createWorkspaceOperations = function (ui) {
                 ),
                 recordAction("Plan registration", () => ui.batchRegistration().plan(row.id, back, row)),
             );
+        if (can('sis:registration:waitlist') && can('sis:student:read') && can('sis:registration:manage'))
+            actions.append(recordAction(ui.waitlistLabels.staff_find_change, () => ui.waitlists().recover(row.id, back, false)));
         if (ui.graduate && (can('sis:registration:graduate-advisor-approve') || can('sis:registration:graduate-override')))
             actions.append(recordAction(ui.graduateLabels.open_approvals, () => ui.graduate().choose(row.id, null, back)));
         const changeLabels = JSON.parse(document.getElementById('registration-change-labels')?.textContent || '{}');
@@ -885,10 +887,21 @@ window.createWorkspaceOperations = function (ui) {
                         position: data.position,
                     }));
                     if (!window.privateWorkflowActive(entryBody) || !form.isConnected || epoch !== revision || signature !== JSON.stringify(values())) return;
+                    const allocations = entered.refund_allocations ?? (refunding
+                        ? [{ payment_operation_id: item.operation_id, amount_minor: entered.amount_minor }]
+                        : null);
+                    const reviewedAllocations = result?.refund_allocations;
+                    const allocationMatches = allocations === null || (
+                        Array.isArray(reviewedAllocations) && reviewedAllocations.length === allocations.length
+                        && (action === "amount" ? result.corrected_minor : result.amount_minor) === entered.amount_minor
+                        && allocations.every(allocation => reviewedAllocations.some(reviewed =>
+                            reviewed?.payment_operation_id === allocation.payment_operation_id
+                            && reviewed?.amount_minor === allocation.amount_minor))
+                    );
                     if (!/^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(result?.operation_id)
                         || typeof result.review_token !== "string" || !result.review_token
                         || result.currency !== data.currency || result.balance_minor !== data.balance_minor
-                        || !Number.isSafeInteger(result.resulting_balance_minor)) {
+                        || !Number.isSafeInteger(result.resulting_balance_minor) || !allocationMatches) {
                         throw new Error(ui.billingLabels.entry_unverified);
                     }
                     reviewed = result;
@@ -1113,10 +1126,19 @@ window.createWorkspaceOperations = function (ui) {
                 button("Refresh entry history", () => entryHistory(operation)),
                 panel,
             );
-            const result = await accountControls(historyBody).guard(() => request(`/sis/accounts/${row.id}/entries/${operation}/history/`, "POST", {
-                after,
-                ...(through === null ? {} : { through_position: through }),
-            }));
+            const controls = accountControls(historyBody);
+            const result = await controls.guard(async () => {
+                const history = await request(`/sis/accounts/${row.id}/entries/${operation}/history/`, "POST", {
+                    after,
+                    ...(through === null ? {} : { through_position: through }),
+                });
+                if (history?.account_id !== row.id || history.operation_id !== operation || history.after !== after
+                    || history.entry?.operation_id !== operation || !Number.isSafeInteger(history.through_position)
+                    || history.through_position < 1 || (through !== null && history.through_position !== through)) {
+                    throw Object.assign(new Error(controls.labels.denied), { status: 403 });
+                }
+                return history;
+            });
             if (!window.privateWorkflowActive(historyBody) || !panel.isConnected) return;
             const current = result.entry;
             panel.replaceChildren(
@@ -1389,8 +1411,26 @@ window.createWorkspaceOperations = function (ui) {
         renderEntries();
     }
     async function journal(body, row, origin = {}) {
-        const data = await request(`/sis/journals/${row.id}/`);
-        if (!body.isConnected) return;
+        const controls = window.createPrivateDecisionControls({ node, task, root: body,
+            status: node("p", { role: "status" }),
+            onDenied: () => ui.invalidate(body, { retiredTitle: ui.privacyLabels.record_unavailable }),
+        });
+        let data;
+        try {
+            data = await controls.guard(async () => {
+                const journal = await request(`/sis/journals/${row.id}/`);
+                const source = journal?.accounting?.source;
+                if (journal?.id !== row.id || (source?.kind === "service_fee"
+                    && (typeof source.fee_id !== "string" || !/^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(source.fee_id)))) {
+                    throw Object.assign(new Error(controls.labels.denied), { status: 403 });
+                }
+                return journal;
+            });
+        } catch (error) {
+            if ([401, 403, 404].includes(error.status)) return;
+            throw error;
+        }
+        if (!data || !body.isConnected) return;
         if (data.accounting?.source?.kind === "processor_settlement") {
             if (can("sis:payments:reconcile")) body.append(button(ui.settlementLabels.view,
                 () => ui.settlements().record(data.accounting.source.settlement_id,
@@ -1398,8 +1438,8 @@ window.createWorkspaceOperations = function (ui) {
         } else if (data.accounting?.source?.kind === "service_fee") {
             const source = section(ui.ledgerLabels.source, node("p", { class: "form-text" }, ui.ledgerLabels.fee_source_help));
             if (can("sis:fees:manage") && can("sis:person:manage")) source.append(button(ui.ledgerLabels.fee_source,
-                () => ui.serviceFees().detail(data.accounting.source.fee_id,
-                    () => openRecord("journals", row, origin), null, ui.ledgerLabels.back_journal)));
+                () => ui.serviceFees().fromJournal(data,
+                    () => openRecord("journals", row, origin), ui.ledgerLabels.back_journal)));
             body.append(source);
         } else if (data.accounting?.source) body.append(section(ui.ledgerLabels.source,
             node("p", { class: "form-text" }, ui.ledgerLabels.source_help),

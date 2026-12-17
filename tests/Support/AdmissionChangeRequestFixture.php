@@ -15,7 +15,7 @@ final class AdmissionChangeRequestFixture
     public readonly EntityId $application;
     public readonly EntityId $manager;
 
-    public function __construct(bool $form = false)
+    public function __construct(bool $form = false, bool $fee = false)
     {
         require_once __DIR__ . '/SisFixture.php';
         $this->sis = new \SisFixture();
@@ -28,7 +28,7 @@ final class AdmissionChangeRequestFixture
         $calendar->type();
         $year = $calendar->year(2027);
         $term = new EntityId($s->sql->rows('sis_term_calendar', ['academic_year_id' => $year['id']], 1)[0]['id']);
-        if ($form) {
+        if ($form || $fee) {
             $forms = new \Domain\Admissions\Service\ApplicationFormService(
                 new \Infrastructure\Persistence\Repository\SqlApplicationFormRepository($s->sql),
                 $s->admissionsService(),
@@ -41,8 +41,29 @@ final class AdmissionChangeRequestFixture
                 ['key' => 'statement', 'label' => 'Statement', 'type' => 'textarea', 'required' => true],
             ], null);
             $forms->publish($definition->id, 0);
+            if ($fee) {
+                $fees = $s->fees();
+                $fees->savePolicy('application', 0, 2500, 'USD', true);
+                $quote = $fees->prepare(
+                    $person->id,
+                    'application',
+                    ['program_id' => $s->program->value, 'term_id' => $term->value],
+                    'staff',
+                );
+                $id = new EntityId($quote['fee_id']);
+                $waiver = $fees->review($id, 'waive', [], 'Fictional application waiver.');
+                $fees->confirm(
+                    $id,
+                    new EntityId($waiver['operation_id']),
+                    $waiver['action'],
+                    $waiver['details'],
+                    $waiver['reason'],
+                    $waiver['revision'],
+                    $waiver['review_token'],
+                );
+            }
             $this->application = $forms->submit(
-                EntityId::generate(),
+                $id ?? EntityId::generate(),
                 $definition->id,
                 $person->id,
                 $term,
@@ -70,7 +91,8 @@ final class AdmissionChangeRequestFixture
             $s->transactions,
             $audit ?? $s->audit,
             $s->clock,
-            new \Infrastructure\Persistence\Repository\SqlAdmissionUpdatesRepository($s->sql)
+            new \Infrastructure\Persistence\Repository\SqlAdmissionUpdatesRepository($s->sql),
+            $s->feeClearance(),
         );
     }
 

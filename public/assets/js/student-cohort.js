@@ -376,6 +376,7 @@ window.createStudentCohort = function (ui) {
             return (
                 bound(value) &&
                 value.program_id === program &&
+                value.after === after &&
                 Array.isArray(value.items) &&
                 value.items.length <= 50 &&
                 (value.next_after === null || id(value.next_after)) &&

@@ -149,6 +149,7 @@ final readonly class ImportQueueService
         });
         return array_replace($preview, [
             "job_id" => $id->value,
+            "target" => $target,
             "review_token" => $token,
             "expires_at" => $expires->getTimestamp(),
         ]);
@@ -299,6 +300,7 @@ final readonly class ImportQueueService
         $rows = $this->queue->page($owner, $after);
         $this->actor(null, $owner);
         return [
+            "after" => $after?->value,
             "items" => array_map(
                 self::describe(...),
                 array_slice($rows, 0, 20),

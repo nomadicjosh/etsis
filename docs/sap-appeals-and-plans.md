@@ -55,7 +55,7 @@ An old review cannot accept changed or voided terms. A current source and unexpi
 
 ## Recover an interrupted student decision
 
-If the reply is lost after submitting or withdrawing an appeal, requesting a plan change, or agreeing to or declining a plan, choose **Retry original request**. The reviewed action remains locked while acceptance is uncertain. If acceptance is known but the current case cannot load, **Retry current SAP appeal** only rereads the case and does not repeat the decision.
+If the reply is lost after submitting or withdrawing an appeal, requesting a plan change, or agreeing to or declining a plan, choose **Check saved SAP action**. The audited read verifies the original reviewed operation and current authority. If it cannot verify a receipt, **Retry original request** sends the same reviewed action. The reviewed action remains locked while acceptance is uncertain. If acceptance is known but the current case cannot load, **Retry current SAP appeal** rereads the case.
 
 If a confirmation is refused, **Refresh SAP appeal details** checks the actual current case before allowing another review. It preserves unsubmitted explanations when the same notice and action still apply. If the offer or notice has changed, it returns to the current outcome. Earlier consent never applies to replacement terms.
 

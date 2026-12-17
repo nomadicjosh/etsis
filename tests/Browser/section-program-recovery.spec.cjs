@@ -62,9 +62,12 @@ for(const phase of ['current','choices','save'])test(`sign-in expiry during ${ph
 });
 for(const [phase,change,index]of [
     ['current',v=>({...v,program_ids:[id(11)]})],['current',v=>({...v,require_program_campus:'false'})],
+    ['current',v=>({...v,section_id:id(99)})],
     ['choices',v=>({...v,items:[v.items[0],v.items[0]]})],['choices',v=>({...v,next_after:id(99)})],
     ['choices',()=>({items:[],next_after:id(11)})],['choices',v=>({...v,items:[...v.items].reverse()})],
+    ['choices',v=>({...v,after:id(99),items:[],next_after:null})],
     ['save',v=>({...v,program_ids:[id(12)]})],['save',v=>({...v,require_program_campus:false})],
+    ['save',v=>({...v,section_id:id(99)})],
 ].map((v,i)=>[...v,i]))test(`malformed ${phase} binding ${index} clears private eligibility controls`,async({page})=>{
     const f=await prepare(page);f.damage(phase,change);await button(page,phase==='current'?'Compare current eligibility settings':phase==='choices'?'Find programs':'Save eligible programs').click();
     await expect(body(page)).toContainText('Private workflow details have been cleared');await expect(body(page).locator('input')).toHaveCount(0);

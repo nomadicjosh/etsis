@@ -1,6 +1,6 @@
 const { test, expect } = require('@playwright/test');
 const AxeBuilder = require('@axe-core/playwright').default;
-const id = n => `01K00000000000000000${String(n).padStart(7, '0')}`;
+const id = n => `01K00000000000000000${String(n).padStart(6, '0')}`;
 
 async function fixture(page, { limited = false, empty = false, delayed = false, educationRequest = false } = {}) {
     const calls = [], errors = [];
@@ -19,13 +19,17 @@ async function fixture(page, { limited = false, empty = false, delayed = false, 
         ];
         else if (path === `/sis/ui/people/${id(1)}/`) {
             if (delayed) await pending;
-            data = { person, students: empty ? [] : [{ id: id(2), active: 1 }] };
+            data = { person, students: empty ? [] : [{ id: id(2), person_id: id(1), active: 1 }] };
             if (!limited) Object.assign(data, {
                 applications: [{ id: id(3), status: 'submitted' }, { id: id(4), status: 'returned_to_review' }],
                 accounts: [{ id: id(5), currency: 'USD' }, { id: id(6), currency: 'EUR' }],
                 employees: [{ id: id(7), job_title: 'Library services <script>fictional</script>', active: 0 }],
             });
-        } else if (path === `/sis/students/${id(2)}/record/`) data = {
+        } else if (path === `/sis/students/${id(2)}/directory-privacy/`) data = {
+            student_id: id(2), person_id: id(1), name: 'Alex Example', institutional_id: 'S-FICTIONAL',
+            status: 'restricted', directory_sharing_restricted: true, as_of: '2026-12-01', timezone: 'UTC',
+        };
+        else if (path === `/sis/students/${id(2)}/record/`) data = {
             id: id(2), person_id: id(1), given_name: 'Alex', family_name: 'Example',
             institutional_id: 'S-FICTIONAL', active: true,
             primary_program: { code: 'ARTS.UG', title: 'Undergraduate Arts' }, entry_term: { code: '26/FA' },
@@ -35,11 +39,12 @@ async function fixture(page, { limited = false, empty = false, delayed = false, 
             institutional_id: 'S-FICTIONAL', job_title: 'Library services', active: false,
         };
         else if (path.endsWith('/contact/')) data = {
-            preferred_name: 'Alex', phone: '', address: '', version: 0, mailing_managed: false,
+            person_id: id(1), preferred_name: 'Alex', phone: '', address: '', version: 0, mailing_managed: false,
         };
-        else if (path.endsWith('/education/')) data = { entries: [], version: 0 };
+        else if (path.endsWith('/education/')) data = { person_id: id(1), entries: [], version: 0 };
         else if (path.endsWith('/update-requests/')) data = {
-            items: educationRequest ? [{ id: id(41), area: 'education', status: 'requested',
+            person_id: id(1), channel: 'staff', area: new URL(route.request().url()).searchParams.get('area'),
+            finished: false, after: null, items: educationRequest ? [{ id: id(41), owner_changed: false, area: 'education', status: 'requested',
                 instructions: 'Review institutions attended.', created_at: '2026-11-22', version: 0 }] : [],
             next_after: null, new_id: id(40), areas: { contact: 'Contact information' },
         };
@@ -61,6 +66,7 @@ async function accessible(page) {
 
 test('person capabilities show distinct record cards and explicit workspace actions', async ({ page }) => {
     const f = await fixture(page);
+    await expect(page.getByRole('region', { name: 'Student directory privacy' })).toContainText('FERPA directory restriction recorded');
     await page.getByRole('tab', { name: 'Admissions', exact: true }).click();
     const admissions = page.getByRole('tabpanel', { name: 'Admissions', exact: true });
     await expect(admissions).toContainText('2 connected records on this page');

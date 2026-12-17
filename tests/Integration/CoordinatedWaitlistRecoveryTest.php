@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Integration;
 
+use Domain\Audit\Repository\AuditTrail;
 use Domain\Finance\ValueObject\AccountId;
 use Domain\Registration\Service\RegistrationUpdatesService;
 use Domain\Registration\ValueObject\RegistrationBatchSelection;
@@ -11,6 +12,7 @@ use Domain\Registration\Waitlist\WaitlistLedger;
 use Domain\Registration\Waitlist\WaitlistPolicy;
 use Domain\Registration\Waitlist\WaitlistId;
 use Domain\Shared\EventSourcing\HistoryReadBudget;
+use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\EventSourcing\HistoryVerificationFailedException;
 use Domain\Shared\EventSourcing\HistoryVerificationStage;
 use Domain\Shared\EventSourcing\StreamReference;
@@ -49,7 +51,7 @@ final class CoordinatedWaitlistRecoveryTest extends TestCase
         }
     }
 
-    private function queue(int $count): array
+    private function queue(int $count, int $maximum = 50): array
     {
         $s = $this->fixture->sis;
         $section = $s->section(1, 1250);
@@ -58,7 +60,7 @@ final class CoordinatedWaitlistRecoveryTest extends TestCase
         $waitlists = $s->waitlists();
         $review = $waitlists->reviewPolicy(
             $section->id,
-            new WaitlistPolicy(true, 50)->describe(),
+            new WaitlistPolicy(true, $maximum)->describe(),
             0,
             'Fictional coordinated recovery policy.'
         );
@@ -108,9 +110,9 @@ final class CoordinatedWaitlistRecoveryTest extends TestCase
         ];
     }
 
-    private function confirm(array $command): array
+    private function confirm(array $command, ?AuditTrail $audit = null): array
     {
-        return $this->fixture->sis->registrationBatches()->commit(
+        return $this->fixture->sis->registrationBatches($audit)->commit(
             new EntityId($command['review']['operation_id']),
             new RegistrationBatchSelection(
                 new EntityId($command['section']),
@@ -234,6 +236,75 @@ final class CoordinatedWaitlistRecoveryTest extends TestCase
     public static function competingOutcomes(): array
     {
         return ['first interrupted' => [false], 'first accepted' => [true]];
+    }
+
+    public function testCoordinatedRegistrationReplaysTheEntireQueueAfterTheFinalAudit(): void
+    {
+        [$section, $students] = $this->queue(3);
+        $sis = $this->fixture->sis;
+        $history = EventStoreFixture::history($sis->connection->queryBuilder());
+        $stream = new StreamReference(new WaitlistId($section->id->value), 'section_waitlist');
+        $old = $history->page($stream)->events[0]->event->eventId();
+        $command = $this->review($section->id, array_slice($students, 0, 2));
+        $before = $this->fixture->facts();
+        $audit = $this->createStub(AuditTrail::class);
+        $audit->method('record')->willReturnCallback(
+            static function (EntityId $actor, string $action) use ($sis, $old): void {
+                if ($action === 'registration.batch_completed') {
+                    self::assertSame(1, $sis->sql->update(
+                        'sis_history_events',
+                        ['sealed_event' => 'fictional invalid earlier waitlist event'],
+                        ['event_id' => (string) $old],
+                    ));
+                }
+            },
+        );
+        try {
+            $this->confirm($command, $audit);
+            self::fail('The batch accepted a queue whose earlier event had changed.');
+        } catch (CorruptHistoryException) {
+            self::assertSame($before, $this->fixture->facts());
+        }
+        self::assertSame(2, $this->confirm($command)['created']);
+    }
+
+    public function testFullQueueKeepsItsLastPageAfterBatchProcessLossAndRetry(): void
+    {
+        $r = $this->fixture;
+        $s = $r->sis;
+        [$section, $students, $entries, $publications] = $this->queue(100, maximum: 100);
+        $service = $s->waitlists();
+        $cursor = 0;
+        for ($start = 0; $start < 80; $start += 20) {
+            $page = $service->listing($section->id, $cursor);
+            self::assertSame(array_slice($entries, $start, 20), array_column($page['items'], 'entry_id'));
+            $cursor = $page['next_after'];
+        }
+        $original = $service->listing($section->id, $cursor);
+        self::assertSame(range(81, 100), array_column($original['items'], 'rank'));
+        $first = array_slice($students, 0, 25);
+        $command = $this->review($section->id, $first);
+        $before = $r->facts();
+        $worker = $r->start('confirm_registration', $command, 'registration.batch_completed');
+        $r->send($worker, 'go');
+        $r->await($worker, 'staged', timeoutSeconds: 7);
+        self::assertSame($before, $r->facts());
+        $r->kill($worker);
+        self::assertSame($before, $r->facts());
+        self::assertSame($original, $service->listing($section->id, $cursor));
+
+        $receipt = $this->confirm($command);
+        $this->verifyAccepted($receipt, $first, $publications);
+        self::assertSame($this->ids(array_slice($students, 25)), $this->active($section->id));
+        $last = $service->listing($section->id, $cursor);
+        self::assertSame(75, $last['waiting_count']);
+        self::assertSame(55, $last['active_before_page']);
+        self::assertSame(range(56, 75), array_column($last['items'], 'rank'));
+        self::assertSame(array_slice($entries, 80), array_column($last['items'], 'entry_id'));
+        self::assertNull($last['next_after']);
+        $after = $r->facts();
+        self::assertSame($receipt, $this->confirm($command));
+        self::assertSame($after, $r->facts());
     }
 
     public function testWaitlistViewRecoveryKeepsAcceptedOrderAndDoesNotReissueDismissedUpdates(): void

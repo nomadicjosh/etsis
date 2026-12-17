@@ -302,6 +302,29 @@ final class StudentDegreeProgressTest extends TestCase
             ->describe()['allocation']['groups'][0]['course_review'][0]);
     }
 
+    public function testGradePlanningRequiresConclusiveGradesAndAnIncompletePlan(): void
+    {
+        foreach (['infeasible', 'needs_review', 'undetermined'] as $outcome) {
+            $review = $this->namedReview($outcome);
+            $row = &$review['allocation']['groups'][0]['course_review'][0];
+            $row['course_id'] = \Domain\Shared\ValueObject\EntityId::generate()->value;
+            foreach (\Domain\DegreeAudit\ValueObject\CourseMatchStatus::cases() as $status) {
+                $row['attempts'][0]['status'] = $status->value;
+                $data = new StudentDegreeProgress($review, courseDiscovery: true)->describe();
+                self::assertSame(
+                    $outcome === 'infeasible' && in_array(
+                        $status->value,
+                        ['requirement_grade_insufficient', 'insufficient_grade', 'not_passing'],
+                        true,
+                    ),
+                    isset($data['allocation']['groups'][0]['course_review'][0]['catalog_url']),
+                    $outcome . ' ' . $status->value,
+                );
+            }
+            unset($row);
+        }
+    }
+
     public function testNamedCourseEvidenceIsResponseLocalAndSurvivesAnIncompletePlanWithoutAppliedClaims(): void
     {
         foreach (['feasible', 'infeasible', 'undetermined', 'needs_review'] as $outcome) {

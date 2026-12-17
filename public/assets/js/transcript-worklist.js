@@ -22,6 +22,7 @@ window.createTranscriptWorklist = ({ node, request, labels, changed = () => {} }
         const live = () => window.privateWorkflowActive(host);
         const active = token => live() && token === turn;
         const blocked = () => loading || saving || needsReload;
+        const identifier = value => typeof value === 'string' && /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(value);
         const button = (key, glyph, run, style = 'btn-outline-secondary') => node('button', {
             type: 'button', class: `btn ${style} d-inline-flex align-items-center gap-2`,
             ...(key === 'reload' ? { 'data-assignment-reload': '' } : {}), onclick: () => void run(),
@@ -56,7 +57,6 @@ window.createTranscriptWorklist = ({ node, request, labels, changed = () => {} }
             statusLine.focus();
         }
         function verified(data) {
-            const identifier = value => typeof value === 'string' && /^[0-9A-HJKMNP-TV-Z]{26}$/.test(value);
             if (!data || data.request_id !== id || !Number.isInteger(data.version) || data.version < 0
                 || !Number.isInteger(data.request_version) || data.request_version < 0
                 || !['pending', 'ready', 'fulfilled', 'cancelled'].includes(data.status)
@@ -106,6 +106,17 @@ window.createTranscriptWorklist = ({ node, request, labels, changed = () => {} }
                 try {
                     const data = await request(`/sis/transcript-worklist/assignees/?${new URLSearchParams({ search: query, after: after || '' })}`);
                     if (!active(token) || blocked() || lookup !== searchTurn || query !== search.value.trim()) return;
+                    if (!data || data.actor_id !== current.actor_id || data.actor_person_id !== current.actor_person_id
+                        || data.search !== query || data.after !== after || !Array.isArray(data.items) || data.items.length > 20
+                        || data.search_required !== ([...query].length < 2)
+                        || data.search_required && (data.items.length !== 0 || data.next_after !== null)
+                        || !data.items.every((row, index) => identifier(row?.id) && identifier(row.person_id)
+                            && (index === 0 ? !after || row.id > after : row.id > data.items[index - 1].id)
+                            && [row.given_name, row.family_name, row.institutional_id].every(value => typeof value === 'string'))
+                        || data.next_after !== null && (data.items.length !== 20 || data.next_after !== data.items.at(-1)?.id)) {
+                        failure({ status: 403 }, token);
+                        return;
+                    }
                     acceptedSearch = query;
                     results.replaceChildren(node('p', { role: 'status' }, text(data.search_required ? 'search_required' : data.items.length ? 'choose' : 'empty')),
                         ...data.items.map(row => buttonCandidate(row)));

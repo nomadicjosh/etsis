@@ -67,8 +67,13 @@ final readonly class CourseDropService
         }
         $rows = $this->drops->choices($student, trim($search), $after);
         $this->authorizePlan($student, $byStaff, $actor);
-        return ['items' => array_slice($rows, 0, 20),
-            'next_after' => count($rows) > 20 ? $rows[19]['enrollment_id'] : null];
+        return [
+            'student_id' => $student->value,
+            'search' => trim($search),
+            'after' => $after?->value,
+            'items' => array_slice($rows, 0, 20),
+            'next_after' => count($rows) > 20 ? $rows[19]['enrollment_id'] : null,
+        ];
     }
 
     /** One bounded selection; each child keeps its ordinary academic and financial history.
@@ -106,7 +111,9 @@ final readonly class CourseDropService
                 'courses' => array_map(static fn(array $row): array => array_intersect_key(
                     $row,
                     array_flip([
-                        'section_id', 'section_code', 'effective_on', 'outcome', 'corequisites', 'has_earned_ceus',
+                        'section_id', 'section_code', 'effective_on', 'basis',
+                        ...isset($expectedEnrollments[$row['section_id']]) ? ['enrollment_id'] : [],
+                        'outcome', 'corequisites', 'has_earned_ceus',
                         'withdrawal_credit', 'tuition_refund',
                     ])
                 ), $context['courses'])];
@@ -191,19 +198,23 @@ final readonly class CourseDropService
                     $creditQuotes[] = $quote->after();
                 }
             }
+            $childReceipts = [];
             foreach ($context['courses'] as $course) {
+                $childOperation = EntityId::generate();
                 $child = $this->commit(
                     $selection->student,
                     new EntityId($course['section_id']),
                     new EntityId($course['enrollment_id']),
                     $course['version'],
-                    EntityId::generate(),
+                    $childOperation,
                     $course['revision'],
                     $course['effective_on'],
                     budget: $budget,
                     dropping: array_map(static fn(EntityId $id): string => $id->value, $selection->sections),
                     dependencyRead: $dependencyRead,
                 );
+                $childReceipts[$childOperation->value] = $this->drops->receipt($childOperation)
+                    ?? throw new CorruptHistoryException();
                 $removed += (int) $child['academic_records_removed'];
                 $withdrawn += (int) !$child['academic_records_removed'];
                 $items[] = ['section_id' => $child['section_id'], 'operation_id' => $child['operation_id']];
@@ -267,6 +278,15 @@ final readonly class CourseDropService
             $this->planProof($selection, $actor, $operation, $revision, $token, $byStaff, false);
             if ($context['effective_on'] !== $this->clock->now()->format('Y-m-d')) {
                 throw new ConcurrentModificationException('The institutional date changed. Review the drops again.');
+            }
+            $expected = ['actor_id' => $actor->value, 'request_hash' => $hash, 'result' => $result];
+            if ($this->plans->receipt($operation) !== $expected) {
+                throw new CorruptHistoryException();
+            }
+            foreach ($childReceipts as $reference => $receipt) {
+                if ($this->drops->receipt(new EntityId($reference)) !== $receipt) {
+                    throw new CorruptHistoryException();
+                }
             }
             return $result;
         });
@@ -695,6 +715,7 @@ final readonly class CourseDropService
                     ->setTimezone(new DateTimeZone("UTC"))
                     ->format(DATE_ATOM),
             );
+            $receipt = $this->drops->receipt($operation) ?? throw new CorruptHistoryException();
             $this->audit->record(
                 $actor,
                 $context["outcome"]["delete_records"] ? "registration.removed" : "registration.withdrawn",
@@ -748,6 +769,9 @@ final readonly class CourseDropService
                 throw new ConcurrentModificationException('The student link or drop date changed. Review again.');
             }
             $this->notifications->verify($notification, $budget);
+            if ($this->drops->receipt($operation) !== $receipt) {
+                throw new CorruptHistoryException();
+            }
             return $result;
         });
     }
@@ -1169,6 +1193,7 @@ final readonly class CourseDropService
             "student_id" => $student->value,
             "section_id" => $section->value,
             "enrollment_id" => $e->id->value,
+            "basis" => $e->basis->value,
             "version" => $e->version,
             "given_name" => $p->givenName,
             "family_name" => $p->familyName,

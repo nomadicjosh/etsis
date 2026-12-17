@@ -41,6 +41,7 @@ async function fixture(page, portal = false, status = 'offered', options = {}) {
         else if (path.endsWith(`/aid/funds/${fund.id}/`)) result = fund;
         else if (path.endsWith(`/aid/funds/${otherFund.id}/`)) result = otherFund;
         else if (path.endsWith('/aid/funds/')) {
+            result.after = u.searchParams.get('after') || null;
             result.items = state.paged ? u.searchParams.has('after') ? [otherFund] : [fund] : [fund, otherFund];
             if (state.paged && !u.searchParams.has('after')) result.next_after = fund.id;
         }
@@ -50,6 +51,7 @@ async function fixture(page, portal = false, status = 'offered', options = {}) {
             const ids = portal && state.packagePages ? after ? [41] : Array.from({ length: 20 }, (_, i) => 21 + i) : [6];
             result = { items: ids.map(value => ({ id: id(value), version: state.version, definition: definition() })),
                 next_after: portal && state.packagePages && !after ? id(40) : null,
+                after,
                 ...(portal ? {} : { student_id: account.student_id }), currency: 'USD', term_code: 'Fictional fall', account_id: account.id };
         } else if (path.endsWith(`/aid/packages/${id(6)}/`) || portal && state.packagePages && /\/aid\/packages\/[^/]+\/$/.test(path)) {
             result = { id: path.split('/').at(-2), version: state.version, definition: definition(),

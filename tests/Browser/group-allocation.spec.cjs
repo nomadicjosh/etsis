@@ -468,6 +468,8 @@ for (const outcome of ["feasible", "needs_review"])
         await expect(option).toContainText("No matching current work in this review.");
         await expect(table).toContainText("Course requirement waived. No earned credit is created");
         await named.locator("summary").filter({ hasText: "12 matching attempts" }).click();
+        await expect(named).toContainText('Actual completion on 2026-12-15');
+        await expect(named).toContainText('Actual completion date unavailable');
         await expect(named).toContainText("Recorded grade: A · 4 grade points");
         await expect(named).toContainText("Awaiting a final grade");
         await expect(named).toContainText("Recorded grade: D · 1 grade points");

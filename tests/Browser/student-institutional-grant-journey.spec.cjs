@@ -273,6 +273,8 @@ test('staff and owner recover original grant decisions after a return and tab cl
         await expect(card).toBeFocused();
         await expect(card).toContainText(message);
         await expect(card).toContainText(operation);
+        await expect(card.getByRole('heading', { name: 'Current package status', exact: true })
+            .locator('xpath=following-sibling::p[1]')).toContainText('Aid returned to the award source');
         await expect(card).not.toContainText(reason);
     }
     await lookup(office, paid.operation, 'Aid applied to the term account');
@@ -287,6 +289,15 @@ test('staff and owner recover original grant decisions after a return and tab cl
     expect((await post(office, paid.path, paid.data, { ...staff, 'X-CSRF-Token': '' })).status()).toBe(403);
     await office.request.post('/fixture/grant-authority/');
     expect((await post(office, paid.path, paid.data, staff)).status()).toBe(403);
+    await portal.route('**' + accepted.path, async route => {
+        const response = await route.fetch();
+        expect(response.status()).toBe(200);
+        const data = await response.json();
+        data.receipt.current.id = '00000000000000000000000099';
+        await route.fulfill({ response, json: data });
+    }, { times: 1 });
+    await button(portal, 'Find aid decision receipt').press('Enter');
+    await expect(body(portal)).not.toContainText('Original aid decision');
     expect(await facts(page)).toEqual(after);
 });
 

@@ -250,7 +250,8 @@ for (const scenario of ['wrong person', 'wrong student link', 'multiple students
                     givenName: 'Fictional', familyName: 'Example', institutionalId: { value: 'F-1' } }, students };
             }
             if (path.endsWith('/directory-privacy/')) queries.push(path);
-            if (path.endsWith('/contact/')) result = { preferred_name: '', address: '', phone: '', version: 0 };
+            if (path.endsWith('/contact/')) result = { person_id: person, preferred_name: '', address: '', phone: '',
+                mailing_managed: false, version: 0 };
             await route.fulfill({ json: result });
         });
         await page.goto(scenario === 'no student duty' ? '/admin/person-contact-fixture/' : '/admin/');

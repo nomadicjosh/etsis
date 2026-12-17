@@ -18,10 +18,10 @@ final class TranscriptWorklistFixture
     public \TranscriptFixture $transcripts;
     public EntityId $request;
     public SqlAccessRepository $permissions;
-    public function __construct()
+    public function __construct(?\TranscriptFixture $transcripts = null)
     {
         require_once __DIR__ . "/TranscriptFixture.php";
-        $this->transcripts = new \TranscriptFixture();
+        $this->transcripts = $transcripts ?? new \TranscriptFixture();
         $this->request = $this->transcripts->request();
         $this->permissions = new SqlAccessRepository($this->transcripts->sis->sql);
         $this->grant($this->transcripts->sis->access->actor);

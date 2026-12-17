@@ -78,12 +78,22 @@ window.createTranscriptCopies = function (ui) {
                 const selected = assignments.map(id => `&assignment_ids[]=${encodeURIComponent(id)}`).join('');
                 const page = await request(`${base}layouts/?purpose=${purpose}${selected}`);
                 if (!live() || current !== generation) return;
-                if (!Array.isArray(page.assignment_ids) || JSON.stringify(page.assignment_ids) !== JSON.stringify(assignments)
-                    || assignments.some(id => !page.pursuits?.some(item => item.id === id)))
+                const text = value => typeof value === 'string' && value.trim() !== '';
+                const choices = (items, valid) => Array.isArray(items) && (!ceu || !items.length)
+                    && items.every(item => typeof item?.id === 'string' && /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(item.id)
+                        && text(item.code) && valid(item))
+                    && new Set(items.map(item => item.id)).size === items.length;
+                if (page?.student_id !== student || page.purpose !== purpose
+                    || page.audience !== (prefix === '/sis' ? 'staff' : 'owner')
+                    || !choices(page.pursuits, item => text(item.title) && text(item.entry_term_code)
+                        && ['active', 'closed'].includes(item.status))
+                    || !choices(page.calculation_profiles, item => text(item.label))
+                    || !Array.isArray(page.assignment_ids) || JSON.stringify(page.assignment_ids) !== JSON.stringify(assignments)
+                    || assignments.some(id => !page.pursuits.some(item => item.id === id)))
                     throw Object.assign(new Error(), { status: 403 });
-                if (!Array.isArray(page.items) || !page.items.every(item => typeof item?.code === 'string' && item.code
-                    && typeof item.label === 'string' && item.label)
-                    || new Set(page.items.map(item => item.code)).size !== page.items.length) throw new Error();
+                if (!Array.isArray(page.items) || !page.items.every(item => text(item?.code) && text(item.label))
+                    || new Set(page.items.map(item => item.code)).size !== page.items.length
+                    || (page.items.length && !page.items.some(item => item.code === page.default))) throw new Error();
                 const ready = () => live() && current === generation;
                 const select = node('select', { id: `unofficial-layout-${student}-${purpose}`, class: 'form-select my-2' });
                 page.items.forEach(item => select.append(node('option', { value: item.code }, item.label)));

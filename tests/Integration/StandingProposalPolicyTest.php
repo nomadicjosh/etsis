@@ -45,6 +45,34 @@ final class StandingProposalPolicyTest extends TestCase
             $review['review_token']
         ));
         self::assertSame($before, $f->facts());
+        $original = $service->publicationReceipt($operation);
+        self::assertSame($operation->value, $original['publication_id']);
+        self::assertSame($receipt['version'], $original['version']);
+        self::assertTrue($original['rules']['enabled']);
+        self::assertFalse($original['current']['rules']['enabled']);
+        self::assertArrayNotHasKey('actor_id', $original);
+        self::assertArrayNotHasKey('reason', $original);
+        $audit = $this->createMock(\Domain\Audit\Repository\AuditTrail::class);
+        $audit->expects(self::once())->method('record')->with(
+            $s->access->actor,
+            'standing.proposal_policy_receipt_read',
+            $operation,
+        )->willReturnCallback(static function () use ($s, $operation): void {
+            $s->sql->update(
+                'sis_history_operations',
+                ['sealed_receipt' => 'fictional invalid standing policy receipt'],
+                ['id' => $operation->value],
+            );
+        });
+        try {
+            $s->standingPolicies($audit)->publicationReceipt($operation);
+            self::fail('Lookup returned a publication after its protected evidence changed.');
+        } catch (\Domain\Shared\EventSourcing\CorruptHistoryException) {
+            self::assertSame($original, $service->publicationReceipt($operation));
+        }
+        $s->access->actor = $s->user();
+        $this->expectException(\Domain\Shared\Exception\RecordNotFoundException::class);
+        $service->publicationReceipt($operation);
     }
 
     public static function failures(): array

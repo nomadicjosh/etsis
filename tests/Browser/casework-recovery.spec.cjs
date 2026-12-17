@@ -5,6 +5,16 @@ const region = page => page.getByRole('region', { name: 'Application checklist a
 const button = (page, name) => region(page).getByRole('button', { name, exact: true });
 const calls = (page, stage) => page.evaluate(stage => window.caseState.calls.filter(call => call.stage === stage), stage);
 const actions = [['casework', 'Save casework', 'current'], ['preset', 'Save preset', 'preset']];
+
+test('a checklist preset page for another program clears private casework before displaying any preset', async ({ page }) => {
+    await fixture(page, 'casework');
+    await page.evaluate(() => { window.caseState.foreignPresetPage = true; });
+    await region(page).getByText('Reusable checklists', { exact: true }).click();
+    await button(page, 'Find presets').click();
+    await expect(region(page).getByRole('alert')).toContainText('Private casework details have been cleared');
+    await expect(region(page)).not.toContainText('Fictional preset');
+    expect(await calls(page, 'write')).toHaveLength(0);
+});
 for (const [kind, save, current] of actions) for (const failure of ['lost reply', 409, 503]) test(`${kind} preserves exact saved instructions through ${failure}`, async ({ page }) => {
     const f = await fixture(page, kind); await page.evaluate(({ failure, current }) => { const s = window.caseState;
         if (failure === 'lost reply') s.lost = true; else s.faults[current] = failure; }, { failure, current });
@@ -158,4 +168,99 @@ test('a different application cannot replace the selected owner checklist', asyn
     await expect(own.getByRole('button')).toHaveCount(0);
     expect(await calls(page, 'write')).toEqual([]);
     expect(f.errors).toEqual([]);
+});
+
+test('required checklist navigation uses the office date, keeps ties in order and excludes staff and optional work', async ({ page }) => {
+    const f = await fixture(page, 'casework', false);
+    const own = page.getByRole('region', { name: 'Application next steps', exact: true });
+    const reload = own.getByRole('button', { name: 'Reload next steps' });
+    await expect(own).toContainText('due today (2026-12-05)');
+    await page.evaluate(() => {
+        const items = window.caseState.record.items;
+        const base = items[0];
+        items.push(...[
+            { label: 'Staff only', visible: false, due_on: '2026-01-01' },
+            { label: 'Optional', needed: false, due_on: '2026-02-01' },
+            { label: 'Received item', status: 'received', due_on: '2026-03-01' },
+            { label: 'No date', due_on: '' },
+            { label: 'First $& item', due_on: '2026-12-04' },
+            { label: 'Second item', due_on: '2026-12-04' },
+        ].map((item, index) => ({ ...base, ...item, key: 'extra-' + index })));
+    });
+    await reload.press('Enter');
+    await expect(own).toContainText('pending on your checklist: 4');
+    await expect(own).not.toContainText('Staff only');
+    await expect(own).toContainText('due date has passed (2026-12-04)');
+    const next = own.getByRole('button', { name: /^Review pending item/ });
+    await expect(next).toHaveAccessibleName('Review pending item: First $& item');
+    await next.press('Enter');
+    await expect(own.getByRole('heading', { name: 'First $& item' })).toBeFocused();
+    await page.setViewportSize({ width: 320, height: 920 });
+    const original = await calls(page, 'guidance');
+    for (const [index, label] of ['Second item', 'Fictional public item', 'No date'].entries()) {
+        await own.getByRole('button', { name: 'Next pending requirement: ' + label, exact: true }).press('Enter');
+        const heading = own.getByRole('heading', { name: label, exact: true });
+        await expect(heading).toBeFocused();
+        await expect(heading).toHaveAccessibleDescription('Pending requirement ' + (index + 2) + ' of 4 in due date order');
+    }
+    await own.getByRole('button', { name: 'Previous pending requirement: Fictional public item' }).press('Space');
+    const item = own.getByRole('heading', { name: 'Fictional public item' });
+    await expect(item).toBeFocused();
+    await item.locator('..').getByRole('button', { name: 'Return to pending requirements' }).press('Enter');
+    await expect(next).toBeFocused();
+    expect(await calls(page, 'guidance')).toEqual(original);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await page.evaluate(() => { window.caseState.today = '2026-12-03'; });
+    await reload.click(); await expect(own).toContainText('next listed due date is 2026-12-04');
+    await page.evaluate(() => { window.caseState.record.items = [window.caseState.record.items[4]]; });
+    await reload.click(); await expect(next).toHaveAccessibleName('Review pending item: No date');
+    await expect(own).not.toContainText('due date');
+    await expect(own).toContainText('Pending requirement 1 of 1 in checklist order');
+    await page.evaluate(() => { window.caseState.stage = 'withdrawn'; });
+    await reload.click(); await expect(next).toHaveCount(0);
+    expect(await calls(page, 'write')).toEqual([]);
+    expect(f.errors).toEqual([]);
+});
+
+for (const key of ['today', 'due_on']) test(`invalid checklist date ${key} clears guidance`, async ({ page }) => {
+    const f = await fixture(page, 'casework', false);
+    const own = page.getByRole('region', { name: 'Application next steps', exact: true });
+    await page.evaluate(key => {
+        const target = key === 'today' ? window.caseState : window.caseState.record.items[0];
+        target[key] = '2026-02-29';
+    }, key);
+    await own.getByRole('button', { name: 'Reload next steps' }).click();
+    await expect(own.getByRole('alert')).toBeFocused();
+    await expect(own).not.toContainText('Fictional public item');
+    await expect(own.getByRole('button')).toHaveCount(0);
+    expect(f.errors).toEqual([]);
+});
+
+test('reloading applicant guidance cannot transfer focus from a hidden item to a different item with the same label', async ({ page }) => {
+    const f = await fixture(page, 'casework', false);
+    const guide = page.getByRole('region', { name: 'Application next steps', exact: true });
+    await guide.getByRole('button', { name: /^Review pending item/ }).press('Enter');
+    await expect(guide.getByRole('heading', { name: 'Fictional public item', exact: true })).toBeFocused();
+    await page.evaluate(() => {
+        const oldItem = window.caseState.record.items[0];
+        window.caseState.record.items = [{ ...oldItem, visible: false }, {
+            ...oldItem, key: 'replacement', instructions: 'A different visible instruction.',
+        }];
+    });
+    await guide.getByRole('button', { name: 'Reload next steps', exact: true }).press('Enter');
+    await expect(guide.getByRole('heading', { name: 'Your next steps', exact: true })).toBeFocused();
+    await expect(guide).toContainText('A different visible instruction.');
+    await expect(guide).not.toContainText('Fictional original instructions.');
+    expect(f.errors).toEqual([]);
+});
+
+test('a pending withdrawal from an earlier account directs the current owner to admissions', async ({ page }) => {
+    await fixture(page, 'casework', false);
+    const own = page.getByRole('region', { name: 'Application next steps', exact: true });
+    await page.evaluate(() => { window.caseState.progress = { withdrawal_pending: true, withdrawal_contact_office: true }; });
+    await own.getByRole('button', { name: 'Reload next steps' }).press('Enter');
+    await expect(own).toContainText('Contact admissions for help with this application.');
+    await expect(own.getByRole('button', { name: 'Open withdrawal request' })).toHaveCount(0);
+    await expect(own.getByRole('button', { name: /^Review pending item/ })).toHaveCount(0);
+    expect(await calls(page, 'write')).toEqual([]);
 });

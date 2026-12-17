@@ -57,6 +57,13 @@ if (
 }
 $page = $decodeMoodleGrade($teachingPost($base . "page/", []));
 $candidate = $page["items"][0];
+if ($page['section_id'] !== $section->value || $page['after'] !== null || $candidate['section_id'] !== $section->value) {
+    throw new RuntimeException('Moodle intake page did not identify its exact section and cursor.');
+}
+$after = $decodeMoodleGrade($teachingPost($base . 'page/', ['after' => $candidate['id']]));
+if ($after['section_id'] !== $section->value || $after['after'] !== $candidate['id'] || $after['items'] !== []) {
+    throw new RuntimeException('Moodle intake did not preserve its selected continuation.');
+}
 $record = $decodeMoodleGrade($readMoodleGrade($base . $candidate["id"] . "/"));
 $review = $decodeMoodleGrade(
     $teachingPost($base . $candidate["id"] . "/review/", [
@@ -66,16 +73,28 @@ $review = $decodeMoodleGrade(
         "reason" => str_repeat("学", 1000),
     ]),
 );
-$decodeMoodleGrade(
-    $teachingPost($base . $candidate["id"] . "/confirm/", [
-        "review_token" => $review["review_token"],
-    ]),
-);
-$decodeMoodleGrade(
-    $teachingPost($base . $candidate["id"] . "/confirm/", [
-        "review_token" => $review["review_token"],
-    ]),
-);
+$reviewed = ["review_token" => $review["review_token"]];
+$receiptPath = $base . $candidate["id"] . "/receipt/";
+if ($teachingPost($receiptPath, $reviewed)->getStatusCode() !== 404) {
+    throw new RuntimeException("A Moodle grade review appeared as an accepted receipt.");
+}
+$confirmed = $decodeMoodleGrade($teachingPost($base . $candidate["id"] . "/confirm/", $reviewed));
+$receipt = $decodeMoodleGrade($teachingPost($receiptPath, $reviewed));
+if ($receipt !== $confirmed || $receipt['operation_id'] !== $review['operation_id']) {
+    throw new RuntimeException('Moodle grade receipt did not match the accepted review.');
+}
+$current = $decodeMoodleGrade($readMoodleGrade($base . $candidate["id"] . "/"));
+if ($current['decision_operation_id'] !== $receipt['operation_id']) {
+    throw new RuntimeException('Current Moodle grade result did not match the accepted decision.');
+}
+$found = $decodeMoodleGrade($teachingPost($receiptPath . 'find/', ['operation_id' => $receipt['operation_id']]));
+if (
+    $found['candidate_id'] !== $candidate['id'] || $found['operation_id'] !== $receipt['operation_id']
+    || $found['student_id'] !== $candidate['student_id'] || $found['section_id'] !== $section->value
+    || array_key_exists('reason', $found)
+) {
+    throw new RuntimeException('Moodle reference lookup returned a mismatched or overly detailed receipt.');
+}
 $notices = $decodeMoodleGrade(
     $readMoodleGrade("/sis/moodle/grade-imports/notices/"),
 );
@@ -97,7 +116,10 @@ $decodeMoodleGrade(
 );
 $sis->access->staff = false;
 $sis->access->grants = ["sis:moodle:manage", "sis:student:read"];
-if ($readMoodleGrade($base . $candidate["id"] . "/")->getStatusCode() !== 403) {
+if (
+    $readMoodleGrade($base . $candidate["id"] . "/")->getStatusCode() !== 403
+    || $teachingPost($receiptPath, $reviewed)->getStatusCode() !== 403
+) {
     throw new RuntimeException(
         "Grade import lost its conjunctive staff duties.",
     );

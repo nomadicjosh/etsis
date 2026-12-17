@@ -81,6 +81,33 @@ window.programOrganizationText = function (classifications) {
             ? { additional_departments: classifications.additional_departments } : {},
     });
 };
+window.degreeGpaInputs = function (node, check, totals, amount) {
+    const scope = check.key === 'min_cumulative_gpa_milli' ? 'cumulative'
+        : check.key === 'min_overall_gpa_milli' ? 'overall' : null;
+    const gpa = scope && totals?.[scope];
+    const labels = window.degreeEligibilityLabels;
+    if (!gpa?.ready || !labels.gpa_inputs || gpa.milli !== check.actual_minimum_milli
+        || gpa.milli !== check.actual_maximum_milli) return null;
+    const { credits_milli: credits, quality_points_milli: points } = gpa;
+    if (![credits, points].every(value => Number.isSafeInteger(value) && value >= 0)) return null;
+    if (credits === 0 ? points !== 0 || gpa.milli !== null
+        : gpa.milli !== Number(BigInt(points) * 1000n / BigInt(credits))) return null;
+    const basis = credits === 0 ? labels.gpa_unweighted
+        : labels.gpa_inputs.replace('{credits}', amount(credits)).replace('{points}', amount(points));
+    return node('p', { class: 'form-text' }, labels['gpa_' + scope + '_scope'] + ' ' + basis);
+};
+window.degreeEarnedCreditGap = function (node, check, amount, summary) {
+    if (check.key !== 'min_credits_milli' || check.status !== 'below_minimum'
+        || !Number.isSafeInteger(check.required_milli) || !Number.isSafeInteger(check.actual_minimum_milli)
+        || check.actual_minimum_milli !== check.actual_maximum_milli
+        || check.actual_minimum_milli < 0 || check.actual_minimum_milli >= check.required_milli) return null;
+    const labels = window.degreeEligibilityLabels;
+    const gap = amount(check.required_milli - check.actual_minimum_milli);
+    return node('p', { class: 'form-text' }, [
+        labels.credits_shortfall?.replace('{credits}', gap),
+        summary?.awaiting_grade_count > 0 ? labels.pending_credits : null,
+    ].filter(Boolean).join(' '));
+};
 window.degreeResidencyNote = function (node, check, amount) {
     if (check.key !== 'min_resident_milli' || !window.degreeEligibilityLabels.residency_basis) return null;
     const labels = window.degreeEligibilityLabels;
@@ -425,6 +452,29 @@ window.degreeProgressCalculationReasons = Object.freeze({
 });
 
 /* Shared presentation of captured evidence; no reads, calculations, storage or academic decisions. */
+window.degreeProgressRepeatDate = function (record, policy) {
+    if (policy?.repeat_gpa !== 'latest_eligible' || !Object.hasOwn(record, 'ordering_on')) return '';
+    const labels = window.degreeEligibilityLabels;
+    const date = record.ordering_on;
+    if (policy.attempt_order === 'academic_period') {
+        return date ? labels.repeat_period.replace('{date}', date) : labels.missing_period;
+    }
+    if (policy.attempt_order === 'completion_date') {
+        return date ? labels.repeat_completion.replace('{date}', date) : labels.missing_completion;
+    }
+    return '';
+};
+
+window.degreeProgressTransferSource = record => record?.credit_type === 'transfer'
+    && record.transfer_source === 'same_institution' ? window.degreeEligibilityLabels.internal_transfer : null;
+
+window.degreeProgressWorkOrigin = record => {
+    const labels = window.degreeEligibilityLabels;
+    if (record.credit_type === 'institutional') return labels.institutional_work;
+    if (record.credit_type === 'transfer') return window.degreeProgressTransferSource(record) || labels.transfer_work;
+    return labels.unknown_origin;
+};
+
 window.degreeProgressGradeText = function (record, milli) {
     if (record?.grade_state === "retained" && record.retained_grade) {
         const grade = record.retained_grade;
@@ -510,7 +560,7 @@ window.createDegreeProgressEvidence = function (ui, options, resolve) {
                             record.credit_type === "institutional"
                                 ? "Institutional"
                                 : record.credit_type === "transfer"
-                                  ? "Transfer"
+                                  ? window.degreeProgressTransferSource(record) || "Transfer"
                                   : "Source not retained",
                             window.degreeProgressGradeText(record, milli),
                             record.recorded_earned_milli == null
@@ -558,8 +608,32 @@ window.createDegreeProgressEvidence = function (ui, options, resolve) {
     return detail;
 };
 
+window.degreeCompletionEvidence = function (record, group) {
+    const labels = window.degreeEligibilityLabels;
+    const policy = group.work_eligibility;
+    const start = group.work_eligibility_context;
+    const review = group.work_evaluation_context;
+    const dates = [record.completed_on
+        ? labels.completion_recorded.replace('{date}', () => record.completed_on) : labels.completion_missing];
+    const add = (label, date) => {
+        if (date) dates.push(label.replace('{date}', () => date));
+    };
+    add(labels.completion_from, policy?.completed_from);
+    add(labels.completion_through, policy?.completed_through);
+    if (policy?.completed_since_pursuit_start) add(labels.completion_start, start?.pursuit_started_on);
+    if (policy?.max_age_months_at_pursuit_start != null && start?.pursuit_started_on) {
+        add(labels.completion_start_age, start.earliest_completion_on);
+    }
+    if (policy?.max_age_months_at_evaluation != null && review?.evaluated_on) {
+        add(labels.completion_review_age.replace('{review}', () => review.evaluated_on), review.earliest_completion_on);
+    }
+    if (dates.length > 1) dates.push(labels.completion_inclusive);
+    return dates.join(' · ');
+};
+
 /* Named obligations and their captured attempts; eligibility is separate from complete placement. */
-window.createDegreeNamedCourseReview = function (ui, rows, resolve) {
+window.createDegreeNamedCourseReview = function (ui, group, resolve) {
+    const rows = group.course_review;
     const { node, button, milli } = ui;
     const detail = node(
         "details",
@@ -567,37 +641,7 @@ window.createDegreeNamedCourseReview = function (ui, rows, resolve) {
         node("summary", { class: "h5" }, "Named-course review"),
     );
     const labels = window.degreeEligibilityLabels;
-    const reasons = {
-        candidate: "Eligible after this group's publication, grade and coursework eligibility checks.",
-        requirement_grade_insufficient: "This retained grade does not meet any applicable requirement card’s minimum.",
-        requirement_origin_excluded: "No requirement card in this group accepts this work’s recorded origin.",
-        origin_excluded: "This group's recorded credit-origin restriction excludes this work.",
-        transfer_institution_excluded: "The retained sending institution is not listed for this group.",
-        transfer_institution_unknown: "Review the award's retained sending-institution evidence before allocating it.",
-        origin_unknown: "The recorded credit origin needed by this group is unavailable.",
-        completion_date_unknown: "Record the actual completion date before evaluating this group's date or age rule.",
-        pursuit_start_unknown: window.degreeEligibilityLabels.start_review,
-        completed_before_pursuit_start: window.degreeEligibilityLabels.before_start,
-        evaluation_date_unknown: "Refresh progress with its explicit review date before evaluating expiration.",
-        completion_expired: "Completed too early for this group at the retained review date.",
-        completion_too_old: "Completed too early for this group's age limit at the recorded pursuit start.",
-        completed_before_window: "Completed before this group's permitted window.",
-        completed_after_window: "Completed after this group's permitted window.",
-        placement_restricted: "An approved preference reserves this course for another group.",
-        approval_conflict: "Course approvals conflict; registrar review is needed.",
-        voided: "This award was voided.",
-        dropped: "Dropped work cannot meet a completed-course requirement.",
-        in_progress: "Awaiting a final grade and earned credit.",
-        grade_unknown: "The recorded grade definition is unavailable.",
-        not_passing: "The recorded grade is not passing.",
-        no_credit: "No earned credit is available to apply.",
-        course_version_unknown: "The accepted course publication was not retained.",
-        course_version_differs: "The accepted course publication needs an equivalence review.",
-        scale_unknown: "The retained grading policy needed for the grade minimum is unavailable.",
-        scale_differs: "The grading publications need review before comparing the grade minimum.",
-        insufficient_grade: "Below this group's required per-course grade points.",
-        waived: "This course requirement is waived; no credit is created.",
-    };
+    const reasons = labels.match_reasons;
     let loaded = false;
     detail.addEventListener("toggle", () => {
         if (!detail.open || loaded) return;
@@ -674,6 +718,9 @@ window.createDegreeNamedCourseReview = function (ui, rows, resolve) {
                                         ? `Posting term: ${record.term_code}`
                                         : "Posting term label not retained",
                                 ),
+                                window.degreeProgressTransferSource(record)
+                                    ? node("p", {}, window.degreeProgressTransferSource(record)) : null,
+                                node('p', {}, window.degreeCompletionEvidence(record, group)),
                                 node("p", {}, window.degreeProgressGradeText(record, milli)),
                                 node(
                                     "p",
@@ -685,14 +732,15 @@ window.createDegreeNamedCourseReview = function (ui, rows, resolve) {
                                 node(
                                     "p",
                                     {},
-                                    reasons[attempt.status] || "This attempt needs registrar review.",
+                                    attempt.status === 'transfer_institution_excluded' && window.degreeProgressTransferSource(record)
+                                        ? labels.internal_transfer_excluded : reasons[attempt.status] || labels.match_unknown,
                                 ),
                                 attempt.via_substitution
                                     ? node(
                                           "p",
                                           {},
-                                          attempt.status === 'candidate' ? labels.attempt_approved_alternative
-                                              : labels.attempt_approved_alternative_excluded,
+                                          labels['attempt_approved_' + (attempt.approval_kind || 'alternative')
+                                              + (attempt.status === 'candidate' ? '' : '_excluded')],
                                       )
                                     : null,
                                 node(
@@ -760,6 +808,8 @@ window.createDegreeNamedCourseReview = function (ui, rows, resolve) {
                         "tr",
                         {},
                         node("th", { scope: "row" }, `${row.course_code} · ${row.course_title}`,
+                            ui.catalogLinks && row.catalog_url && row.attempts.length
+                                ? node('p', { class: 'form-text mb-0' }, labels.grade_plan_help) : null,
                             courseLinks(row),
                             row.approved_alternative ? node('div', { class: 'mt-2 fw-normal' },
                                 node('p', { class: 'mb-0' }, labels.approved_alternative.replace('{course}', () =>
@@ -1140,6 +1190,7 @@ window.createDegreeProgressBlockers = function (ui, data, headingLevel = 2) {
         content.append(status);
         for (const position of issue.positions.slice(offset, offset + 20)) {
           const record = data.records[position];
+          const repeat = window.degreeProgressRepeatDate(record, data.policy);
           content.append(
             node(
               "article",
@@ -1156,12 +1207,15 @@ window.createDegreeProgressBlockers = function (ui, data, headingLevel = 2) {
                   ? `Retained posting term: ${record.term_code}`
                   : "Posting term label not retained",
               ),
+              ...(window.degreeProgressTransferSource(record) ? [node("p", {}, window.degreeProgressTransferSource(record))] : []),
               node("p", {}, window.degreeProgressGradeText(record, milli)),
               node(
                 "p",
                 {},
-                `Completion date: ${record.completed_on || "Not recorded"}`,
+                repeat && data.policy.attempt_order === 'completion_date'
+                  ? repeat : `Completion date: ${record.completed_on || "Not recorded"}`,
               ),
+              ...(repeat && data.policy.attempt_order === 'academic_period' ? [node('p', {}, repeat)] : []),
             ),
           );
         }
@@ -1279,6 +1333,10 @@ window.renderRecordedDegreeProgress = function ({ node, labels = {} }, data) {
                     published: amount(check.published_milli), required: amount(check.required_milli),
                 }));
             }
+            const inputs = window.degreeGpaInputs(node, check, component.gpa, amount);
+            if (inputs) item.append(inputs);
+            const gap = window.degreeEarnedCreditGap(node, check, amount);
+            if (gap) item.append(gap);
             const residency = window.degreeResidencyNote(node, check, amount);
             if (residency) item.append(residency);
             checks.append(item);
@@ -1304,6 +1362,19 @@ window.renderRecordedDegreeProgress = function ({ node, labels = {} }, data) {
             if (group.waived_course_count > 0 && t.exceptions?.waivers) {
                 card.append(node("p", {}, format(t.exceptions.waivers, { count: group.waived_course_count })));
             }
+            if (group.approval_check_reasons) {
+                const labels = window.degreeEligibilityLabels;
+                const checks = node('ul');
+                for (const [kind, reasons] of Object.entries(group.approval_check_reasons)) {
+                    for (const [reason, count] of Object.entries(reasons)) {
+                        checks.append(node('li', {}, format(labels.approval_check_count, {
+                            kind: labels['approval_kind_' + kind], reason: labels.match_reasons[reason] || labels.match_unknown, count,
+                        })));
+                    }
+                }
+                card.append(node('details', {}, node('summary', {}, labels.approval_check_title),
+                    node('p', {}, labels.approval_check_help), checks));
+            }
             if (group.substitution_placement_count > 0 && t.exceptions?.substitutions) {
                 card.append(node("p", {}, format(t.exceptions.substitutions, { count: group.substitution_placement_count })));
             }
@@ -1319,7 +1390,7 @@ window.renderRecordedDegreeProgress = function ({ node, labels = {} }, data) {
 };
 
 /* Shared private, summary-only recorded progress workflow. Drafts and proofs stay in page memory. */
-window.createRecordedDegreeProgress = function ({ node, request, student, pursuit, buttonClass = "btn-outline-primary", checkHistory = null, graduation = null, labels = {}, readLabels = {}, exceptions = {}, decisionLabels = {}, onDecision = () => {} }, base, allowRecording = false) {
+window.createRecordedDegreeProgress = function ({ node, request, student, pursuit, buttonClass = "btn-outline-primary", checkHistory = null, graduation = null, currentProgressPath = null, labels = {}, readLabels = {}, exceptions = {}, decisionLabels = {}, onDecision = () => {} }, base, allowRecording = false) {
     const element = node("section", { class: "record-section", "aria-label": "Recorded progress reviews" });
     const notice = node("p", { role: "status", "aria-live": "polite", tabindex: "-1" });
     const content = node("div");
@@ -1368,6 +1439,53 @@ window.createRecordedDegreeProgress = function ({ node, request, student, pursui
         return validateRecord(await request(base + key + "/"), key);
     }
     const summary = data => window.renderRecordedDegreeProgress({ node, labels: { exceptions } }, data);
+    function comparison(saved) {
+        const section = node("section", { class: "my-3", "aria-label": readLabels.comparison });
+        const message = node("p", { role: "status", "aria-live": "polite" });
+        const result = node("dl", { class: "record-summary" });
+        const outcomes = ["feasible", "infeasible"];
+        const validCount = value => Number.isSafeInteger(value) && value >= 0 && value <= 200;
+        const control = button(readLabels.compare, async () => {
+            const token = generation;
+            result.replaceChildren();
+            message.textContent = readLabels.comparison_loading;
+            let data;
+            try {
+                data = await request(currentProgressPath, "POST", {});
+            } catch (error) {
+                if (!valid(token)) return;
+                if ([401, 403, 404].includes(error.status)) throw Object.assign(new Error(readLabels.denied), { status: 403 });
+                message.textContent = error.status === 409 ? readLabels.comparison_unavailable : readLabels.comparison_failed;
+                return;
+            }
+            if (!valid(token)) return;
+            const input = new TextEncoder().encode(`degree-progress:${student}:${pursuit}`);
+            const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", input));
+            if (!valid(token)) return;
+            const scope = Array.from(digest, byte => byte.toString(16).padStart(2, "0")).join("");
+            const outcome = data?.outcome ?? data?.allocation?.outcome;
+            if (data?.review_scope !== scope || !["review", "needs_selection", "needs_review", "inconsistent", "limited"].includes(data.status)
+                || (data.status === "review" && (!outcomes.includes(outcome) || !validCount(data.current_record_count)))) {
+                throw Object.assign(new Error(readLabels.denied), { status: 403 });
+            }
+            if (data.status !== "review") {
+                message.textContent = readLabels.comparison_unavailable;
+                return;
+            }
+            const heading = node("h4", { tabindex: "-1" }, readLabels.comparison);
+            result.replaceChildren(...[
+                [readLabels.comparison_saved.replace("{date}", saved.as_of_date), saved.outcome, saved.current_record_count],
+                [readLabels.comparison_current, outcome, data.current_record_count],
+            ].map(([title, placement, count]) => node("div", {}, node("dt", {}, title),
+                node("dd", {}, node("p", {}, readLabels[`comparison_${placement}`]),
+                    node("p", { class: "mb-0" }, readLabels.comparison_count.replace("{count}", count))))));
+            message.replaceChildren(heading);
+            heading.focus();
+        });
+        if (!outcomes.includes(saved.outcome) || !validCount(saved.current_record_count)) return null;
+        section.append(control, message, result);
+        return section;
+    }
     async function read(fetch, render, retry, back = null) {
         const current = ++generation;
         notice.setAttribute("role", "status");
@@ -1469,6 +1587,10 @@ window.createRecordedDegreeProgress = function ({ node, request, student, pursui
         return read(() => observed ? validateRecord(observed, key) : exactRead(key), data => {
             content.replaceChildren(node("p", {}, `Recorded ${data.recorded_at}`), reference(data.id),
                 summary(data.summary), button(readLabels.back, back));
+            if (currentProgressPath) {
+                const compare = comparison(data.summary);
+                if (compare) content.append(compare);
+            }
             if (checkHistory) {
                 const check = button(labels.check_progress || "Check recorded progress history", () => checkHistory(key, source));
                 check.prepend(node("i", { class: "bi bi-shield-check me-1", "aria-hidden": "true" }));

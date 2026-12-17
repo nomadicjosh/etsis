@@ -193,10 +193,27 @@ final class GraduateWorkflowRecoveryTest extends TestCase
         $saved = $policies->receipt(new EntityId($receipt['publication_id']));
         self::assertSame($receipt['version'], $saved['version']);
         self::assertSame(3000, $saved['rules']['minimum_graduate_grade_milli']);
+        self::assertSame(4000, $saved['current']['rules']['minimum_graduate_grade_milli']);
         self::assertArrayNotHasKey('actor_id', $saved);
         self::assertArrayNotHasKey('intent', $saved);
         self::assertNull($policies->receipt(EntityId::generate()));
-        self::assertSame($before, $this->recovery->facts());
+        $after = $this->recovery->facts();
+        self::assertSame($before['sis_audit']['count'] + 1, $after['sis_audit']['count']);
+        self::assertSame($before, array_replace($after, ['sis_audit' => $before['sis_audit']]));
+        foreach ([$receipt['publication_id'], $saved['current']['publication_id']] as $publication) {
+            $audit = $this->createStub(\Domain\Audit\Repository\AuditTrail::class);
+            $audit->method('record')->willReturnCallback(static function () use ($s, $publication): void {
+                $s->sql->update('sis_history_operations', ['sealed_receipt' => 'Fictional damaged receipt'], [
+                    'id' => $publication,
+                ]);
+            });
+            try {
+                $s->graduatePolicies($audit)->receipt(new EntityId($receipt['publication_id']));
+                self::fail('A damaged graduate policy comparison was shown.');
+            } catch (\Domain\Shared\EventSourcing\CorruptHistoryException) {
+                self::assertSame($after, $this->recovery->facts());
+            }
+        }
         self::assertSame(4000, $policies->view()['rules']['minimum_graduate_grade_milli']);
         self::assertSame('verified', $s->graduateVerifier()->policy()->status);
         $s->sql->execute('DELETE FROM sis_history_operations WHERE id = ?', [$receipt['publication_id']]);

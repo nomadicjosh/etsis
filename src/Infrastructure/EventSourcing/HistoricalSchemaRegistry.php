@@ -203,6 +203,14 @@ final readonly class HistoricalSchemaRegistry
                 'type' => 'person_photo', 'root' => \Domain\Person\PhotoHistory::class,
                 'fields' => \Domain\Person\PhotoHistory::FIELDS,
             ],
+            \Domain\Gradebook\Event\ArchivedMarkAttributionWasVoided::class => [
+                'type' => 'archived_mark_attribution', 'root' => \Domain\Gradebook\ArchivedMarkAttribution::class,
+                'fields' => \Domain\Gradebook\ArchivedMarkAttribution::VOID_FIELDS,
+            ],
+            \Domain\Gradebook\Event\ArchivedMarkWasAttributed::class => [
+                'type' => 'archived_mark_attribution', 'root' => \Domain\Gradebook\ArchivedMarkAttribution::class,
+                'fields' => \Domain\Gradebook\ArchivedMarkAttribution::FIELDS,
+            ],
             \Domain\Person\Event\DirectoryPrivacyRequestWasRecorded::class => [
                 'type' => 'directory_privacy', 'root' => \Domain\Person\DirectoryPrivacy::class,
                 'fields' => \Domain\Person\DirectoryPrivacy::RECEIVED_FIELDS,
@@ -1002,6 +1010,20 @@ final readonly class HistoricalSchemaRegistry
             if ($class === \Domain\Person\Event\PersonPhotoWasRecorded::class) {
                 \Domain\Person\PhotoHistory::validate($payload);
                 if ($payload['person_id'] !== (string) $stream->aggregateId) {
+                    throw new CorruptHistoryException();
+                }
+            }
+            if (
+                in_array($class, [
+                \Domain\Gradebook\Event\ArchivedMarkWasAttributed::class,
+                \Domain\Gradebook\Event\ArchivedMarkAttributionWasVoided::class,
+                ], true)
+            ) {
+                \Domain\Gradebook\ArchivedMarkAttribution::validate(
+                    $payload,
+                    $class === \Domain\Gradebook\Event\ArchivedMarkAttributionWasVoided::class
+                );
+                if ($payload['mark_id'] !== (string) $stream->aggregateId) {
                     throw new CorruptHistoryException();
                 }
             }
@@ -2615,6 +2637,7 @@ final readonly class HistoricalSchemaRegistry
             \Domain\Person\PersonSsnHistory::class => 'person_ssn',
             \Domain\User\InstitutionalIdentityBindings::class => 'institutional_identity_bindings',
             \Domain\User\InstitutionalIdentityClaim::class => 'institutional_identity_claim',
+            \Domain\Gradebook\ArchivedMarkAttribution::class => 'archived_mark_attribution',
             \Domain\Person\DirectoryPrivacy::class => 'directory_privacy',
             \Domain\Registration\Waitlist\SectionWaitlist::class => 'section_waitlist',
             \Domain\Student\StandingProposalPolicy::class => 'standing_proposal_policy',
@@ -2717,6 +2740,7 @@ final readonly class HistoricalSchemaRegistry
             'person_ssn' => new \Domain\Person\ValueObject\PersonSsnId($id),
             'institutional_identity_bindings' => new \Domain\User\ValueObject\InstitutionalBindingsId($id),
             'institutional_identity_claim' => new \Domain\User\ValueObject\InstitutionalSubjectClaimId($id),
+            'archived_mark_attribution' => new \Domain\Gradebook\ValueObject\ArchivedMarkAttributionId($id),
             'directory_privacy' => new \Domain\Person\ValueObject\DirectoryPrivacyId($id),
             'section_waitlist' => new \Domain\Registration\Waitlist\WaitlistId($id),
             'standing_proposal_policy' => new \Domain\Student\ValueObject\StandingProposalPolicyId($id),

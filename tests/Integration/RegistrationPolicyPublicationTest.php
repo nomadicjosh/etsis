@@ -117,6 +117,11 @@ final class RegistrationPolicyPublicationTest extends TestCase
             $f->windowPolicies()->publish($f->term, $review["review_token"]),
         );
         self::assertSame($receipt, $read());
+        $current = $f->windowPolicies()->receipt($f->term, $id, compare: true);
+        self::assertSame($receipt, array_diff_key($current, ['current' => true]));
+        self::assertSame($later['publication_id'], $current['current']['publication_id']);
+        self::assertSame(2, $current['current']['version']);
+        self::assertSame(3, $current['current']['definition']['course_limit']);
         $actor = $f->access->actor;
         $f->access->actor = $f->user();
         try {
@@ -150,6 +155,36 @@ final class RegistrationPolicyPublicationTest extends TestCase
             self::fail("An older review replaced a later publication.");
         } catch (ConcurrentModificationException) {
             self::assertSame($before, $f->sql->rows("sis_history_events"));
+        }
+    }
+
+    public function testPolicyHistoryRetainsItsCaptureAndRejectsADamagedPublicationReceipt(): void
+    {
+        require_once dirname(__DIR__) . '/Support/WorkflowRecoveryFixture.php';
+        $workflow = new \Tests\Support\WorkflowRecoveryFixture();
+        try {
+            $f = $workflow->sis;
+            $service = $f->windowPolicies();
+            for ($version = 0; $version < 21; $version++) {
+                $original = $this->publish($f, $version, $version + 1);
+            }
+            $first = $service->page($f->term);
+            self::assertSame($f->term->value, $first['term_id']);
+            self::assertNull($first['cursor']);
+            self::assertSame(21, $first['through_version']);
+            self::assertCount(20, $first['items']);
+            $this->publish($f, 21, 22);
+            $continued = $service->page($f->term, $first['next_cursor']);
+            self::assertSame($first['next_cursor'], $continued['cursor']);
+            self::assertSame(21, $continued['through_version']);
+            self::assertSame([$original['publication_id']], array_column($continued['items'], 'publication_id'));
+            $f->sql->update('sis_history_operations', ['sealed_receipt' => 'damaged fictional publication'], [
+                'id' => $original['publication_id'],
+            ]);
+            $this->expectException(\Domain\Shared\EventSourcing\CorruptHistoryException::class);
+            $service->page($f->term, $first['next_cursor']);
+        } finally {
+            $workflow->close();
         }
     }
 

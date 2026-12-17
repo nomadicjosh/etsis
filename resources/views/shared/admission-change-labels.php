@@ -6,7 +6,10 @@ use function Codefy\Framework\Helpers\trans;
 
 return [
     'reference' => trans('Follow-up reference'),
+    'read_thread' => trans('Read this follow-up'),
+    'retry_thread' => trans('The follow-up could not be loaded. Try reading it again.'),
     'find_receipts' => trans('Find follow-up receipts'),
+    'current_follow_up_status' => trans('Current follow-up status'),
     'check_receipt' => trans('Check saved follow-up'),
     'checking' => trans('Checking the recorded follow-up…'),
     'no_receipt' => trans('No matching receipt was confirmed. Check the reference or try again later.'),
@@ -25,6 +28,7 @@ return [
     "loading" => trans("Loading application correction requests…"),
     "refresh" => trans("Refresh requests"),
     "active" => trans("Open requests"),
+    'replies' => trans('Admissions replies'),
     "finished" => trans("Closed requests"),
     "pages" => trans("Application correction request pages"),
     "previous" => trans("Previous"),
@@ -36,6 +40,30 @@ return [
     "entry_term" => trans("Entry term"),
     'checklist' => trans('Application checklist'),
     'documents' => trans('Application documents'),
+    'matriculation' => trans('Starting as a student'),
+    'matriculation_help' => trans(
+        'Ask admissions about your recorded program, entry term or next steps for registration. '
+        . 'A question or reply does not change your student record, enrollment or charges.'
+    ),
+    'withdrawal' => trans('Recorded withdrawal'),
+    'withdrawal_help' => trans(
+        'Ask admissions about your withdrawal or how to apply again. A question or reply does not reopen '
+        . 'your application or restore an earlier offer.'
+    ),
+    'decision' => trans('Admission decision'),
+    'decision_help' => trans(
+        'Ask admissions about the decision or your next steps. A question or reply does not file an appeal, '
+        . 'change the decision or extend any deadline.'
+    ),
+    'fee' => trans('Application fee'),
+    'open_fee' => trans('Check my application fee'),
+    'fee_only' => trans(
+        'You can still ask about the original application fee. This leaves the admissions decision unchanged.'
+    ),
+    'fee_help' => trans(
+        'Ask about the fee used for this application. Leave out payment details. '
+        . 'A question or reply does not change the fee or issue a refund.'
+    ),
     'offer' => trans('Admission offer'),
     'open_answers' => trans('Check my submitted answers'),
     'open_checklist' => trans('Check my application checklist'),
@@ -43,6 +71,10 @@ return [
     'open_offer' => trans('Check my admission offer'),
     'review_checklist' => trans('Review application checklist'),
     'review_documents' => trans('Review application documents'),
+    'review_history' => trans('Review application history'),
+    'review_matriculation' => trans('Review matriculation history'),
+    'history_return' => trans('Choose Back to application to return to your reply draft after checking history.'),
+    'request_changed' => trans('The original question or applicant could not be verified. Check current requests and replies.'),
     'review_offer' => trans('Review admission offer'),
     'offer_help' => trans(
         'Ask about the offer or its response instructions. '
@@ -134,7 +166,13 @@ return [
         "The original follow-up is no longer open or the application no longer accepts this request. "
         . "Your unsent message is retained. Review current requests before choosing another action.",
     ),
+    'topic_draft' => trans(
+        'Your unsent request is still on its original topic. Finish or clear your draft before choosing another topic.'
+    ),
+    'topic_changed' => trans('This topic is no longer available. Reload next steps to review your options.'),
     "topic_unavailable" => trans("A new follow-up is currently unavailable for this topic."),
+    'discard_unavailable' => trans('Discard unsent message'),
+    'confirm_discard' => trans('Discard this unsent message? You cannot recover it after discarding it.'),
     "unsent" => trans("Unsent follow-up message"),
     "leave" => trans(
         "Leave unfinished correction follow-ups? Unsent messages will be discarded.",

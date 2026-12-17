@@ -68,7 +68,13 @@ final readonly class EnrollmentLoadService
         }
         $result = $this->records->terms(trim($search), $after);
         $this->authorize($student, $pursuit, $channel, $actor);
-        return $result;
+        return [
+            'student_id' => $student->value,
+            'pursuit_id' => $pursuit->value,
+            'search' => trim($search),
+            'after' => $after?->value,
+            'for_records' => false,
+        ] + $result;
     }
 
     public function review(EntityId $student, EntityId $pursuit, EntityId $term, string $channel): array
@@ -106,7 +112,11 @@ final readonly class EnrollmentLoadService
             $this->authorize($student, $pursuit, 'staff', $actor);
             $this->access->requirePermission(LoadDeterminationService::PERMISSION);
             $this->access->requirePermission(EnrollmentLoadPolicyService::PERMISSION);
-            return $result;
+            return [
+                'student_id' => $student->value,
+                'pursuit_id' => $pursuit->value,
+                'cursor' => $cursor,
+            ] + $result;
         });
     }
 
@@ -133,7 +143,9 @@ final readonly class EnrollmentLoadService
         ): array {
             $this->registration->lockStudent($student);
             $this->authorize($student, $pursuit, $channel, $actor);
-            [$s, $p] = $this->scope($student, $pursuit, $shared);
+            $this->audit->record($actor, "student.enrollment_load_reviewed", $student);
+            $this->authorize($student, $pursuit, $channel, $actor);
+            [, $p] = $this->scope($student, $pursuit, $shared);
             $period = $this->records->term($term);
             $reviewedAt = $this->clock->now();
             $reviewedOn = $reviewedAt->format('Y-m-d');
@@ -238,7 +250,6 @@ final readonly class EnrollmentLoadService
                     "items" => [],
                 ];
             }
-            $this->audit->record($actor, "student.enrollment_load_reviewed", $student);
             $this->authorize($student, $pursuit, $channel, $actor);
             $this->scope($student, $pursuit, $shared);
             if ($retain) {

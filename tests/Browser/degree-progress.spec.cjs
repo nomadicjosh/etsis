@@ -1,4 +1,5 @@
 const { test, expect } = require("@playwright/test");
+const { createHash } = require("node:crypto");
 const { fixture, accessible } = require("./support/student-degree-fixture.cjs");
 
 const minimumCard = (page, name) =>
@@ -114,6 +115,9 @@ for (const mode of ["none", "zero", "resident_range", "resident_below", "residen
             progressResidentMissing: mode === "resident_missing",
         });
         await page.getByRole("button", { name: "Degree progress", exact: true }).click();
+        if (mode === 'none' || mode === 'zero') {
+            await expect(minimumCard(page, 'Total earned credits')).toContainText('Remaining earned credits needed for this minimum: 12.');
+        }
         if (mode === "none") {
             const card = minimumCard(page, "Cumulative GPA");
             await expect(card).toContainText("GPA not yet established");
@@ -521,6 +525,9 @@ test("calculation blockers expose captured coursework with accessible local page
     await expect(studio).toContainText("source academic-period starts");
     await expect(studio.getByRole("heading", { name: "Overall GPA: Repeat dates need review" })).toBeVisible();
     await studio.getByText("Affected coursework (21)", { exact: true }).click();
+    const evidence = page.getByText('Completion date: 2026-05-16', { exact: true }).locator('..');
+    await expect(evidence.first()).toContainText('Period start for repeat GPA: 2026-01-12');
+    await expect(evidence.nth(1)).toContainText('Period start for repeat GPA is missing.');
     await expect(studio).toContainText("Showing affected records 1–20 of 21");
     await studio.getByRole("button", { name: "More affected records" }).click();
     await expect(studio.getByRole("status").filter({hasText:"Showing affected records 21–21"})).toBeFocused();
@@ -564,3 +571,55 @@ test("recorded progress is readable without granting the recording duty", async 
     await expect(page.getByRole('region',{name:'Recorded progress summary'})).toContainText('Individual historical coursework is withheld');
     expect(f.errors).toEqual([]);
 });
+
+for (const status of ["review", "needs_review", "mismatched scope", "retired read"]) {
+    test("recorded progress compares the selected pursuit · " + status, async ({ page }) => {
+        const f = await fixture(page, { assigned: true, readOnly: true });
+        await require("./support/recorded-progress-fixture.cjs").recordedFixture(page, "**/degree-requirements/records/**");
+        const [, student, pursuit] = f.base.match(/\/students\/([^/]+)\/programs\/([^/]+)\//);
+        const scope = createHash("sha256").update(`degree-progress:${student}:${pursuit}`).digest("hex");
+        let reads = 0;
+        let release;
+        const waiting = new Promise(resolve => { release = resolve; });
+        await page.route("**" + f.base + "combined/", async route => {
+            if (++reads === 1 && status === "review") return route.fulfill({ status: 503, json: {} });
+            if (status === "retired read") await waiting;
+            return route.fulfill({ json: {
+                review_scope: status === "mismatched scope" ? "another fictional pursuit" : scope,
+                status: status === "needs_review" ? status : "review", outcome: "feasible", current_record_count: 3,
+            } });
+        });
+        await page.getByRole("button", { name: "Recorded progress reviews", exact: true }).click();
+        await page.getByRole("button", { name: /^Open review/ }).click();
+        const saved = page.getByRole("region", { name: "Recorded progress summary", exact: true });
+        const compare = page.getByRole("button", { name: "Compare with current degree progress", exact: true });
+        const result = page.getByRole("region", { name: "Course-group placement comparison", exact: true });
+        await compare.press("Enter");
+        if (status === "review") {
+            await expect(result).toContainText("Current degree progress could not be loaded");
+            await expect(saved).toBeVisible();
+            await compare.press("Enter");
+            await expect(result.getByRole("heading")).toBeFocused();
+            await expect(result).toContainText("A complete course-group placement was not found.");
+            await expect(result).toContainText("A complete course-group placement was found.");
+            await expect(result).toContainText("Academic records checked: 3");
+        } else if (status === "needs_review") {
+            await expect(result).toContainText("Current degree progress needs review");
+            await expect(saved).toBeVisible();
+        } else if (status === "retired read") {
+            await expect(result).toContainText("Loading current degree progress.");
+            await page.getByRole("button", { name: "Back to recorded reviews", exact: true }).press("Enter");
+            const delivered = page.waitForResponse("**" + f.base + "combined/");
+            release();
+            await (await delivered).finished();
+            const reviews = page.getByRole("region", { name: "Recorded progress reviews", exact: true });
+            await expect(reviews.getByRole("button", { name: "Open review · 2026-08-10", exact: true })).toBeFocused();
+            await expect(result).toHaveCount(0);
+        } else {
+            await expect(page.locator("dialog.degree-audit-studio")).toContainText("These recorded progress details are not available");
+            await expect(saved).toHaveCount(0);
+            await expect(result).toHaveCount(0);
+        }
+        expect(f.errors).toEqual([]);
+    });
+}

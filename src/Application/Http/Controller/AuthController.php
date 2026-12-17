@@ -15,7 +15,7 @@ use Qubus\Routing\Exceptions\NamedRouteNotFoundException;
 use Qubus\Routing\Exceptions\RouteParamFailedConstraintException;
 use Qubus\Routing\Psr7Router;
 use Domain\Shared\Operations\MaintenanceMode;
-use Application\Http\Security\ApplicationContinuation;
+use Application\Http\Security\PortalContinuation;
 
 final readonly class AuthController
 {
@@ -36,7 +36,7 @@ final readonly class AuthController
     public function auth(ServerRequest $request): ResponseInterface
     {
         $body = $request->getParsedBody();
-        $query = ApplicationContinuation::query(is_array($body) ? $body : []);
+        $query = PortalContinuation::query(is_array($body) ? $body : []);
         // The session cookie is written after this response. Resolve access on the next GET.
         return new RedirectResponse($this->maintenance->status()->paused()
             ? '/admin/' : "/portal/sign-in/" . $query);
@@ -48,8 +48,8 @@ final readonly class AuthController
      */
     public function login(ServerRequest $request): ResponseInterface
     {
-        $continue = ($request->getQueryParams()["continue"] ?? null) === "apply";
-        $query = ApplicationContinuation::query($request->getQueryParams());
+        $fields = PortalContinuation::fields($request->getQueryParams());
+        $query = PortalContinuation::query($request->getQueryParams());
         $maintenance = $this->maintenance->status()->paused();
         $notice = $request->getQueryParams()['notice'] ?? null;
         $institutionalNotice = in_array($notice, ['institutional', 'institutional-cancelled'], true) ? $notice : null;
@@ -73,8 +73,9 @@ final readonly class AuthController
             'institutionalPending' => $this->institutionalCookies->read($request) !== null,
             "mode" => "login",
             "url" => $this->router->url("auth"),
-            "continue" => $continue,
-            'applicationSelection' => $continue ? ApplicationContinuation::selection($request->getQueryParams()) : [],
+            'continuation' => $fields,
+            'applicationSelection' => ($fields['continue'] ?? null) === 'apply'
+                ? PortalContinuation::selection($fields) : [],
             "maintenanceActive" => $maintenance,
             'publicRegistrationEnabled' => $publicRegistrationEnabled,
         ]);
@@ -89,7 +90,7 @@ final readonly class AuthController
         return $this->renderer->render("auth", "Sign out", [
             "mode" => "logout",
             "url" => $this->router->url("auth.logout"),
-            "continue" => false,
+            'continuation' => [],
         ]);
     }
 

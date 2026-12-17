@@ -250,6 +250,34 @@ for (const [academicCheck, dates, gpaMode] of [["verified", true], ["history_gap
             expect(errors).toEqual([]);
             return;
         }
+        if (academicCheck === "verified" && dates && !gpaMode) {
+            const drawer = page.locator("#drawer-body");
+            const reopen = async () => {
+                await page.goto("/admin/workspace/transcripts/");
+                await page.locator("#directory-results tbody button").first().click();
+                await drawer.getByRole("button", { name: "Find saved transcript preparation", exact: true }).press("Enter");
+                await expect(drawer.getByLabel("Preparation reference", { exact: true })).toBeFocused();
+            };
+            const documentPath = `**/sis/transcript-requests/${request}/documents/${document}/`;
+            await reopen();
+            await page.route(documentPath, route => route.fulfill({ json: { ...metadata, request_id: id(96), snapshot } }), { times: 1 });
+            await drawer.getByLabel("Preparation reference", { exact: true }).fill(document);
+            await drawer.getByRole("button", { name: "Check preparation reference", exact: true }).press("Enter");
+            await expect(drawer.getByLabel("Preparation reference", { exact: true })).toHaveCount(0);
+            await expect(drawer).not.toContainText("Alex Example");
+
+            await reopen();
+            await page.route(`**/sis/transcript-requests/${request}/fulfillment/`, route => route.fulfill({
+                json: { request_id: request, status: "ready", version: 2, document: { ...metadata, id: id(97) } },
+            }), { times: 1 });
+            await drawer.getByLabel("Preparation reference", { exact: true }).fill(document);
+            await drawer.getByRole("button", { name: "Check preparation reference", exact: true }).press("Enter");
+            await expect(drawer).toContainText("Earlier document");
+            await expect(drawer.getByRole("button", { name: "Record delivery", exact: true })).toHaveCount(0);
+            await drawer.getByRole("button", { name: "Back to transcript request", exact: true }).press("Enter");
+            await drawer.getByRole("button", { name: "Review transcript", exact: true }).press("Enter");
+            await expect(drawer).toContainText("Current document");
+        }
         await page.getByRole("button", { name: "Record delivery", exact: true }).click();
         await page.getByLabel("Actual delivery time").fill("2026-11-07T12:00");
         await page

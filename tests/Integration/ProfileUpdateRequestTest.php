@@ -37,13 +37,18 @@ final class ProfileUpdateRequestTest extends TestCase
         $service = $this->service($c);
         $journal = $this->journal($c);
         $identity = $service->identity($person->id, true);
-        self::assertSame(['given_name', 'family_name', 'institutional_id'], array_keys($identity));
+        self::assertSame([
+            'person_id', 'channel', 'given_name', 'family_name', 'institutional_id',
+        ], array_keys($identity));
+        self::assertSame($person->id->value, $identity['person_id']);
+        self::assertSame('staff', $identity['channel']);
         self::assertSame('Fictional', $identity['given_name']);
         $id = EntityId::generate();
         $service->request($person->id, $id, 'identity', 'Review the fictional recorded family name.');
         $s->access->actor = $person->ownerUserId;
         $s->access->staff = false;
         $s->access->grants = [];
+        $identity['channel'] = 'owner';
         self::assertSame($identity, $service->identity(null, false));
         self::assertCount(1, $service->listing(null, false, area: 'identity')['items']);
         self::assertCount(0, $service->listing(null, false, area: 'education')['items']);
@@ -230,6 +235,11 @@ final class ProfileUpdateRequestTest extends TestCase
         $s->access->staff = false;
         $s->access->grants = [];
         $page = $requests->listing(null, false, true, area: "education");
+        self::assertSame($person->value, $page['person_id']);
+        self::assertSame('owner', $page['channel']);
+        self::assertTrue($page['finished']);
+        self::assertSame('education', $page['area']);
+        self::assertNull($page['after']);
         self::assertCount(10, $page["items"]);
         self::assertSame(["education" => "Educational background"], $page["areas"]);
         self::assertSame(
@@ -243,6 +253,7 @@ final class ProfileUpdateRequestTest extends TestCase
             new EntityId($page["next_after"]),
             "education",
         );
+        self::assertSame($page['next_after'], $next['after']);
         self::assertCount(2, $next["items"]);
         self::assertNull($next["next_after"]);
         self::assertCount(
@@ -376,7 +387,15 @@ final class ProfileUpdateRequestTest extends TestCase
             "contact",
             "Fictional instructions <script>literal</script>",
         );
-        self::assertSame(["id" => $id->value, "status" => "requested", "version" => 0], $created);
+        self::assertSame([
+            'id' => $id->value,
+            'status' => 'requested',
+            'version' => 0,
+            'person_id' => $person->value,
+            'channel' => 'staff',
+            'area' => 'contact',
+            'action' => 'request',
+        ], $created);
         self::assertSame($before, $this->journal($c));
         self::assertStringNotContainsString(
             "Fictional instructions",
@@ -396,6 +415,13 @@ final class ProfileUpdateRequestTest extends TestCase
         $afterEdit = $this->journal($c);
         $responded = $service->act(null, $id, false, "respond", 0, "Fictional update is saved.");
         self::assertSame("responded", $responded["status"]);
+        self::assertSame($person->value, $responded['person_id']);
+        self::assertSame('owner', $responded['channel']);
+        self::assertSame('respond', $responded['action']);
+        self::assertSame('contact', $responded['area']);
+        $savedResponse = $service->receipts(null, $id, false)[0];
+        self::assertSame($responded, array_diff_key($savedResponse, ['at' => true, 'current' => true]));
+        self::assertSame(['status' => 'responded', 'version' => 1], $savedResponse['current']);
         $s->access->actor = $staff;
         $s->access->staff = true;
         $closed = $service->act(
@@ -451,11 +477,13 @@ final class ProfileUpdateRequestTest extends TestCase
         self::assertSame(['request', 'close'], array_column($items, 'action'));
         self::assertSame(['requested', 'closed'], array_column($items, 'status'));
         self::assertSame([0, 2], array_column($items, 'version'));
+        $current = ['status' => 'closed', 'version' => 2];
+        self::assertSame([$current, $current], array_column($items, 'current'));
         self::assertSame([], $service->receipts($person, $id, true, 'identity'));
         self::assertSame([], $service->receipts($person, $id, true, 'education', 'close', 0, 'Fictional resolution.'));
         self::assertSame([], $service->receipts($person, $id, true, 'education', 'close', 1, 'Changed.'));
         self::assertSame(
-            [$items[1]],
+            [array_diff_key($items[1], ['current' => true])],
             $service->receipts($person, $id, true, 'education', 'close', 1, 'Fictional resolution.')
         );
         $s->access->actor = $s->user();
@@ -464,11 +492,34 @@ final class ProfileUpdateRequestTest extends TestCase
         $s->access->staff = false;
         $reply = $service->receipts(null, $id, false);
         self::assertSame(['responded'], array_column($reply, 'status'));
+        self::assertSame($current, $reply[0]['current']);
         self::assertDoesNotMatchRegularExpression('/Fictional|intent|actor|message/', json_encode([$items, $reply]));
         self::assertSame($before, $this->journal($c));
         self::assertSame($rows, $s->sql->rows('sis_profile_update_requests'));
         $this->expectException(AccessDeniedException::class);
         $service->receipts($person, $id, true);
+    }
+
+    public function testAnExactFollowUpReceiptRefusesEvidenceRemovedDuringItsAudit(): void
+    {
+        $c = new CampusFixture();
+        $s = $c->sis;
+        $person = $s->student($s->user())->personId;
+        $id = EntityId::generate();
+        $message = 'Fictional original instructions.';
+        $service = $this->service($c);
+        $service->request($person, $id, 'education', $message);
+        $before = $service->receipts($person, $id, true, 'education', 'request', 0, $message);
+        self::assertCount(1, $before);
+        $audit = $this->createMock(\Domain\Audit\Repository\AuditTrail::class);
+        $audit->expects(self::once())->method('record')->willReturnCallback(static function () use ($s, $id): void {
+            $s->sql->execute('DELETE FROM sis_profile_update_requests WHERE id = ?', [$id->value]);
+        });
+        $this->rejects(
+            fn () => $this->service($c, $audit)->receipts($person, $id, true, 'education', 'request', 0, $message),
+            ConcurrentModificationException::class,
+        );
+        self::assertSame($before, $service->receipts($person, $id, true, 'education', 'request', 0, $message));
     }
 
     public function testAllSupportedAreasSharePendingLimitsAndOriginalCancellationRetries(): void
@@ -577,6 +628,36 @@ final class ProfileUpdateRequestTest extends TestCase
         ) {
             $this->rejects($action, \RuntimeException::class);
             self::assertSame($before, $c->sis->sql->rows("sis_profile_update_requests"));
+        }
+    }
+
+    public function testARequestThatLeavesThePageDuringAuditCannotBeShownAsCurrent(): void
+    {
+        $c = new CampusFixture();
+        $s = $c->sis;
+        $person = $s->student($s->user())->personId;
+        $id = EntityId::generate();
+        $requests = $this->service($c);
+        $requests->request($person, $id, 'contact', 'Fictional profile instructions.');
+        $audit = $this->createStub(\Domain\Audit\Repository\AuditTrail::class);
+        $audit->method('record')->willReturnCallback(static function () use ($s, $id): void {
+            $s->sql->update('sis_profile_update_requests', ['status' => 'closed'], ['id' => $id->value]);
+        });
+        try {
+            $this->service($c, $audit)->listing($person, true);
+            self::fail('A stale profile request was displayed.');
+        } catch (ConcurrentModificationException) {
+            self::assertSame('requested', $requests->listing($person, true)['items'][0]['status']);
+        }
+        $receiptAudit = $this->createStub(\Domain\Audit\Repository\AuditTrail::class);
+        $receiptAudit->method('record')->willReturnCallback(static function () use ($requests, $person, $id): void {
+            $requests->act($person, $id, true, 'cancel', 0, 'Fictional competing request cancellation.');
+        });
+        try {
+            $this->service($c, $receiptAudit)->receipts($person, $id, true);
+            self::fail('A stale status was returned with the original receipt.');
+        } catch (ConcurrentModificationException) {
+            self::assertSame(['status' => 'requested', 'version' => 0], $requests->receipts($person, $id, true)[0]['current']);
         }
     }
 

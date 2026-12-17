@@ -10,6 +10,7 @@ use Domain\Person\Service\PhotoImportService;
 use Domain\Person\Service\PhotoPolicy;
 use Domain\Shared\Exception\ValidationException;
 use Domain\Shared\ValueObject\EntityId;
+use Domain\Student\Service\StudentDirectoryPrivacy;
 use Laminas\Diactoros\Response;
 use Laminas\Diactoros\Response\JsonResponse;
 use Laminas\Diactoros\Stream;
@@ -24,6 +25,7 @@ final readonly class PersonPhotoController
     public function __construct(
         private PersonPhotoService $photos,
         private PhotoImportService $imports,
+        private StudentDirectoryPrivacy $privacy,
     ) {
     }
 
@@ -144,6 +146,11 @@ final readonly class PersonPhotoController
             FormInput::from($request)->id("draft_id"),
         );
         return new JsonResponse(["discarded" => true]);
+    }
+
+    public function importPrivacy(string $id): ResponseInterface
+    {
+        return new JsonResponse($this->privacy->photoImport(new EntityId($id), $this->imports));
     }
 
     public function importReview(

@@ -41,15 +41,17 @@ to select the current withdrawal. Retrying the earlier read cannot reveal marks 
 
 Migration `20261214000001_AddSisGradebookEnrollmentScope` preserves earlier tables without an enrollment reference under `sis_scores_unassigned` and `sis_attendance_unassigned`. Keep these tables private and include them in institutional backup and retention controls. An earlier student and section pair cannot identify the original enrollment reliably. No existing mark is assigned from today's roster. Fresh installations create the scoped tables directly.
 
+PostgreSQL retains named primary key indexes on renamed tables. The current tables use `sis_score_attempt_pk` and `sis_mark_attempt_pk` so the original `sis_scores_pk_id` and `sis_attendance_pk_id` can stay on the archives. If the upgrade stopped with SQLSTATE `42P07` on one of those original names, verify the backup and rerun the migration with the updated definitions. A table already scoped by enrollment stays in place. An archive with no corresponding current table allows creation to resume. If both the unscoped original and its archive exist, inspect the two sources before proceeding.
+
 Before upgrading an installation with working marks, plan for academic review of the unassigned rows. They are excluded from current gradebook calculations, attendance reports and student views. The migration does not supply a reconciliation interface or change posted grades, registration events or charges.
 
 ### Compare earlier marks without an enrollment reference
 
-From an exact tracked early removal in registration history, choose **Review unassigned scores** or **Review unassigned attendance**. This requires student read, registration management, gradebook management and closed-gradebook access. Only the selected student and section are searched. Scores require a matching assignment in that section. A missing assignment or missing archive can leave the result empty.
+From an exact tracked current enrollment, withdrawal or early removal in registration history, choose **Review unassigned scores** or **Review unassigned attendance**. This requires student read, registration management, gradebook management and closed-gradebook access. Only the selected student and section are searched. Scores require a matching assignment in that section. A missing assignment or missing archive can leave the result empty.
 
 The enrollment reference opens the review. It does not establish which attempt owns an earlier mark. Compare the mark reference, version, assignment or attendance date, and recorded value with independent evidence. A matching student, date, section or score alone is insufficient. **Close unassigned marks** clears the values and returns focus. A retry reads the same page. A different view replaces the previous values.
 
-This read records access and leaves grades, registration, billing and archive rows unchanged. No score or attendance row moves into a current or removed attempt. Keep unresolved records private and excluded from calculations.
+This read verifies the selected attempt and page position after recording access. A response for a different position clears the private view. Grades, registration, billing and archive rows remain unchanged. Keep unresolved records private and excluded from calculations.
 
 ### Find one working mark by reference
 
@@ -73,6 +75,18 @@ the selected withdrawal against registration and academic history. A stale order
 or a second withdrawal cannot retrieve marks. The displayed marks belong to the enrollment and may
 have changed during a reinstatement. They are not a snapshot as of the withdrawal date.
 
+### Attribute an archived mark with verified evidence
+
+Open the verified enrollment and compare the exact unassigned score or attendance record. If independent institutional evidence names that enrollment, enter the private evidence reference and reason, confirm the verification, and choose **Record verified attribution**. If the confirmation reply is interrupted, choose **Check saved archived attribution** to verify the same decision without submitting it again. You can still retry the original submission if the lookup cannot confirm it. Reopen the comparison to check the recorded enrollment reference.
+
+The attribution records the staff actor, decision time, exact archive version and enrollment in protected history. The original score or attendance row remains available for review. If evidence later disproves the attribution, reopen its exact enrollment and choose **Void archived mark attribution**. Record why the evidence no longer supports the link. The original attribution and the void each remain in history. Compare again before recording a new attribution. Keep the decision reference. Use **Find an archived attribution decision** on the same enrollment and mark to verify the original action and check whether a later decision exists. Posted grades and current coursework calculations are unchanged. Cases with missing or conflicting evidence stay pending.
+
+If newly verified evidence identifies a different attempt after the void, open that attempt and compare the same mark before recording the new attribution. The earlier attempt shows the new attribution and can still verify its original receipt. A source change during confirmation rolls back the attribution and requires a fresh comparison.
+
+Receipt lookup checks the protected attribution or void and the selected enrollment after the required audit. Inconsistent evidence stops the lookup before the original decision is displayed.
+
+The staff drawer loads the current [directory privacy notice](student-directory-privacy.md#archived-marks-and-registration-history) for the student verified by registration history. The notice stays with the comparison and saved decision. A denied notice or an identity mismatch clears the open review.
+
 ### Compare one unassigned mark across attempts
 
 Find an **unassigned** score or attendance mark by reference in the exact removed attempt.
@@ -91,7 +105,7 @@ Changing either reference or the section order clears the earlier result.
 
 Read each enrollment reference, mark reference, version and recorded value separately. A blank
 score, zero, excusal and missing record have different meanings. The comparison does not infer
-ownership from a date, matching values or a missing record. The earlier mark stays unassigned.
+ownership from a date, matching values or a missing record. Use the verified attribution workflow only when independent evidence identifies the exact enrollment.
 If the earlier mark or enrollment changed, look it up again. Close the panel to clear the comparison.
 
 ## Staff workflow
@@ -473,8 +487,9 @@ that action, including any additional permission for a credit change or withdraw
 The check records an audit entry and leaves grades, charges and notifications unchanged.
 
 A saved request shows the proposed grade and any submitted credit change, even after approval,
-rejection or cancellation. Check the current record for the posted grade. Use the separate
-decision lookup below to verify what happened to the request.
+rejection or cancellation. **Current academic record** shows the posted grade, attempted credits,
+and the status of that specific request at the time of the check. Use the separate decision
+lookup below to verify the original approval, rejection or cancellation by its reference.
 
 ### Find the original grade correction decision
 
@@ -483,6 +498,8 @@ during the resolution review. After an interrupted confirmation or required curr
 **Check saved grade correction decision** opens the accepted approval, rejection or cancellation
 without resubmitting. A missing or temporarily unavailable result leaves the original command
 available for retry.
+
+The queue, review and saved receipt keep the selected student and request in scope. The confirmation must match the reviewed outcome, grade and decision reason. If the reply identifies a different operation, use the original decision reference to check what was saved.
 
 After reopening **Grade corrections**, choose **Find saved grade correction decision** and enter
 both references. Only the original resolving account with current duties can retrieve it.
@@ -637,6 +654,8 @@ A definite refusal disables the obsolete confirmation. **Revise course change**,
 
 Denied record, publication, search, review or confirmation reads clear private values and the inherited privacy context. Changed fields invalidate a pending review; replies to closed or replaced tasks cannot restore controls or start a follow-up private read. The ordinary current owner transcript shows corrected awarded-course and posting-term facts without staff evidence. Original official artifacts retain their accepted bytes; changed sources require fresh preparation and release review. Completion dates remain explicit academic source facts rather than inferred values in a compact transcript response.
 
+The registrar chooser checks the selected attempt, course and cursor on publication pages. Course search also checks the entered query and the requested continuation. A reply for a different selection clears the private draft, and a changed academic record requires a fresh publication read.
+
 See the [connected academic-source qualification](student-browser-qualification.md#academic-source-corrections-and-retained-transcripts-bundle). These controls reuse existing translated messages, duties and protected writers. They add no schema, event shape, permission grant or automatic registration/financial adjustment. Removed/unknown-attempt resolution, broader closed-record replacements and independent institutional recovery remain open.
 
 
@@ -654,8 +673,9 @@ duty, and a withdrawn attempt requires the closed-record duty, including a corre
 a withdrawal.
 
 The receipt shows the course labels and publication references before and after the decision.
-An unknown earlier publication remains unknown. Later accepted changes are visible in the current
-grade record separately. No reason, proof or raw event is exposed. Lookup is audited and does
+An unknown earlier publication remains unknown. The receipt shows the current awarded course and
+publication separately after checking the same credit and enrollment against protected history.
+No reason, proof or raw event is exposed. Lookup is audited and does
 not change the enrollment, award, charges or original transcript. Removed attempts are outside this
 lookup workflow.
 
@@ -705,6 +725,11 @@ section access. The receipt shows the recorded version, time and student count. 
 disclose grades, names, the archived roster or the reason. **Refresh readiness** reads the
 current grade evidence separately. The lookup is audited and does not repost, recertify or
 replace a more recent certification. Archived rosters continue to require their separate duties.
+
+An accepted retry and a receipt lookup both verify the protected operation receipt. A receipt
+damaged during the lookup audit causes the read to fail and the transaction to roll back. The
+50-student case passed in SQLite and isolated PostgreSQL, including all original roster grades,
+an exact confirmation retry, and the separate receipt and archive reads.
 
 ## Reinstate a tracked late withdrawal
 
@@ -778,7 +803,7 @@ publication, a section override and a return to institutional inheritance.
 
 The publication editor keeps unfinished rounding, precision, cap and raw reason values in the active private drawer. Zero decimal places, an unchecked cap and an empty reason remain distinct values. Switching temporarily to no rounding retains the inactive precision. **Refresh policy source** reads the current publication while retaining those desired values; **Replace draft with current policy** explicitly replaces them and clears the reason. An unavailable read offers **Retry policy read**. An unavailable review offers **Retry policy review** for the same instruction. A stale or refused instruction requires a fresh source and review; it cannot silently acquire a new proof.
 
-Keep the **Comparison publication reference** from the review. If the publish reply is interrupted, **Check saved comparison policy** verifies the original decision without repeating the publication. Compare the version, rounding, decimal places and cap. An unsuccessful lookup alone cannot establish whether the publication succeeded.
+Keep the **Comparison publication reference** from the review. If the publish reply is interrupted, **Check saved comparison policy** verifies the original decision without repeating the publication. The receipt shows the original and current version, rounding, decimal places and cap. Both protected operations are verified after the required audit. An unsuccessful lookup alone cannot establish whether the publication succeeded.
 
 After closing the drawer, reopen **Students → Comparison policy**. Choose **Find a saved comparison policy**, enter the reference and select **Check saved comparison policy**. Only the original publisher with both current duties can see the receipt. The receipt omits staff reasons and review proofs. **Return to policy draft** restores the unfinished draft. A lookup does not change the current policy, section overrides or posted grades.
 
@@ -811,6 +836,8 @@ The [connected Grades completion evidence](student-browser-qualification.md#stud
 
 
 ### Open coursework from My timetable
+
+Grades, registration and the timetable check working scores against the assignment limits and the counts in the calculation. If the figures conflict, the reader clears the results. Excused work shows its saved mark or **No mark recorded**. Pending optional work does not count toward required grading coverage. Bonus points can raise the average above 100%, while coverage cannot exceed 100%.
 
 On **Course registration**, select the assignment-scores button on a currently registered section to open the same private coursework reader without leaving your schedule. A failed read can be retried for that section. Closing the dialog returns keyboard focus to the registration row and leaves the schedule draft and catalog filters in place. Coursework scores are not the final grade, and looking at them does not change registration or charges.
 

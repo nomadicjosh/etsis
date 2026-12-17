@@ -19,6 +19,13 @@ window.createEnrollmentLoadPolicy = function (ui) {
         && (value.position === 0 ? value.operation_id === null && value.definition === null : id(value.operation_id));
     const sameState = (a, b) => a && b && a.position === b.position && a.operation_id === b.operation_id && equal(a.definition, b.definition);
     const scope = (value, program) => program === null ? value === null : value && value.id === program && text(value.code) && text(value.title);
+    const receiptMatches = (data, program, operation) => data && data.program_id === program
+        && data.operation_id === operation && integer(data.version) && data.version > 0
+        && definition(data.definition) && text(data.published_at) && Number.isFinite(Date.parse(data.published_at))
+        && state(data.current) && data.current.position >= data.version
+        && (data.current.position === data.version
+            ? data.current.operation_id === operation && equal(data.current.definition, data.definition)
+            : data.current.operation_id !== operation);
     const bands = value => node('p', { class: 'text-break' }, value === null ? t('no_bands') : value.bands.map((band, index, all) =>
         t(all[index + 1] ? 'bounded_band' : 'last_band', { label: band.label, min: band.min_credits_milli / 1000, max: all[index + 1]?.min_credits_milli / 1000 })).join('; '));
     let session = null;
@@ -41,7 +48,7 @@ window.createEnrollmentLoadPolicy = function (ui) {
         const scopeName = data => data.program ? `${data.program.code} · ${data.program.title}` : t('institution');
         const returns = program => [['institution_policy', () => edit(null)], ['programs', () => programs()],
             ...(contexts.has(program) ? [['revise', () => edit(program)]] : [])];
-        async function read(path, command, valid, present, retry, back, setup = () => []) {
+        async function read(path, command, valid, present, retry, back, setup = () => [], missing = null) {
             const turn = s.next(); if (turn === null || !s.live()) return;
             const again = action(turn, 'retry_read', retry);
             s.root.replaceChildren(s.status, ...setup(turn), actions(again, ...back.map(([key, run]) => action(turn, key, run))));
@@ -53,7 +60,8 @@ window.createEnrollmentLoadPolicy = function (ui) {
                 present(data, turn);
             } catch (error) {
                 if (!s.current(turn)) return;
-                if ([401, 403, 404].includes(error.status)) s.deny();
+                if (error.status === 404 && missing) missing();
+                else if ([401, 403, 404].includes(error.status)) s.deny();
                 else s.announce(t([400, 409, 410, 422].includes(error.status) ? 'fresh' : 'read_failed'), true);
             } finally { if (s.current(turn)) again.disabled = false; }
         }
@@ -96,6 +104,7 @@ window.createEnrollmentLoadPolicy = function (ui) {
             }));
             reason.addEventListener('input', () => { if (s.current(turn)) draft.reason = reason.value; });
             form.append(field(t('reason'), reason), actions(submit, action(turn, 'reload', () => load(program)),
+                action(turn, 'find_receipt', () => findReceipt(program)),
                 action(turn, 'programs', () => programs()), ...(program !== null ? [action(turn, 'institution_policy', () => edit(null))] : []),
                 ...(can('sis:audit:read') ? [action(turn, 'history', () => history(program))] : [])));
             form.addEventListener('submit', event => {
@@ -125,6 +134,16 @@ window.createEnrollmentLoadPolicy = function (ui) {
                 command: plan => Object.fromEntries(['program_id', 'operation_id', 'definition', 'revision', 'reason', 'review_token'].map(key => [key, plan[key]])),
                 binding: () => ({ version: source.state.position + 1 }),
                 submit: command => request(base + 'publish/', 'POST', command),
+                checkLabel: t('check_receipt'),
+                checkReceipt: async command => {
+                    const saved = await request(base + 'receipt/', 'POST', {
+                        program_id: program, operation_id: command.operation_id,
+                    });
+                    if (!receiptMatches(saved, program, command.operation_id) || !equal(saved.definition, command.definition)) {
+                        return null;
+                    }
+                    return { operation_id: saved.operation_id, version: saved.version, status: 'published' };
+                },
                 validReceipt: (receipt, command, binding) => receipt && receipt.status === 'published'
                     && receipt.operation_id === command.operation_id && receipt.version === binding.version,
                 label: t('publish'),
@@ -132,16 +151,62 @@ window.createEnrollmentLoadPolicy = function (ui) {
                     node('h4', { class: 'h6' }, t('after')), bands(plan.after),
                     ...(program !== null ? [node('h4', { class: 'h6' }, t('fallback')), bands(plan.fallback.definition)] : []),
                     node('p', {}, t(plan.after === null ? program === null ? 'clear' : 'inherit' : 'effect')),
-                    node('p', { class: 'text-break', style: 'white-space: pre-wrap' }, plan.reason), node('p', { class: 'form-text' }, t('review_help'))],
+                    node('p', { class: 'text-break', style: 'white-space: pre-wrap' }, plan.reason),
+                    node('p', { class: 'text-break' }, t('reference_value', { reference: plan.operation_id })),
+                    node('p', { class: 'form-text' }, t('review_help'))],
                 returns: [['revise', () => edit(program, 'load-reason')], ['reload', () => load(program)], ['programs', () => programs()]].map(([key, run]) => [t(key), run]),
                 done: receipt => {
                     const turn = s.next(); if (turn === null || !s.live()) return;
                     drafts.delete(program); contexts.delete(program); pages.delete(program);
-                    s.root.replaceChildren(s.status, node('p', {}, t('original', { version: receipt.version })), actions(action(turn, 'current', () => load(program)),
+                    s.root.replaceChildren(s.status, node('p', {}, t('original', { version: receipt.version })),
+                        node('p', { class: 'text-break' }, t('reference_value', { reference: receipt.operation_id })),
+                        actions(action(turn, 'current', () => load(program)),
+                        action(turn, 'find_receipt', () => publicationReceipt(program, receipt.operation_id)),
                         action(turn, 'programs', () => programs()), ...(can('sis:audit:read') ? [action(turn, 'history', () => history(program))] : [])));
                     s.announce(t('saved')); s.status.focus({ preventScroll: true });
                 },
             });
+        }
+        function findReceipt(program, reference = '', missing = false) {
+            const turn = s.next(); if (turn === null || !s.live()) return;
+            const input = node('input', { id: 'load-publication-reference', class: 'form-control', autocomplete: 'off',
+                required: true, maxlength: '26', value: reference });
+            const submit = node('button', { type: 'submit', class: 'btn btn-primary' }, t('open_receipt'));
+            const form = node('form', {}, field(t('reference'), input),
+                actions(submit, action(turn, 'revise', () => edit(program, 'load-reason'))));
+            input.addEventListener('input', () => input.setCustomValidity(''));
+            form.addEventListener('submit', event => {
+                event.preventDefault();
+                if (!s.current(turn) || !form.isConnected) return;
+                const operation = input.value.trim().toUpperCase();
+                if (!id(operation)) {
+                    input.setCustomValidity(t('invalid_reference'));
+                    input.reportValidity();
+                    return;
+                }
+                return publicationReceipt(program, operation);
+            });
+            s.root.replaceChildren(s.status, heading(t('find_receipt')), node('p', {}, names.get(program)), form);
+            s.announce(missing ? t('missing_receipt') : '', missing);
+            input.focus({ preventScroll: true });
+        }
+        function publicationReceipt(program, operation) {
+            const back = [['find_receipt', () => findReceipt(program, operation)], ['revise', () => edit(program, 'load-reason')]];
+            const reference = () => node('p', { class: 'text-break' }, t('reference_value', { reference: operation }));
+            const savedBands = value => value === null
+                ? node('p', {}, t(program === null ? 'unclassified' : 'inherited'))
+                : bands(value);
+            return read('receipt/', { program_id: program, operation_id: operation },
+                data => receiptMatches(data, program, operation), (data, turn) => {
+                const title = heading(t('receipt_title'));
+                s.root.replaceChildren(s.status, title, node('p', {}, names.get(program)), reference(),
+                    node('h4', { class: 'h6' }, t('original_version', { version: data.version })),
+                    node('p', {}, data.published_at), savedBands(data.definition),
+                    node('h4', { class: 'h6' }, t('current_version', { version: data.current.position })),
+                    savedBands(data.current.definition), actions(...back.map(([key, run]) => action(turn, key, run))));
+                s.announce(''); title.focus({ preventScroll: true });
+            }, () => publicationReceipt(program, operation), back, () => [reference()],
+            () => findReceipt(program, operation, true));
         }
         function programs(source = selection) {
             if (!s.live()) return;

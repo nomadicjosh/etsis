@@ -59,7 +59,7 @@ test("term policy preserves edits through review and history with private CSRF p
         review_token: "fictional-sealed-review",
       };
     if (path.endsWith("/registration-window/page/"))
-      data = { items: [], next_cursor: null };
+      data = { term_id: term, cursor: null, through_version: 0, items: [], next_cursor: null };
     if (path.endsWith("/registration-window/publish/"))
       data = { publication_id: term, version: 1 };
     await route.fulfill({

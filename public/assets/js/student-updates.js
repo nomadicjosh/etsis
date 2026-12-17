@@ -1,5 +1,11 @@
 /* Private, account-pinned outcome notices. Loading and deletion are explicit; nothing is persisted in this browser. */
 'use strict';
+// Keep the recorded calendar date, including for requests made outside UTC.
+window.validTranscriptRequestTime = value => typeof value === 'string'
+    && /^[1-9]\d{3}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:Z|[+-](?:0\d|1[0-3]):[0-5]\d|[+-]14:00)$/.test(value)
+    && Number.isFinite(Date.parse(value))
+    && new Date(value.slice(0, 19) + 'Z').toISOString().slice(0, 19) === value.slice(0, 19);
+
 window.standingPresentation = (() => {
     const id = value => typeof value === 'string' && /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(value);
     const text = (value, max) => typeof value === 'string' && value.trim() !== '' && Array.from(value).length <= max;
@@ -158,6 +164,8 @@ window.createStudentUpdates = ({ node, request, labels = {}, notify, kind = 'reg
             baseline = true; cursor = after; previous = stack;
             const list = node('ul', { class: 'list-unstyled registration-updates-list' });
             for (const item of result.items) {
+                if (transcript && (!window.validTranscriptRequestTime(item?.requested_at)
+                    || !['pickup', 'electronic'].includes(item.delivery))) throw new Error('Invalid transcript request.');
                 if (!admissions && !(graduation ? ['eligibility', 'confer', 'correct', 'revoke'] : standing ? ['recorded', 'corrected'] : advising ? ['open', 'closed', 'cancelled'] : academic ? ['posted', 'corrected'] : transcript ? ['ready', 'fulfilled'] : ['registered', 'removed']).includes(item.status)) throw new Error('Invalid registration outcome.');
                 const card = node('li', { class: 'registration-update-card border rounded mb-3 text-start' },
                     node('h3', { class: 'h6' }, text(admissions ? 'registration_updated' : `registration_${item.status}`)),
@@ -259,12 +267,7 @@ window.createStudentUpdates = ({ node, request, labels = {}, notify, kind = 'reg
         } finally { if (active(turn)) controls(false); }
     }
     function openGraduation(item) {
-        return openDetail(item, result => result.version === item.revision && result.status === item.status
-            && ['eligibility', 'confer', 'correct', 'revoke'].includes(result.status)
-            && (result.evaluation_version === undefined || (result.status === 'confer'
-                && Number.isSafeInteger(result.evaluation_version) && result.evaluation_version > 0
-                && result.evaluation_version < result.version))
-            && [result.student_id, result.pursuit_id].every(window.standingPresentation.id), (result, back) => {
+        return openDetail(item, result => window.graduationEvidence.matchesNotice(result, item), (result, back) => {
             const historyUrl = `/portal/student/${result.student_id}/programs/${result.pursuit_id}/graduation/`;
             const evaluationVersion = result.status === 'eligibility' ? result.version : result.evaluation_version;
             const title = node('h3', { class: 'h6 text-break', tabindex: '-1' }, text(`graduation_${result.status}`));
@@ -327,7 +330,9 @@ window.createStudentUpdates = ({ node, request, labels = {}, notify, kind = 'reg
     function openTranscriptRequest(item) {
         return openDetail(item, result => result.revision === item.revision && result.status === item.status
             && window.standingPresentation.id(result.request_id) && ['ready', 'fulfilled'].includes(result.status)
-            && ['pickup', 'electronic'].includes(result.delivery), (result, back) => {
+            && ['pickup', 'electronic'].includes(result.delivery) && result.delivery === item.delivery
+            && window.validTranscriptRequestTime(result.requested_at) && result.requested_at === item.requested_at
+            && result.recorded_at === item.recorded_at, (result, back) => {
             const title = node('h3', { class: 'h6 text-break', tabindex: '-1' }, text('transcript_current'));
             const facts = node('dl', { class: 'record-summary record-summary-paired' });
             for (const [key, value] of [['transcript_requested_on', String(result.requested_at).slice(0, 10)],
@@ -346,10 +351,15 @@ window.createStudentUpdates = ({ node, request, labels = {}, notify, kind = 'reg
     async function openCheckIn(item) {
         const turn = ++serial; controls(true);
         try {
-            if (![item.student_id, item.pursuit_id, item.checkin_id].every(value =>
-                typeof value === 'string' && /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(value))) throw new Error('Invalid check-in reference.');
-            await request(`${endpoint}${encodeURIComponent(item.id)}/read/`, 'POST', { revision: item.revision });
+            const stale = () => Object.assign(new Error(), { status: 409 });
+            if (![item.id, item.student_id, item.pursuit_id, item.checkin_id].every(window.standingPresentation.id)
+                || !(item.status === 'open' ? item.revision === 0
+                    : ['closed', 'cancelled'].includes(item.status) && [1, 2].includes(item.revision))) throw stale();
+            const receipt = await request(`${endpoint}${encodeURIComponent(item.id)}/read/`, 'POST', { revision: item.revision });
             if (!active(turn)) return;
+            if (receipt?.unread !== false || receipt.notice_id !== item.id
+                || !['revision', 'status', 'recorded_at', 'student_id', 'pursuit_id', 'checkin_id']
+                    .every(key => receipt[key] === item[key])) throw stale();
             changed();
             const back = button('registration_back', 'arrow-left', async () => {
                 if (backToFeed) {
@@ -371,8 +381,17 @@ window.createStudentUpdates = ({ node, request, labels = {}, notify, kind = 'reg
                 `/portal/api/students/${item.student_id}/programs/${item.pursuit_id}/checkins/`,
                 { student: item.student_id, pursuit: item.pursuit_id, owner: true,
                     selectedCheckIn: item.checkin_id, onDenied: error => failed(turn, error) });
-        } catch (error) { failed(turn, error); }
-        finally { if (active(turn)) controls(false); }
+        } catch (error) {
+            if (!active(turn)) return;
+            if (!notificationsOnly || [401, 403, 404].includes(error.status)) return failed(turn, error);
+            const stale = error.status === 409;
+            status.setAttribute('role', 'alert');
+            status.textContent = text(stale ? 'registration_changed' : 'notice_detail_failed');
+            content.replaceChildren(...(stale ? [] : [
+                button('notice_detail_retry', 'arrow-clockwise', () => openCheckIn(item)),
+            ]));
+            status.focus();
+        } finally { if (active(turn)) controls(false); }
     }
     function mount(container) {
         root = container;

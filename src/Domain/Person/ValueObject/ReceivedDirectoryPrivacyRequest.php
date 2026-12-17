@@ -28,14 +28,21 @@ final readonly class ReceivedDirectoryPrivacyRequest implements \JsonSerializabl
         #[\SensitiveParameter] public string $policyReference,
         #[\SensitiveParameter] public string $reason,
         bool $verified,
+        public ?EntityId $legacyRestriction = null,
+        public ?string $legacyRestrictionRevision = null,
     ) {
+        $hold = in_array($action, ['hold_verified', 'hold_voided'], true);
         $date = $receivedOn === null ? null : DateTimeImmutable::createFromFormat('!Y-m-d', $receivedOn);
         if (
             !$verified || $identityVersion < 0 || $identityVersion > 2147483647 || $version < 0 || $version >= 2000
             || preg_match('/^[a-f0-9]{64}$/D', $revision) !== 1
-            || !in_array($action, ['requested', 'rescinded', 'voided'], true)
+            || !in_array($action, ['requested', 'rescinded', 'voided', 'hold_verified', 'hold_voided'], true)
+            || ($legacyRestriction !== null && $action === 'voided')
+            || ($legacyRestriction === null && $hold)
+            || ($legacyRestrictionRevision !== null && (!$hold
+                || preg_match('/^[a-f0-9]{64}$/D', $legacyRestrictionRevision) !== 1))
             || !in_array($method, ['paper', 'secure_message', 'verified_email', 'institution_record'], true)
-            || ($action === 'voided' ? ($receivedOn !== null || $target === null)
+            || (in_array($action, ['voided', 'hold_voided'], true) ? ($receivedOn !== null || $target === null)
                 : ($target !== null || $date === null || $date === false || $date->format('Y-m-d') !== $receivedOn))
         ) {
             throw new ValidationException([['field' => 'verified', 'message' => trans(
@@ -67,7 +74,11 @@ final readonly class ReceivedDirectoryPrivacyRequest implements \JsonSerializabl
             'version' => $this->version, 'revision' => $this->revision, 'action' => $this->action,
             'received_on' => $this->receivedOn, 'target_operation_id' => $this->target?->value,
             'method' => $this->method, 'evidence_reference' => $this->evidenceReference,
-            'policy_reference' => $this->policyReference, 'reason' => $this->reason, 'verified' => true];
+            'policy_reference' => $this->policyReference, 'reason' => $this->reason, 'verified' => true,
+            ...($this->legacyRestriction === null ? [] : ['legacy_restriction_id' => $this->legacyRestriction->value]),
+            ...($this->legacyRestrictionRevision === null ? [] : [
+                'legacy_restriction_revision' => $this->legacyRestrictionRevision,
+            ])];
     }
 
     public static function from(#[\SensitiveParameter] array $data): self
@@ -86,7 +97,9 @@ final readonly class ReceivedDirectoryPrivacyRequest implements \JsonSerializabl
             $data['evidence_reference'],
             $data['policy_reference'],
             $data['reason'],
-            $data['verified']
+            $data['verified'],
+            isset($data['legacy_restriction_id']) ? new EntityId($data['legacy_restriction_id']) : null,
+            $data['legacy_restriction_revision'] ?? null,
         );
     }
 

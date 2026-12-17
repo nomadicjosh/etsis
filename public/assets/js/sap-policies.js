@@ -243,6 +243,82 @@ window.createSapPolicies = function (ui) {
         return card(d.name, text(d.active ? L.active : L.retired), ...d.entries.map(e => card(e.policy_name,
             text(`${L.publication}: ${e.policy.version}`), text(`${L.from_date}: ${e.from}`), text(`${L.through_date}: ${e.through || L.unbounded}`), categories(e.categories))));
     }
+    const publicationId = value => typeof value === 'string' && /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(value);
+    const canonical = value => value && typeof value === 'object' ? Array.isArray(value) ? value.map(canonical)
+        : Object.fromEntries(Object.keys(value).sort().map(key => [key, canonical(value[key])])) : value;
+    const sameDefinition = (a, b) => JSON.stringify(canonical(a)) === JSON.stringify(canonical(b));
+    async function readPublication(record, operation, expectedVersion = null) {
+        const kind = record.definition.kind, program = record.definition.program.id;
+        const valid = (entry, expected) => entry && entry.operation_id === expected
+            && Number.isSafeInteger(entry.version) && entry.version > 0 && entry.version <= 64
+            && typeof entry.recorded_at === 'string' && Number.isFinite(Date.parse(entry.recorded_at))
+            && entry.definition?.kind === kind && entry.definition.program?.id === program
+            && typeof entry.definition.name === 'string' && typeof entry.definition.active === 'boolean'
+            && (kind !== 'schedule' || Array.isArray(entry.definition.entries)
+                && entry.definition.entries.length <= 20 && entry.definition.entries.every(row =>
+                    row && publicationId(row.policy?.id) && Number.isSafeInteger(row.policy.version)
+                    && typeof row.policy_name === 'string' && typeof row.from === 'string'
+                    && (row.through === null || typeof row.through === 'string')));
+        const saved = await request(base + `${encodeURIComponent(record.id)}/publication-receipt/`, 'POST', {
+            operation_id: operation,
+        });
+        const current = saved?.current;
+        if (saved?.id !== record.id || !valid(saved, operation) || !publicationId(current?.operation_id)
+            || !valid(current, current.operation_id) || current.version < saved.version
+            || (current.version === saved.version) !== (current.operation_id === operation)
+            || (current.version === saved.version && !sameDefinition(current.definition, saved.definition))
+            || (expectedVersion !== null && (saved.version !== expectedVersion || !sameDefinition(saved.definition, record.definition)))) {
+            throw Object.assign(new Error(L.denied), { status: 403 });
+        }
+        return saved;
+    }
+    function findPublication(record, back, details, reference = '') {
+        const body = ui.open(L.publication_lookup);
+        const title = node('h3', { class: 'h5', tabindex: '-1' }, L.publication_lookup);
+        const status = node('p', { role: 'status', 'aria-live': 'polite', tabindex: '-1' });
+        const form = node('form', { class: 'mb-3' });
+        const input = node('input', { id: `sap-publication-${++serial}`, class: 'form-control',
+            autocomplete: 'off', required: true, maxlength: 26, value: reference });
+        const submit = node('button', { type: 'submit', class: 'btn btn-primary mt-2' }, L.publication_open);
+        form.append(node('label', { for: input.id, class: 'form-label' }, L.publication_reference), input, submit);
+        body.append(title, button(L.publication_back, back, 'arrow-left'), status, form);
+        const active = () => window.privateWorkflowActive(body) && form.isConnected;
+        const clear = () => {
+            ui.invalidate(body);
+            body.replaceChildren(node('p', { class: 'alert alert-warning', role: 'status' }, L.denied));
+        };
+        input.addEventListener('input', () => input.setCustomValidity(''));
+        form.addEventListener('submit', async event => {
+            event.preventDefault();
+            if (!active() || submit.disabled) return;
+            const operation = input.value.trim().toUpperCase();
+            if (!publicationId(operation)) { input.setCustomValidity(L.publication_invalid); input.reportValidity(); return; }
+            submit.disabled = input.readOnly = true;
+            status.textContent = L.publication_loading;
+            try {
+                const saved = await readPublication(record, operation);
+                if (!active()) return;
+                const current = saved.current;
+                title.textContent = L.publication_saved;
+                body.replaceChildren(title, text(`${L.publication_reference} ${operation}`),
+                    card(`${L.publication_original} ${saved.version}`, details(saved.definition)),
+                    card(`${L.publication_current} ${current.version}`, details(current.definition)),
+                    button(L.publication_lookup, () => findPublication(record, back, details, operation), 'search'),
+                    button(L.publication_back, back, 'arrow-left'));
+                title.focus({ preventScroll: true });
+            } catch (error) {
+                if (!active()) return;
+                if ([401, 403].includes(error.status)) clear();
+                else {
+                    status.textContent = error.status === 404 ? L.publication_missing : L.publication_failed;
+                    status.focus({ preventScroll: true });
+                }
+            } finally {
+                if (active()) submit.disabled = input.readOnly = false;
+            }
+        });
+        input.focus({ preventScroll: true });
+    }
     async function programs(back, after = null) {
         const body = ui.open(L.schedules); body.append(button(L.back_policies, back, 'arrow-left'), text(L.schedule_help));
         const r = await call(body, `choices/?kind=programs${after ? `&after=${encodeURIComponent(after)}` : ''}`);
@@ -258,6 +334,9 @@ window.createSapPolicies = function (ui) {
         body.append(text(`${r.program.code} · ${r.program.title}`));
         if (r.definition) body.append(scheduleDetails(r.definition)); else body.append(text(L.no_schedule));
         if (ui.can('sis:aid:sap:manage')) body.append(button(r.definition ? L.revise_schedule : L.publish_schedule, () => editSchedule(r, again), 'pencil-square'));
+        if (r.definition && ui.can('sis:aid:sap:manage')) {
+            body.append(button(L.publication_lookup, () => findPublication(r, again, scheduleDetails), 'search'));
+        }
         const history = node('details', { class: 'card card-body bg-white border' }, node('summary', { class: 'fw-semibold' }, L.history));
         for (const h of [...r.history].reverse()) history.append(scheduleDetails(h.definition), text(`${h.version} · ${h.recorded_at}`), text(h.reason));
         body.append(history);
@@ -403,11 +482,16 @@ window.createSapPolicies = function (ui) {
                 }
                 return { ...r, review_token: { ...input, operation_id: r.operation_id, review_token: r.review_token } };
             }),
-            comparison: r => [scheduleDetails(r.proposal.definition), text(r.proposal.reason ?? reason.value)],
+            comparison: r => [scheduleDetails(r.proposal.definition),
+                text(`${L.publication_reference} ${r.operation_id}`), text(r.proposal.reason ?? reason.value)],
             commit: async input => {
                 const r = await request(base + 'confirm/', 'POST', input);
                 if (r?.id !== old.id || r.version !== old.version + 1) throw new Error(L.schedule_read_failed);
                 return r;
+            },
+            checkSaved: {
+                label: L.publication_check, failed: L.publication_failed,
+                read: reviewed => readPublication(reviewed.proposal, reviewed.operation_id, reviewed.proposal.version + 1),
             },
             readRecovery: { label: L.schedule_retry_current, message: L.schedule_current_failed },
             current: async receipt => {
@@ -444,6 +528,6 @@ window.createSapPolicies = function (ui) {
         await loadChoices(load, policyChoices);
         if (activeForm()) await loadChoices(loadCohorts, cohortChoices);
     }
-    return { progression, assessment, progressionEditor, selection, scheduleDetails, programs, schedule,
+    return { progression, assessment, progressionEditor, selection, scheduleDetails, programs, schedule, findPublication, readPublication,
         yearPolicy, yearPolicyEditor, yearReviewEditor };
 };

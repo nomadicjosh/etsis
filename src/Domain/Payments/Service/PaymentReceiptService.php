@@ -285,14 +285,7 @@ final readonly class PaymentReceiptService
                 if ($this->staff()->value !== $actor->value) {
                     throw new AccessDeniedException();
                 }
-                return $readOnly ? [
-                    'receipt_id' => $id->value,
-                    'payment_id' => $row['payment_id'],
-                    'attempt_id' => $row['attempt_id'],
-                    'version' => (int) $row['version'],
-                    'role' => $row['recipient_kind'],
-                    'status' => $row['status'],
-                ] : ['status' => $row['status']];
+                return self::resendResult($id, $row);
             }
             if ($readOnly) {
                 throw new ConcurrentModificationException();
@@ -338,7 +331,19 @@ final readonly class PaymentReceiptService
             if ($this->staff()->value !== $actor->value) {
                 throw new AccessDeniedException();
             }
-            return ["status" => "queued"];
+            return self::resendResult($id, $written);
         });
+    }
+
+    private static function resendResult(EntityId $id, array $row): array
+    {
+        return [
+            'receipt_id' => $id->value,
+            'payment_id' => $row['payment_id'],
+            'attempt_id' => $row['attempt_id'],
+            'version' => (int) $row['version'],
+            'role' => $row['recipient_kind'],
+            'status' => $row['status'],
+        ];
     }
 }

@@ -6,6 +6,25 @@ async function clear(page) {
     expect(await page.locator('#drawer-body').innerText()).not.toMatch(/Fictional documented|Fictional Computing|Full time:|Part time:/);
     await expect(page.getByRole('button', { name: 'Publish policy', exact: true })).toHaveCount(0);
 }
+
+test('a substituted saved publication retires the load scope and its private draft', async ({ page }) => {
+    const f = await fixture(page);
+    const operation = f.id(499);
+    f.state.publish({ operation_id: operation, program_id: null, definition: f.bands(8000), reason: 'Fictional publication.' });
+    await enter(page);
+    await page.getByRole('button', { name: 'Find a saved load policy publication', exact: true }).click();
+    const reference = page.getByLabel('Publication reference', { exact: true });
+    await reference.fill(f.id(498));
+    await reference.press('Enter');
+    await expect(page.getByRole('alert')).toContainText('No saved publication matches this reference');
+    await expect(reference).toHaveValue(f.id(498));
+    f.state.damage = { stage: 'receipt', change: data => { data.program_id = f.program; } };
+    await reference.fill(operation);
+    await reference.press('Enter');
+    await clear(page);
+    await expect(page.getByText('Full time: 8 or more credits', { exact: true })).toHaveCount(0);
+    expect(f.calls.filter(call => call.stage === 'publish')).toHaveLength(0);
+});
 for (const amount of ['', '0']) test(`context reload and history retain the raw ${amount === '' ? 'empty' : 'zero'} credit draft`, async ({ page }) => {
     const f = await fixture(page); await enter(page, amount); f.state.faults.view = 503;
     await page.getByRole('button', { name: 'Reload policy evidence', exact: true }).click();

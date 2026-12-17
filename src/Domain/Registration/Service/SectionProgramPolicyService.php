@@ -30,7 +30,10 @@ final readonly class SectionProgramPolicyService
     private function authorize(?EntityId $actor = null): EntityId
     {
         $now = $this->access->requirePermission("sis:catalog:manage");
-        if ($actor !== null && $now->value !== $actor->value) {
+        if (
+            $this->access->authenticatedUserId()->value !== $now->value
+            || ($actor !== null && $now->value !== $actor->value)
+        ) {
             throw new AccessDeniedException("Access denied.");
         }
         return $now;
@@ -46,6 +49,7 @@ final readonly class SectionProgramPolicyService
             $programs = $this->policies->programs($section);
             $this->authorize($actor);
             return [
+                "section_id" => $section->value,
                 "section_code" => $row["code"],
                 "program_ids" => $policy->programIds,
                 'require_program_campus' => $policy->requireCampus,
@@ -58,7 +62,11 @@ final readonly class SectionProgramPolicyService
     public function choices(EntityId $section, string $search, ?EntityId $after = null): array
     {
         $actor = $this->authorize();
-        if (mb_strlen($search) > 80) {
+        $search = trim($search);
+        if (
+            !mb_check_encoding($search, 'UTF-8') || mb_strlen($search) > 80
+            || preg_match('/[\x00-\x1f\x7f]/', $search)
+        ) {
             throw new ValidationException([
                 [
                     "field" => "search",
@@ -70,6 +78,9 @@ final readonly class SectionProgramPolicyService
         $rows = $this->policies->choices($search, $after);
         $this->authorize($actor);
         return [
+            "section_id" => $section->value,
+            "search" => $search,
+            "after" => $after?->value,
             "items" => array_slice($rows, 0, 20),
             "next_after" => count($rows) > 20 ? $rows[19]["id"] : null,
         ];
@@ -122,7 +133,8 @@ final readonly class SectionProgramPolicyService
                     \Codefy\Framework\Helpers\trans("The section program policy changed while saving."),
                 );
             }
-            return ["program_ids" => $policy->programIds, 'require_program_campus' => $policy->requireCampus,
+            return ["section_id" => $section->value, "program_ids" => $policy->programIds,
+                'require_program_campus' => $policy->requireCampus,
                 "revision" => self::revision($policy)];
         });
     }

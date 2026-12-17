@@ -246,7 +246,9 @@ final class TranscriptUpdatesTest extends TestCase
         $request = $t->request();
         [$oldReview, $oldDocument, $oldReceipt] = $this->prepare($t, $request);
         $old = $f->sql->rows("sis_transcript_updates")[0];
+        $f->clock->time = $f->clock->time->modify('+5 minutes');
         [, $document] = $this->prepare($t, $request);
+        $preparedAt = $f->clock->now()->setTimezone(new \DateTimeZone('UTC'))->format(DATE_ATOM);
         $new = $f->sql->rows("sis_transcript_updates")[0];
         self::assertNotSame($old["id"], $new["id"]);
         self::assertSame(2, (int) $new["revision"]);
@@ -285,8 +287,14 @@ final class TranscriptUpdatesTest extends TestCase
         $ownerStatus = $updates->ownerRequestStatus($request);
         self::assertSame('fulfilled', $ownerStatus['status']);
         self::assertSame($receipt['delivered_at'], $ownerStatus['delivered_at']);
+        self::assertSame($preparedAt, $ownerStatus['prepared_at']);
+        $f->sql->update('sis_transcript_documents', ['created_at' => 'invalid'], ['id' => $document->value]);
+        $withoutPreparation = $updates->ownerRequestStatus($request);
+        self::assertArrayNotHasKey('prepared_at', $withoutPreparation);
+        self::assertSame($receipt['delivered_at'], $withoutPreparation['delivered_at']);
+        $f->sql->update('sis_transcript_documents', ['created_at' => $preparedAt], ['id' => $document->value]);
         self::assertSame(
-            ['request_id', 'version', 'requested_at', 'delivery', 'status', 'delivered_at'],
+            ['request_id', 'version', 'requested_at', 'delivery', 'status', 'prepared_at', 'delivered_at'],
             array_keys($ownerStatus),
         );
         self::assertSame([], $updates->page(false)["items"]);
@@ -318,6 +326,36 @@ final class TranscriptUpdatesTest extends TestCase
         $unverified = $updates->ownerRequestStatus($request);
         self::assertSame('fulfilled', $unverified['status']);
         self::assertArrayNotHasKey('delivered_at', $unverified);
+        self::assertSame($preparedAt, $unverified['prepared_at']);
+    }
+
+    public function testNotificationPageRefusesAReplacedDocumentWithinTheSameRequest(): void
+    {
+        require_once dirname(__DIR__) . '/Support/WorkflowRecoveryFixture.php';
+        $workflow = new \Tests\Support\WorkflowRecoveryFixture();
+        try {
+            $t = new TranscriptFixture(new \CampusFixture($workflow->sis));
+            $f = $t->sis;
+            $request = $t->request();
+            [, $original] = $this->prepare($t, $request);
+            [, $current] = $this->prepare($t, $request);
+            $notice = $f->sql->rows('sis_transcript_updates')[0];
+            $f->access->actor = $this->owner($t, $request);
+            $f->access->staff = false;
+            $updates = $this->updates($t);
+            self::assertSame([$notice['id']], array_column($updates->page()['items'], 'id'));
+            $f->sql->update('sis_transcript_updates', ['document_id' => $original->value], ['id' => $notice['id']]);
+            try {
+                $updates->page();
+                self::fail('The transcript notification page accepted a replaced document.');
+            } catch (ConcurrentModificationException) {
+                self::assertSame('ready', $updates->ownerRequestStatus($request)['status']);
+            }
+            $f->sql->update('sis_transcript_updates', ['document_id' => $current->value], ['id' => $notice['id']]);
+            self::assertSame([$notice['id']], array_column($updates->page()['items'], 'id'));
+        } finally {
+            $workflow->close();
+        }
     }
 
     public function testUnverifiedFeeReferenceDoesNotReplaceTheOwnedTranscriptStatus(): void

@@ -263,6 +263,12 @@ window.createSapAppeals = function (ui) {
                         ? d.plan?.terms === input.plan_terms && d.plan.finish_on === input.finish_on && d.plan.finish_kind === input.finish_kind
                         : d.plan === null);
             }
+            const receiptFor = async (endpoint, command) => {
+                const receipt = await request(base + endpoint, 'POST', command);
+                if (receipt?.id !== command.id || receipt.version !== command.version + 1
+                    || receipt.operation_id !== command.operation_id) throw new Error(L.owner_read_failed);
+                return receipt;
+            };
             window.mountPrivateReviewForm({
                 node, task, button, root: body, form: f, controls,
                 labels: { review: L.review_action, refresh: L.owner_refresh, confirm: L.confirm },
@@ -285,10 +291,11 @@ window.createSapAppeals = function (ui) {
                     ...(kind === 'plan_reviewed' && ui.staff ? [text(
                         `${L.assessment} · ${result.proposal.definition.decision.assessment.definition.term.code} · ${result.proposal.definition.decision.assessment.version}`)] : []),
                     ...(ui.staff ? [text(result.proposal.reason ?? reason.value)] : [])],
-                commit: async command => {
-                    const receipt = await request(base + 'confirm/', 'POST', command);
-                    if (receipt?.id !== command.id || receipt.version !== command.version + 1) throw new Error(L.owner_read_failed);
-                    return receipt;
+                commit: command => receiptFor('confirm/', command),
+                checkSaved: {
+                    label: L.check_saved,
+                    failed: L.saved_unverified,
+                    read: reviewed => receiptFor('receipt/', reviewed.review_token),
                 },
                 readRecovery: { label: L.owner_retry_current, message: L.owner_current_failed },
                 current: async receipt => {

@@ -109,7 +109,10 @@ try {
         }
         if (($_GET['invoice_journey'] ?? '') === '1') {
             require_once $root . '/tests/Support/StudentInvoiceJourneySetup.php';
-            $academic = Tests\Support\StudentInvoiceJourneySetup::references($sis);
+            $academic = Tests\Support\StudentInvoiceJourneySetup::references(
+                $sis,
+                ($_GET['credit_fee'] ?? '') === '1',
+            );
         }
         if (($_GET['invoice_refund'] ?? '') === '1') {
             require_once $root . '/tests/Support/StudentInvoiceRefundJourneySetup.php';
@@ -121,7 +124,10 @@ try {
         }
         if (($_GET['prerequisite_exceptions'] ?? '') === '1') {
             require_once $root . '/tests/Support/StudentPrerequisiteExceptionJourneySetup.php';
-            $academic = Tests\Support\StudentPrerequisiteExceptionJourneySetup::references($sis);
+            $academic = Tests\Support\StudentPrerequisiteExceptionJourneySetup::references(
+                $sis,
+                ($_GET['equivalent_credit'] ?? '') === '1'
+            );
         }
         if (($_GET['history_checks'] ?? '') === '1') {
             require_once $root . '/tests/Support/StudentHistoryCheckJourneySetup.php';
@@ -129,7 +135,10 @@ try {
         }
         if (($_GET['graduate_approvals'] ?? '') === '1') {
             require_once $root . '/tests/Support/StudentGraduateApprovalJourneySetup.php';
-            $academic = Tests\Support\StudentGraduateApprovalJourneySetup::references($sis);
+            $academic = Tests\Support\StudentGraduateApprovalJourneySetup::references(
+                $sis,
+                ($_GET['selectable'] ?? '') === '1'
+            );
         }
         if (($_GET['graduate_policy'] ?? '') === '1') {
             require_once $root . '/tests/Support/StudentGraduatePolicyJourneySetup.php';
@@ -189,7 +198,8 @@ try {
             $academic = Tests\Support\StudentJourneyAcademicSetup::create(
                 $sis,
                 ($_GET['degree_exceptions'] ?? '') === '1',
-                ($_GET['substitute_grade_floor'] ?? '') === '1' ? 3500 : null
+                ($_GET['substitute_grade_floor'] ?? '') === '1' ? 3500 : null,
+                receiving: ($_GET['internal_transfer'] ?? '') === '1',
             );
         }
         if (($_GET['timetable'] ?? '') === '1') {
@@ -317,6 +327,15 @@ try {
         $applicant = ($_GET['applicant'] ?? '') === '1';
         $returningApplicant = ($_GET['returning_applicant'] ?? '') === '1';
         if ($applicant || $returningApplicant) {
+            if (($_GET['earlier_programs'] ?? '') === '1') {
+                for ($index = 1; $index <= 101; ++$index) {
+                    $sis->sql->insert('sis_programs', [
+                        'id' => str_pad((string) $index, 26, '0', STR_PAD_LEFT),
+                        'code' => 'FICT.' . $index,
+                        'title' => 'Fictional program ' . $index,
+                    ]);
+                }
+            }
             $forms = new Domain\Admissions\Service\ApplicationFormService(
                 new Infrastructure\Persistence\Repository\SqlApplicationFormRepository($sis->sql),
                 $sis->admissionsService(),
@@ -383,7 +402,19 @@ try {
                 $_GET['registration'],
                 withdrawal: ($_GET['allow_withdrawal'] ?? '') === '1',
                 planWaitlist: ($_GET['plan_waitlist'] ?? '') === '1',
+                selectable: ($_GET['selectable'] ?? '') === '1',
             );
+            if (($_GET['later_terms'] ?? '') === '1') {
+                for ($year = 2028; $year < 2129; ++$year) {
+                    $sis->sql->insert('sis_terms', [
+                        'id' => EntityId::generate()->value,
+                        'code' => $year . 'FA',
+                        'starts_on' => $year . '-08-01',
+                        'ends_on' => $year . '-12-20',
+                        'add_drop_ends_on' => $year . '-08-15',
+                    ]);
+                }
+            }
             if (($_GET['registered_pages'] ?? '') === '1') {
                 $academic['earlier_enrollment'] = Tests\Support\StudentRegistrationJourneySetup::pagedRegistrations(
                     $sis,
@@ -560,7 +591,12 @@ try {
         }
         if (($_GET['prerequisite_exceptions'] ?? '') === '1') {
             require_once $root . '/tests/Support/StudentJourneyStaffSetup.php';
-            $academic = Tests\Support\StudentPrerequisiteExceptionJourneySetup::create($sis, $student->id) + $academic;
+            $academic = Tests\Support\StudentPrerequisiteExceptionJourneySetup::create(
+                $sis,
+                $student->id,
+                $academic['prior_section'] ?? null
+            ) + $academic;
+            unset($academic['prior_section']);
         }
         if (($_GET['program_eligibility'] ?? '') === '1') {
             require_once $root . '/tests/Support/StudentJourneyStaffSetup.php';
@@ -585,7 +621,10 @@ try {
         }
         if (($_GET['degree_exceptions'] ?? '') === '1') {
             require_once $root . '/tests/Support/StudentJourneyStaffSetup.php';
-            $academic = Tests\Support\StudentDegreeExceptionJourneySetup::create($sis) + $academic;
+            $academic = Tests\Support\StudentDegreeExceptionJourneySetup::create(
+                $sis,
+                trialAccess: ($_GET['degree_trials'] ?? '') === '1'
+            ) + $academic;
         }
         if (($_GET['final_grading'] ?? '') === '1') {
             require_once $root . '/tests/Support/StudentJourneyStaffSetup.php';
@@ -636,7 +675,10 @@ try {
         if (($_GET['identity'] ?? '') === '1') {
             require_once $root . '/tests/Support/StudentJourneyStaffSetup.php';
             require_once $root . '/tests/Support/StudentIdentityJourneySetup.php';
-            $academic = Tests\Support\StudentIdentityJourneySetup::create($sis) + $academic;
+            $academic = Tests\Support\StudentIdentityJourneySetup::create(
+                $sis,
+                links: ($_GET['identity_links'] ?? '') === '1',
+            ) + $academic;
         }
         if (($_GET['education'] ?? '') === '1') {
             require_once $root . '/tests/Support/StudentJourneyStaffSetup.php';
@@ -710,6 +752,15 @@ try {
                 retainedLoad: ($_GET['advisor_retained_load'] ?? '') === '1',
                 directoryPrivacy: ($_GET['advisor_directory_privacy'] ?? '') === '1',
             ) + $academic;
+        }
+        if (($_GET['tax_forms'] ?? '') === '1') {
+            require_once $root . '/tests/Support/StudentJourneyStaffSetup.php';
+            Tests\Support\StudentJourneyStaffSetup::grant($sis, [
+                'admin:dashboard',
+                'sis:finance:read',
+                'sis:student:read',
+                'sis:finance:tax-forms',
+            ]);
         }
         if (($_GET['attendance_budget'] ?? '') === '1') {
             require_once $root . '/tests/Support/StudentJourneyStaffSetup.php';
@@ -1104,7 +1155,8 @@ try {
         return;
     }
     if ($path === '/fixture/hold-follow-up-authority/' && $_SERVER['REQUEST_METHOD'] === 'POST') {
-        $permission = $httpSis->sql->rows('sis_access_permissions', ['name' => 'sis:restrictions:manage'], 1)[0];
+        $duty = ($_GET['read'] ?? '') === '1' ? 'sis:student:read' : 'sis:restrictions:manage';
+        $permission = $httpSis->sql->rows('sis_access_permissions', ['name' => $duty], 1)[0];
         new Infrastructure\Persistence\Repository\SqlAccessRepository($httpSis->sql)->assign(
             Domain\Access\Enum\GrantKind::UserPermission,
             new EntityId($state[($_GET['colleague'] ?? '') === '1' ? 'hold_colleague' : 'staff']),
@@ -1160,8 +1212,12 @@ try {
         echo '{}';
         return;
     }
-    if ($path === '/fixture/transcript-calculation-authority/' && $_SERVER['REQUEST_METHOD'] === 'POST') {
-        $permission = $httpSis->sql->rows('sis_access_permissions', ['name' => 'sis:transcript:policy'], 1)[0];
+    if (
+        in_array($path, ['/fixture/transcript-calculation-authority/', '/fixture/transcript-layout-authority/'], true)
+        && $_SERVER['REQUEST_METHOD'] === 'POST'
+    ) {
+        $name = $path === '/fixture/transcript-layout-authority/' ? 'sis:transcript:layouts' : 'sis:transcript:policy';
+        $permission = $httpSis->sql->rows('sis_access_permissions', ['name' => $name], 1)[0];
         new Infrastructure\Persistence\Repository\SqlAccessRepository($httpSis->sql)->assign(
             Domain\Access\Enum\GrantKind::UserPermission,
             new EntityId($state['staff']),

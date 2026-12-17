@@ -141,7 +141,26 @@ if ($missing->getStatusCode() !== 403 || $sis->sql->rows("sis_login_sessions") !
         "Login expected CSRF rejection 403; received HTTP " . $missing->getStatusCode() . ".",
     );
 }
-$login = $app->router->match($request("/auth/", "POST", body: $credentials));
+$catalogSelection = [
+    'section' => \Domain\Shared\ValueObject\EntityId::generate()->value,
+    'term' => $sis->term->value,
+];
+$selection = ['continue' => 'registration'] + $catalogSelection;
+$guest = $app->router->match($request('/portal/student/registration/')->withQueryParams(
+    $catalogSelection + ['return_url' => 'https://example.invalid', 'enrollment' => $sis->term->value]
+));
+if ($guest->getHeaderLine('Location') !== '/login/?' . http_build_query($selection)) {
+    throw new RuntimeException('Guest registration lost the public selection or retained unrelated fields.');
+}
+// Initialize the CSRF view helper before rendering the sign-in form.
+$app->make(\Codefy\Framework\Http\Middleware\Csrf\CsrfTokenMiddleware::class);
+$signIn = $app->router->match($request('/login/')->withQueryParams($selection));
+foreach ($selection as $key => $value) {
+    if (!str_contains((string) $signIn->getBody(), 'name="' . $key . '" value="' . $value . '"')) {
+        throw new RuntimeException('Sign-in lost the public catalog selection.');
+    }
+}
+$login = $app->router->match($request('/auth/', 'POST', body: $credentials + $selection));
 $first = $cookieFrom($login);
 if (
     $login->getStatusCode() !== 302 ||
@@ -149,6 +168,13 @@ if (
     !str_contains($login->getHeaderLine("Cache-Control"), "no-store")
 ) {
     throw new RuntimeException("The native sign-in flow failed.");
+}
+$resume = $app->router->match($request('/portal/sign-in/', cookie: $first)->withQueryParams($selection));
+if (
+    $login->getHeaderLine('Location') !== '/portal/sign-in/?' . http_build_query($selection)
+    || $resume->getHeaderLine('Location') !== '/portal/student/registration/?' . http_build_query($catalogSelection)
+) {
+    throw new RuntimeException('Sign-in did not restore the chosen public section and term.');
 }
 $probe = $app->router->match($request("/portal/session-probe/", cookie: $first));
 if ($probe->getStatusCode() !== 200) {
@@ -376,8 +402,6 @@ if (
     throw new RuntimeException('Workspace authentication weakened CSRF for signed-in users.');
 }
 
-// This fixture supplies CSRF proof directly; initialize the view helper without changing that proof.
-$app->make(\Codefy\Framework\Http\Middleware\Csrf\CsrfTokenMiddleware::class);
 // Exercise direct launch through real providers, Gate, CSRF and route middleware.
 $app->configContainer->setConfigKey("moodle", [
     "enabled" => true,

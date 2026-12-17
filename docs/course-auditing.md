@@ -77,6 +77,8 @@ staff/student transcript reader and the verified official transcript preparation
 
 ## Drop, withdrawal and corrections
 
+The individual and grouped previews identify an early audit removal or a late AU/W designation. The review uses the original enrollment basis, even when the section also admits students for credit. A later receipt must match the reviewed basis and withdrawal outcome.
+
 The approved drop policy still applies. An early drop removes the current enrollment/academic
 projections and reverses the actual course charge; protected original decisions remain in history.
 A late withdrawal retains the audit basis and charge, with zero academic credit and an AU/W transcript
@@ -88,6 +90,10 @@ Changing from audit to standard enrollment, or moving an audit to another sectio
 drop and a new registration during add/drop. There is no silent conversion of an existing attempt into
 earned credit. Later closed-record changes require the records office's review; they must not overwrite
 the accepted audit facts.
+
+## Audit withdrawals during a hiatus
+
+Review each affected enrollment before confirming a withdrawal hiatus. Early removal clears the current academic record. A retained audit withdrawal shows AU/W and stays outside GPA calculations. The registrar can reopen the saved case after a lost confirmation to check the original outcome. New cases retain the enrollment basis. Earlier cases without that evidence keep their original fields.
 
 ## Historical and implementation boundaries
 

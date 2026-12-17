@@ -13,14 +13,18 @@ async function setup(page) {
         s.calls.push({ stage, purpose, selected, path: url.pathname + url.search });
         if (s.gates[stage]) await s.gates[stage];
         if (s.faults[stage]) return route.fulfill({ status: s.faults[stage], json: { error: 'Fictional private diagnostic that must not appear.' } });
-        const result = stage === 'record' ? { items: [{ course_code: purpose === 'academic' ? 'FICT.A' : 'FICT.CEU',
+        const result = stage === 'record' ? { student_id: student, purpose,
+            ...(purpose === 'academic' ? {} : { award_count: 1, earned_ceu_milli: 1250 }), items: [{ term_code: '26/FA', course_code: purpose === 'academic' ? 'FICT.A' : 'FICT.CEU',
             course_title: purpose === 'academic' ? 'Fictional academic work' : 'Fictional independent CEU work',
-            completed_milli: 3000, grade_code: 'P', earned_ceus: { earned_milli: 1250, completed_on: '2026-08-09' } }] }
-            : { assignment_ids: s.wrongScope ? [id(99)] : selected, default: 'classic-letter',
+            ...(purpose === 'academic' ? { id: id(73), student_id: student, credit_type: 'institutional', completed_milli: 3000, grade_code: 'P' }
+                : { term_label_retained: true, earned_ceus: { earned_milli: 1250, completed_on: '2026-08-09' } }) }] }
+            : { student_id: student, purpose, audience: 'owner', assignment_ids: s.wrongScope ? [id(99)] : selected, default: 'classic-letter',
                 items: s.layouts ?? [{ code: 'classic-letter', label: 'Classic · Letter' }, { code: 'modern-a4', label: 'Modern · A4' }],
                 calculation_profiles: purpose === 'academic' ? [{ id: id(80), code: 'FICT', label: 'Fictional comparison' }] : [],
                 pursuits: purpose === 'academic' ? [{ id: id(81), code: 'OLD', title: 'Fictional earlier pursuit', entry_term_code: '26/FA', status: 'closed' },
                     { id: id(82), code: 'NEXT', title: 'Fictional later pursuit', entry_term_code: '27/FA', status: 'active' }] : [] };
+        if (stage === 'record') s.alter?.(result);
+        else s.alterChoices?.(result);
         await route.fulfill({ json: result, headers: { 'Cache-Control': 'private, no-store' } });
     });
     s.errors = ownerState.errors; return s;
@@ -29,6 +33,40 @@ async function open(page, purpose = 'academic') {
     await (purpose === 'academic' ? academic(page) : ceu(page)).click();
     await expect(dialog(page)).toBeVisible();
 }
+for (const [name, purpose, alter] of [
+    ['another student', 'academic', data => data.student_id = id(96)],
+    ['another credit owner', 'academic', data => data.items[0].student_id = id(96)],
+    ['a duplicate credit', 'academic', data => data.items.push(data.items[0])],
+    ['invalid credits', 'academic', data => data.items[0].completed_milli = ''],
+    ['another record purpose', 'continuing_education', data => data.purpose = 'academic'],
+    ['a mismatched CEU total', 'continuing_education', data => data.earned_ceu_milli = 1251],
+    ['a missing CEU award', 'continuing_education', data => data.items = []],
+    ['an unverified term source', 'continuing_education', data => delete data.items[0].term_label_retained],
+    ['an impossible completion date', 'continuing_education', data => data.items[0].earned_ceus.completed_on = '2026-02-30'],
+    ['a mixed academic record', 'continuing_education', data => data.items[0].grade_code = 'A'],
+]) {
+    test('unofficial reader clears ' + name + ' before offering copies', async ({ page }) => {
+        const s = await setup(page); s.alter = alter; await open(page, purpose);
+        await expect(dialog(page).getByRole('alert')).toContainText('Private transcript details have been cleared');
+        await expect(dialog(page)).not.toContainText('FICT.');
+        await expect(dialog(page).getByRole('button', { name: /Print or download/ })).toHaveCount(0);
+    });
+}
+test('unofficial reader keeps unavailable credits distinct from zero and identifies current term labels', async ({ page }) => {
+    const s = await setup(page);
+    s.alter = data => {
+        const row = data.items[0]; row.completed_milli = null;
+        data.items.push({ ...row, id: id(74), term_label_retained: 1, credit_type: 'transfer', status: 'V', completed_milli: 0, grade_code: null });
+    };
+    await open(page);
+    const rows = dialog(page).locator('tbody tr');
+    await expect(rows.first()).toContainText('Current term label');
+    await expect(rows.first()).toContainText('Unavailable');
+    await expect(rows.last()).not.toContainText('Current term label');
+    await expect(rows.last()).toContainText('Transfer credit');
+    await expect(rows.last()).toContainText('Voided');
+    await expect(rows.last().getByRole('cell', { name: '0', exact: true })).toBeVisible();
+});
 async function choices(page, purpose = 'academic') {
     await open(page, purpose);
     await dialog(page).getByRole('button', { name: purpose === 'academic' ? 'Print or download' : 'Print or download CEU record', exact: true }).click();
@@ -119,6 +157,31 @@ test('a layout that disappears does not silently produce a copy from the default
     await expect(printable).toHaveCount(0);
     expect(s.errors).toEqual([]);
 });
+for (const [name, purpose, alter] of [
+    ['another student', 'academic', data => data.student_id = id(90)],
+    ['staff choices', 'academic', data => data.audience = 'staff'],
+    ['a different purpose', 'academic', data => data.purpose = 'continuing_education'],
+    ['a repeated pursuit', 'academic', data => data.pursuits.push(data.pursuits[0])],
+    ['an unknown pursuit status', 'academic', data => data.pursuits[0].status = 'unknown'],
+    ['a repeated profile', 'academic', data => data.calculation_profiles.push(data.calculation_profiles[0])],
+    ['academic profiles on CEU choices', 'continuing_education', data => data.calculation_profiles.push({ id: id(88), code: 'TEST', label: 'Private' })],
+]) {
+    test('copy choices clear the surrounding record for ' + name, async ({ page }) => {
+        const s = await setup(page); s.alterChoices = alter; await open(page, purpose);
+        await dialog(page).getByRole('button', { name: /^Print or download/ }).click();
+        await expect(dialog(page).getByRole('alert')).toContainText('Private transcript details have been cleared');
+        await expect(dialog(page)).not.toContainText('FICT.');
+        await expect(dialog(page).getByRole('link')).toHaveCount(0);
+    });
+}
+test('an unknown default layout requires a reload before any copy can be opened', async ({ page }) => {
+    const s = await setup(page); s.alterChoices = data => data.default = 'missing'; await open(page);
+    await dialog(page).getByRole('button', { name: 'Print or download', exact: true }).click();
+    const retry = dialog(page).getByRole('button', { name: 'Reload copy choices' });
+    await expect(retry).toBeVisible(); await expect(dialog(page).getByRole('link')).toHaveCount(0);
+    s.alterChoices = null; await retry.click();
+    await expect(dialog(page).getByRole('link', { name: 'View printable copy' })).toBeVisible();
+});
 test('mismatched copy scope clears both the chooser and the surrounding record', async ({ page }) => {
     const s = await setup(page); await choices(page); s.wrongScope = true;
     await dialog(page).getByLabel('Academic work to include', { exact: true }).selectOption(id(81));
@@ -154,7 +217,8 @@ async function staffSetup(page) {
             primary_program: { code: 'FICT', title: 'Fictional program' }, entry_term: { code: '26/FA' } };
         else if (path.endsWith('/directory-privacy/')) json = { student_id: student, name: 'Fictional Record', institutional_id: 'FICT.001',
             status: 'restricted', directory_sharing_restricted: true, as_of: '2026-08-10', timezone: 'UTC' };
-        else if (path.endsWith('/transcript/')) json = { credits: [{ course_code: 'FICT.A', course_title: 'Fictional academic work', term_code: '26/FA', grade_code: 'P' }] };
+        else if (path.endsWith('/transcript/')) json = { student_id: student, credits: [{ id: id(75),
+            student_id: state.wrongOwner ? id(99) : student, credit_type: 'institutional', course_code: 'FICT.A', course_title: 'Fictional academic work', term_code: '26/FA', grade_code: 'P' }] };
         await route.fulfill({ json, headers: { 'Cache-Control': 'private, no-store' } });
     });
     await page.goto('/admin/workspace/students/'); await page.getByLabel('Search this workspace', { exact: true }).fill('Fictional');
@@ -162,6 +226,15 @@ async function staffSetup(page) {
     await page.getByRole('button', { name: 'Fictional Record', exact: true }).click();
     state.errors = errors; return state;
 }
+test('staff transcript clears another student’s credit before showing record actions', async ({ page }) => {
+    const s = await staffSetup(page); s.wrongOwner = true;
+    await page.getByRole('button', { name: 'View transcript', exact: true }).click();
+    const drawer = page.locator('#record-drawer');
+    await expect(drawer).toContainText('Private transcript details have been cleared');
+    await expect(drawer).not.toContainText('FICT.A');
+    await expect(drawer).not.toContainText('Fictional Record');
+    await expect(drawer.getByRole('button', { name: /^Print or download/ })).toHaveCount(0);
+});
 for (const stage of ['record', 'choices']) for (const code of [403, 404]) test(`staff ${stage} denial ${code} clears the transcript and its named privacy notice`, async ({ page }) => {
     const s = await staffSetup(page); s.faults[stage] = code;
     await page.getByRole('button', { name: 'View transcript', exact: true }).click();

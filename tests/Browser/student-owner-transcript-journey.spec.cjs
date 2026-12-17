@@ -1,6 +1,7 @@
 const { test, expect } = require('@playwright/test');
 const AxeBuilder = require('@axe-core/playwright').default;
 const { start, facts, post, register, recoverNoticeAcknowledgment } = require('./student-workflows-helpers.cjs');
+const { workspaceTool } = require('./support/workspace-actions.cjs');
 const staff = { 'X-Fictional-Staff': '1' };
 const recipient = 'fictional.records@example.invalid';
 const payload = request => JSON.parse(new URLSearchParams(request.postData()).get('_workspace_json'));
@@ -115,6 +116,7 @@ test('the owner recovers one original electronic request and reads an accepted c
     expect((await json(page, '/portal/api/transcript-context/')).transcript_requests.find(row => row.id === fresh.id).status).toBe('ready'); expect(await facts(page)).toEqual(s.before);
     const target = `/portal/student/transcripts/requests/${fresh.id}/`;
     const statusPath = `/portal/api/transcripts/${fresh.id}/owner-status/`;
+    expect((await json(page, '/portal/api/transcript-updates/')).items).toMatchObject([{ status: 'ready' }]);
     await page.locator('#campus-notifications-open').click();
     const bell = page.locator('.workspace-notification-dialog');
     await recoverNoticeAcknowledgment(page, 'transcript', 'View transcript request', 'Open this transcript request');
@@ -156,6 +158,24 @@ test('the owner recovers one original electronic request and reads an accepted c
         .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze();
     expect(scan.violations).toEqual([]);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
+    for (const mismatch of [
+        { requested_at: '2026-02-30T12:00:00-07:00' },
+        { requested_at: '2025-08-10T10:00:00-07:00' },
+        { delivery: 'electronic' },
+        { version: status.version - 1 },
+        { version: status.version + 1, status: 'pending', prepared_at: undefined },
+        { version: status.version + 1, status: 'cancelled', prepared_at: undefined },
+        { student_id: original.request_id },
+        { prepared_at: '2026-08-09T12:00:00+00:00' },
+        { prepared_at: new Date(Date.parse(status.prepared_at) + 60000).toISOString().replace('.000Z', '+00:00') },
+    ]) {
+        await page.route(`**${statusPath}`, route => route.fulfill({ json: { ...status, ...mismatch } }), { times: 1 });
+        await current.getByRole('button', { name: 'Check transcript request status', exact: true }).press('Enter');
+        await expect(current.getByRole('alert')).toHaveText('This transcript request is unavailable to you.');
+        await expect(current.locator('time')).toHaveCount(0);
+        await page.reload();
+        await expect(current.locator('time')).toHaveAttribute('datetime', status.prepared_at);
+    }
     await page.route(`**${statusPath}`, route => route.fulfill({ json: { ...status, prepared_at: '2026-02-30T12:00:00+00:00' } }));
     await current.getByRole('button', { name: 'Check transcript request status', exact: true }).press('Enter');
     await expect(current.getByRole('alert')).toHaveText('This transcript request is unavailable to you.');
@@ -193,18 +213,35 @@ test('the owner recovers one original electronic request and reads an accepted c
     await page.goto(target);
     const delivered = page.getByRole('region', { name: 'Current status', exact: true });
     await expect(delivered).toContainText('Transcript delivery recorded');
-    await expect(delivered.locator('time')).toHaveAttribute('datetime', accepted.delivered_at);
+    const times = delivered.locator('time');
+    await expect(times).toHaveCount(2);
+    await expect(times.first()).toHaveAttribute('datetime', status.prepared_at);
+    await expect(times.last()).toHaveAttribute('datetime', accepted.delivered_at);
     await expect(delivered).not.toContainText(evidence);
     const verified = await json(page, statusPath);
-    expect(Object.keys(verified).sort()).toEqual(['delivered_at', 'delivery', 'request_id', 'requested_at', 'status', 'version']);
+    expect(Object.keys(verified).sort()).toEqual(['delivered_at', 'delivery', 'prepared_at', 'request_id', 'requested_at', 'status', 'version']);
     expect(verified.delivered_at).toBe(accepted.delivered_at);
+    expect(verified.prepared_at).toBe(status.prepared_at);
+    await page.route(`**${statusPath}`, route => route.fulfill({ json: {
+        ...verified, prepared_at: '2026-08-10T17:01:00+00:00',
+    } }), { times: 1 });
+    await delivered.getByRole('button', { name: 'Check transcript request status', exact: true }).press('Enter');
+    await expect(delivered).toContainText('The recorded delivery time is earlier than preparation.');
     await page.route(`**${statusPath}`, route => {
         const { delivered_at, ...unverified } = verified;
         return route.fulfill({ json: unverified });
     }, { times: 1 });
     await delivered.getByRole('button', { name: 'Check transcript request status', exact: true }).press('Enter');
     await expect(delivered).toContainText('The delivery time could not be verified.');
-    await expect(delivered.locator('time')).toHaveCount(0);
+    await expect(times).toHaveCount(1);
+    await expect(times).toHaveAttribute('datetime', status.prepared_at);
+    await expect(delivered).not.toContainText('The recorded delivery time is earlier than preparation.');
+    await page.route(`**${statusPath}`, route => route.fulfill({ json: {
+        ...status, version: verified.version + 1,
+    } }), { times: 1 });
+    await delivered.getByRole('button', { name: 'Check transcript request status', exact: true }).press('Enter');
+    await expect(delivered.getByRole('alert')).toHaveText('This transcript request is unavailable to you.');
+    await expect(times).toHaveCount(0);
 });
 test('a paid owner request keeps its assessed fee and changed recipient while an uncertain cancellation yields to a genuinely prepared transcript', async ({ page }) => {
     test.setTimeout(150000); const s = await setup(page, true);
@@ -287,6 +324,17 @@ test('a cancelled paid transcript opens its exact fee without preparing another 
     await status.getByRole('button', { name: 'Cancel request', exact: true }).click();
     await status.getByRole('button', { name: 'Confirm cancellation', exact: true }).click();
     await expect(status).toContainText('Cancelled');
+    const statusPath = `/portal/api/transcripts/${fee}/owner-status/`;
+    const cancelled = await json(page, statusPath);
+    for (const change of [{ status: 'pending', version: cancelled.version + 1 }, { fee_id: ids.student }]) {
+        await page.route(`**${statusPath}`, route => route.fulfill({ json: { ...cancelled, ...change } }), { times: 1 });
+        await status.getByRole('button', { name: 'Check transcript request status', exact: true }).press('Enter');
+        await expect(status.getByRole('alert')).toHaveText('This transcript request is unavailable to you.');
+        await expect(status.getByRole('button', { name: 'Cancel request', exact: true })).toHaveCount(0);
+        await expect(status.getByRole('link')).toHaveCount(0);
+        await page.reload();
+        await expect(status).toContainText('Cancelled');
+    }
     const before = await facts(page);
     const lookup = '/portal/api/service-fees/page/';
     const prepares = [];
@@ -301,6 +349,63 @@ test('a cancelled paid transcript opens its exact fee without preparing another 
     expect((await json(page, `/portal/api/service-fees/${fee}/`)).payments).toEqual(recorded.payments);
     expect(prepares).toHaveLength(0);
     expect(await facts(page)).toEqual(before);
+});
+
+test('a saved institutional transcript layout survives an interrupted publication and later revision', async ({ page }) => {
+    await start(page, '?transcript_routing=1');
+    const before = await facts(page);
+    expect((await page.request.post('/fixture/transcript-layout-authority/?restore=1')).status()).toBe(200);
+    const office = await page.context().newPage();
+    await office.setExtraHTTPHeaders(staff);
+    await json(page, '/sis/transcript-layouts/', undefined, staff);
+    const open = async () => {
+        await office.goto('/admin/workspace/transcripts/');
+        await workspaceTool(office, 'Transcript layouts');
+    };
+    await open();
+    await office.getByRole('button', { name: 'Create a layout', exact: true }).click();
+    await office.getByLabel('Layout code (institution- prefix)', { exact: true }).fill('institution-fictional');
+    await office.getByLabel('Layout name', { exact: true }).fill('Fictional original layout');
+    await office.getByLabel('Publication reason', { exact: true }).fill('Fictional layout approval.');
+    const review = office.waitForResponse('**/sis/transcript-layouts/review/');
+    await office.getByRole('button', { name: 'Review layout', exact: true }).click();
+    const original = await (await review).json();
+    const id = original.proposal.id;
+    let confirmations = 0;
+    office.on('request', request => {
+        if (request.url().endsWith('/sis/transcript-layouts/confirm/')) confirmations++;
+    });
+    await office.route('**/sis/transcript-layouts/confirm/', async route => {
+        expect((await route.fetch()).status()).toBe(201);
+        await route.abort('failed');
+    }, { times: 1 });
+    await office.getByRole('button', { name: 'Publish reviewed layout', exact: true }).click();
+    const saved = office.waitForResponse('**/sis/transcript-layouts/*/receipt/');
+    await office.getByRole('button', { name: 'Check saved layout publication', exact: true }).press('Enter');
+    const response = await saved;
+    expect(response.status()).toBe(200);
+    expect(response.headers()['cache-control']).toContain('no-store');
+    expect(response.headers()['phpdebugbar-id']).toBeUndefined();
+    expect(await response.json()).toMatchObject({ id, version: 1, operation_id: original.operation_id });
+    expect(confirmations).toBe(1);
+    await office.getByRole('button', { name: 'Revise layout', exact: true }).click();
+    await office.getByLabel('Layout name', { exact: true }).fill('Fictional revised layout');
+    await office.getByLabel('Publication reason', { exact: true }).fill('Fictional later approval.');
+    await office.getByRole('button', { name: 'Review layout', exact: true }).click();
+    await office.getByRole('button', { name: 'Publish reviewed layout', exact: true }).click();
+    await expect(office.getByRole('heading', { name: 'Fictional revised layout', exact: true })).toBeVisible();
+    await open();
+    await office.getByRole('button', { name: 'Open layout', exact: true }).click();
+    await office.getByLabel('Layout publication reference', { exact: true }).fill(original.operation_id);
+    await office.getByRole('button', { name: 'Check saved layout publication', exact: true }).click();
+    await expect(office.getByText('Original layout publication · Version 1 · Fictional original layout')).toBeVisible();
+    expect(confirmations).toBe(2);
+    const path = `/sis/transcript-layouts/${id}/receipt/`;
+    await page.goto('/portal/student/transcripts/');
+    expect((await post(page, path, { operation_id: original.operation_id })).status()).toBe(403);
+    await page.request.post('/fixture/transcript-layout-authority/');
+    expect((await post(page, path, { operation_id: original.operation_id }, staff)).status()).toBe(403);
+    expect(await facts(page)).toMatchObject({ financial_digest: before.financial_digest, student_credits: before.student_credits });
 });
 
 test('an owner checks one uncertain request without resubmitting and returns by reference after tab closure', async ({ page }) => {

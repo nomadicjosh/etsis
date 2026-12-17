@@ -33,6 +33,8 @@ final readonly class SqlHiatusImpactRepository implements HiatusImpactRepository
                 ", e." .
                 $q("status") .
                 ", e." .
+                $q("basis") .
+                ", e." .
                 $q("registered_at") .
                 ", e." .
                 $q("version") .

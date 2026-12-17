@@ -208,7 +208,8 @@ final readonly class HiatusWorkflowService
                     "previous_status" => $row["status"],
                     "status" => $row["proposed_status"],
                     "effective_date" => $context["starts_on"],
-                    "grade_code" => $row["drop_policy"]["grade_code"],
+                    "basis" => $row["basis"],
+                    "grade_code" => $row["basis"] === 'audit' ? null : $row["drop_policy"]["grade_code"],
                     "academic_records_removed" =>
                         $row["drop_policy"]["delete_records"],
                     "course_charge" => $row["drop_policy"]["delete_records"]
@@ -235,6 +236,7 @@ final readonly class HiatusWorkflowService
                 throw new ValidationException([['field' => 'sections',
                     'message' => 'Include the linked courses in this plan to avoid an unsupported co-requisite.']]);
             }
+            $dropResults = [];
             foreach ($impact->sections as $index => $section) {
                 $row = $courses[$section->value];
                 $enrollment = $this->registration->enrollment(
@@ -243,6 +245,8 @@ final readonly class HiatusWorkflowService
                 );
                 if (
                     $enrollment === null ||
+                    $enrollment->id->value !== $row["id"] ||
+                    $enrollment->basis->value !== $row["basis"] ||
                     $enrollment->version !== $row["version"]
                 ) {
                     throw new ConcurrentModificationException(
@@ -269,6 +273,13 @@ final readonly class HiatusWorkflowService
                 ) {
                     throw new ConcurrentModificationException();
                 }
+                if (
+                    $dropped['enrollment_id'] !== $row['id'] ||
+                    ($dropped['basis'] ?? 'standard') !== $row['basis'] ||
+                    $dropped['academic_records_removed'] !== $row['drop_policy']['delete_records']
+                ) {
+                    throw new ConcurrentModificationException('The confirmed course differs from the hiatus plan.');
+                }
                 if (($dropped['withdrawal_credit'] ?? null) !== ($row['withdrawal_credit'] ?? null)) {
                     throw new ConcurrentModificationException(\Codefy\Framework\Helpers\trans(
                         'The registration charges changed. Review again.',
@@ -278,6 +289,7 @@ final readonly class HiatusWorkflowService
                     $dropped["course_charge"];
                 $result["course_changes"][$index]["drop_operation_id"] =
                     $dropped["operation_id"];
+                $dropResults[$dropped["operation_id"]] = $dropped;
                 $this->audit->record(
                     $actor,
                     "registration.effective_dropped",
@@ -300,17 +312,20 @@ final readonly class HiatusWorkflowService
                 $impact->revision,
             );
             $this->hiatuses->create($hiatus, $note, $recorded);
+            $activityOperation = null;
+            $activityResult = null;
             if ($result["student_activity_changed"]) {
-                $this->activity->decide(
+                $activityOperation = \Domain\Gradebook\ValueObject\PublishedGradeId::forVersion(
+                    $hiatus->id,
+                    "activity.hiatus",
+                );
+                $activityResult = $this->activity->decide(
                     $this->admissions->student($hiatus->studentId),
                     false,
                     $context["starts_on"],
                     "hiatus",
                     $hiatus->id,
-                    \Domain\Gradebook\ValueObject\PublishedGradeId::forVersion(
-                        $hiatus->id,
-                        "activity.hiatus",
-                    ),
+                    $activityOperation,
                     $actor,
                     $note,
                     true,
@@ -376,6 +391,35 @@ final readonly class HiatusWorkflowService
                 }
             }
             $this->authorize($actor);
+            $saved = $this->hiatuses->view($hiatus->studentId, $hiatus->id);
+            $current = $this->admissions->student($hiatus->studentId);
+            if (
+                !HiatusLedger::same($saved["impact"], $result) ||
+                $current->personId->value !== $routing["person"]->value ||
+                $current->active !== $result["student_active"]
+            ) {
+                throw new ConcurrentModificationException("The recorded hiatus outcome changed. Review again.");
+            }
+            foreach ($dropResults as $operation => $drop) {
+                if (!HiatusLedger::same($this->drops->receipt(new EntityId($operation), $hiatus->studentId), $drop)) {
+                    throw new ConcurrentModificationException("A recorded course change differs from the hiatus plan.");
+                }
+            }
+            if ($activityOperation !== null) {
+                $this->activity->verifyReceiptOperation($activityOperation);
+                if ($this->activity->verify($current) !== $activityResult["version"]) {
+                    throw new ConcurrentModificationException("The student activity changed. Review again.");
+                }
+            }
+            $this->reviews->validate(
+                $reviewToken,
+                "hiatus.review",
+                "start",
+                $hiatus->studentId,
+                $actor,
+                $hiatus->id,
+                $impact->revision,
+            );
             return ["id" => $hiatus->id->value, "impact" => $result];
         });
     }

@@ -93,6 +93,17 @@ final readonly class WaitlistBypassService
     public function history(EntityId $section, ?int $before = null, ?int $through = null): array
     {
         $actor = $this->authorize();
+        return $this->transactions->run(function () use ($section, $before, $through, $actor): array {
+            $this->audit->record($actor, 'waitlist.bypass_history_read', $section);
+            $this->authorize($actor);
+            $page = $this->bypassPage($section, $before, $through);
+            $this->authorize($actor);
+            return $page;
+        });
+    }
+
+    private function bypassPage(EntityId $section, ?int $before, ?int $through): array
+    {
         $offering = $this->records->section($section);
         $root = $this->ledger->load($section, WaitlistLedger::budget());
         $through ??= $root->playhead();
@@ -105,18 +116,19 @@ final readonly class WaitlistBypassService
         $rows = array_values(array_filter(array_reverse($root->bypasses()), static fn(array $row): bool =>
             $row['accepted_position'] <= $through && ($before === null || $row['accepted_position'] < $before)));
         $items = [];
-        foreach (array_slice($rows, 0, 20) as $row) {
+        foreach (array_slice($rows, 0, 21) as $index => $row) {
             $student = $this->people->student(new EntityId($row['student_id']));
             $person = $this->people->person(new EntityId($row['person_id']));
             if ($student->personId->value !== $person->id->value) {
                 throw new \Domain\Shared\EventSourcing\CorruptHistoryException();
             }
+            if ($index === 20) {
+                break;
+            }
             unset($row['person_id']);
             $items[] = $row + ['current_name' => $person->givenName . ' ' . $person->familyName,
                 'current_institutional_id' => $person->institutionalId->value];
         }
-        $this->audit->record($actor, 'waitlist.bypass_history_read', $section);
-        $this->authorize($actor);
         return ['section_id' => $section->value, 'section_code' => $offering->code,
             'items' => $items, 'before' => $before, 'through' => $through,
             'next_before' => count($rows) > 20 ? $items[19]['accepted_position'] : null];
@@ -146,7 +158,10 @@ final readonly class WaitlistBypassService
             }
             $this->audit->record($actor, 'waitlist.bypass_receipt_read', $section);
             $this->authorize($actor);
-            if ($this->people->student($student)->personId->value !== $person->value) {
+            if (
+                $this->people->student($student)->personId->value !== $person->value
+                || $this->ledger->load($section, WaitlistLedger::budget())->receipt($operation) !== $candidate
+            ) {
                 throw $missing();
             }
             return [

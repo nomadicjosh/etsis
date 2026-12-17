@@ -80,6 +80,24 @@ final readonly class ServiceFeeLedger
         return $root;
     }
 
+    /** The fee balance immediately after a payment, waiver, correction, refund or bank return, before any later decisions. */
+    private static function adjustmentBalance(ServiceFee $state): array
+    {
+        $facts = $state->state();
+        $quote = $facts['assessment']['policy']['minor'];
+        $basis = match (true) {
+            $facts['waived'] => 'waived',
+            $facts['applied_to'] !== null && empty($facts['bank_returns']) => 'applied',
+            default => 'quote',
+        };
+        return [
+            'quote_minor' => $quote,
+            'basis' => $basis,
+            'due_minor' => $basis === 'quote' ? $state->due() : 0,
+            'excess_minor' => max(0, $facts['net_minor'] - $quote),
+        ];
+    }
+
     /** Return only the original staff decision, without reasons, payment instruments or provider data. */
     public function staffReceipt(EntityId $fee, EntityId $person, EntityId $operation, EntityId $actor): array
     {
@@ -119,6 +137,8 @@ final readonly class ServiceFeeLedger
                         ...($action === 'void_waiver' ? ['waiver_id' => $details['waiver_id']] : []),
                         'payment_id' => $action === 'refund' ? $details['payment_id'] : null,
                         'net_minor' => $state->net(),
+                        ...(in_array($action, ['payment', 'waive', 'void_waiver', 'refund'], true)
+                            ? ['balance_after' => self::adjustmentBalance($state)] : []),
                         'recorded_at' => $stored->recordedAt->format(DATE_ATOM),
                     ];
                 }
@@ -193,6 +213,12 @@ final readonly class ServiceFeeLedger
                         default => null,
                     },
                     'net_minor' => $state->net(),
+                    ...(in_array($action, ['payment', 'waive', 'void_waiver', 'refund', 'bank_return'], true)
+                        ? [
+                            'currency' => $state->state()['assessment']['policy']['currency'],
+                            'balance_after' => self::adjustmentBalance($state),
+                        ] : []),
+                    ...($action === 'assess' ? ['policy' => $details['policy']] : []),
                     ...($action === 'reassess' ? [
                         'previous_policy' => $details['previous_policy'],
                         'policy' => $details['policy'],

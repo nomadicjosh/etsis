@@ -80,6 +80,17 @@ $policy = $decode(
         "review_token" => $r["review_token"],
     ]),
 );
+$receiptPath = '/sis/tuition/refunds/settings/receipt/';
+$sourceReference = $r['operation_id'];
+$withoutCsrf = $get->withUri(new \Laminas\Diactoros\Uri('https://campus.example.invalid' . $receiptPath))
+    ->withMethod('POST')->withParsedBody(['operation_id' => $sourceReference]);
+if ($app->router->match($withoutCsrf)->getStatusCode() !== 403) {
+    throw new RuntimeException('Refund policy publication lookup lost CSRF protection.');
+}
+$policyReceipt = $decode($teachingPost($receiptPath, ['operation_id' => $sourceReference]))['receipt'];
+if ($policyReceipt['id'] !== $policy['id'] || $policyReceipt['operation_id'] !== $sourceReference) {
+    throw new RuntimeException('Refund policy publication lookup returned the wrong record.');
+}
 $r = $decode(
     $teachingPost("/sis/tuition/refunds/assignment/review/", [
         "scope" => "schedule",

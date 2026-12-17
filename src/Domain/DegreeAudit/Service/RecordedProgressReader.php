@@ -53,6 +53,9 @@ final readonly class RecordedProgressReader
                 throw new CorruptHistoryException();
             }
         }
+        if ($this->history->verifyOperation($id) !== 1) {
+            throw new CorruptHistoryException();
+        }
         $budget->checkTime();
         return $stored;
     }

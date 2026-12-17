@@ -20,26 +20,35 @@ final readonly class SqlCampusRepository implements CampusRepository
     ) {
     }
 
-    public function terms(): array
+    public function searchTerms(string $code, ?EntityId $after = null): array
     {
         $q = $this->sql->quote(...);
+        $pattern = '%' . str_replace(['!', '%', '_'], ['!!', '!%', '!_'], mb_strtolower($code)) . '%';
         return $this->sql->fetch(
-            "SELECT " .
-                $q("id") .
-                ", " .
-                $q("code") .
-                ", " .
-                $q("starts_on") .
-                ", " .
-                $q("ends_on") .
-                " FROM " .
-                $q("sis_terms") .
-                " ORDER BY " .
-                $q("starts_on") .
-                " DESC",
+            'SELECT ' . $q('id') . ', ' . $q('code') . ' FROM ' . $q('sis_terms')
+            . ' WHERE LOWER(' . $q('code') . ") LIKE ? ESCAPE '!'"
+            . ($after === null ? '' : ' AND ' . $q('id') . ' > ?')
+            . ' ORDER BY ' . $q('id'),
+            $after === null ? [$pattern] : [$pattern, $after->value],
+            21,
+        );
+    }
+
+    public function terms(?EntityId $include = null): array
+    {
+        $q = $this->sql->quote(...);
+        $select = 'SELECT ' . implode(', ', array_map($q, ['id', 'code', 'starts_on', 'ends_on'])) .
+        ' FROM ' . $q('sis_terms');
+        $terms = $this->sql->fetch(
+            $select . ' ORDER BY ' . $q('starts_on') . ' DESC, ' . $q('id') . ' DESC',
             [],
             100,
         );
+        if ($include !== null && !in_array($include->value, array_column($terms, 'id'), true)) {
+            $linked = $this->sql->fetch($select . ' WHERE ' . $q('id') . ' = ?', [$include->value], 1);
+            return [...$terms, ...$linked];
+        }
+        return $terms;
     }
 
     public function programs(string $search = "", ?EntityId $after = null): array

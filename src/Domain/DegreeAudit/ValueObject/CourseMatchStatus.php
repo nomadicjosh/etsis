@@ -46,7 +46,7 @@ enum CourseMatchStatus: string
     /**
      * @throws Exception
      */
-    public function explanation(): string
+    public function explanation(bool $internalTransfer = false): string
     {
         return match ($this) {
             self::Audited => trans_html('Audited courses do not satisfy degree requirements.'),
@@ -63,8 +63,12 @@ enum CourseMatchStatus: string
             self::OriginExcluded => trans_html("This group requires a different recorded credit origin."),
             self::OriginUnknown
             => trans_html("The recorded credit origin is unavailable; this group's restriction needs review."),
-            self::TransferInstitutionExcluded
-            => trans_html("The recorded sending institution is not included in this group's transfer-source list."),
+            self::TransferInstitutionExcluded => $internalTransfer
+            ? trans_html(
+                'This group requires a listed sending institution. Credit transferred between programs here'
+                    . ' does not qualify.'
+            )
+            : trans_html("The recorded sending institution is not included in this group's transfer-source list."),
             self::TransferInstitutionUnknown
             => trans_html("The award has no retained sending-institution evidence; registrar review is required."),
             self::CompletionDateUnknown

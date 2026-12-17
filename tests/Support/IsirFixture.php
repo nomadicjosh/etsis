@@ -21,10 +21,10 @@ final class IsirFixture
     public SqlAccessRepository $roles;
     public \Domain\Person\Person $person;
 
-    public function __construct()
+    public function __construct(?\SisFixture $fixture = null)
     {
         require_once __DIR__ . '/SisFixture.php';
-        $s = $this->sis = new \SisFixture();
+        $s = $this->sis = $fixture ?? new \SisFixture();
         $s->registrationService();
         $s->sql->update('users', ['sign_in_enabled' => 1, 'token' => 'fictional-isir-token',
             'password' => 'fictional-isir-hash'], ['user_id' => $s->access->actor->value]);

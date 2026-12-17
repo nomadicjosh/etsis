@@ -169,6 +169,15 @@ final class BankServiceFeesTest extends TestCase
         ));
         $recovered = $s->feeLedger()->load($f->fee)->state();
         self::assertTrue($recovered['cleared']);
+        $items = $s->fees()->timeline($f->fee, 'owner')['items'];
+        $returned = array_column($items, null, 'action')['bank_return'];
+        self::assertSame([
+            'quote_minor' => 2500,
+            'basis' => 'quote',
+            'due_minor' => 2500,
+            'excess_minor' => 0,
+        ], $returned['balance_after']);
+        self::assertSame(0, $s->feeLedger()->load($f->fee)->due());
         self::assertSame($original['applied_reference'], $recovered['applied_reference']);
         self::assertSame($requests, $s->sql->rows('sis_transcript_requests'));
     }
@@ -193,15 +202,38 @@ final class BankServiceFeesTest extends TestCase
         $decisions = array_column($history, null, 'action');
         self::assertArrayHasKey('capture_reserve', $decisions);
         self::assertSame(-500, $decisions['bank_return']['net_minor']);
+        self::assertSame([
+            'quote_minor' => 2500,
+            'basis' => 'quote',
+            'due_minor' => 3000,
+            'excess_minor' => 0,
+        ], $decisions['bank_return']['balance_after']);
+        self::assertSame(500, $decisions['refund']['balance_after']['due_minor']);
         self::assertSame(2000, $decisions['refund']['net_minor']);
         foreach (['bank_return', 'refund'] as $action) {
             self::assertSame($decisions['payment']['version'], $decisions[$action]['payment_version']);
             self::assertNull($decisions[$action]['reason']);
             self::assertArrayNotHasKey('payment_id', $decisions[$action]);
+            $trace = $s->fees()->timeline(
+                $f->fee,
+                'owner',
+                paymentVersion: $decisions['payment']['version'],
+                adjustmentVersion: $decisions[$action]['version'],
+            );
+            self::assertSame($decisions[$action], $trace['adjustment']);
+            self::assertSame($action === 'refund' ? 2000 : -500, $trace['payment_net_after_minor']);
         }
         self::assertSame([
             'fee_id' => $f->fee->value,
             'payment' => $decisions['payment'],
+            'adjustments' => array_map(static fn (array $item): array => [
+                'version' => $item['version'],
+                'action' => $item['action'],
+                'payment_version' => $item['payment_version'],
+                'recorded_at' => $item['recorded_at'],
+                'minor' => $item['minor'],
+                'currency' => $item['currency'],
+            ], [$decisions['refund'], $decisions['bank_return']]),
             'refund_minor' => 500,
             'bank_return_minor' => 2500,
         ], $s->fees()->timeline($f->fee, 'owner', paymentVersion: $decisions['payment']['version']));

@@ -33,7 +33,10 @@ async function fixture(page) {
             result.items = state.status === 'pending' ? [{ account_id: id(6), request_id: id(7), student_id: id(71), term_id: id(72), currency: state.currency || 'USD', bill_id: id(2), student_label: 'Fictional Student', term_label: 'Fictional August', installment_count: 3, first_due_on: '2026-08-31' }] : [];
         } else if (path === `/sis/tuition/plans/bills/${id(2)}/`) result = detail();
         else if (path.endsWith('/quote/')) result = { version: state.version, definition: {...definition(),currency:state.currency || 'USD'} };
-        else if (path === '/sis/tuition/plans/templates/') result.items = [state.template];
+        else if (path === '/sis/tuition/plans/templates/') {
+            result.after = new URL(req.url()).searchParams.get('after');
+            result.items = [state.template];
+        }
         else if (path === `/sis/tuition/plans/templates/${id(3)}/`) result = state.template;
         else if (path === `/sis/tuition/plans/assignment/${id(9)}/`) result = { schedule_id:id(9),label: 'Fictional tuition', record: state.assignment || null };
         else if (path === '/sis/tuition/schedules/') result.items = [{ id: id(9), definition: { name: 'Fictional tuition', currency: 'USD' } }];
@@ -56,7 +59,7 @@ async function fixture(page) {
                 : original.path.endsWith('/assignment/review/') ? 'assignments' : original.path.endsWith('/decline/') ? 'decline'
                 : original.path.endsWith('/cancel/') ? 'cancel' : 'plans';
             if (kind === 'templates') {state.template.version++;state.template.definition = original.definition;}
-            else if (kind === 'assignments') state.assignment = {version:1,definition:original.definition};
+            else if (kind === 'assignments') state.assignment = {id:id(6),version:1,definition:original.definition};
             else if (kind === 'cancel') state.cancelled = true;
             else if (kind === 'decline') state.status = 'declined';
             else {state.status = 'accepted';state.active = true;state.version++;}
@@ -85,7 +88,11 @@ async function arrangement(page) {
 async function ownerFixture(page, configure = () => {}) {
     const state = {calls:[],errors:[],faults:{},gates:{},alter:{},accepted:new Map(),request:null};
     page.on('pageerror',error => state.errors.push(error.message));
-    const bill = {id:id(2),student_label:'Fictional Student',term_label:'Fictional August',currency:'USD',pending_minor:0,lines:[],invoices:[],next_invoice_after:null};
+    const bill = {id:id(2),student_label:'Fictional Student',term_label:'Fictional August',currency:'USD',
+        schedule_name: 'Fictional estimate', credits_milli: 0, adjustment_minor: 0,
+        tuition_calculation: { bracket: null, rated_milli: 0, variable_minor: 0, quote_minor: 0, covered_minor: 0,
+            increases_minor: 0, reductions_minor: 0, invoiced_minor: 0 },
+        pending_minor:0,lines:[],invoices:[],next_invoice_after:null};
     await page.route('**/portal/api/**',async route => {
         const request = route.request(), path = new URL(request.url()).pathname;
         const data = request.postData() ? JSON.parse(new URLSearchParams(request.postData()).get('_workspace_json')) : {};

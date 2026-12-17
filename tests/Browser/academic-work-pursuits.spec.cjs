@@ -1,5 +1,16 @@
 const { test, expect } = require('@playwright/test');
 const { fixture, accessible, id } = require('./support/student-degree-fixture.cjs');
+function workPage(base, path, body, json) {
+    const student = base.split('/')[3];
+    if (path === base || path === `${base}pursuits/`) {
+        return { student_id: student, after: body.after ?? null, ...json };
+    }
+    if (path.endsWith('/history/')) {
+        return { student_id: student, credit_id: path.slice(base.length).split('/')[0],
+            cursor: body.cursor ?? null, ...json };
+    }
+    return json;
+}
 
 test('registrars attribute unknown work and approve or revoke reuse in an accessible review', async ({ page }) => {
     const f = await fixture(page);
@@ -29,7 +40,7 @@ test('registrars attribute unknown work and approve or revoke reuse in an access
             else reused = reviewed.action === 'approve_reuse';
             result = { operation_id: id(122) };
         }
-        await route.fulfill({ json: result, headers: { 'Cache-Control': 'private, no-store' } });
+        await route.fulfill({ json: workPage(base, path, body, result), headers: { 'Cache-Control': 'private, no-store' } });
     });
     await page.getByRole('button', { name: 'Work attribution & reuse', exact: true }).click();
     const studio = page.locator('dialog.degree-audit-studio');
@@ -105,7 +116,7 @@ test('selected earlier coursework survives paging and revision, then confirms to
             approved = true;
             result = { operation_id: id(126), assignment_id: receiving, approved: 2 };
         }
-        await route.fulfill({ json: result, headers: { 'Cache-Control': 'private, no-store' } });
+        await route.fulfill({ json: workPage(base, path, body, result), headers: { 'Cache-Control': 'private, no-store' } });
     });
     await page.getByRole('button', { name: 'Work attribution & reuse', exact: true }).click();
     const studio = page.locator('dialog.degree-audit-studio');
@@ -157,7 +168,7 @@ test('selected earlier coursework survives paging and revision, then confirms to
 test('a closed receiving pursuit keeps earlier decisions visible without offering new reuse', async ({ page }) => {
     const f = await fixture(page);
     await page.route(`**/sis/students/${id(1)}/academic-work-pursuits/**`, route => route.fulfill({ json: {
-        receiving: { id: id(2), program_code: 'BS.CS', program_title: 'Computing', entry_term_code: '26/FA', status: 'closed' },
+        student_id: id(1), after: null, receiving: { id: id(2), program_code: 'BS.CS', program_title: 'Computing', entry_term_code: '26/FA', status: 'closed' },
         items: [{ id: id(121), course_code: 'ENG.101', course_title: 'Fictional English', credit_type: 'institutional',
             owner: { id: id(120), program_code: 'BA.OLD', program_title: 'Earlier degree', entry_term_code: '22/FA', status: 'closed' },
             reuse_assignment_ids: [id(2)] }], next_after: null,
@@ -198,7 +209,7 @@ test('registrars inspect frozen decision pages and return to their unchanged sel
                 item(3, 'correct_attribution', current)], next_cursor: 'fictional-frozen-history',
                 through_version: ++firstPages > 1 ? 22 : 21, pursuit_labels: 'current' };
         }
-        await route.fulfill({ json: result });
+        await route.fulfill({ json: workPage(base, path, body, result) });
     });
     await page.getByRole('button', { name: 'Work attribution & reuse', exact: true }).click();
     const studio = page.locator('dialog.degree-audit-studio');
@@ -248,9 +259,9 @@ test('an empty history explains unknown attribution and a late response cannot r
     await page.route(`**${base}**`, async route => {
         if (route.request().url().endsWith('/history/')) {
             if (++histories > 1) { entered(); await pause; }
-            return route.fulfill({ json: { items: [], next_cursor: null, through_version: 0, pursuit_labels: 'current' } });
+            return route.fulfill({ json: { student_id: id(1), credit_id: credit, cursor: null, items: [], next_cursor: null, through_version: 0, pursuit_labels: 'current' } });
         }
-        await route.fulfill({ json: { receiving: { id: id(2), program_code: 'BS.CS', program_title: 'Computing',
+        await route.fulfill({ json: { student_id: id(1), after: null, receiving: { id: id(2), program_code: 'BS.CS', program_title: 'Computing',
             entry_term_code: '26/FA', status: 'active' }, items: [{ id: credit, course_code: 'ENG.101',
             course_title: 'Fictional English', credit_type: 'transfer', owner: null, reuse_assignment_ids: [] }], next_after: null } });
     });

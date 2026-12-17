@@ -19,9 +19,9 @@ final class AdmissionHandoffTest extends TestCase
         require_once dirname(__DIR__) . '/Support/CampusFixture.php';
         require_once dirname(__DIR__) . '/Support/AdmissionCaseworkFixture.php';
     }
-    private function fixtureWithAccess(): array
+    private function fixtureWithAccess(?\Domain\Audit\Repository\AuditTrail $audit = null): array
     {
-        $f = new AdmissionCaseworkFixture();
+        $f = new AdmissionCaseworkFixture(audit: $audit);
         $s = $f->campus->sis;
         $roles = new SqlAccessRepository($s->sql);
         new BootstrapAccess($roles, $s->transactions, $s->audit)->assignFirstAdministrator($s->access->actor);
@@ -33,7 +33,7 @@ final class AdmissionHandoffTest extends TestCase
         [$f, $roles, $permission] = $this->fixtureWithAccess();
         $s = $f->campus->sis;
         $target = $s->user();
-        $s->legacyPerson($target, 'Eligible', 'Colleague');
+        $person = $s->legacyPerson($target, 'Eligible', 'Colleague');
         $roles->assign(GrantKind::UserPermission, $target, $permission, true);
         $other = $s->user();
         $s->legacyPerson($other, 'Eligible', 'Unprivileged');
@@ -45,16 +45,46 @@ final class AdmissionHandoffTest extends TestCase
         self::assertSame([$target->value], array_column($f->service->assignees('Eligible')['items'], 'id'));
         self::assertSame([$target->value], array_column($f->service->assignees('Eligible Colleague')['items'], 'id'));
         self::assertSame([], $f->service->assignees('%_')['items']);
-        $f->service->save($f->application, ['private_notes' => 'Fictional handoff.'], 0, 'selected', $target);
+        $f->service->save($f->application, ['private_notes' => 'Fictional handoff.'], 0, 'selected', $target, $person->id);
         self::assertSame($target->value, $f->service->view($f->application)['case']['assigned_to']);
         self::assertSame([], $s->sql->rows('sis_admission_updates'));
+    }
+
+    public function testReassignedColleagueIsRejectedIfItsPersonChangesDuringTheRequiredAudit(): void
+    {
+        $audit = $this->createStub(\Domain\Audit\Repository\AuditTrail::class);
+        $change = static function (): void {
+        };
+        $audit->method('record')->willReturnCallback(static function (EntityId $actor, string $action) use (&$change): void {
+            if ($action === 'admissions.casework_updated') {
+                $change();
+            }
+        });
+        [$f, $roles, $permission] = $this->fixtureWithAccess($audit);
+        $s = $f->campus->sis;
+        $target = $s->user();
+        $original = $s->legacyPerson($target, 'Fictional', 'Original colleague');
+        $replacement = $s->legacyPerson($s->user(), 'Fictional', 'Replacement colleague');
+        $roles->assign(GrantKind::UserPermission, $target, $permission, true);
+        $change = static function () use ($s, $target, $original, $replacement): void {
+            $s->sql->update('sis_persons', ['owner_user_id' => null], ['id' => $original->id->value]);
+            $s->sql->update('sis_persons', ['owner_user_id' => $target->value], ['id' => $replacement->id->value]);
+        };
+        try {
+            $f->service->save($f->application, ['next_step' => 'Fictional handoff.'], 0, 'selected', $target, $original->id);
+            self::fail('Assignment was confirmed for a substituted colleague.');
+        } catch (ValidationException) {
+            self::assertSame([], $s->sql->rows('sis_admission_cases'));
+            self::assertSame([], $s->sql->rows('sis_admission_updates'));
+            self::assertSame($target->value, $s->admissions->person($original->id)->ownerUserId?->value);
+        }
     }
     public function testPermissionRevocationAfterSearchRejectsTheHandoffWithoutLosingDraftData(): void
     {
         [$f, $roles, $permission] = $this->fixtureWithAccess();
         $s = $f->campus->sis;
         $target = $s->user();
-        $s->legacyPerson($target, 'Eligible', 'Colleague');
+        $person = $s->legacyPerson($target, 'Eligible', 'Colleague');
         $roles->assign(GrantKind::UserPermission, $target, $permission, true);
         self::assertCount(1, $f->service->assignees('Eligible')['items']);
         $roles->assign(GrantKind::UserPermission, $target, $permission, false);
@@ -64,7 +94,8 @@ final class AdmissionHandoffTest extends TestCase
                 ['private_notes' => 'Fictional unsaved handoff note.'],
                 0,
                 'selected',
-                $target
+                $target,
+                $person->id,
             );
             self::fail('A revoked admissions assignee was accepted.');
         } catch (ValidationException) {
@@ -113,7 +144,7 @@ final class AdmissionHandoffTest extends TestCase
         $actual = array_column([...$first['items'], ...$second['items']], 'id');
         sort($expected);
         self::assertSame($expected, $actual);
-        self::assertSame(['id', 'given_name', 'family_name', 'institutional_id'], array_keys($first['items'][0]));
+        self::assertSame(['id', 'person_id', 'given_name', 'family_name', 'institutional_id'], array_keys($first['items'][0]));
     }
     public function testActorRevocationDetectedByFreshBatchCheckPreventsAssignment(): void
     {
@@ -122,9 +153,9 @@ final class AdmissionHandoffTest extends TestCase
         $permissions->expects(self::once())->method('allowedUsers')->willReturn([]);
         $f = new AdmissionCaseworkFixture(permissions: $permissions);
         $target = $f->campus->sis->user();
-        $f->campus->sis->legacyPerson($target, 'Fictional', 'Colleague');
+        $person = $f->campus->sis->legacyPerson($target, 'Fictional', 'Colleague');
         try {
-            $f->service->save($f->application, [], 0, 'selected', $target);
+            $f->service->save($f->application, [], 0, 'selected', $target, $person->id);
             self::fail('Assignment ignored revoked actor permissions.');
         } catch (\Domain\Shared\Exception\AccessDeniedException) {
             self::assertSame([], $f->campus->sis->sql->rows('sis_admission_cases'));

@@ -40,17 +40,26 @@ final class StudentGraduationJourneySetup
         $review = $dates->review($student, $section, $enrollment, '2027-12-15', 1, 'Fictional verified completion.');
         $dates->commit($student, $section, $review['review_token']);
         if ($receiving) {
-            $target = EntityId::generate();
-            $program = EntityId::generate();
-            $sis->sql->insert('sis_programs', [
-                'id' => $program->value,
-                'code' => 'NEXT.UG',
-                'title' => 'Fictional receiving degree',
-            ]);
-            new \Infrastructure\Persistence\Repository\SqlStudentRecordRepository($sis->sql)->addAssignment(
-                new \Domain\Student\StudentProgram($target, $student, $program, $sis->term),
+            $target = $sis->assignProgram($student, new EntityId($academic['target_program']), $sis->term);
+            $review = $requirements->review(
+                $student,
+                $target,
+                new EntityId($academic['target_degree']),
+                new EntityId($academic['target_version']),
+                new PursuitStart('2027-08-10'),
+                'Fictional receiving pursuit requirements.',
             );
+            $requirements->assign($student, $target, $review['review_token']);
             $academic['target_pursuit'] = $target->value;
+            $course = EntityId::generate();
+            $sis->registration->addCourse(
+                new \Domain\Catalog\Course($course, 'REC.301', 'Fictional receiving course', 3000),
+            );
+            $sis->publishCourse($course);
+            $term = $sis->sql->one('sis_terms', ['id' => $sis->term->value]);
+            $term['id'] = EntityId::generate()->value;
+            $term['code'] = 'REC.27';
+            $sis->sql->insert('sis_terms', $term);
         }
         StudentJourneyStaffSetup::grant($sis, [
             ...($receiving ? ['sis:transfer:manage'] : []),

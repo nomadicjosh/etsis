@@ -66,6 +66,8 @@ final class EventClassMap
             \Domain\User\Event\InstitutionalSubjectWasClaimed::class,
             \Domain\User\Event\InstitutionalSubjectOwnershipWasCorrected::class,
             \Domain\Person\Event\DirectoryPrivacyWasChosen::class,
+            \Domain\Gradebook\Event\ArchivedMarkWasAttributed::class,
+            \Domain\Gradebook\Event\ArchivedMarkAttributionWasVoided::class,
             \Domain\Person\Event\DirectoryPrivacyRequestWasRecorded::class,
             \Domain\Registration\Event\EnrollmentWasReinstated::class,
             \Domain\AcademicRecord\Event\InstitutionalCreditWasReinstated::class,

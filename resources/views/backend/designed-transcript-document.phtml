@@ -193,7 +193,12 @@ $transcriptPursuitLabels = require dirname(__DIR__) . '/shared/transcript-pursui
                     <tbody>
                         <?php foreach ($document["credits"] as $row): ?>
                             <tr>
-                                <td><?= $escape($row["term_code"]) ?></td>
+                                <td>
+                                    <?= $escape($row['term_code']) ?>
+                                    <?php if (($row['term_label_retained'] ?? null) === false): ?>
+                                        <small><?= trans_html('Current term label at preparation') ?></small>
+                                    <?php endif; ?>
+                                </td>
                                 <td><?= $escape($row["course_code"]) ?></td>
                                 <td><?= $escape($row["course_title"]) ?>
                                     <?php require dirname(__DIR__) . '/shared/transcript-pursuit-work.phtml'; ?>

@@ -13,20 +13,31 @@ use Domain\AcademicRecord\Service\WorkPursuitService;
 use Domain\Audit\Repository\AuditTrail;
 use Domain\Gradebook\GradeDefinition;
 use Domain\Gradebook\ValueObject\PublishedGradeId;
+use Domain\Registration\RegistrationWindow;
 use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\EventSourcing\HistoryReadBudget;
 use Domain\Shared\EventSourcing\HistoryReadLimitException;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\Exception\ValidationException;
+use Domain\Shared\ValueObject\DateRange;
 use Domain\Shared\ValueObject\EntityId;
 use PHPUnit\Framework\TestCase;
 use SisFixture;
 use StudentRequirementsFixture;
+use Tests\Support\WorkflowRecoveryFixture;
 use TransferAwardFixture;
 
 final class AcademicWorkPursuitTest extends TestCase
 {
+    private ?WorkflowRecoveryFixture $native = null;
+
+    protected function tearDown(): void
+    {
+        $this->native?->close();
+    }
+
     private function assignment(SisFixture $s, EntityId $student): EntityId
     {
         return new EntityId($s->sql->rows('sis_student_programs', ['student_id' => $student->value], 1)[0]['id']);
@@ -77,6 +88,43 @@ final class AcademicWorkPursuitTest extends TestCase
         $service = $s->programStatusService();
         $review = $service->review($student, $assignment, false, $revision, 'Fictional completed or former pursuit.');
         $service->commit($student, $assignment, $review['review_token']);
+    }
+
+    public function testWorkPageVerifiesTheNextAttributionAndRejectsForeignCursors(): void
+    {
+        if (getenv('ETSIS_WORKFLOW_NATIVE_QUALIFICATION') === '1') {
+            require_once dirname(__DIR__) . '/Support/WorkflowRecoveryFixture.php';
+            $this->native = new WorkflowRecoveryFixture();
+        }
+        $f = new StudentRequirementsFixture($this->native?->sis);
+        $s = $f->f->sis;
+        $window = $s->windowPolicies();
+        $review = $window->review($s->term, new RegistrationWindow(
+            new DateRange($s->clock->now()->modify('-1 day'), $s->clock->now()->modify('+1 day')),
+            25,
+        ), 0, 'Approve a fictional registration window for attribution review.');
+        $window->publish($s->term, $review['review_token']);
+        $ids = [];
+        for ($index = 0; $index < 21; $index++) {
+            [, , $credit] = $this->work($s, $f->student);
+            $ids[] = $credit->value;
+        }
+        sort($ids, SORT_STRING);
+        $service = $s->workPursuits();
+        $first = $service->page($f->student);
+        self::assertSame($f->student->value, $first['student_id']);
+        self::assertSame(array_slice($ids, 0, 20), array_column($first['items'], 'id'));
+        self::assertSame($ids[19], $first['next_after']);
+        self::assertSame([$ids[20]], array_column($service->page($f->student, new EntityId($ids[19]))['items'], 'id'));
+        try {
+            $service->page($s->student()->id, new EntityId($ids[19]));
+            self::fail('The work list accepted an academic credit cursor for another student.');
+        } catch (RecordNotFoundException) {
+            self::assertNull($first['after']);
+        }
+        $s->sql->execute('DELETE FROM sis_work_pursuit_scopes WHERE id = ?', [$ids[20]]);
+        $this->expectException(CorruptHistoryException::class);
+        $service->page($f->student);
     }
 
     public function testNewWorkIsOwnedAndAnotherPursuitDoesNotReceiveItWithoutApproval(): void
@@ -228,6 +276,70 @@ final class AcademicWorkPursuitTest extends TestCase
             self::assertSame($before, $s->sql->rows('sis_history_events'));
             self::assertFalse($s->workPursuitLedger()->load($credit)->appliesTo($next->value));
         }
+    }
+
+    public function testGroupedReuseReceiptChecksEveryMemberAndTheGroupAfterAudit(): void
+    {
+        if (getenv('ETSIS_WORKFLOW_NATIVE_QUALIFICATION') === '1') {
+            require_once dirname(__DIR__) . '/Support/WorkflowRecoveryFixture.php';
+            $this->native = new WorkflowRecoveryFixture();
+        }
+        $sis = $this->native?->sis ?? new SisFixture();
+        $window = $sis->windowPolicies();
+        $date = $sis->clock->now();
+        $policy = $window->review(
+            $sis->term,
+            new RegistrationWindow(new DateRange($date->modify('-1 day'), $date->modify('+1 day')), 20),
+            0,
+            'Fictional registration window for the coursework group.',
+        );
+        $window->publish($sis->term, $policy['review_token']);
+        $student = $sis->student()->id;
+        $credits = [];
+        for ($index = 0; $index < 20; $index++) {
+            [, , $credit] = $this->work($sis, $student);
+            $credits[] = $credit->value;
+        }
+        $revoked = new EntityId($credits[19]);
+        $target = $this->another($sis, $student);
+        $service = $sis->workPursuits();
+        $review = $service->reviewReuse(
+            $student,
+            $target,
+            $credits,
+            'Fictional grouped coursework approval.',
+        );
+        $operation = new EntityId($review['operation_id']);
+        $saved = $service->commitReuse($student, $review['review_token']);
+        $this->apply($sis, $student, $revoked, $target, 'revoke_reuse');
+        $original = $service->receipt($student, $operation, receiving: $target);
+        self::assertCount(20, $original['items']);
+        $items = array_column($original['items'], null, 'credit_id');
+        foreach ($credits as $id) {
+            self::assertSame($id !== $revoked->value, $items[$id]['applies_now']);
+        }
+        $member = PublishedGradeId::forVersion($operation, 'work.reuse.' . $revoked->value);
+        foreach ([$operation, $member] as $damaged) {
+            $audit = $this->createMock(AuditTrail::class);
+            $audit->expects(self::once())->method('record')->with(
+                $sis->access->actor,
+                'academic.work_pursuit_receipt',
+                $operation,
+            )->willReturnCallback(static function () use ($sis, $damaged): void {
+                $sis->sql->update(
+                    'sis_history_operations',
+                    ['sealed_receipt' => 'fictional invalid grouped coursework receipt'],
+                    ['id' => $damaged->value],
+                );
+            });
+            try {
+                $sis->workPursuits($audit)->receipt($student, $operation, receiving: $target);
+                self::fail('Lookup returned the grouped receipt after its protected evidence changed.');
+            } catch (CorruptHistoryException) {
+                self::assertSame($original, $service->receipt($student, $operation, receiving: $target));
+            }
+        }
+        self::assertSame($saved, $service->commitReuse($student, $review['review_token']));
     }
 
     public function testAuditFailureRollsBackEventsProjectionAndReceipt(): void

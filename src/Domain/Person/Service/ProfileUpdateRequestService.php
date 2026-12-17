@@ -30,8 +30,8 @@ final readonly class ProfileUpdateRequestService
     ) {
     }
 
-    /** Current, verified labels only. A follow-up reply is never an identity-change command.
-     * @return array{given_name:string,family_name:string,institutional_id:string}
+    /** Current verified labels and their request scope. A follow-up reply is never an identity-change command.
+     * @return array{person_id:string,channel:string,given_name:string,family_name:string,institutional_id:string}
      */
     public function identity(?EntityId $id, bool $staff): array
     {
@@ -47,8 +47,13 @@ final readonly class ProfileUpdateRequestService
             ) {
                 throw new ConcurrentModificationException('Identity details changed. Reopen the recorded identity.');
             }
-            return ['given_name' => $person->givenName, 'family_name' => $person->familyName,
-                'institutional_id' => $person->institutionalId->value];
+            return [
+                'person_id' => $person->id->value,
+                'channel' => $staff ? 'staff' : 'owner',
+                'given_name' => $person->givenName,
+                'family_name' => $person->familyName,
+                'institutional_id' => $person->institutionalId->value,
+            ];
         });
     }
 
@@ -78,8 +83,21 @@ final readonly class ProfileUpdateRequestService
             $rows = $this->requests->page($person->id, $staff ? null : $actor, $finished, $after, $area);
             $items = array_slice($rows, 0, 10);
             $this->audit->record($actor, "person.profile_requests_read", $person->id);
-            $this->authorization->person($actor, $person->id, $staff);
+            $current = $this->authorization->person($actor, $person->id, $staff);
+            $confirmed = $this->requests->page($person->id, $staff ? null : $actor, $finished, $after, $area);
+            $facts = static fn(ProfileUpdateRequest $row): array => $row->facts();
+            if (
+                $person->ownerUserId?->value !== $current->ownerUserId?->value
+                || array_map($facts, $rows) !== array_map($facts, $confirmed)
+            ) {
+                throw new ConcurrentModificationException('Profile requests changed. Refresh requests before continuing.');
+            }
             return [
+                'person_id' => $person->id->value,
+                'channel' => $staff ? 'staff' : 'owner',
+                'area' => $area,
+                'finished' => $finished,
+                'after' => $after?->value,
                 "items" => array_map(
                     static fn(ProfileUpdateRequest $row): array => $row->view(
                         $row->facts()["owner_user_id"] !== $person->ownerUserId?->value,
@@ -154,9 +172,7 @@ final readonly class ProfileUpdateRequestService
                 ) {
                     continue;
                 }
-                $items[] = $receipt['result'] + [
-                    'area' => $facts['area'],
-                    'action' => $name,
+                $items[] = self::confirmation($receipt['result'], $person->id, $staff, $facts['area'], $name) + [
                     'at' => match ($name) {
                         'request' => $facts['created_at'],
                         'respond' => $facts['responded_at'],
@@ -170,6 +186,18 @@ final readonly class ProfileUpdateRequestService
             $verified = $this->authorization->person($actor, $person->id, $staff);
             if ($verified->ownerUserId?->value !== $current->ownerUserId?->value) {
                 throw new AccessDeniedException();
+            }
+            if ($items !== []) {
+                $latest = $this->requests->find($verified->id, $id)?->facts();
+                if ($latest !== $facts) {
+                    throw new ConcurrentModificationException('This request changed. Check the reference again.');
+                }
+                if ($message === null) {
+                    foreach ($items as &$item) {
+                        $item['current'] = ['status' => $latest['status'], 'version' => $latest['version']];
+                    }
+                    unset($item);
+                }
             }
             return $items;
         });
@@ -233,7 +261,7 @@ final readonly class ProfileUpdateRequestService
                 );
             }
             $this->authorization->person($actor, $personId, true);
-            return $result;
+            return self::confirmation($result, $personId, true, $area, 'request');
         });
     }
 
@@ -286,8 +314,27 @@ final readonly class ProfileUpdateRequestService
                 $this->audit->record($actor, "person.profile_request_" . $action, $id);
             }
             $this->authorization->person($actor, $person->id, $staff);
-            return $result;
+            return self::confirmation($result, $person->id, $staff, $request->facts()['area'], $action);
         });
+    }
+
+    /** Bind the original action result to the authorized view without changing the stored receipt. */
+    private static function confirmation(
+        array $result,
+        EntityId $person,
+        bool $staff,
+        string $area,
+        string $action,
+    ): array {
+        return [
+            'id' => $result['id'],
+            'status' => $result['status'],
+            'version' => $result['version'],
+            'person_id' => $person->value,
+            'channel' => $staff ? 'staff' : 'owner',
+            'area' => $area,
+            'action' => $action,
+        ];
     }
 
     private function now(): string

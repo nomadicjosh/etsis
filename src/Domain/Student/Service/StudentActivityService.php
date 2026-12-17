@@ -149,6 +149,13 @@ final readonly class StudentActivityService
                 $p["reason"],
             );
             $this->audit->record($actor, "student.activity_decided", $id);
+            $current = $this->checkReceipt($student, $actor, $operation, $result);
+            if (
+                $p["expires"] < $this->clock->now()->getTimestamp() ||
+                $this->ledger->verify($current) !== $result['version']
+            ) {
+                throw new ConcurrentModificationException("The activity review changed. Review this decision again.");
+            }
             return $result + ["student_id" => $id->value, "person_id" => $student->personId->value];
         });
     }
@@ -166,15 +173,24 @@ final readonly class StudentActivityService
                 return null;
             }
             $this->audit->record($actor, 'student.activity_receipt_read', $id);
-            if (
-                $this->access->requirePermission('sis:registration:manage')->value !== $actor->value
-                || $this->access->requirePermission('sis:student:read')->value !== $actor->value
-                || $this->admissions->student($id)->personId->value !== $student->personId->value
-            ) {
+            if ($this->access->requirePermission('sis:student:read')->value !== $actor->value) {
                 throw new AccessDeniedException();
             }
+            $this->checkReceipt($student, $actor, $operation, $saved);
             return $saved + ['student_id' => $id->value, 'person_id' => $student->personId->value];
         });
+    }
+
+    private function checkReceipt(Student $student, EntityId $actor, EntityId $operation, array $expected): Student
+    {
+        $current = $this->lock($student->id, $actor);
+        if ($current->personId->value !== $student->personId->value) {
+            throw new AccessDeniedException();
+        }
+        if ($this->ledger->receipt($current, $operation, $actor) !== $expected) {
+            throw new ConcurrentModificationException("The recorded activity decision changed.");
+        }
+        return $current;
     }
 
     /** @return array<string,mixed> */
@@ -183,9 +199,16 @@ final readonly class StudentActivityService
         $actor = $this->access->requirePermission("sis:registration:manage");
         return $this->transactions->run(function () use ($id, $cursor, $actor): array {
             $student = $this->lock($id, $actor);
-            $page = $this->ledger->timeline($student, $cursor);
             $this->audit->record($actor, "student.activity_history_read", $id);
-            return $page + ["student_id" => $id->value, "person_id" => $student->personId->value];
+            $current = $this->lock($id, $actor);
+            if ($student->personId->value !== $current->personId->value) {
+                throw new AccessDeniedException();
+            }
+            $page = $this->ledger->timeline($current, $cursor);
+            if ($this->access->requirePermission("sis:registration:manage")->value !== $actor->value) {
+                throw new AccessDeniedException();
+            }
+            return $page + ["student_id" => $id->value, "person_id" => $current->personId->value];
         });
     }
     private function lock(EntityId $id, EntityId $actor): Student

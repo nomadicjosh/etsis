@@ -31,6 +31,13 @@ final readonly class IsirLedger
         return new StreamReference(new IsirApplicationId($id->value), 'isir_application');
     }
 
+    public function verifyOperation(EntityId $operation): void
+    {
+        if ($this->history->verifyOperation($operation) !== 1) {
+            throw new CorruptHistoryException();
+        }
+    }
+
     private static function reduce(array $s, string $action, array $d): array
     {
         if (in_array($action, IsirExclusion::ACTIONS, true)) {

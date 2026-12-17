@@ -60,6 +60,11 @@ final readonly class GraduateRegistrationPolicyService
     public function current(?HistoryReadBudget $budget = null): array
     {
         $root = $this->checkedPolicy($budget ?? $this->budget());
+        return $this->describe($root);
+    }
+
+    private function describe(GraduateRegistrationPolicy $root): array
+    {
         $rows = $root->records();
         $last = $rows === [] ? null : $rows[array_key_last($rows)];
         return [
@@ -96,16 +101,44 @@ final readonly class GraduateRegistrationPolicyService
             if ($record === null || $record['actor_id'] !== $actor->value) {
                 return null;
             }
-            if ($this->history->verifyOperation($publication) !== 1) {
+            $current = $this->describe($root);
+            $head = $this->history->latest($this->stream());
+            if (
+                $head?->operation?->value !== $current['publication_id']
+                || $head?->event->playhead() !== $current['version']
+            ) {
                 throw new CorruptHistoryException();
             }
+            $this->audit->record($actor, 'registration.graduate_policy_receipt_read', $publication);
+            $this->authorize($actor);
+            $this->assertOperation($publication);
+            if ($current['publication_id'] !== $publication->value) {
+                $this->assertOperation(new EntityId($current['publication_id']));
+            }
+            if (
+                $current['version'] !== $this->state->current()
+                || $head->hash !== $this->history->latest($this->stream())?->hash
+            ) {
+                throw new ConcurrentModificationException(\Codefy\Framework\Helpers\trans(
+                    'The graduate-course registration policy changed. Check the publication again.'
+                ));
+            }
+            $this->authorize($actor);
             return [
                 'status' => 'published',
                 'publication_id' => $publication->value,
                 'version' => $record['version'],
                 'rules' => $record['rules'],
+                'current' => $current,
             ];
         });
+    }
+
+    private function assertOperation(EntityId $publication): void
+    {
+        if ($this->history->verifyOperation($publication) !== 1) {
+            throw new CorruptHistoryException();
+        }
     }
 
     public function review(array $rules, int $version, #[\SensitiveParameter] string $reason): array
@@ -201,6 +234,7 @@ final readonly class GraduateRegistrationPolicyService
                 ) {
                     throw new AccessDeniedException();
                 }
+                $this->assertOperation($operation);
                 $this->authorize($actor);
                 return [
                     "status" => "published",
@@ -263,6 +297,7 @@ final readonly class GraduateRegistrationPolicyService
             ) {
                 throw new CorruptHistoryException();
             }
+            $this->assertOperation($operation);
             $this->authorize($actor);
             $this->proofs->validate(
                 $token,
@@ -292,7 +327,11 @@ final readonly class GraduateRegistrationPolicyService
     public function levelChoices(string $search = "", ?EntityId $after = null): array
     {
         $actor = $this->authorize();
-        if (mb_strlen($search) > 80) {
+        $search = trim($search);
+        if (
+            !mb_check_encoding($search, 'UTF-8') || mb_strlen($search) > 80
+            || preg_match('/[\x00-\x1f\x7f]/', $search)
+        ) {
             throw new \InvalidArgumentException(
                 \Codefy\Framework\Helpers\trans("Use at most eighty search characters."),
             );
@@ -300,6 +339,8 @@ final readonly class GraduateRegistrationPolicyService
         $rows = $this->levels->page(\Domain\Catalog\Enum\ClassificationKind::AcademicLevel, $search, $after);
         $this->authorize($actor);
         return [
+            "search" => $search,
+            "after" => $after?->value,
             "items" => array_slice($rows, 0, 20),
             "next_after" => count($rows) > 20 ? $rows[19]["id"] : null,
         ];

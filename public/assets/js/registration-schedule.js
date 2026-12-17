@@ -7,7 +7,10 @@ window.createRegistrationSchedule = function (ui) {
     const auditLabels = configElement ? JSON.parse(configElement.textContent).course_auditing_labels || {} : {};
     const originLabels = ui.prerequisiteOriginLabels ||
         (configElement ? JSON.parse(configElement.textContent).prerequisite_origin_labels : null) || {};
-    const originDefaults = { equivalents_title: 'Equivalent courses',
+    const originDefaults = { matched_courses: 'Verified course matches', matched_by: 'Satisfied by',
+        matched_directly: 'Completed as listed',
+        match_unavailable: 'Course match details are unavailable. Refresh the registration review.',
+        equivalents_title: 'Equivalent courses',
         equivalents_counting: 'Within one requirement, one completed course can fill only one named course slot. The same course may still satisfy separate requirements.',
         max_age_months: 'Maximum age before section starts (months)', recency_start: 'Published section start',
         recency_earliest: 'Earliest completion under age limit',
@@ -111,6 +114,28 @@ window.createRegistrationSchedule = function (ui) {
         return details;
     }
 
+    function courseMatches(group, courses) {
+        if (!group.completed_count) return null;
+        const unavailable = () => node('p', { class: 'form-text' }, originText('match_unavailable'));
+        if (!Array.isArray(group.matches) || group.matches.length !== group.completed_count) return unavailable();
+        const named = new Set(), used = new Set();
+        const list = node('ul', { class: 'ps-3 text-break' });
+        for (const match of group.matches) {
+            const required = match?.required_position, actual = match?.course_position;
+            if (!Number.isInteger(required) || !Number.isInteger(actual) || !group.positions.includes(required)
+                || named.has(required) || used.has(actual) || !courses[required]?.code || !courses[actual]?.code
+                || (required !== actual && !group.equivalents?.some(choice =>
+                    choice.required_position === required && choice.positions.includes(actual)))) return unavailable();
+            named.add(required);
+            used.add(actual);
+            const course = courses[actual];
+            const result = required === actual ? originText('matched_directly')
+                : `${originText('matched_by')} ${course.code}${course.title ? ` · ${course.title}` : ''}`;
+            list.append(node('li', {}, node('strong', {}, courses[required].code), ' · ', result));
+        }
+        return node('div', { class: 'mt-2' }, node('strong', {}, originText('matched_courses')), list);
+    }
+
     function prerequisites(value, courses = []) {
         if (!courses.length || !value?.course_statuses?.length) return null;
         const nested = value.group_policy?.rule;
@@ -157,7 +182,8 @@ window.createRegistrationSchedule = function (ui) {
                         group.positions.map(position => {
                             const course = courses[position];
                             return `${course?.code || "Course label unavailable"}${course?.title ? ` · ${course.title}` : ""}`;
-                        }).join((group.required_count || 1) > 1 ? "; " : " OR ")))));
+                        }).join((group.required_count || 1) > 1 ? "; " : " OR "),
+                        courseMatches(group, courses)))));
                 return;
             }
             details.append(
@@ -445,7 +471,22 @@ window.createRegistrationSchedule = function (ui) {
     return { text, panel, charges, registration, prerequisites, corequisites, readiness, canConfirm, canReviewWaitlist, plan, guidance };
 };
 
-window.validSingleRegistrationReceipt = function (result, student, operation) {
+window.matchesRegistrationCredits = (section, student, requested) => {
+    if (requested == null || student.enrollment_id) return true;
+    return Number.isSafeInteger(requested) && requested >= 0
+        && section.student_selectable_credits === true && student.credits_milli === requested;
+};
+
+window.validRegisteredQuantity = (row, requested = null) => {
+    if (!Object.hasOwn(row, 'registered_milli')) return true;
+    const quantity = row.registered_milli;
+    return row.created !== false && Number.isSafeInteger(quantity) && quantity >= 0 && quantity <= 999999
+        && (row.basis !== 'audit' || quantity === 0) && (requested == null || quantity === requested);
+};
+window.registeredQuantityText = (row, labels) => row.registered_milli === undefined ? ''
+    : labels.registered_quantity.replace('{credits}', String(row.registered_milli / 1000));
+
+window.validSingleRegistrationReceipt = function (result, student, operation, requested = null) {
     const id = value => typeof value === 'string' && /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(value);
     const item = result?.registrations?.[0];
     return result?.batch_id === operation && id(operation) && id(result.section_id)
@@ -453,10 +494,10 @@ window.validSingleRegistrationReceipt = function (result, student, operation) {
         && item?.student_id === student && typeof item.created === 'boolean'
         && result.created === Number(item.created) && result.existing === Number(!item.created)
         && id(item.enrollment_id) && ['standard', 'audit'].includes(item.basis ?? 'standard')
-        && ['A', 'N'].includes(item.status);
+        && window.validRegisteredQuantity(item, requested) && ['A', 'N'].includes(item.status);
 };
 
-window.validRegistrationPlanReceipt = function (result, student, operation, sections = null) {
+window.validRegistrationPlanReceipt = function (result, student, operation, sections = null, choices = {}) {
     const id = value => typeof value === 'string' && /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(value);
     return result?.plan_id === operation && id(operation) && result.student_id === student
         && Array.isArray(result.registrations) && result.registrations.length > 0
@@ -465,6 +506,7 @@ window.validRegistrationPlanReceipt = function (result, student, operation, sect
         && new Set(result.registrations.map(row => row?.section_id)).size === result.created
         && new Set(result.registrations.map(row => row?.enrollment_id)).size === result.created
         && result.registrations.every(row => row && id(row.section_id) && id(row.enrollment_id)
+            && window.validRegisteredQuantity(row, choices[row.section_id])
             && (sections === null || sections.includes(row.section_id)) && ['A', 'N'].includes(row.status));
 };
 
@@ -480,8 +522,10 @@ window.createRegistrationPlanReview = function (ui) {
         onComplete,
         onRevise,
         creditChoices = {},
+        unfinished = {},
         assignment = null,
         assignmentLabel = '',
+        expectedPursuit = assignment,
         onDenied = () => {},
         recoveryOptions = null,
         waitlist = null,
@@ -492,8 +536,10 @@ window.createRegistrationPlanReview = function (ui) {
             ...(assignment ? { assignment_id: assignment } : {}) };
         const body = open(labels.plan_review);
         let retired = false;
-        const reopen = (retained, focus = false) => reviewPlan({ student, sections: command.section_ids, reviewUrl, commitUrl, onComplete,
-            onRevise, creditChoices: retained, assignment, assignmentLabel, onDenied, recoveryOptions, waitlist,
+        const controls = new Map();
+        const reopen = (retained, focus = false, pursuit = expectedPursuit, pendingInputs = {}) => reviewPlan({
+            student, sections: command.section_ids, reviewUrl, commitUrl, onComplete, expectedPursuit: pursuit,
+            onRevise, creditChoices: retained, unfinished: pendingInputs, assignment, assignmentLabel, onDenied, recoveryOptions, waitlist,
             focusReview: focus });
         function deny() {
             retired = true;
@@ -503,7 +549,16 @@ window.createRegistrationPlanReview = function (ui) {
             if (message.isConnected) message.focus();
         }
         function revise() {
-            if (!retired && body.isConnected && isCurrent()) return onRevise();
+            if (retired || !body.isConnected || !isCurrent()) return;
+            retired = true;
+            if (!controls.size) return onRevise({ creditChoices, unfinished });
+            const valid = {}, incomplete = {};
+            for (const [id, control] of controls) {
+                const milli = control.read(false);
+                if (milli === null) incomplete[id] = control.input.value;
+                else valid[id] = milli;
+            }
+            return onRevise({ creditChoices: valid, unfinished: incomplete });
         }
         body.append(
             node("p", { role: "status" }, labels.plan_checking),
@@ -513,26 +568,28 @@ window.createRegistrationPlanReview = function (ui) {
         try {
             review = await request(reviewUrl, "POST", command);
         } catch (error) {
-            if (!body.isConnected || !isCurrent()) return;
+            if (retired || !body.isConnected || !isCurrent()) return;
             if ([401, 403, 404].includes(error.status)) {
                 deny();
                 return;
             }
-            const message = node('p', { role: 'alert', tabindex: '-1' }, labels.plan_review_unavailable);
+            const message = node('p', { role: 'alert', tabindex: '-1', 'data-registration-alert': '' },
+                error.status === 409 ? labels.plan_stale : labels.plan_review_unavailable);
             body.replaceChildren(message, node('div', { class: 'd-flex flex-wrap gap-2' },
                 button(labels.plan_refresh, () => {
                     if (retired || !body.isConnected || !isCurrent()) return;
                     retired = true;
-                    return reopen(command.credit_choices, true);
+                    return reopen(command.credit_choices, true, expectedPursuit, unfinished);
                 }),
                 button(labels.plan_revise, revise)));
             message.focus();
             return;
         }
-        if (!body.isConnected || !isCurrent()) return;
+        if (retired || !body.isConnected || !isCurrent()) return;
         if (review?.student_id !== student || !Array.isArray(review.sections)
             || review.sections.length !== sections.length
-            || review.sections.some(row => row?.student?.id !== student || !sections.includes(row.section?.id))
+            || review.sections.some(row => row?.student?.id !== student || !sections.includes(row.section?.id)
+                || !window.matchesRegistrationCredits(row.section, row.student, command.credit_choices[row.section.id]))
             || new Set(review.sections.map(row => row.section.id)).size !== sections.length) {
             deny();
             return;
@@ -564,18 +621,32 @@ window.createRegistrationPlanReview = function (ui) {
             deny();
             return;
         }
-        if (assignment && review.sections.some(row => row.student.assignment_id !== assignment)) {
+        if (expectedPursuit && review.sections.some(row => row.student.assignment_id !== expectedPursuit)) {
             deny();
             return;
         }
-        body.replaceChildren(presenter.plan(review, money, row =>
-            waitlist && !review.can_confirm && presenter.canReviewWaitlist(row.section, row.student)
-                ? button(waitlist.label.replace('{section}', () => row.section.code), () => {
-                    if (retired || !body.isConnected || !isCurrent() || state !== 'ready') return;
+        const validId = value => typeof value === 'string' && /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(value);
+        body.replaceChildren(presenter.plan(review, money, row => {
+            const actions = [];
+            const available = () => !retired && body.isConnected && isCurrent() && state === 'ready';
+            if (waitlist && !review.can_confirm && presenter.canReviewWaitlist(row.section, row.student)) {
+                actions.push(button(waitlist.label.replace('{section}', () => row.section.code), () => {
+                    if (!available()) return;
                     const retained = choices();
                     return waitlist.open(row, retained[row.section.id] ?? row.student.credits_milli ?? null,
-                        () => reopen(retained, true));
-                }) : null));
+                        () => reopen(retained, true, row.student.assignment_id || expectedPursuit));
+                }));
+            }
+            if (ui.approvals && validId(row.student.assignment_id) && row.student.readiness?.some(check =>
+                ['graduate_advisor', 'graduate_registrar'].includes(check.code))) {
+                actions.push(button(ui.approvals.label.replace('{section}', () => row.section.code), () => {
+                    if (!available()) return;
+                    const retained = choices();
+                    return ui.approvals.open(row, () => reopen(retained, true, row.student.assignment_id));
+                }));
+            }
+            return actions.length ? node('div', { class: 'd-flex flex-wrap gap-2' }, ...actions) : null;
+        }));
         if (assignment) body.prepend(node('p', { class: 'form-text' },
             `${labels.plan_pursuit}: ${assignmentLabel}`));
         let state = 'ready', frozen = null, protection = null;
@@ -587,9 +658,8 @@ window.createRegistrationPlanReview = function (ui) {
             locked.clear();
         }
         const recovery = node('p', { role: 'status', tabindex: '-1', class: 'form-text' });
-        const validId = value => typeof value === 'string' && /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(value);
         const sectionLabels = new Map(review.sections.map(row => [row.section.id, row.section.code]));
-        const validReceipt = result => window.validRegistrationPlanReceipt(result, student, review.operation_id, sections);
+        const validReceipt = result => window.validRegistrationPlanReceipt(result, student, review.operation_id, sections, command.credit_choices);
         const reference = recoveryOptions && review.can_confirm && validId(review.operation_id)
             ? node('section', { 'aria-label': recoveryOptions.labels.schedule_reference },
                 node('h3', { class: 'h6' }, recoveryOptions.labels.schedule_reference),
@@ -672,15 +742,22 @@ window.createRegistrationPlanReview = function (ui) {
             true,
         );
         confirm.disabled = !review.can_confirm || (Boolean(recoveryOptions) && !reference);
-        const controls = new Map();
         for (const row of review.sections) {
             const control = window.createRegistrationCreditInput(ui, row.section,
-                creditChoices[row.section.id] ?? row.student.credits_milli, () => { confirm.disabled = true; reference?.remove(); });
-            if (control) { controls.set(row.section.id, control); body.append(control.card); }
+                creditChoices[row.section.id] ?? row.student.credits_milli,
+                () => { confirm.disabled = true; reference?.remove(); }, '', row.student.waitlist);
+            if (!control) continue;
+            if (Object.hasOwn(unfinished, row.section.id)) {
+                control.input.value = unfinished[row.section.id];
+                confirm.disabled = true;
+                reference?.remove();
+            }
+            controls.set(row.section.id, control);
+            body.append(control.card);
         }
         const choices = () => Object.fromEntries([...controls].map(([id, control]) => [id, control.read()]));
         body.append(
-            ...(reference ? [reference] : []),
+            ...(reference && !confirm.disabled ? [reference] : []),
             node(
                 "div",
                 { class: "d-flex flex-wrap gap-2 my-3" },
@@ -707,7 +784,7 @@ window.createRegistrationPlanReview = function (ui) {
 };
 
 /* Shared exact academic-credit choice. Drafts live only in the current private task. */
-window.createRegistrationCreditInput = function ({ node }, section, value, changed, suffix = '') {
+window.createRegistrationCreditInput = function ({ node }, section, value, changed, suffix = '', waitlist = null) {
     if (!section.student_selectable_credits || !section.credit_policy) return null;
     const configNode = document.getElementById('workspace-config') || document.getElementById('campus-config');
     const labels = configNode ? JSON.parse(configNode.textContent).credit_policy_labels || {} : {};
@@ -731,14 +808,31 @@ window.createRegistrationCreditInput = function ({ node }, section, value, chang
             .replace('{step}', policy.increment_milli / 1000)),
         node('p', { class: 'form-text' }, text('choice_review',
             'Choose credits, then refresh the review to calculate fees before confirming. Editing credits requires a new review.')));
-    return { card, read() {
-        if (!input.reportValidity() || !/^\d+(?:\.\d{1,3})?$/.test(input.value))
-            throw new Error(text('invalid', 'Use a nonnegative credit value with up to three decimal places, at most 999.999.'));
+    const requested = waitlist?.credits_milli;
+    if (/^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(waitlist?.entry_id ?? '') && Number.isSafeInteger(requested)
+        && requested >= policy.minimum_milli && requested <= policy.maximum_milli
+        && (requested - policy.minimum_milli) % policy.increment_milli === 0) {
+        const amount = String(requested / 1000);
+        const restore = node('button', { type: 'button', class: 'btn btn-sm btn-outline-secondary mt-2' },
+            labels.restore_waitlist_credits.replace('{credits}', amount));
+        restore.addEventListener('click', () => {
+            if (!card.isConnected || input.disabled || input.readOnly) return;
+            input.value = amount;
+            input.dispatchEvent(new Event('input', { bubbles: true }));
+            input.focus();
+        });
+        card.append(restore);
+    }
+    return { card, input, read(report = true) {
         const [whole, fraction = ''] = input.value.split('.');
         const milli = Number(whole) * 1000 + Number(fraction.padEnd(3, '0'));
-        if (milli < policy.minimum_milli || milli > policy.maximum_milli ||
-            (milli - policy.minimum_milli) % policy.increment_milli !== 0)
+        if (!input.validity.valid || !/^\d+(?:\.\d{1,3})?$/.test(input.value)
+            || milli < policy.minimum_milli || milli > policy.maximum_milli
+            || (milli - policy.minimum_milli) % policy.increment_milli !== 0) {
+            if (!report) return null;
+            input.reportValidity();
             throw new Error(text('invalid', 'Use a nonnegative credit value with up to three decimal places, at most 999.999.'));
+        }
         return milli;
     } };
 };

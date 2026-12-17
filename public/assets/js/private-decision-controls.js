@@ -18,6 +18,23 @@ window.createPrivateDecisionControls = function (options) {
         labels,
         get pending() { return pending; },
         guard: run => decisions.guard(root, run),
+        finder({ labels: L, paired = false, active, read, describe, comparison = () => [] }) {
+            const section = window.privateReceiptFinder({
+                node, task, body: root, paired, available: active,
+                labels: { receipt_find: L.lookup, receipt_reference: L.reference, receipt_submit: L.check,
+                    receipt_reading: L.checking, receipt_missing: L.not_found },
+                read: async value => {
+                    const [first, second = first] = value.split('/');
+                    return read(first, second);
+                },
+                denied: () => decisions.denied(root),
+                render: row => [node('h3', { class: 'h6' }, L.original),
+                    node('p', {}, describe(row) + ' · ' + new Date(row.effective_at).toLocaleString()),
+                    node('p', {}, L.original_help), ...comparison(row)],
+            });
+            root.append(section);
+            return section;
+        },
         protect(leave = () => !pending, { navigation = false } = {}) {
             const surface = root.closest?.('.offcanvas, .modal');
             const eventName = surface?.classList.contains('modal') ? 'hide.bs.modal' : 'hide.bs.offcanvas';
@@ -138,7 +155,7 @@ window.mountPrivateReviewForm = function (ui) {
                 commit: () => recovery.guard(async () => {
                     confirming = true; lock(true); body.setAttribute("data-private-confirmation-pending", "");
                     try {
-                        return await currentAfter(receipt ?? await commit(proof));
+                        return await currentAfter(receipt ?? await commit(proof, result));
                     } catch (error) {
                         if ([400, 401, 403, 404, 409, 410, 422].includes(error.status)) {
                             confirming = false; needsRefresh = true; body.removeAttribute("data-private-confirmation-pending");
@@ -163,32 +180,40 @@ window.mountPrivateReviewForm = function (ui) {
 
 window.privateReceiptFinder = function (ui) {
     'use strict';
-    const { node, task, body, labels: L, read, show } = ui;
-    const active = window.privateWorkflowActive;
+    const { node, task, body, labels: L, read, show, paired = false } = ui;
+    const active = () => window.privateWorkflowActive(body) && (!ui.available || ui.available());
+    const part = '[0-7][0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{25}';
     const input = node('input', { class: 'form-control', type: 'text', required: true, autocomplete: 'off',
-        maxlength: 26, pattern: '[0-7][0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{25}' });
-    const submit = node('button', { class: 'btn btn-outline-primary', type: 'submit' }, L.receipt_find);
-    const status = node('p', { role: 'status', tabindex: '-1' });
+        maxlength: paired ? 53 : 26, pattern: paired ? part + '(/' + part + ')?' : part });
+    const submit = node('button', { class: 'btn btn-outline-primary text-wrap mw-100', type: 'submit' },
+        L.receipt_submit || L.receipt_find);
+    const status = node('div', { role: 'status', tabindex: '-1', class: 'text-break mt-2' });
     const form = node('form', {}, node('label', { class: 'form-label' }, L.receipt_reference, input), submit, status);
     const details = node('details', { class: 'mb-3' }, node('summary', {}, L.receipt_find), form);
     let serial = 0;
+    function clear() { serial++; submit.disabled = false; status.replaceChildren(); }
     details.addEventListener('toggle', () => {
         if (details.open) return;
-        serial++; input.value = ''; submit.disabled = false; status.textContent = '';
+        input.value = ''; clear();
     });
-    input.addEventListener('input', () => { serial++; submit.disabled = false; status.textContent = ''; });
+    input.addEventListener('input', clear);
     form.addEventListener('submit', event => {
         event.preventDefault();
-        if (!active(body) || !details.open || submit.disabled) return;
+        if (!active() || !form.isConnected || !details.open || submit.disabled || !form.reportValidity()) return;
         const ticket = ++serial, operation = input.value.toUpperCase();
-        const current = () => active(body) && form.isConnected && details.open && ticket === serial;
+        const current = () => active() && form.isConnected && details.open && ticket === serial;
         submit.disabled = true; status.textContent = L.receipt_reading;
         task(async () => {
             try {
                 const saved = await read(operation);
-                if (current()) show(saved);
-            } catch {
                 if (!current()) return;
+                if (ui.render) {
+                    status.replaceChildren(...ui.render(saved));
+                    status.focus();
+                } else show(saved);
+            } catch (error) {
+                if (!current()) return;
+                if (ui.denied && [401, 403].includes(error.status)) return ui.denied(error);
                 status.textContent = L.receipt_missing; status.focus();
             } finally { if (current()) submit.disabled = false; }
         });

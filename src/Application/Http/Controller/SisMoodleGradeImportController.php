@@ -97,6 +97,29 @@ final readonly class SisMoodleGradeImportController
         string $section,
         string $candidate,
     ): ResponseInterface {
+        return $this->reviewedDecision($request, $section, $candidate, false);
+    }
+
+    public function receipt(ServerRequest $request, string $section, string $candidate): ResponseInterface
+    {
+        return $this->reviewedDecision($request, $section, $candidate, true);
+    }
+
+    public function findReceipt(ServerRequest $request, string $section, string $candidate): ResponseInterface
+    {
+        return new JsonResponse($this->service->findReceipt(
+            new EntityId($section),
+            new EntityId($candidate),
+            FormInput::from($request)->id('operation_id'),
+        ));
+    }
+
+    private function reviewedDecision(
+        ServerRequest $request,
+        string $section,
+        string $candidate,
+        bool $readOnly,
+    ): ResponseInterface {
         return new JsonResponse(
             $this->service->confirm(
                 new EntityId($section),
@@ -105,6 +128,7 @@ final readonly class SisMoodleGradeImportController
                     "review_token",
                     MoodleGradeImportService::REVIEW_TOKEN_LIMIT,
                 ),
+                $readOnly,
             ),
         );
     }

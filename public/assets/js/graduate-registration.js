@@ -23,7 +23,7 @@ window.createGraduateRegistration = function (ui) {
     ];
     const actions = (...controls) => node('div', { class: 'd-flex flex-wrap gap-2 my-3' }, ...controls);
     let session = null, policyEditor = null;
-    function start(title, clear, back, student) {
+    function start(title, clear, back, student, backLabel = L.back) {
         if (session && !session.beforeLeave()) return null;
         session?.dispose();
         session = window.createRegistrationChangeSession({ node, request, task: run => task(run), open: () => openDrawer(title, L.eyebrow, { studentId: student }), clear,
@@ -31,7 +31,7 @@ window.createGraduateRegistration = function (ui) {
                 ui.onDenied?.(session.root);
                 session.root.append(node('p', {}, L.denied));
                 if (back) {
-                    const exit = node('button', { type: 'button', class: 'btn btn-outline-primary' }, L.back);
+                    const exit = node('button', { type: 'button', class: 'btn btn-outline-primary' }, backLabel);
                     exit.addEventListener('click', () => { if (exit.isConnected && window.privateWorkflowActive(exit)) task(back); });
                     session.root.append(exit);
                 }
@@ -39,11 +39,13 @@ window.createGraduateRegistration = function (ui) {
         }, title);
         return session;
     }
-    function open(student, section, back = null, pursuit = null, restore = null) {
+    function open(student, section, back = null, pursuit = null, restore = null, backLabel = L.back) {
         if (!id(student) || !id(section) || pursuit !== null && !id(pursuit)) return;
         let source = null, draft = restore || null, accepted = null;
-        const s = start(L.approvals, () => { source = draft = accepted = null; }, back, student); if (!s) return;
+        const s = start(L.approvals, () => { source = draft = accepted = null; }, back, student, backLabel); if (!s) return;
         const base = `${ui.prefix || '/sis'}/students/${student}/graduate-courses/${section}/`;
+        const sameTarget = value => value?.student_id === student && value.section_id === section
+            && (!pursuit || value.pursuit_id === pursuit);
         const button = (turn, label, run) => s.button(label, () => { if (s.current(turn)) return run(); });
         const leave = () => { if (s.beforeLeave()) { s.dispose(); return back?.(); } };
         async function receipt(operation, current, command = null) {
@@ -70,10 +72,34 @@ window.createGraduateRegistration = function (ui) {
             const turn = s.next();
             if (!result || turn === null || !s.current(turn)) return;
             const heading = node('h3', { class: 'h5', tabindex: '-1' }, labels.receipt_title);
+            const comparison = node('div');
+            const compare = button(turn, T('Compare current graduate approvals'), async () => {
+                compare.disabled = true;
+                comparison.replaceChildren();
+                s.announce(T('Reading current graduate-course approvals…'));
+                try {
+                    const current = await request(`${base}current/`, 'POST', { pursuit_id: result.pursuit_id });
+                    if (!s.current(turn)) return;
+                    if (!sameTarget(current) || !validSource(current, result.pursuit_id) || current.version < result.version) {
+                        s.deny(); return;
+                    }
+                    const title = node('h4', { class: 'h6', tabindex: '-1' }, T('Current graduate approvals'));
+                    comparison.append(title,
+                        node('p', {}, current.advisor_recorded ? T('Advisor approval is on file.') : T('No advisor approval is on file.')),
+                        node('p', {}, current.registrar_recorded ? T('Registrar approval is on file.') : T('No registrar approval is on file.')),
+                        checks(current));
+                    s.announce('');
+                    title.focus();
+                } catch (error) {
+                    if (!s.current(turn)) return;
+                    if ([401, 403, 404].includes(error.status)) s.deny();
+                    else s.announce(T('Current approvals could not be read. Check the same pursuit again.'), true);
+                } finally { if (s.current(turn)) compare.disabled = false; }
+            });
             s.root.replaceChildren(s.status, heading, node('p', {}, L[result.action]),
                 node('p', { class: 'text-break' }, labels.receipt_reference + ' · ' + result.operation_id),
                 node('p', {}, labels.receipt_effective + ' · ' + new Date(result.effective_at).toLocaleString()),
-                node('p', {}, labels.receipt_history), button(turn, L.refresh, () => read()));
+                node('p', {}, labels.receipt_history), actions(compare, button(turn, L.refresh, () => read(result))), comparison);
             s.announce(''); heading.focus();
         }
         function checks(value) {
@@ -87,12 +113,12 @@ window.createGraduateRegistration = function (ui) {
             const retry = button(turn, T('Retry approval read'), () => read(acknowledgement)); retry.disabled = true;
             s.root.replaceChildren(s.status, ...(acknowledgement ? [node('p', { role: 'status' }, L.recorded),
                 node('p', { class: 'text-break' }, T('Acknowledged decision: {reference}', { reference: acknowledgement.operation_id }))] : []),
-                actions(retry, ...(draft ? [button(turn, T('Return to approval draft'), () => edit())] : []), ...(back ? [button(turn, L.back, leave)] : [])));
+                actions(retry, ...(draft ? [button(turn, T('Return to approval draft'), () => edit())] : []), ...(back ? [button(turn, backLabel, leave)] : [])));
             s.announce(T('Reading current graduate-course approvals…'));
             try {
                 const current = await request(`${base}current/`, 'POST', pursuit ? { pursuit_id: pursuit } : {});
                 if (!s.current(turn)) return;
-                if (!validSource(current, pursuit) || acknowledgement && current.version < acknowledgement.version) { s.deny(); return; }
+                if (!sameTarget(current) || !validSource(current, pursuit) || acknowledgement && current.version < acknowledgement.version) { s.deny(); return; }
                 const changed = source && JSON.stringify(source) !== JSON.stringify(current);
                 source = current; pursuit = current.pursuit_id;
                 if (draft && draft.pursuit !== pursuit) { s.deny(); return; }
@@ -137,7 +163,7 @@ window.createGraduateRegistration = function (ui) {
                 }); });
                 s.root.append(form);
             } else s.root.append(node('p', { role: 'status' }, T('No approval action is currently available to this account.')));
-            const navigation = actions(button(turn, L.refresh, () => read()), ...(back ? [button(turn, L.back, leave)] : []));
+            const navigation = actions(button(turn, L.refresh, () => read()), ...(back ? [button(turn, backLabel, leave)] : []));
             if (ui.historyChecks && ui.can && ['sis:history:verify', 'sis:audit:read', 'sis:registration:manage', 'sis:student:read', 'sis:registration:graduate-override'].every(ui.can)) {
                 const check = button(turn, L.check_approvals, () => {
                     let retained = structuredClone(draft); const selected = pursuit;
@@ -145,8 +171,8 @@ window.createGraduateRegistration = function (ui) {
                     const observer = new MutationObserver(() => { if (!panel?.isConnected || !window.privateWorkflowActive(panel)) { retained = null; observer.disconnect(); } });
                     panel = ui.historyChecks().open('graduate', selected, () => {
                         if (!retained || !panel?.isConnected || !window.privateWorkflowActive(panel)) return;
-                        const copy = retained; retained = null; observer.disconnect(); open(student, section, back, selected, copy);
-                    });
+                        const copy = retained; retained = null; observer.disconnect(); open(student, section, back, selected, copy, backLabel);
+                    }, { studentId: student });
                     observer.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['class', 'hidden', 'inert'] });
                 });
                 navigation.append(check);
@@ -162,12 +188,14 @@ window.createGraduateRegistration = function (ui) {
                 read: context => { reviewTurn = context.current; return request(base + 'review/', 'POST', intent); },
                 checkReceipt: command => receipt(command.operation_id, reviewTurn, command),
                 checkLabel: labels.receipt_check, checkingLabel: labels.receipt_reading, checkFailed: labels.receipt_missing,
-                valid: value => value && id(value.operation_id) && value.action === intent.action && value.version === intent.version
+                valid: value => sameTarget(value) && id(value.operation_id) && value.action === intent.action && value.version === intent.version
                     && value.reason === trim(intent.reason) && /^[a-f0-9]{64}$/.test(value.revision) && stamp(value.effective_at)
                     && typeof value.review_token === 'string' && value.review_token.length > 0 && value.review_token.length <= 8192,
                 command: value => ({ ...Object.fromEntries(['operation_id', 'action', 'version', 'reason', 'revision', 'effective_at', 'review_token'].map(key => [key, value[key]])), pursuit_id: pursuit }),
                 submit: command => request(`${base}confirm/`, 'POST', command),
-                validReceipt: (value, command) => value && value.status === 'recorded' && value.operation_id === command.operation_id && value.version === command.version + 1,
+                validReceipt: (value, command) => sameTarget(value) && value.status === 'recorded'
+                    && value.operation_id === command.operation_id && value.version === command.version + 1
+                    && value.action === command.action && value.effective_at === command.effective_at,
                 present: value => [node('h3', { class: 'h5' }, L.decision_review), node('h4', { class: 'h6' }, L[value.action]),
                     node('p', { class: 'text-break' }, labels.receipt_reference + ' · ', node('code', { class: 'text-body' }, value.operation_id)),
                     node('p', { class: 'form-text' }, labels.receipt_help),

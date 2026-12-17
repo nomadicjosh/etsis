@@ -79,6 +79,20 @@ $template = $decode(
         "review_token" => $r["review_token"],
     ]),
 );
+$settingReceiptPath = '/sis/tuition/plans/settings/receipt/';
+$templateReference = $r['operation_id'];
+$withoutCsrf = $get->withUri(new \Laminas\Diactoros\Uri('https://campus.example.invalid' . $settingReceiptPath))
+    ->withMethod('POST')->withParsedBody(['operation_id' => $templateReference]);
+if ($app->router->match($withoutCsrf)->getStatusCode() !== 403) {
+    throw new RuntimeException('Payment plan publication lookup lost CSRF protection.');
+}
+$templateReceipt = $decode($teachingPost($settingReceiptPath, ['operation_id' => $templateReference]))['receipt'];
+if (
+    $templateReceipt['kind'] !== 'templates' || $templateReceipt['id'] !== $template['id'] ||
+    $templateReceipt['operation_id'] !== $templateReference || $templateReceipt['version'] !== 1
+) {
+    throw new RuntimeException('Payment plan template publication receipt did not match the reviewed record.');
+}
 $r = $decode(
     $teachingPost("/sis/tuition/plans/assignment/review/", [
         "schedule_id" => $schedule->value,
@@ -92,6 +106,16 @@ $decode(
         "review_token" => $r["review_token"],
     ]),
 );
+$assignmentReceipt = $decode($teachingPost($settingReceiptPath, [
+    'operation_id' => $r['operation_id'],
+    'schedule_id' => $schedule->value,
+]))['receipt'];
+if (
+    $assignmentReceipt['schedule_id'] !== $schedule->value ||
+    $assignmentReceipt['definition']['template_id'] !== $template['id']
+) {
+    throw new RuntimeException('Payment plan schedule receipt did not match its reviewed template.');
+}
 $section = $sis->section(fee: 1000);
 $sis->service->register($student->id, $section->id, true);
 $bill = TuitionLedger::billId($student->id, $sis->term);

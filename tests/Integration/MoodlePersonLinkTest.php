@@ -2,6 +2,12 @@
 
 declare(strict_types=1);
 
+namespace Tests\Integration;
+
+use Closure;
+use RuntimeException;
+use SisFixture;
+
 require_once dirname(__DIR__) . "/Support/SisFixture.php";
 
 use Domain\Access\Enum\GrantKind;
@@ -125,6 +131,8 @@ final class MoodlePersonLinkTest extends TestCase
         self::assertSame(["suspended" => false, "deleted" => null], $review["status"]);
         self::assertSame([], $this->f->sql->rows("sis_moodle_person_links"));
         $saved = $this->service->confirm($this->person->id, $review["review_token"]);
+        self::assertSame($this->person->id->value, $review["person_id"]);
+        self::assertSame($this->person->id->value, $saved["person_id"]);
         self::assertSame("123", $saved["link"]["moodle_user_id"]);
         self::assertSame(2, $this->reader->calls);
         $row = $this->f->sql->rows("sis_moodle_person_links")[0];
@@ -179,8 +187,7 @@ final class MoodlePersonLinkTest extends TestCase
             [
                 [$this->person->id, new MoodleExternalId("456")],
                 [$this->person()->id, new MoodleExternalId("123")],
-            ]
-            as [$person, $external]
+            ] as [$person, $external]
         ) {
             try {
                 $this->f->transactions->run(
@@ -265,8 +272,7 @@ final class MoodlePersonLinkTest extends TestCase
                 ["returned" => false, "flags" => []],
                 ["returned" => true, "flags" => ["suspended" => true]],
                 ["returned" => true, "flags" => ["deleted" => true]],
-            ]
-            as $scenario
+            ] as $scenario
         ) {
             $this->reader->returned = $scenario["returned"];
             $this->reader->flags = $scenario["flags"];
@@ -321,7 +327,10 @@ final class MoodlePersonLinkTest extends TestCase
     {
         $review = $this->review();
         $audit = new class ($this->f->audit) implements AuditTrail {
-            public function __construct(private AuditTrail $delegate) {}
+            public function __construct(private AuditTrail $delegate)
+            {
+            }
+
             public function record(EntityId $actor, string $action, EntityId $subject): void
             {
                 if ($action === "moodle.person_link_approved") {
@@ -359,8 +368,7 @@ final class MoodlePersonLinkTest extends TestCase
                 "fictional-token",
                 $this->f->dropCipher->seal(json_encode(array_replace($data, ["kind" => "another-kind"]))),
                 $this->f->dropCipher->seal(json_encode(array_replace($data, ["external_id" => "01"]))),
-            ]
-            as $token
+            ] as $token
         ) {
             try {
                 $this->service->confirm($this->person->id, $token);
@@ -417,7 +425,10 @@ final class MoodlePersonLinkTest extends TestCase
     {
         $review = $this->review();
         $audit = new class ($this->f) implements AuditTrail {
-            public function __construct(private SisFixture $f) {}
+            public function __construct(private SisFixture $f)
+            {
+            }
+
             public function record(EntityId $actor, string $action, EntityId $subject): void
             {
                 $this->f->audit->record($actor, $action, $subject);

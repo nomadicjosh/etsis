@@ -67,6 +67,13 @@ return [
     'early' => trans_html(
         'Remove the current enrollment and academic credit. Reverse the original course charge if present.'
     ),
+    'audit_early' => trans_html(
+        'Remove this audit from current enrollment and academic records. Reverse the original course charge if present.'
+    ),
+    'audit_late' => trans_html(
+        'The transcript will show AU/W for this withdrawn audit. It earns no academic credit and is excluded '
+        . 'from GPA. The original charge remains.'
+    ),
     'late' => trans_html(
         'Keep the attempted course with grade {grade} and no earned credit. Keep its charge. GPA: {gpa}.'
     ),

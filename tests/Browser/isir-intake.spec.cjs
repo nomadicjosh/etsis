@@ -7,6 +7,7 @@ async function fixture(page, awardYear = 2026) {
         status: 'Processed with Action Required', source_reference: 'FICTIONAL <script>plain text</script>' };
     if (awardYear === 2027) source.processed_at = '2026-08-09T14:34:56-05:00';
     const state = { calls: [], errors: [], denied: false, matched: false, version: 1, disposition: 'pending', source,
+        receipts: new Map(), loseConfirmation: false,
         exclusions: [], currentExclusion: null, requests: [], results: [], reports: [], issues: [], clearances: [], currentClearance: null };
     const summary = () => ({ ready: Boolean(state.results.at(-1)?.financial_complete && state.reports.length),
         exclusions: state.exclusions, current_exclusion: state.currentExclusion,
@@ -35,10 +36,15 @@ async function fixture(page, awardYear = 2026) {
         let result = { items: [], next_after: null };
         if (path === '/sis/ui/metrics/') result = { cards: [], intake: [], pipeline: [], queue: [] };
         if (path.startsWith('/sis/isir/') && state.denied) return route.fulfill({ status: 403, json: { error: 'Fictional access changed.' } });
+        if (path === `/sis/isir/${id(1)}/decision/receipt/`) {
+            const receipt = state.receipts.get(data.operation_id);
+            return route.fulfill({ json: { receipt: receipt ? { ...receipt, current_version: state.version } : null } });
+        }
         const person = { person_id: id(2), identity_version: 0, identity_verified: true,
             institutional_id: 'FICT.001', given_name: 'Fictional', family_name: 'Applicant' };
         if (path === `/sis/isir/people/${id(2)}/conflicts/`) return route.fulfill({ json: {
-            person, applications: [{ id: id(1), year: awardYear, number: 1, currently_matched: state.matched }],
+            person, after: new URL(req.url()).searchParams.get('after'),
+            applications: [{ id: id(1), year: awardYear, number: 1, currently_matched: state.matched }],
             issues: state.issues.map(issue => ({ application_id: id(1), issue })), next_after: null, today: '2026-08-10'
         } });
         if (path.includes('/resolution/')) {
@@ -101,15 +107,28 @@ async function fixture(page, awardYear = 2026) {
             return route.fulfill({ json: { id: id(1), version: state.version, state: { latest: 1, person: state.matched ? person : null,
                 transactions: { 1: source } }, exclusion_catalog: catalog, summary: summary(), today: '2026-08-10' } });
         }
-        if (path === '/sis/isir/') result.items = [{ id: id(1), year: awardYear, latest: 1, given_name: 'Fictional',
-            family_name: 'Applicant', disposition: state.disposition, matched: state.matched }];
+        if (path === '/sis/isir/') {
+            result.after = new URL(req.url()).searchParams.get('after');
+            result.items = [{ id: id(1), year: awardYear, latest: 1, given_name: 'Fictional',
+                family_name: 'Applicant', disposition: state.disposition, matched: state.matched }];
+        }
         if (path === `/sis/isir/${id(1)}/`) result = { id: id(1), version: state.version, verification_summary: summary(),
             resolution_summary: resolutionSummary(),
             state: { latest: 1, person: state.matched ? person : null, transactions: { 1: source }, disposition: state.disposition },
             history: [{ version: 1, action: 'received', actor_id: id(3), data: source, recorded_at: '2026-08-10T10:00:00Z', reason: 'Fictional received source.' }] };
-        if (path.endsWith('/review/')) result = { operation_id: id(4), review_token: 'fictional-isir-proof',
+        if (path.endsWith('/review/')) result = { operation_id: id(3 + state.version), review_token: 'fictional-isir-proof',
             proposal: { action: data.action, reason: data.reason, data: data.action === 'matched' ? person : { disposition: data.choice } } };
-        if (path.endsWith('/confirm/')) { state.matched = data.action !== 'unmatched'; ++state.version; if (data.action === 'reviewed') state.disposition = data.choice; result = { id: id(1), version: state.version }; }
+        if (path.endsWith('/confirm/')) {
+            if (!state.receipts.has(data.operation_id)) {
+                state.matched = data.action !== 'unmatched';
+                ++state.version;
+                if (data.action === 'reviewed') state.disposition = data.choice;
+                state.receipts.set(data.operation_id, { application_id: id(1), operation_id: data.operation_id,
+                    action: data.action, version: state.version, recorded_at: '2026-08-10T10:05:00Z' });
+            }
+            if (state.loseConfirmation) { state.loseConfirmation = false; return route.abort('failed'); }
+            result = { id: id(1), version: state.receipts.get(data.operation_id).version };
+        }
         await route.fulfill({ json: result });
     });
     await page.goto('/admin/workspace/accounts/');
@@ -124,6 +143,27 @@ async function match(page) {
     await page.getByLabel('Private staff reason', { exact: true }).fill('Fictional independent identifiers checked.');
     await page.getByRole('button', { name: 'Review ISIR decision', exact: true }).click();
 }
+test('a lost person-match reply can be verified in place and after opening the application again', async ({ page }) => {
+    const state = await fixture(page);
+    await match(page);
+    state.loseConfirmation = true;
+    await page.getByRole('button', { name: 'Confirm ISIR decision', exact: true }).press('Enter');
+    await expect(page.getByRole('button', { name: 'Retry original request', exact: true })).toBeEnabled();
+    await page.getByRole('button', { name: 'Check saved ISIR decision', exact: true }).press('Enter');
+    await expect(page.getByText(/Original ISIR decision verified · Person matched/)).toBeFocused();
+    await expect(page.getByRole('button', { name: 'Retry original request', exact: true })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Back to record', exact: true }).click();
+    const receipt = state.receipts.get(id(4));
+    await page.getByText('Find a saved ISIR decision', { exact: true }).press('Enter');
+    await page.getByLabel('ISIR decision reference', { exact: true }).fill(receipt.operation_id);
+    state.version++;
+    await page.getByRole('button', { name: 'Check saved ISIR decision', exact: true }).press('Enter');
+    await expect(page.getByText(/Original ISIR decision verified · Person matched/))
+        .toContainText('Later history is recorded for this application.');
+    expect(state.calls.filter(call => call.path.endsWith('/confirm/'))).toHaveLength(1);
+    expect(state.calls.filter(call => call.path.endsWith('/decision/receipt/')).every(call => call.csrf)).toBe(true);
+    expect(state.errors).toEqual([]);
+});
 test('staff reviews exact existing-person match and records follow-up without losing the return path', async ({ page }) => {
     const state = await fixture(page); await match(page);
     await expect(page.getByText('FICT.001 · Fictional Applicant', { exact: true })).toBeVisible();
@@ -427,6 +467,31 @@ test('person coordination retains unmatched cases and provides contextual source
     await expect(page.getByRole('heading', { name: 'Person conflicts and affected years', exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Back to record', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Conflicts and C flags', exact: true })).toBeVisible();
+    expect(state.errors).toEqual([]);
+});
+test('the private intake refuses another application, person or empty queue page', async ({ page }) => {
+    const state = await openResolution(page);
+    const denied = page.getByText('This restricted ISIR record is no longer available to your account.', { exact: true });
+    await page.route(`**/sis/isir/people/${id(2)}/conflicts/`, route => route.fulfill({ json: {
+        person: { person_id: id(3), institutional_id: 'Foreign reference' }, after: null,
+        issues: [], applications: [], next_after: null,
+    } }));
+    await page.getByRole('button', { name: 'Financial-aid conflicts across years', exact: true }).click();
+    await expect(denied).toBeFocused();
+    await expect(page.getByText('Foreign reference')).toHaveCount(0);
+    await page.goto('/admin/workspace/accounts/');
+    await page.getByRole('button', { name: 'ISIR intake and review', exact: true }).click();
+    await page.route(`**/sis/isir/${id(1)}/`, route => route.fulfill({ json: {
+        id: id(3), state: { latest: 1, transactions: { 1: { given_name: 'Foreign source', family_name: 'Example' } } },
+    } }));
+    await page.getByRole('button', { name: 'View ISIR application', exact: true }).click();
+    await expect(denied).toBeFocused();
+    await expect(page.getByText('Foreign source')).toHaveCount(0);
+    await page.goto('/admin/workspace/accounts/');
+    await page.route('**/sis/isir/', route => route.fulfill({ json: { after: id(9), items: [], next_after: null } }));
+    await page.getByRole('button', { name: 'ISIR intake and review', exact: true }).click();
+    await expect(denied).toBeVisible();
+    await expect(page.getByRole('button', { name: 'View ISIR application', exact: true })).toHaveCount(0);
     expect(state.errors).toEqual([]);
 });
 test('adding or removing an affected year invalidates the exact reviewed confirmation', async ({ page }) => {

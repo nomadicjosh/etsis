@@ -6,12 +6,17 @@ namespace Domain\Workspace\Service;
 
 use Domain\Access\Repository\AccessRepository;
 use Domain\Admissions\Repository\AdmissionsRepository;
+use Domain\Audit\Repository\AuditTrail;
 use Domain\Communications\Service\CampaignService;
 use Domain\Registration\Repository\RegistrationRepository;
+use Domain\Shared\Exception\ConcurrentModificationException;
+use Domain\Shared\Persistence\UnitOfWork;
 use Domain\Shared\Security\StudentAccess;
 use Domain\Shared\ValueObject\EntityId;
 use Domain\Workspace\Repository\OperationsRepository;
 use InvalidArgumentException;
+
+use function Codefy\Framework\Helpers\trans;
 
 final readonly class OperationsService
 {
@@ -22,6 +27,8 @@ final readonly class OperationsService
         private RegistrationRepository $registration,
         private AdmissionsRepository $admissions,
         private CampaignService $campaigns,
+        private UnitOfWork $transactions,
+        private AuditTrail $audit,
     ) {
     }
 
@@ -138,6 +145,31 @@ final readonly class OperationsService
         }
 
         return $result;
+    }
+
+    public function rosterExport(
+        EntityId $section,
+        ?string $revision,
+        ?EntityId $after = null,
+        string $search = '',
+        string $gradeStatus = 'all',
+    ): array {
+        return $this->transactions->run(function () use ($section, $revision, $after, $search, $gradeStatus): array {
+            $actor = $this->access->requirePermission('admin:dashboard');
+            $page = $this->page('roster', $section, $after, $search, $gradeStatus);
+            if ($revision === null) {
+                throw new InvalidArgumentException(trans('A required field is missing or invalid.'));
+            }
+            if (!hash_equals($page['export_revision'], $revision)) {
+                throw new ConcurrentModificationException(trans('The roster changed. Review the page before downloading.'));
+            }
+            $this->audit->record($actor, 'registration.roster_exported', $section);
+            $latest = $this->page('roster', $section, $after, $search, $gradeStatus);
+            if (!hash_equals($latest['export_revision'], $revision)) {
+                throw new ConcurrentModificationException(trans('The roster changed. Review the page before downloading.'));
+            }
+            return $latest;
+        });
     }
 
     public function operationId(): EntityId

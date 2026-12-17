@@ -61,22 +61,35 @@ async function fixture(page, kind = 'casework', staff = true) {
                 if (stage === 'preset') return structuredClone(s.mismatchPreset ? { ...s.preset, id: 'another-preset' } : s.preset);
                 if (stage === 'queue') {
                     const application = '00000000000000000000000001';
-                    return { items: [{ id: application, application_id: application, given_name: 'Fictional',
+                    const criteria = new URL(url, location.origin).searchParams;
+                    return { scope: criteria.get('scope') ?? 'all', due: criteria.get('due') === '1',
+                        after: criteria.get('after'), items: [{ id: application, application_id: application, given_name: 'Fictional',
                         family_name: 'Queue applicant', institutional_id: 'F-APP', office: 'Admissions',
                         work_status: 'open', assignee_name: 'Fictional assigned colleague', requests_pending: 0,
                         casework_missing: false, next_due_on: null }], next_after: null, today: '2026-12-05' };
                 }
-                if (stage === 'library') return { items: [{ id: 'preset', name: s.preset.values.name, program_id: 'program', enabled: true }], next_after: null };
-                if (stage === 'colleagues') return { items: [{ id: 'colleague', given_name: 'Fictional', family_name: 'Colleague', institutional_id: 'F-STF' }], next_after: null };
+                const query = new URL(url, location.origin).searchParams;
+                if (stage === 'library') return { actor_id: 'registrar', application_id: query.get('application_id'),
+                    program_id: s.foreignPresetPage ? 'foreign-program' : 'program',
+                    search: query.get('search'), after: query.get('after'),
+                    items: [{ id: 'preset', name: s.preset.values.name, program_id: 'program', enabled: true }], next_after: null };
+                if (stage === 'colleagues') return { actor_id: 'registrar', search: query.get('search'), after: query.get('after'),
+                    items: [{ id: 'colleague', person_id: 'colleague-person', given_name: 'Fictional', family_name: 'Colleague',
+                        institutional_id: 'F-STF' }],
+                    next_after: null, search_required: false };
                 if (stage === 'guidance') return { application_id: s.record.application_id, office: s.record.office, next_step: s.record.next_step,
-                    application_status: 'submitted',
-                    items: s.record.items.filter(item => item.visible).map(({ key, visible, ...item }) => item), readiness: null };
-                return structuredClone({ case: s.mismatchCurrent ? { ...s.record, application_id: 'another-application' } : s.record, assignee_name: 'Fictional assigned colleague', program_id: 'program', new_preset_id: 'preset' });
+                    program_id: '00000000000000000000000001', entry_term_id: '00000000000000000000000002',
+                    application_status: s.stage || 'submitted', ...s.progress, today: s.today || '2026-12-05',
+                    items: s.record.items.filter(item => item.visible).map(({ key, visible, ...item }) => ({ ...item,
+                        reference: Array.from(new TextEncoder().encode(key), value => value.toString(16).padStart(2, '0')).join('').padEnd(64, '0'),
+                    })), readiness: null };
+                return structuredClone({ case: s.mismatchCurrent ? { ...s.record, application_id: 'another-application' } : s.record,
+                    assignee_name: 'Fictional assigned colleague', actor_id: 'registrar', program_id: 'program', new_preset_id: 'preset' });
             } });
         if (staff) { bootstrap.Offcanvas.getOrCreateInstance(document.getElementById('record-drawer')).show();
             if (kind === 'queue') work.queue(document.getElementById('casework'), row => s.opened.push(row));
             else window.caseEditor = work.mount(document.getElementById('casework'), 'fictional', { managePresets: true }); }
-        else work.applicant(document.getElementById('casework'), 'fictional');
+        else work.applicant(document.getElementById('casework'), { id: 'fictional', program_id: '00000000000000000000000001', entry_term_id: '00000000000000000000000002' });
     }, { staff, kind });
     if (kind === 'queue') { await expect(page.getByText('Fictional Queue applicant', { exact: true })).toBeVisible(); return { errors }; }
     const region = page.getByRole('region', { name: staff ? 'Application checklist and follow-up' : 'Application next steps', exact: true });

@@ -27,7 +27,10 @@ async function staffFixture(page, options = {}) {
         const data = raw ? JSON.parse(new URLSearchParams(raw).get("_workspace_json")) : null;
         if (data) calls.push({ path, data, csrf: route.request().headers()["x-csrf-token"] });
         let result = {};
-        if (path.includes('/history-checks/waitlist/')) {
+        if (path === `/sis/students/${student}/directory-privacy/`) {
+            result = { student_id: student, name: 'Selected fictional student', institutional_id: 'STUDENT-1',
+                status: 'restricted', directory_sharing_restricted: true, as_of: '2026-08-10', timezone: 'UTC' };
+        } else if (path.includes('/history-checks/waitlist/')) {
             if (path.endsWith('/run/')) {
                 if (options.delay) await options.delay();
                 const status = options.outcome || 'verified';

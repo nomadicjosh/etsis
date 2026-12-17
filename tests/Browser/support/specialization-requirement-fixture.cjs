@@ -180,6 +180,7 @@ async function fixture(page, options = {}) {
                 template_id: id(50),
                 specialization: choice,
                 current: binding(),
+                cursor: data.cursor ?? null,
                 items: rows.slice(offset, Math.min(head, offset + 10)),
                 next_cursor: next,
             };

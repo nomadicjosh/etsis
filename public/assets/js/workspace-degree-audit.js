@@ -3,6 +3,7 @@ window.createWorkspaceDegreeAudit = function (ui) {
     "use strict";
     const { node, request: transport, task } = ui;
     let studentContext = null, privacy = null, privacyHost = null;
+    let trialContext = null, trialPrivacy = null, trialPrivacyHost = null, retireTrial = null;
     const privacyNotice = () => privacy ??= window.createStudentDirectoryPrivacyNotice({
         node, request: transport, labels: ui.directoryPrivacyLabels,
     });
@@ -65,7 +66,27 @@ window.createWorkspaceDegreeAudit = function (ui) {
         close(true);
         return run();
     }
+    function syncTrialPrivacy() {
+        if (!trialPrivacyHost || !ui.can?.('sis:student:read')) return;
+        if (!trialContext?.pursuit) {
+            trialPrivacy?.clear();
+            return;
+        }
+        trialPrivacy ??= window.createStudentDirectoryPrivacyNotice({
+            node, request: transport, labels: ui.directoryPrivacyLabels, onDenied: () => retireTrial?.(),
+        });
+        trialPrivacy.mount(trialPrivacyHost, trialContext.student.id);
+    }
     const studentFromPath = base => base.match(/^\/sis\/students\/([0-7][0-9A-HJKMNP-TV-Z]{25})\//)?.[1];
+    function verifiedExceptionContext(data, base) {
+        const ids = base.match(/\/programs\/([0-7][0-9A-HJKMNP-TV-Z]{25})\/(?:specializations\/([0-7][0-9A-HJKMNP-TV-Z]{25})\/)?/);
+        if (!ids || !data || data.student_id !== studentFromPath(base) || data.assignment_id !== ids[1]
+            || data.specialization_id !== (ids[2] ?? null)) {
+            denyStudentContext(dialog);
+            throw Object.assign(new Error(ui.recoveryLabels.denied), { status: 403 });
+        }
+        return data;
+    }
     const workActive = body => dialog?.open === true && body.isConnected && body.closest('dialog') === dialog;
     const decisions = window.createAcademicDecisionControls({ node, task, active: workActive,
         labels: ui.academicWorkLabels });
@@ -99,6 +120,7 @@ window.createWorkspaceDegreeAudit = function (ui) {
     const op = async () => (await request("/sis/ui/operation-id/")).id;
     function fail(error) {
         if (error.inactiveDegreeSurface) return;
+        if (studentContext?.denied && [401, 403, 404].includes(error.status)) return;
         const target = dialog?.querySelector('[role="alert"]');
         if (!target) throw error;
         target.textContent = [
@@ -135,7 +157,8 @@ window.createWorkspaceDegreeAudit = function (ui) {
         if (force !== true && decisionPending()) return;
         taskNavigation?.dispose();
         taskNavigation = null;
-        studentContext = null; privacy?.clear(); privacyHost = null;
+        studentContext = trialContext = retireTrial = null;
+        privacy?.clear(); trialPrivacy?.clear(); privacyHost = trialPrivacyHost = null;
         dialog?.close();
         dialog?.remove();
         dialog = null;
@@ -159,10 +182,12 @@ window.createWorkspaceDegreeAudit = function (ui) {
         });
         const body = node("div", { class: "report-workbench-body" });
         privacyHost = null;
+        trialPrivacyHost = null;
         if (studentContext) {
             studentContext.host ??= node('div', { class: 'px-3 pt-3' });
             privacyHost = studentContext.host;
         }
+        if (trialContext && ui.can?.('sis:student:read')) trialPrivacyHost = node('div', { class: 'px-3 pt-3' });
         taskNavigation = ui.taskNavigation?.(body, title) || null;
         dialog.append(
             node(
@@ -183,6 +208,7 @@ window.createWorkspaceDegreeAudit = function (ui) {
                 hidden: true,
             }),
             ...(privacyHost ? [privacyHost] : []),
+            ...(trialPrivacyHost ? [trialPrivacyHost] : []),
             taskNavigation?.element,
             body,
         );
@@ -192,6 +218,7 @@ window.createWorkspaceDegreeAudit = function (ui) {
         });
         document.body.append(dialog);
         dialog.showModal();
+        if (trialPrivacyHost) syncTrialPrivacy();
         if (privacyHost && !studentContext.noticeMounted) {
             if (studentContext.denied || !ui.can?.('sis:student:read')) privacyNotice().unavailable(privacyHost);
             else if (studentContext.verified) privacyNotice().mount(privacyHost, studentContext.student);
@@ -201,7 +228,9 @@ window.createWorkspaceDegreeAudit = function (ui) {
         return body;
     }
     window.addEventListener("pagehide", () => close(true));
-    window.addEventListener('etsis:workspace-navigation', () => { if (studentContext && !decisionPending()) close(true); });
+    window.addEventListener('etsis:workspace-navigation', () => {
+        if ((studentContext || trialContext) && !decisionPending()) close(true);
+    });
     window.addEventListener("beforeunload", event => {
         if (decisionPending()) { event.preventDefault(); event.returnValue = ""; }
     });
@@ -1890,6 +1919,12 @@ window.createWorkspaceDegreeAudit = function (ui) {
     function auditTrial(saved, definition, back, state = null) {
         const snapshot = definition === null ? null : structuredClone(definition);
         const model = state || { student: null, pursuit: null, drafts: false, source: "draft", publication: null };
+        trialContext = model;
+        const leave = run => {
+            trialContext = retireTrial = null;
+            trialPrivacy?.clear();
+            return run();
+        };
         const published = model.source === "publication" ? model.publication : null;
         if (!published) model.includeExceptions = false;
         model.companions ||= [];
@@ -1926,11 +1961,11 @@ window.createWorkspaceDegreeAudit = function (ui) {
                         : saved.specialization_id
                           ? "Return to specialization builder"
                           : "Return to degree builder",
-                    back,
+                    () => leave(back),
                 ),
                 button(
                     saved.specialization_id ? "Choose another specialization audit" : "Choose another degree audit",
-                    () => launch(saved.program_id, null, [], saved.specialization_id || null),
+                    () => leave(() => launch(saved.program_id, null, [], saved.specialization_id || null)),
                 ),
             ),
         );
@@ -2206,10 +2241,34 @@ window.createWorkspaceDegreeAudit = function (ui) {
                 button("Run temporary audit", run, "btn-primary"),
             );
         }
+        function clearSelected() {
+            model.student = model.pursuit = null;
+            selected();
+            syncTrialPrivacy();
+        }
+        function retireSelection() {
+            choices.replaceChildren();
+            clearSelected();
+            if (!workActive(selection)) restore();
+        }
+        const trialDenied = () => Object.assign(new Error(ui.recoveryLabels.denied), { status: 403 });
+        function refuseTrial() {
+            retireSelection();
+            throw trialDenied();
+        }
+        retireTrial = () => { retireSelection(); fail(trialDenied()); };
         async function findStudents(query, after = null, stack = []) {
+            clearSelected();
             const target = dialog,
                 token = ++choiceRequest;
-            const data = await post("/sis/ui/data/students/", { search: query, ...(after ? { after } : {}) });
+            let data;
+            try {
+                data = await post("/sis/ui/data/students/", { search: query, ...(after ? { after } : {}) });
+            } catch (error) {
+                if (dialog !== target || token !== choiceRequest) return;
+                if ([401, 403, 404].includes(error.status)) refuseTrial();
+                throw error;
+            }
             if (dialog !== target || token !== choiceRequest) return;
             choices.replaceChildren();
             for (const student of data.items)
@@ -2222,10 +2281,26 @@ window.createWorkspaceDegreeAudit = function (ui) {
             pager(choices, data, after, stack, (a, s) => findStudents(query, a, s));
         }
         async function pursuits(student, after = null, stack = []) {
+            if (model.student?.id !== student.id) clearSelected();
             const target = dialog,
                 token = ++choiceRequest;
-            const data = await post(`/sis/students/${student.id}/programs/`, after ? { after } : {});
+            let data;
+            try {
+                data = await post(`/sis/students/${student.id}/programs/`, after ? { after } : {});
+            } catch (error) {
+                if (dialog !== target || token !== choiceRequest) return;
+                if ([401, 403, 404].includes(error.status)) refuseTrial();
+                throw error;
+            }
             if (dialog !== target || token !== choiceRequest) return;
+            if (data?.student_id !== student.id || data.after !== after || !Array.isArray(data.items)
+                || data.items.length > 50 || !data.items.every((row, index) =>
+                    /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(row?.id)
+                    && (index === 0 ? !after || row.id < after : row.id < data.items[index - 1].id)
+                    && [row.program_title, row.term_code, row.status].every(value => typeof value === 'string'))
+                || (data.next_after !== null && (data.items.length !== 50 || data.next_after !== data.items.at(-1)?.id))) {
+                refuseTrial();
+            }
             choices.replaceChildren(
                 node("h3", { class: "h6" }, `Choose a pursuit for ${student.given_name} ${student.family_name}`),
             );
@@ -2236,6 +2311,7 @@ window.createWorkspaceDegreeAudit = function (ui) {
                         model.student = student;
                         model.pursuit = pursuit;
                         selected();
+                        syncTrialPrivacy();
                         selection.querySelector("button")?.focus();
                     }),
                 );
@@ -2256,7 +2332,7 @@ window.createWorkspaceDegreeAudit = function (ui) {
                 combinedState = JSON.stringify([model.companions, model.sharing, includeExceptions]);
             if (includeExceptions && model.companions.some((item) => item.source !== "publication"))
                 throw new Error("Choose exact assigned specialization publications, or turn off approved exceptions to test drafts.");
-            const data = await post(`/sis/degree-audits/${saved.id}/test/`, {
+            const command = {
                 source,
                 ...(source === "publication"
                     ? { version_id: version }
@@ -2274,17 +2350,31 @@ window.createWorkspaceDegreeAudit = function (ui) {
                           ...(includeExceptions ? {} : { sharing: model.sharing }),
                       }
                     : {}),
-            });
-            if (
+            };
+            const stale = () =>
                 dialog !== target ||
                 model.student !== student ||
                 model.pursuit !== pursuit ||
                 model.drafts !== drafts ||
                 model.source !== source ||
                 model.publication?.version_id !== version ||
-                JSON.stringify([model.companions, model.sharing, !!model.includeExceptions]) !== combinedState
-            )
-                return;
+                JSON.stringify([model.companions, model.sharing, !!model.includeExceptions]) !== combinedState;
+            let data;
+            try {
+                data = await post(`/sis/degree-audits/${saved.id}/test/`, command);
+            } catch (error) {
+                if (stale()) return;
+                if ([401, 403, 404].includes(error.status)) refuseTrial();
+                throw error;
+            }
+            if (stale()) return;
+            const scope = data?.trial_scope;
+            if (scope?.template_id !== saved.id || scope.student_id !== student.id || scope.assignment_id !== pursuit.id
+                || scope.source !== source || scope.version_id !== (version ?? null)
+                || scope.include_exceptions !== includeExceptions
+                || data.mode !== (command.companions ? 'runtime_combined_test' : 'runtime_test')) {
+                refuseTrial();
+            }
             const trial = {
                 setup: restore,
                 run,
@@ -2885,7 +2975,8 @@ window.createWorkspaceDegreeAudit = function (ui) {
         const base = `/sis/students/${student}/academic-work-pursuits/`;
         const data = await decisions.guard(pendingView, () => post(base, { assignment_id: receiving, ...(after ? { after } : {}) }));
         if (!workActive(pendingView)) return;
-        if (data?.receiving?.id !== receiving) return denyStudentContext(dialog);
+        if (data?.student_id !== student || data.after !== after || data.receiving?.id !== receiving
+            || !Array.isArray(data.items)) return denyStudentContext(dialog);
         const body = screen("Work attribution & reuse", "REGISTRAR REVIEW");
         body.append(node("p", {}, "Each academic record belongs to one program pursuit. Earlier coursework can support another pursuit only after a separate reuse approval. Attribution and reuse do not change grades, earned credits, bills or the original record."));
         const canApprove = data.receiving?.status === "active";
@@ -2922,16 +3013,16 @@ window.createWorkspaceDegreeAudit = function (ui) {
                 node("h2", {}, `${work.course_code} · ${work.course_title}`),
                 node("p", {}, `${work.credit_type} · ${work.term_code || "Term not recorded"}`),
                 node("p", {}, work.owner ? `Belongs to ${pursuitLabel(work.owner)}` : "Pursuit not recorded. Review source evidence before assigning it."));
-            card.append(button("Attribution & reuse history", () => scopeHistory(base, work, restore)));
+            card.append(button("Attribution & reuse history", () => scopeHistory(student, base, work, restore)));
             if (work.transfer_required) {
                 state.selected.delete(work.id);
                 card.append(node("p", { class: "alert alert-info" }, ui.graduationLabels.transfer_required));
                 if (work.reuse_assignment_ids.includes(receiving)) card.append(button("Revoke reuse for this pursuit",
                     () => scopeReason(base, work, "revoke_reuse", receiving, restore)));
             } else if (!work.owner) {
-                card.append(button("Attribute this work", () => scopeTarget(base, work, "attribute", restore)));
+                card.append(button("Attribute this work", () => scopeTarget(student, base, work, "attribute", restore)));
             } else {
-                card.append(button("Correct attribution", () => scopeTarget(base, work, "correct_attribution", restore)));
+                card.append(button("Correct attribution", () => scopeTarget(student, base, work, "correct_attribution", restore)));
                 if (work.owner.id !== receiving) {
                     const reused = work.reuse_assignment_ids.includes(receiving);
                     if (!reused && canApprove) {
@@ -2963,7 +3054,7 @@ window.createWorkspaceDegreeAudit = function (ui) {
         return body;
     }
 
-    async function scopeHistory(base, work, back, cursor = null, stack = []) {
+    async function scopeHistory(student, base, work, back, cursor = null, stack = []) {
         const origin = dialog, requestId = ++scopeHistoryRequest;
         let data;
         try {
@@ -2973,6 +3064,10 @@ window.createWorkspaceDegreeAudit = function (ui) {
             return;
         }
         if (dialog !== origin || !origin?.isConnected || requestId !== scopeHistoryRequest) return;
+        if (data?.student_id !== student || data.credit_id !== work.id || data.cursor !== cursor
+            || !Array.isArray(data.items) || (data.next_cursor !== null
+                && (typeof data.next_cursor !== "string" || !data.next_cursor
+                    || data.next_cursor === cursor || stack.includes(data.next_cursor)))) return denyStudentContext(origin);
         const body = screen("Attribution & reuse history", "REGISTRAR DECISION HISTORY");
         body.append(node("h2", {}, `${work.course_code} · ${work.course_title}`),
             node("p", {}, "Recorded attribution, corrections, reuse approvals and revocations remain here. This view does not include protected reasons or staff identities. Earlier decisions that were never recorded cannot be reconstructed."),
@@ -2987,8 +3082,8 @@ window.createWorkspaceDegreeAudit = function (ui) {
             node("p", {}, `Effective ${item.effective_at || "time not recorded"}. Recorded ${item.recorded_at}.`)));
         if (!data.items.length) body.append(node("p", { role: "status" },
             "No pursuit decisions have been recorded for this current academic record. Attribution requires institutional evidence."));
-        pager(body, data, cursor, stack, (next, previous) => scopeHistory(base, work, back, next, previous), "next_cursor");
-        body.append(actions(button("Refresh decision history", () => scopeHistory(base, work, back)),
+        pager(body, data, cursor, stack, (next, previous) => scopeHistory(student, base, work, back, next, previous), "next_cursor");
+        body.append(actions(button("Refresh decision history", () => scopeHistory(student, base, work, back)),
             button("Back to work selection", back)));
     }
 
@@ -3059,11 +3154,14 @@ window.createWorkspaceDegreeAudit = function (ui) {
         });
         body.append(form, button("Back to work selection", back));
     }
-    async function scopeTarget(base, work, action, back, after = null, stack = []) {
+    async function scopeTarget(student, base, work, action, back, after = null, stack = []) {
         const pendingView = screen(action === "attribute" ? "Choose the original pursuit" : "Correct the original pursuit", "WORK ATTRIBUTION");
         pendingView.append(node("p", { role: "status", class: "form-text" }, "Loading academic requirements…"));
         const data = await decisions.guard(pendingView, () => post(`${base}pursuits/`, after ? { after } : {}));
         if (!workActive(pendingView)) return;
+        if (data?.student_id !== student || data.after !== after || !Array.isArray(data.items)) {
+            return denyStudentContext(dialog);
+        }
         const body = screen(action === "attribute" ? "Choose the original pursuit" : "Correct the original pursuit", "WORK ATTRIBUTION");
         body.append(node("p", {}, `${work.course_code} · ${work.course_title}`),
             node("p", {}, "Use the student's academic evidence to choose the pursuit this record belongs to. Closed and completed pursuits remain available. Today's primary program is not evidence of earlier ownership."));
@@ -3071,7 +3169,7 @@ window.createWorkspaceDegreeAudit = function (ui) {
             body.append(node("section", { class: "record-section" }, node("h2", {}, pursuitLabel(p)),
                 button("Choose this pursuit", () => scopeReason(base, work, action, p.id, back))));
         }
-        pager(body, data, after, stack, (a, st) => scopeTarget(base, work, action, back, a, st), "next_after");
+        pager(body, data, after, stack, (a, st) => scopeTarget(student, base, work, action, back, a, st), "next_after");
         body.append(button("Back to work attribution", back));
     }
     async function scopeReason(base, work, action, assignment, back, savedReason = "") {
@@ -3130,12 +3228,13 @@ window.createWorkspaceDegreeAudit = function (ui) {
             recordedProgress(student, pursuit, back, id, originalPage));
         const records = window.createRecordedDegreeProgress({
             node, request, student, pursuit, labels: ui.historyCheckLabels, decisionLabels: exceptionLabels,
+            currentProgressPath: base + "combined/",
             exceptions: ui.graduationLabels?.evaluation_summary?.exceptions,
             readLabels: ui.recordedProgressReadLabels,
             onDecision: (root, controls) => { exceptionDecision = { root, controls }; },
             checkHistory: canCheck ? (id, originalPage) => {
                 close();
-                return ui.historyChecks().open('progress', id, () => reopen(id, originalPage));
+                return ui.historyChecks().open('progress', id, () => reopen(id, originalPage), { studentId: student });
             } : null,
             graduation: ui.can?.('sis:student:read') && ui.can?.('sis:graduation:review') && ui.graduationFromProgress
                 ? {
@@ -3223,7 +3322,7 @@ window.createWorkspaceDegreeAudit = function (ui) {
                     .every(permission => ui.can?.(permission))
                     ? sourceButton(ui.historyCheckLabels.check_requirements, () => {
                         close();
-                        ui.historyChecks().open('requirements', assignmentId, restore);
+                        ui.historyChecks().open('requirements', assignmentId, restore, { studentId });
                     }) : null,
                 data.selection
                     ? sourceButton("Preview with approvals", () =>
@@ -3655,6 +3754,8 @@ window.createWorkspaceDegreeAudit = function (ui) {
                 card.append(
                     node("p", {}, `Approved minimum reduction · Published minimum: ${text(check.published_milli)}`),
                 );
+            const gap = window.degreeEarnedCreditGap(node, check, text, data.work_summary);
+            if (gap) card.append(gap);
             const residency = window.degreeResidencyNote(node, check, text);
             if (residency) card.append(residency);
             if (gpa) {
@@ -3941,13 +4042,16 @@ window.createWorkspaceDegreeAudit = function (ui) {
         const names = new Map(data.allocation.groups.map((g) => [g.id, g.name]));
         const cards = node("div", { class: "audit-library-grid" });
         for (const record of records.slice(offset, offset + 20)) {
+            const repeat = window.degreeProgressRepeatDate(record, data.policy);
             cards.append(
                 node(
                     "article",
                     { class: "audit-card" },
                     node("h2", {}, `${record.course_code} · ${record.course_title}`),
                     node("p", {}, degreeWorkStates[record.academic_state]),
+                    node('p', {}, window.degreeProgressWorkOrigin(record)),
                     node("p", {}, window.degreeProgressGradeText(record, text)),
+                    ...(repeat ? [node('p', {}, repeat)] : []),
                     ...(record.recorded_earned_milli == null
                         ? []
                         : [
@@ -4384,7 +4488,7 @@ window.createWorkspaceDegreeAudit = function (ui) {
             );
         const namedRecords = new Map(data.records.map((record) => [record.id, record]));
         body.append(
-            window.createDegreeNamedCourseReview({ node, button, milli: text }, group.course_review, (attempt) =>
+            window.createDegreeNamedCourseReview({ node, button, milli: text }, group, (attempt) =>
                 namedRecords.get(attempt.work_id),
             ),
             groupGapDetails(group, data.outcome),
@@ -4913,7 +5017,7 @@ window.createWorkspaceDegreeAudit = function (ui) {
                     "article",
                     { class: "audit-card" },
                     node("h2", {}, `${item.course_code} · ${item.course_title}`),
-                    node("p", {}, `${item.credit_type === "transfer" ? "Transfer" : "Institutional"} · ${status}`),
+                    node("p", {}, `${window.degreeProgressWorkOrigin(item)} · ${status}`),
                     node(
                         "p",
                         {},
@@ -5165,8 +5269,8 @@ window.createWorkspaceDegreeAudit = function (ui) {
     async function adjustedRequirements(base, back, withApprovals = true, backLabel = "Back to student exceptions") {
         const pendingView = screen("Requirements with approvals", "ONE STUDENT · ONE PROGRAM PURSUIT");
         pendingView.append(node("p", { role: "status", class: "form-text" }, "Loading academic requirements…"));
-        const data = await request(`${base}preview/`);
-        if (!pendingView.isConnected) return;
+        const data = await exceptionControls(pendingView).guard(async () => verifiedExceptionContext(await request(`${base}preview/`), base));
+        if (!data || !workActive(pendingView)) return;
         const body = screen("Requirements with approvals", "ONE STUDENT · ONE PROGRAM PURSUIT");
         body.append(
             node(
@@ -5266,11 +5370,7 @@ window.createWorkspaceDegreeAudit = function (ui) {
         const result = await post(base + "receipt/", { operation_id: operation });
         const saved = result?.receipt;
         const expected = review?.action === "revoke" ? review.previous : review?.adjustment;
-        const assignment = base.match(/\/programs\/([0-7][0-9A-HJKMNP-TV-Z]{25})\//)?.[1];
-        if (saved && (saved.student_id !== studentFromPath(base) || saved.assignment_id !== assignment)) {
-            denyStudentContext(dialog);
-            throw Object.assign(new Error(ui.recoveryLabels.denied), { status: 403 });
-        }
+        if (saved) verifiedExceptionContext(saved, base);
         if (!saved || saved.operation_id !== operation || !decisionId(saved.adjustment_id)
             || !["grant", "revoke"].includes(saved.action) || !Object.hasOwn(exceptionLabels.kinds, saved.kind)
             || (saved.action === "grant" ? saved.adjustment_id !== operation : saved.active || saved.adjustment_id === operation)
@@ -5317,9 +5417,10 @@ window.createWorkspaceDegreeAudit = function (ui) {
         const pendingView = screen(routing ? "Course routing" : "Student exceptions", "ONE STUDENT · ONE PROGRAM PURSUIT");
         pendingView.append(node("p", { role: "status", class: "form-text" }, "Loading academic requirements…"));
         const base = componentBase || `/sis/students/${studentId}/programs/${assignmentId}/degree-adjustments/`,
-            data = observed ?? await exceptionControls(pendingView).guard(() => request(routing ? `${base}routing/` : base));
+            data = await exceptionControls(pendingView).guard(async () => verifiedExceptionContext(
+                observed ?? await request(routing ? `${base}routing/` : base), base));
         const restore = current => studentExceptions(studentId, assignmentId, back, componentBase, routing, current);
-        if (!workActive(pendingView)) return;
+        if (!data || !workActive(pendingView)) return;
         const body = screen(routing ? "Course routing" : "Student exceptions", "ONE STUDENT · ONE PROGRAM PURSUIT");
         if (data.component)
             body.append(node("h2", { class: "h4" }, `Specialization ${data.component.code} · ${data.component.title}`));
@@ -6154,10 +6255,11 @@ window.createWorkspaceDegreeAudit = function (ui) {
         const controls = exceptionControls(body);
         exceptionDecision = { root: body, controls };
         const contextPath = data.routing_components ? `${base}routing/` : base;
+        const currentContext = async () => verifiedExceptionContext(await request(contextPath), base);
         const revise = button(exceptionLabels.change, async () => {
             if (controls.pending || !workActive(body)) return;
-            const current = await controls.guard(() => request(contextPath));
-            if (workActive(body)) await change(current);
+            const current = await controls.guard(currentContext);
+            if (current && workActive(body)) await change(current);
         });
         const cancel = button(exceptionLabels.back, () => { if (!controls.pending) return back(); });
         body.append(actions(revise, cancel));
@@ -6170,13 +6272,13 @@ window.createWorkspaceDegreeAudit = function (ui) {
                 available: () => decisionId(operation),
                 read: () => controls.guard(async () => {
                     await exceptionReceipt(base, operation, reviewed);
-                    if (workActive(body)) return request(contextPath);
+                    if (workActive(body)) return currentContext();
                 }),
             },
             commit: () => controls.guard(async () => {
                 await post(`${base}commit/`, { review_token: reviewed.review_token });
                 if (!workActive(body)) return null;
-                try { return await request(contextPath); }
+                try { return await currentContext(); }
                 catch (error) {
                     if (![401, 403, 404].includes(error.status)) error.status = 503;
                     throw error;
@@ -6231,8 +6333,27 @@ window.createWorkspaceDegreeAudit = function (ui) {
     async function exceptionHistory(base, back, cursor = null, stack = []) {
         const pendingView = screen("Student exception history");
         pendingView.append(node("p", { role: "status", class: "form-text" }, "Loading academic requirements…"));
-        const data = await post(`${base}history/`, cursor ? { cursor } : {});
-        if (!pendingView.isConnected) return;
+        let data;
+        try {
+            data = verifiedExceptionContext(await post(`${base}history/`, cursor ? { cursor } : {}), base);
+        } catch (error) {
+            if (!workActive(pendingView) || studentContext?.denied) return;
+            const notice = node('p', { role: 'alert', tabindex: '-1' }, exceptionLabels.history_failed);
+            pendingView.replaceChildren(notice, actions(button(exceptionLabels.history_retry,
+                () => exceptionHistory(base, back, cursor, stack)), button('Back to student exceptions', back)));
+            notice.focus();
+            return;
+        }
+        if (!workActive(pendingView)) return;
+        if (data.cursor !== cursor || !Array.isArray(data.items) || data.items.length > 10
+            || data.items.some((item, index) => !Number.isSafeInteger(item?.version) || item.version < 1
+                || (index > 0 && item.version <= data.items[index - 1].version)
+                || !['grant', 'revoke'].includes(item.action))
+            || (data.next_cursor !== null && (typeof data.next_cursor !== 'string' || data.next_cursor === ''
+                || data.next_cursor === cursor || stack.includes(data.next_cursor)))) {
+            denyStudentContext(dialog);
+            return;
+        }
         const body = screen("Student exception history");
         body.append(
             node(

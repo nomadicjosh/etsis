@@ -808,7 +808,12 @@ async function fixture(page, options = {}) {
             if (options.calculationBlockers && response?.status === "review" && response.records) {
                 response.issues = [{ component: "overall", code: "chronology_unknown" }];
                 response.policy.attempt_order = "academic_period";
-                response.records.forEach(record => { record.overall_gpa = "chronology_unknown"; });
+                response.policy.repeat_gpa = "latest_eligible";
+                response.records.forEach((record, index) => {
+                    record.overall_gpa = 'chronology_unknown';
+                    record.ordering_on = index === 0 ? '2026-01-12' : null;
+                    record.completed_on = '2026-05-16';
+                });
             }
             if (path === `${base}combined/`) {
                 if (options.combinedIssue) response = { status: "needs_review", issues: [options.combinedIssue] };
@@ -950,7 +955,8 @@ async function fixture(page, options = {}) {
                 course_id: course,
                 course_code: "MATH.101",
                 course_title: "Retained algebra",
-                credit_type: "institutional",
+                credit_type: options.internalAward ? 'transfer' : 'institutional',
+                ...(options.internalAward ? { transfer_source: 'same_institution', receiving_assignment_id: id(77) } : {}),
                 term_code: "26/FA",
                 term_label_retained: false,
                 completed_on: null,
@@ -1120,7 +1126,7 @@ async function fixture(page, options = {}) {
                 next_cursor: null,
             };
         else if (path === `${adjustmentBase}routing/`)
-            response = { routing_components: [
+            response = { student_id: student, assignment_id: assignment, specialization_id: null, routing_components: [
                 { kind: "degree", version_id: version, name: "B.S. Computing" },
                 { kind: "specialization", version_id: id(71), name: "Data <b>fictional</b> requirements", specialization: { code: "DATA" } },
             ], items: activeAdjustments.filter(p => p.definition.kind === "component_route"),
@@ -1128,6 +1134,7 @@ async function fixture(page, options = {}) {
                 selection, scope: { status: "active" }, effective_minimums: effective(), courses: [], targets: [] };
         else if (path === adjustmentBase || path === `${adjustmentBase}preview/`)
             response = {
+                student_id: student, assignment_id: assignment, specialization_id: null,
                 ...(path.endsWith("preview/") ? { requirements: selection ? requirements : null } : {}),
                 items: activeAdjustments,
                 substitution_details: substitutionDetails(),
@@ -1265,7 +1272,8 @@ async function fixture(page, options = {}) {
             }
             response = { operation_id: id(90), last_version: adjustmentHistory.length };
         } else if (path === `${adjustmentBase}history/`)
-            response = { items: adjustmentHistory, next_cursor: null };
+            response = { student_id: student, assignment_id: assignment, specialization_id: null,
+                cursor: body?.cursor ?? null, items: adjustmentHistory, next_cursor: null };
         else if (path.startsWith("/sis/ui/data/") || path.startsWith("/sis/ui/context/"))
             response = { items: [], next_after: null };
         if (path.startsWith(base + 'academic-work/') && response) {

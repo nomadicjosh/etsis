@@ -12,8 +12,8 @@ async function decide(page,ids,key,advisor=false){const base=path(ids,advisor),h
 async function officeOpen(state){const {office,ids}=state;await office.goto('/admin/workspace/students/');await office.getByRole('searchbox',{name:'Search this workspace',exact:true}).fill('Fictional');await b(office,'Search').click();await b(office,'Fictional Browser Student').click();await recordAction(office,'Review graduate-course approvals');await office.getByRole('button',{name:new RegExp(`^${ids.course_code} ·`)}).click();await expect(reason(office)).toBeVisible();}
 async function advisorOpen(state){const {advisor,ids}=state;await advisor.goto('/portal/student/advising/');await b(advisor,'Program and degree progress').click();await b(advisor,'Review graduate-course approvals').click();await advisor.getByRole('button',{name:new RegExp(`^${ids.course_code} ·`)}).click();await expect(reason(advisor)).toBeVisible();}
 async function review(page,key){await page.getByLabel('Review decision',{exact:true}).selectOption(key);await reason(page).fill('Fictional private approval browser reason.');await b(page,'Review decision').click();await expect(b(page,'Confirm decision')).toBeVisible();}
-async function setup(page){
-    const errors=[];page.on('pageerror',error=>errors.push(error.message));const ids=await start(page,'?graduate_approvals=1');await page.goto('/portal/student/registration/');const office=await page.context().newPage();office.on('pageerror',error=>errors.push(error.message));await office.setExtraHTTPHeaders(staff);await office.goto('/admin/');
+async function setup(page, selectable = false){
+    const errors=[];page.on('pageerror',error=>errors.push(error.message));const ids=await start(page,'?graduate_approvals=1'+(selectable?'&selectable=1':''));await page.goto('/portal/student/registration/');const office=await page.context().newPage();office.on('pageerror',error=>errors.push(error.message));await office.setExtraHTTPHeaders(staff);await office.goto('/admin/');
     const source=await register(page,ids,ids.graduate_source_section),gradeBase=`/sis/sections/${ids.graduate_source_section}`,choices=await json(office,`${gradeBase}/students/${ids.student}/grade-choices/`,{ enrollment_id: source.receipt.registrations[0].enrollment_id }),graded=await json(office,gradeBase+'/final-grades/review/',{student_id:ids.student,enrollment_id:source.receipt.registrations[0].enrollment_id,grade_id:choices.items.find(row=>row.code==='A').id,version:0,reason:'Fictional actual undergraduate foundation grade.'});await json(office,gradeBase+'/final-grades/commit/',{student_id:ids.student,review_token:graded.review_token});
     const assignmentBase=`/sis/students/${ids.student}/programs/${ids.pursuit}/advisors/`,current=await json(office,assignmentBase),assignment=await json(office,assignmentBase+'review/',{rows:[{id:ids.advisor_person,advisor_person_id:ids.advisor_person,role:'primary',starts_on:'2026-01-01',ends_on:null}],revision:current.revision,reason:'Fictional actual advisor assignment.'});await json(office,assignmentBase+'commit/',assignment);
     const degreeBase=`/sis/students/${ids.student}/programs/${ids.pursuit}/degree-requirements/`,degree=await json(office,degreeBase+'review/',{template_id:ids.degree,requirements_version_id:ids.requirements_version,pursuit_started_on:'2026-01-31',reason:'Fictional actual retained calculation baseline.'});await json(office,degreeBase+'assign/',{review_token:degree.review_token});
@@ -74,6 +74,14 @@ test('assigned advisor and registrar recover their own graduate approvals after 
         await input.press('Enter');
         await expect(actor.getByRole('heading', { name: 'Original graduate decision' })).toBeFocused();
         await expect(actor.getByText(operation, { exact: false })).toBeVisible();
+        await actor.route('**' + path(ids, isAdvisor) + 'current/', route => route.fulfill({ status: 503, json: {} }), { times: 1 });
+        const compare = b(actor, 'Compare current graduate approvals');
+        await compare.press('Enter');
+        await expect(actor.getByText('Current approvals could not be read. Check the same pursuit again.')).toBeVisible();
+        await expect(actor.getByRole('heading', { name: 'Original graduate decision' })).toBeVisible();
+        await compare.press('Enter');
+        await expect(actor.getByRole('heading', { name: 'Current graduate approvals', exact: true })).toBeFocused();
+        await expect(actor.getByText(isAdvisor ? 'No advisor approval is on file.' : 'No registrar approval is on file.', { exact: true })).toBeVisible();
         await b(actor, 'Refresh eligibility').click();
         await expect(reason(actor)).toBeVisible();
         expect(await facts(page)).toEqual(after);
@@ -86,4 +94,118 @@ test('assigned advisor and registrar recover their own graduate approvals after 
     }
     await blocked(page, ids, 'graduate_registrar');
     expect(state.errors).toEqual([]);
+});
+
+test('returning from graduate approvals rechecks the same pursuit and selected credits before billing', async ({ page }) => {
+    test.setTimeout(90000);
+    const { ids, office, advisor, errors } = await setup(page, true);
+    await page.goto('/portal/student/registration/');
+    const card = page.locator('.campus-course-card').filter({ hasText: ids.course_code });
+    await b(card, 'Review & register').press('Enter');
+    const dialog = page.getByRole('dialog');
+    const credits = dialog.getByRole('spinbutton');
+    const open = b(dialog, 'Review graduate-course approvals');
+    await expect(open).toBeVisible();
+    await credits.fill('4.5');
+    await expect(open).toHaveCount(0);
+    await b(dialog, 'Refresh review').press('Enter');
+    await open.press('Enter');
+    await expect(dialog.getByRole('region', { name: 'Current graduate-course eligibility' })).toBeVisible();
+    await expect(dialog.getByLabel('Review decision')).toHaveCount(0);
+    await decide(advisor, ids, 'advisor_approve', true);
+    await decide(office, ids, 'registrar_override');
+    const next = page.waitForRequest(r => new URL(r.url()).pathname === '/portal/api/registration/review/');
+    await b(dialog, 'Back to registration review').press('Enter');
+    const selection = { student_id: ids.student, assignment_id: ids.pursuit, section_id: ids.section,
+        basis: 'standard', credits_milli: 4500 };
+    expect(payload(await next)).toMatchObject(selection);
+    await expect(credits).toHaveValue('4.5');
+    expect(await facts(page)).toMatchObject({ enrollment_id: null });
+    const write = page.waitForRequest(r => new URL(r.url()).pathname === '/portal/api/register/');
+    await b(dialog, 'Confirm registration').press('Enter');
+    expect(payload(await write)).toMatchObject(selection);
+    await expect(dialog).toBeHidden();
+    expect(await facts(page)).toMatchObject({ enrollment_id: expect.any(String), balance_minor: 10000 });
+    expect(errors).toEqual([]);
+});
+
+test('schedule approval return retains both credit choices and rechecks the graduate section', async ({ page }) => {
+    test.setTimeout(90000);
+    const { ids, office, advisor, errors } = await setup(page, true);
+    await page.goto('/portal/student/registration/');
+    const graduate = ids.course_code + '-01';
+    for (const code of [graduate, ids.replacement_section_code]) {
+        await b(page.locator('.campus-course-card').filter({ hasText: code }), 'Add to schedule').click();
+    }
+    await b(page, 'Review schedule').press('Enter');
+    const dialog = page.getByRole('dialog');
+    const confirm = b(dialog, 'Confirm schedule');
+    await expect(confirm).toBeDisabled();
+    const choice = code => dialog.getByRole('spinbutton', { name: code, exact: true });
+    await choice(graduate).fill('4.5');
+    await choice(ids.replacement_section_code).fill('2.5');
+    const approvals = dialog.getByRole('button', { name: /^Review graduate-course approvals for / });
+    await expect(approvals).toHaveCount(1);
+    await expect(approvals).toHaveAccessibleName('Review graduate-course approvals for ' + graduate);
+    await approvals.press('Enter');
+    await expect(dialog.getByRole('region', { name: 'Current graduate-course eligibility' })).toBeVisible();
+    await decide(advisor, ids, 'advisor_approve', true);
+    await decide(office, ids, 'registrar_override');
+    const plan = action => page.waitForRequest(r => new URL(r.url()).pathname ===
+        `/portal/api/registration-plan/${action}/`);
+    const returned = plan('review');
+    await b(dialog, 'Back to schedule review').press('Enter');
+    const expected = { student_id: ids.student, assignment_id: ids.pursuit,
+        credit_choices: { [ids.section]: 4500, [ids.replacement_section]: 2500 } };
+    expect(payload(await returned)).toMatchObject(expected);
+    await expect(confirm).toBeEnabled();
+    await expect(dialog.locator('h3').first()).toBeFocused();
+    await expect(choice(graduate)).toHaveValue('4.5');
+    await expect(choice(ids.replacement_section_code)).toHaveValue('2.5');
+    expect(await facts(page)).toMatchObject({ enrollment_id: null });
+    const commit = plan('commit');
+    await confirm.press('Enter');
+    expect(payload(await commit)).toMatchObject(expected);
+    await expect(dialog).toBeHidden();
+    expect(await facts(page)).toMatchObject({ enrollment_id: expect.any(String), balance_minor: 10000 });
+    expect(errors).toEqual([]);
+});
+
+for (const schedule of [false, true]) test(`registrar returns to the same ${schedule ? 'schedule' : 'registration'} after a graduate override`, async ({ page }) => {
+    test.setTimeout(90000);
+    const { ids, office, advisor, errors } = await setup(page, true);
+    await decide(advisor, ids, 'advisor_approve', true);
+    await office.goto('/admin/workspace/students/');
+    await office.getByRole('searchbox', { name: 'Search this workspace', exact: true }).fill('Fictional');
+    await b(office, 'Search').click();
+    await b(office, 'Fictional Browser Student').click();
+    await recordAction(office, schedule ? 'Plan registration' : 'Register for a section');
+    const drawer = office.locator('#drawer-body');
+    const select = drawer.getByRole('combobox', { name: schedule ? 'Add a course section' : 'Course section', exact: true });
+    await select.selectOption(ids.section);
+    if (schedule) {
+        await b(drawer, 'Add section').click();
+        await select.selectOption(ids.replacement_section);
+        await b(drawer, 'Add section').click();
+    }
+    await b(drawer, schedule ? 'Review schedule' : 'Review registration').click();
+    const graduate = ids.course_code + '-01';
+    const credits = drawer.getByRole('spinbutton', { name: graduate, exact: true });
+    await credits.fill('4.5');
+    await b(drawer, 'Review graduate-course approvals' + (schedule ? ' for ' + graduate : '')).click();
+    await review(office, 'registrar_override');
+    await b(drawer, 'Confirm decision').click();
+    await expect(drawer).toContainText('Graduate-course decision recorded.');
+    const base = schedule ? '/sis/registration-plans/' : '/sis/registrations/';
+    const read = office.waitForRequest(r => new URL(r.url()).pathname === base + 'review/');
+    await b(drawer, schedule ? 'Back to schedule review' : 'Back to registration review').press('Enter');
+    const choices = schedule ? { [ids.section]: 4500, [ids.replacement_section]: 3000 } : { [ids.student]: 4500 };
+    expect(payload(await read).credit_choices).toEqual(choices);
+    await expect(credits).toHaveValue('4.5');
+    expect(await facts(page)).toMatchObject({ enrollment_id: null });
+    const write = office.waitForRequest(r => new URL(r.url()).pathname === base + (schedule ? 'commit/' : ''));
+    await b(drawer, schedule ? 'Confirm schedule' : 'Confirm registration').press('Enter');
+    expect(payload(await write).credit_choices).toEqual(choices);
+    await expect.poll(async () => (await facts(page)).balance_minor).toBe(10000);
+    expect(errors).toEqual([]);
 });

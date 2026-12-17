@@ -15,7 +15,24 @@ test('unknown approval recovery returns its original receipt after genuine stude
     await office.route('**/prerequisite-exceptions/**/commit/',async route=>{writes++;original=payload(route.request());const response=await route.fetch();expect(response.status()).toBe(200);await route.abort('failed');});await button(office,'Confirm exception').click();await expect(button(office,'Retry original request')).toBeVisible();
     const registration=await register(page),registered=await facts(page);expect(registered).toMatchObject({balance_minor:10000,student_credits:1});const revocation=await decision(state,null,'Fictional later prerequisite revocation.');const later=await facts(page);expect(later.enrollment_id).toBe(registered.enrollment_id);expect(later.credit_id).toBe(registered.credit_id);expect(later.financial_digest).toBe(registered.financial_digest);
     const proofResponse=office.waitForResponse(r=>r.url().includes('/receipts/'));await button(office,'Check saved prerequisite decision').press('Enter');const originalProof=await proofResponse;expect(originalProof.status()).toBe(200);expect(originalProof.request().method()).toBe('GET');expect(originalProof.headers()['cache-control']).toContain('no-store');expect(originalProof.headers()['phpdebugbar-id']).toBeUndefined();expect(await originalProof.json()).toMatchObject({operation_id:original.operation_id,approval:original.approval,status:'approved',version:1});await expect(office.locator('#drawer-body')).toContainText('Original decision acknowledged: approval saved at version 1');await expect(office.getByRole('region',{name:'Current exception'})).toContainText('No prerequisite exception');expect(await facts(page)).toEqual(later);expect(writes).toBe(1);await office.unroute('**/prerequisite-exceptions/**/commit/');
-    await open(state);await button(office,'Find a saved prerequisite decision').click();await office.getByLabel('Prerequisite decision reference',{exact:true}).fill(original.operation_id);await button(office,'Check saved prerequisite decision').press('Enter');const old=office.getByRole('region',{name:'Original prerequisite decision',exact:true});await expect(old).toContainText('approval saved at version 1');await expect(old).not.toContainText('Fictional original prerequisite approval');await button(office,'Read current prerequisite exception').click();await expect(office.getByRole('region',{name:'Current exception'})).toContainText('No prerequisite exception');
+    await open(state);
+    await button(office, 'Find a saved prerequisite decision').click();
+    await office.getByLabel('Prerequisite decision reference', { exact: true }).fill(original.operation_id);
+    await button(office, 'Check saved prerequisite decision').press('Enter');
+    const old = office.getByRole('region', { name: 'Original prerequisite decision', exact: true });
+    await expect(old).toContainText('approval saved at version 1');
+    await expect(old).not.toContainText('Fictional original prerequisite approval');
+    await office.route('**' + base + 'view/', route => route.fulfill({ status: 503, json: {} }), { times: 1 });
+    const compare = button(office, 'Compare current prerequisite exception');
+    await compare.press('Enter');
+    await expect(office.locator('#drawer-body').getByRole('alert')).toBeVisible();
+    await expect(old).toContainText('approval saved at version 1');
+    await compare.press('Enter');
+    const current = office.getByRole('region', { name: 'Current prerequisite exception', exact: true });
+    await expect(current.getByRole('heading')).toBeFocused();
+    await expect(current).toContainText('No prerequisite exception');
+    await button(office, 'Read current prerequisite exception').click();
+    await expect(office.getByRole('region', { name: 'Current exception' })).toContainText('No prerequisite exception');
     const address=base+'receipts/'+original.operation_id+'/';expect((await page.request.get(address,{headers:{Accept:'application/json'}})).status()).toBe(403);await page.request.post('/fixture/prerequisite-exception-authority/');expect((await office.request.get(address,{headers:{...staff,Accept:'application/json'}})).status()).toBe(403);await page.request.post('/fixture/prerequisite-exception-authority/?restore=1');
     const history=await json(office,base+'history/',{});expect(history.items.map(row=>row.approval===null)).toEqual([false,true]);expect(history.items[1].reason).toBe('Fictional later prerequisite revocation.');expect(revocation.receipt.status).toBe('revoked');
     await page.goto('/portal/student/registration/');await button(page,'Drop / withdraw').click();await page.getByRole('dialog').getByRole('button',{name:'Confirm drop / withdrawal',exact:true}).click();await expect(page.getByRole('dialog')).toBeHidden();expect(await facts(page)).toMatchObject({enrollment_id:null,balance_minor:0});await button(page,'Review & register').click();await expect(page.getByRole('dialog').getByRole('button',{name:'Confirm registration',exact:true})).toBeDisabled();
@@ -84,4 +101,34 @@ test('prerequisite review clears the selected restriction, private draft and nav
     await expect(drawer.locator('textarea, input')).toHaveCount(0);
     await expect(drawer.getByRole('button', { name: /Back to/ })).toHaveCount(0);
     expect(await facts(page)).toEqual(before);
+});
+
+test('verified coursework fills the published prerequisite without a registrar exception', async ({ page }) => {
+    test.setTimeout(90000);
+    const ids = await start(page, '?prerequisite_exceptions=1&equivalent_credit=1');
+    await page.goto('/portal/student/registration/');
+    const review = page.waitForResponse(r => new URL(r.url()).pathname === '/portal/api/registration/review/');
+    await button(page.locator('.campus-course-card').filter({ hasText: ids.course_code }), 'Review & register').click();
+    const response = await review;
+    expect(response.status()).toBe(200);
+    expect(response.headers()['cache-control']).toContain('no-store');
+    const result = await response.json();
+    const prerequisite = result.students[0].prerequisites;
+    expect(prerequisite).toMatchObject({ status: 'met', permission: null,
+        groups: [{ matches: [{ required_position: 0, course_position: 1 }] }] });
+    expect(JSON.stringify(prerequisite)).not.toMatch(/credit_id|source_id|registration_version/);
+    const dialog = page.getByRole('dialog');
+    await dialog.getByText('Required courses', { exact: true }).press('Enter');
+    const actual = result.section.prerequisite_courses[1];
+    await expect(dialog).toContainText(`MATH.BASE · Satisfied by ${actual.code} · ${actual.title}`);
+    const confirmation = page.waitForResponse(r => new URL(r.url()).pathname === '/portal/api/register/');
+    await dialog.getByRole('button', { name: 'Confirm registration', exact: true }).press('Enter');
+    await expect(dialog).toBeHidden();
+    const saved = await (await confirmation).json();
+    const history = await json(page, `/sis/students/${ids.student}/registration-history/`, { enrollment_id: saved.registrations[0].enrollment_id });
+    expect(history.items[0].prerequisites.coursework_requirements).toEqual([{
+        requirement: 1, required_count: 1, completed_count: 1, credit_origin: 'institutional', minimum_grade_points_milli: 0,
+    }]);
+    expect(JSON.stringify(history.items[0].prerequisites)).not.toMatch(/credit_id|source_id|registration_version/);
+    expect(await facts(page)).toMatchObject({ balance_minor: 10000 });
 });

@@ -33,6 +33,7 @@ final class TuitionSchema
                 "flat_minor",
                 "rate_minor",
                 "rate_from_milli",
+                ...(array_key_exists("cap_minor", $b) ? ["cap_minor"] : []),
             ]);
             foreach ($b as $v) {
                 if (!is_int($v) || $v < 0) {
@@ -53,6 +54,9 @@ final class TuitionSchema
             }
             new Money($b["flat_minor"], $d["currency"]);
             new Money($b["rate_minor"], $d["currency"]);
+            if (isset($b["cap_minor"])) {
+                new Money($b["cap_minor"], $d["currency"]);
+            }
             $next = $b["through_milli"] + 1;
         }
         if ($next !== 1000000) {
@@ -64,6 +68,12 @@ final class TuitionSchema
 
     public static function amount(array $d, int $credits): int
     {
+        return self::calculation($d, $credits)['quote_minor'];
+    }
+
+    /** Applied rates only. The accounting mapping stays private. */
+    public static function calculation(array $d, int $credits): array
+    {
         self::definition($d);
         if ($credits < 0 || $credits > 999999) {
             throw new \InvalidArgumentException(
@@ -71,23 +81,23 @@ final class TuitionSchema
             );
         }
         if ($credits === 0) {
-            return 0;
+            return ['bracket' => null, 'rated_milli' => 0, 'variable_minor' => 0, 'quote_minor' => 0];
         }
         foreach ($d["brackets"] as $b) {
             if (
                 $credits >= $b["from_milli"] &&
                 $credits <= $b["through_milli"]
             ) {
-                $minor =
-                $b["flat_minor"] +
-                intdiv(
-                    max(0, $credits - $b["rate_from_milli"]) *
-                            $b["rate_minor"] +
-                            500,
-                    1000,
-                );
-                new Money($minor, $d["currency"]);
-                return $minor;
+                $rated = $b['rate_minor'] === 0 ? 0 : max(0, $credits - $b['rate_from_milli']);
+                $variable = intdiv($rated * $b['rate_minor'] + 500, 1000);
+                $uncapped = $b['flat_minor'] + $variable;
+                $quote = new Money(min($uncapped, $b['cap_minor'] ?? $uncapped), $d['currency']);
+                return [
+                    'bracket' => $b,
+                    'rated_milli' => $rated,
+                    'variable_minor' => $variable,
+                    'quote_minor' => $quote->minor,
+                ];
             }
         }
         throw new \LogicException("A covered tuition bracket is required.");

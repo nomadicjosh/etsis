@@ -6,6 +6,8 @@ require_once dirname(__DIR__) . "/Support/SisFixture.php";
 
 use Domain\AcademicRecord\AcademicCredit;
 use Domain\AcademicRecord\ValueObject\AcademicCreditId;
+use Domain\Audit\Repository\AuditTrail;
+use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\EventSourcing\StreamReference;
 use Domain\Shared\ValueObject\EntityId;
 use Infrastructure\Persistence\Repository\SqlAcademicCreditRepository;
@@ -128,6 +130,11 @@ final class AcademicCourseTest extends TestCase
         $finance = $f->financialEvents();
         $service = $f->academicCourses();
         $choices = $service->choices($student, $section->id, $enrollment);
+        self::assertSame($student->value, $choices['student_id']);
+        self::assertSame($section->id->value, $choices['section_id']);
+        self::assertSame($enrollment->value, $choices['enrollment_id']);
+        self::assertSame($section->courseId->value, $choices['course_id']);
+        self::assertNull($choices['cursor']);
         self::assertSame($version->value, $choices["items"][0]["version_id"]);
         $review = $service->review(
             $student,
@@ -191,6 +198,25 @@ final class AcademicCourseTest extends TestCase
         self::assertNull($saved['before']['course_version_id']);
         self::assertSame($version->value, $saved['after']['course_version_id']);
         self::assertArrayNotHasKey('reason', $saved);
+        $operation = new EntityId($r['operation_id']);
+        $audit = $this->createMock(AuditTrail::class);
+        $audit->expects(self::once())->method('record')->with(
+            $f->access->actor,
+            'academic.course_decision_receipt_read',
+            $credit,
+        )->willReturnCallback(static function () use ($f, $operation): void {
+            $f->sql->update(
+                'sis_history_operations',
+                ['sealed_receipt' => 'fictional invalid course publication receipt'],
+                ['id' => $operation->value],
+            );
+        });
+        try {
+            $f->academicCourses($audit)->decisionReceipt($student, $section->id, $enrollment, $operation);
+            self::fail('Lookup returned changed protected course publication evidence.');
+        } catch (CorruptHistoryException) {
+            self::assertSame($saved, $service->decisionReceipt($student, $section->id, $enrollment, $operation));
+        }
         self::assertSame("observed_existing", $root->provenance());
         self::assertSame(2, $root->playhead());
         self::assertSame(1, $root->credit()["version"]);

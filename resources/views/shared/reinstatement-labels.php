@@ -5,7 +5,35 @@ declare(strict_types=1);
 use function Codefy\Framework\Helpers\trans;
 
 return [
+    'finance_resolution' => trans(
+        'Finance must resolve the active withdrawal-policy credit before reinstatement. Refresh the review after Finance records the resolution.'
+    ),
+    'marks_void_attribution' => trans('Void archived mark attribution'),
+    'marks_void_reason' => trans('Reason for voiding this attribution'),
+    'marks_void_verified' => trans('I verified the evidence for voiding this attribution.'),
+    'marks_attribution_reference' => trans('Attribution decision reference {id}'),
+    'marks_attribution_receipt_reference' => trans('Attribution decision reference'),
+    'marks_attribution_find' => trans('Find an archived attribution decision'),
+    'marks_attribution_check' => trans('Check archived attribution decision'),
+    'marks_attribute_check_saved' => trans('Check saved archived attribution'),
+    'marks_attribution_receipt_failed' => trans('The archived attribution decision could not be verified. Check the reference or try again.'),
+    'marks_original_attributed' => trans('Original attribution verified'),
+    'marks_original_voided' => trans('Original void verified'),
+    'marks_later_attribution' => trans('Original decision verified. Compare the mark again to see the later decision.'),
+    'marks_void_recorded' => trans('Attribution voided. Compare the mark again before recording any new attribution.'),
+    'marks_attribute' => trans('Attribute archived mark'),
+    'marks_attribute_target' => trans('Enrollment reference {id}. This records archival ownership for staff review.'),
+    'marks_attribute_evidence' => trans('Private evidence reference'),
+    'marks_attribute_reason' => trans('Reason for attribution'),
+    'marks_attribute_verified' => trans('I verified evidence that identifies this exact enrollment.'),
+    'marks_attribute_save' => trans('Record verified attribution'),
+    'marks_attribute_invalid' => trans('Check the evidence and reason, then submit again.'),
+    'marks_attribute_retry' => trans('Attribution could not be confirmed. Check the saved decision or retry the same submission.'),
+    'marks_compare_attributed' => trans('Comparison complete.'),
+    'marks_attributed' => trans('Archived mark attributed to enrollment {id}.'),
+    'marks_compare_selected' => trans('Selected enrollment {id}'),
     'marks_compare' => trans('Compare working marks'),
+    'marks_compare_active_scope' => trans('Compare the archived mark with the same assignment or class date on this enrollment.'),
     'marks_compare_scope' => trans(
         'Compare the same assignment or class date. Leave both references empty to check only this removed attempt.'
     ),
@@ -188,6 +216,14 @@ return [
     'course_prerequisites' => trans(
         'Prerequisites at acceptance: {count} required {courses} matched to {records} verified academic {record}.'
     ),
+    'accepted_coursework' => trans(
+        'Requirement {number} at acceptance. Qualifying courses: {completed}. Required: {required}.'
+    ),
+    'accepted_origin_institutional' => trans('Institutional coursework only.'),
+    'accepted_origin_transfer' => trans('Transfer coursework only.'),
+    'accepted_origin_either' => trans('Institutional or transfer coursework.'),
+    'accepted_grade_floor' => trans('Minimum grade points per passing course: {points}.'),
+    'accepted_passing' => trans('A passing grade was required.'),
     'accepted_completion_requirement' => trans('Completion dates for requirement {number} at acceptance.'),
     'accepted_completion_met' => trans('Coursework met this requirement.'),
     'accepted_completion_unmet' => trans('Coursework did not meet this requirement.'),

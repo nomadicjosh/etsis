@@ -283,7 +283,7 @@ final class TranscriptGpaTest extends TestCase
         $s->access->actor = $s->admissions->person($s->admissions->student($student)->personId)->ownerUserId;
         $s->access->staff = false;
         $events = $s->sql->rows('sis_history_events');
-        $html = $t->service()->unofficial($student, false);
+        $html = $t->service()->unofficial($student, staff: false, ceu: false);
         self::assertStringContainsString('Undetermined', $html);
         self::assertStringContainsString('Grading context 1', $html);
         self::assertStringContainsString('Grading context 2', $html);
@@ -297,6 +297,6 @@ final class TranscriptGpaTest extends TestCase
         self::assertSame([], $s->sql->rows('sis_transcript_deliveries'));
         $s->access->actor = $s->user();
         $this->expectException(\Domain\Shared\Exception\AccessDeniedException::class);
-        $t->service()->unofficial($student, false);
+        $t->service()->unofficial($student, staff: false, ceu: false);
     }
 }

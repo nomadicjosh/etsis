@@ -6,6 +6,10 @@ use function Codefy\Framework\Helpers\trans_html;
 
 return [
     'receipt_check' => trans_html('Check saved appointment action'),
+    'compare' => trans_html('Check current appointment'),
+    'comparison' => trans_html('Current appointment status'),
+    'comparison_later' => trans_html('The appointment changed after this action.'),
+    'comparison_same' => trans_html('This is still the latest action.'),
     'receipt_find' => trans_html('Find a saved appointment action'),
     'receipt_appointment' => trans_html('Appointment identifier'),
     'receipt_reference' => trans_html('Appointment action reference'),

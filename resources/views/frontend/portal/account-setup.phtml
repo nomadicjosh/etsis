@@ -67,6 +67,10 @@ use function Codefy\Framework\Helpers\trans_html;
                     <?= trans_html('Set password') ?>
                 </button>
             </form>
+            <p class="mt-3 mb-0">
+                <?= trans_html('Already set your password?') ?>
+                <a href="<?= $this->esc($loginUrl) ?>"><?= trans_html('Continue to sign in') ?></a>
+            </p>
         <?php endif; ?>
     </div>
 </section>

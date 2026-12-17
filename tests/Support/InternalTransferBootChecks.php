@@ -90,6 +90,16 @@ $review = $decodeInternal(
 $accepted = $decodeInternal($teachingPost($base . "confirm/", $review));
 $decodeInternal($teachingPost($base . "confirm/", $review));
 $award = $accepted["award_id"];
+$receiptPath = $base . $award . "/decisions/" . $award . "/";
+$original = $decodeInternal($readInternal($receiptPath));
+if (
+    $original["action"] !== "grant" || $original["student_id"] !== $student->value ||
+    $original["receiving_assignment_id"] !== $target->value || $original["award_id"] !== $award ||
+    $original["operation_id"] !== $award || $original["credits_milli"] !== 3000 ||
+    $original["grade_code"] !== "A" || isset($original["reason"])
+) {
+    throw new RuntimeException("The original receiving decision could not be verified.");
+}
 $record = $decodeInternal($readInternal($base . $award . "/"));
 if ($record["source"]["source_credit_id"] !== $source["source_credit_id"]) {
     throw new RuntimeException("Original lineage was lost.");
@@ -103,17 +113,24 @@ $internalFixture->curriculum->assignment->value .
 "/internal-transfers/" .
 $award .
 "/";
-if ($readInternal($foreign)->getStatusCode() !== 403) {
+if (
+    $readInternal($foreign)->getStatusCode() !== 403 ||
+    $readInternal($foreign . "decisions/" . $award . "/")->getStatusCode() !== 403
+) {
     throw new RuntimeException("Foreign receiving pursuit read succeeded.");
 }
 $sis->access->staff = false;
 if (
     $readInternal($base . $award . "/")->getStatusCode() !== 403 ||
+    $readInternal($receiptPath)->getStatusCode() !== 403 ||
     $teachingPost($base . "review/", $review)->getStatusCode() !== 403
 ) {
     throw new RuntimeException("Owner acquired transfer evaluation authority.");
 }
 $sis->access->grants = ["sis:transfer:manage"];
-if ($readInternal($base . $award . "/")->getStatusCode() !== 403) {
+if (
+    $readInternal($base . $award . "/")->getStatusCode() !== 403 ||
+    $readInternal($receiptPath)->getStatusCode() !== 403
+) {
     throw new RuntimeException("Student read duty was not required.");
 }

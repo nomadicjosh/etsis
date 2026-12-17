@@ -35,6 +35,7 @@ final class EnrollmentHistory extends EventSourcedAggregate
     private ?string $notificationStatus = null;
     private ?string $provenance = null;
     private ?string $sectionVersion = null;
+    private ?EntityId $registrationPursuit = null;
     private ?\Domain\Registration\ValueObject\PrerequisiteDecision $prerequisites = null;
     private ?\Domain\Registration\ValueObject\RegistrationScheduleDecision $schedule = null;
     private ?\Domain\Registration\ValueObject\CoRequisiteDecision $corequisites = null;
@@ -105,6 +106,8 @@ final class EnrollmentHistory extends EventSourcedAggregate
             throw new CorruptHistoryException();
         }
         $this->eligibilityEvidence($event->metadata(), $p);
+        // Reinstatement checks can replace eligibility evidence on this same enrollment.
+        $this->registrationPursuit = $this->prerequisites?->assignment;
         if (array_key_exists("student_credit_choice", $event->metadata())) {
             if ($p["provenance"] !== "registered") {
                 throw new CorruptHistoryException();
@@ -413,6 +416,11 @@ final class EnrollmentHistory extends EventSourcedAggregate
         return $this->provenance;
     }
 
+    public function registrationPursuit(): ?EntityId
+    {
+        return $this->registrationPursuit;
+    }
+
     public function acceptedPursuit(): ?EntityId
     {
         return $this->prerequisites?->assignment;
@@ -420,14 +428,29 @@ final class EnrollmentHistory extends EventSourcedAggregate
 
     /** @return array{
      * status:string,required_course_count:?int,supporting_record_count:?int,requirement_group_count?:int,
-     * completion_requirements?:list<array<string,mixed>>
+     * completion_requirements?:list<array<string,mixed>>, coursework_requirements?:list<array<string,mixed>>
      * } */
     public function prerequisiteSummary(): array
     {
         $completionRequirements = [];
-        if ($this->prerequisites?->groups?->completionWindows !== null) {
+        $coursework = [];
+        $rules = $this->prerequisites?->groups;
+        if (
+            $rules !== null && ($rules->completionWindows !== null || $rules->minimumGradePointsMilli !== null ||
+            $rules->creditOrigin !== null || $rules->requirementCreditOrigins !== null)
+        ) {
             foreach ($this->prerequisites->groupStatuses() as $index => $group) {
-                if ($group['completion_window'] !== null) {
+                $floor = $group['minimum_grade_points_milli'] ?? null;
+                if ($floor !== null || isset($rules->requirementCreditOrigins[$index]) || $rules->creditOrigin !== null) {
+                    $coursework[] = [
+                        'requirement' => $index + 1,
+                        'required_count' => $group['required_count'],
+                        'completed_count' => $group['completed_count'],
+                        'credit_origin' => $rules->originForRequirement($index),
+                        'minimum_grade_points_milli' => $floor,
+                    ];
+                }
+                if (isset($group['completion_window'])) {
                     $completionRequirements[] = [
                         'requirement' => $index + 1,
                         'met' => $group['met'],
@@ -453,6 +476,7 @@ final class EnrollmentHistory extends EventSourcedAggregate
                 $this->prerequisites === null ? null : count($this->prerequisites->support),
         ] +
         ($completionRequirements === [] ? [] : ['completion_requirements' => $completionRequirements]) +
+        ($coursework === [] ? [] : ['coursework_requirements' => $coursework]) +
         ($this->prerequisites?->groups === null
         ? []
         : [

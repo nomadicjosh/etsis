@@ -99,6 +99,7 @@ test('a registrar transfers credit to a secondary pursuit and the owner reads cu
     await expect(page.locator('main')).toContainText('B');
     await page.goto('/portal/student/transcripts/');
     await page.getByRole('button', { name: /^View unofficial record ·/ }).click();
+    await expect(page.locator('#campus-dialog tbody tr').filter({ hasText: ids.course_code })).toContainText('Transfer credit');
     await page.getByRole('button', { name: 'Print or download', exact: true }).click();
     await page.getByLabel('Academic work to include', { exact: true }).selectOption(ids.target_pursuit);
     const href = await page.getByRole('link', { name: 'View printable copy', exact: true }).getAttribute('href');

@@ -18,9 +18,13 @@ An unavailable read offers **Retry transcript page** locally. A failed continuat
 
 Closing a request rereads its accepted page and restores focus to its row. If separate assignment, preparation, delivery or cancellation moves the request outside that page or filter, the list explains its absence. It does not jump to the first page or substitute the newer search draft. A genuine access refusal or malformed private result clears the list, filters, search text and open request. Superseded reads, closed tasks, exited workspaces and retired controls cannot restore that private context.
 
+The worklist checks the submitted assignment scope, status, search and page position before displaying a response. A mismatch clears the private view even when the response contains no requests.
+
 Keyboard retry, associated search errors, literal labels, narrow-screen reflow and doubled text are covered by the [connected qualification](student-browser-qualification.md#transcript-request-discovery-and-return-recovery). Institutional retention, broader native histories and independent assistive-technology acceptance remain separate.
 
 ## Claim, delegate or clear
+
+Colleague searches verify the current staff account and Person, search text and requested page before showing any choices. A response for another search or page clears the private assignment editor, including when that response contains no matches.
 
 Open a request. Its **Work assignment** card sits beside the existing preparation and delivery tasks:
 
@@ -65,6 +69,12 @@ scope and release confirmations. While the result is uncertain, the review keeps
 those choices in place. Once the original is found, staff can open it and review
 delivery separately.
 
+You can also keep the **Preparation reference** and reopen the request later. Choose
+**Find saved transcript preparation** and enter that reference. The lookup checks the
+selected request before opening the protected document. An earlier revision displays
+its original contents and download links. **Record delivery** is available only on
+the current prepared revision when the request and release checks allow it.
+
 If the delivery time, evidence or release checks change while a review is loading,
 review the edited details again before confirming. If the confirmation reply is
 interrupted, **Check saved delivery** reads the original receipt for the exact
@@ -77,4 +87,9 @@ Keep the **Delivery reference** shown on the review if you need to return later.
 In the transcript worklist, select **Finished**, reopen the request, choose
 **Review transcript**, then use **Find saved delivery** on the prepared document.
 The submitting staff account can reopen the receipt to see the document reference
-and actual delivery time.
+and actual delivery time. The lookup rechecks the request, prepared revision and
+delivery evidence after the required audit. If they change, it withholds the receipt.
+Preparation and delivery confirmation also verify the exact saved encrypted record
+after their required audit. Changes roll back the new record, request status and
+notification together. An original prepared document stays available after a refused
+delivery.

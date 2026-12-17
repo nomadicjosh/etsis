@@ -27,6 +27,8 @@ final class PrerequisiteEquivalentsTest extends TestCase
         self::assertSame(0, $rules->missing([$b, $c]));
         self::assertSame(0, $rules->missing([$a, $b]));
         self::assertSame(1, $rules->missing([$c, $c]));
+        $overlap = new PrerequisiteGroups([[$a, $b]], [2], equivalents: [$a => [$c, $d], $b => [$c]]);
+        self::assertSame([$a => $d, $b => $c], $overlap->courseMatches(0, [$c, $d]));
         $chain = new PrerequisiteGroups([[$a], [$c]], equivalents: [$a => [$c], $c => [$d]]);
         self::assertSame(1, $chain->missing([$d]));
         self::assertSame(1, $chain->missing([$a]));
@@ -63,6 +65,10 @@ final class PrerequisiteEquivalentsTest extends TestCase
         );
         self::assertFalse($decision->isMet());
         self::assertFalse($decision->groupStatuses()[0]['met']);
+        self::assertSame(
+            [[], [['required_position' => 0, 'course_position' => 1]]],
+            array_column($decision->groupStatuses(), 'matches')
+        );
         $strong = $ref(4, 'transfer', '2025-01-01', 3000);
         $decision = new PrerequisiteDecision(new EntityId(self::id(20)), [$a], [$old, $strong], $groups);
         self::assertTrue($decision->isMet());

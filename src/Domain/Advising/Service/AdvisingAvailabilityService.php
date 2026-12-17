@@ -154,24 +154,33 @@ final readonly class AdvisingAvailabilityService
         $actor = $this->authorize($host, $channel);
         return $this->transactions->run(function () use ($host, $channel, $finished, $after, $actor): array {
             $subject = $this->subject($host);
-            $rows = $this->records->page(
+            $page = fn(string $at): array => $this->records->page(
                 $host,
                 $channel === 'advisor' ? $actor : null,
-                $this->now(),
+                $at,
                 $finished,
                 $after
             );
+            $rows = $page($this->now());
             $items = array_slice($rows, 0, 10);
             $this->audit->record($actor, 'advising.availability_read', $host);
-            foreach ($items as $item) {
-                $this->verify($item);
+            $facts = static fn(AdvisingAvailability $item): array => $item->facts();
+            $confirmedAt = $this->now();
+            if (array_map($facts, $rows) !== array_map($facts, $page($confirmedAt))) {
+                throw new ConcurrentModificationException(trans('The availability page changed. Refresh it.'));
             }
             $this->finish($host, $channel, $actor, $subject);
-            return ['items' => array_map($this->windowView(...), $items),
+            return [
+                'items' => array_map(
+                    fn(AdvisingAvailability $item): array => $this->windowView($item, $confirmedAt),
+                    $items
+                ),
+                'host_person_id' => $host->value, 'finished' => $finished, 'after' => $after?->value,
                 'next_after' => count($rows) > 10 ? end($items)->facts()['id'] : null,
                 'new_id' => EntityId::generate()->value, 'host_name' => $subject['name'],
                 'can_create' => $subject['eligible'] && $subject['account'] !== null,
-                'timezone' => $this->clock->now()->getTimezone()->getName()];
+                'timezone' => $this->clock->now()->getTimezone()->getName(),
+            ];
         });
     }
 
@@ -285,9 +294,9 @@ final readonly class AdvisingAvailabilityService
         });
     }
 
-    private function windowView(AdvisingAvailability $item): array
+    private function windowView(AdvisingAvailability $item, ?string $at = null): array
     {
-        return $item->view() + ['expired' => $item->facts()['time']['ends_at'] <= $this->now()];
+        return $item->view() + ['expired' => $item->facts()['time']['ends_at'] <= ($at ?? $this->now())];
     }
 
     private function seriesScope(
@@ -350,16 +359,19 @@ final readonly class AdvisingAvailabilityService
         $actor = $this->authorize($host, $channel);
         return $this->transactions->run(function () use ($host, $channel, $after, $actor): array {
             $subject = $this->subject($host);
-            $rows = $this->seriesRecords->page($host, $channel === 'advisor' ? $actor : null, $after);
+            $page = fn(): array => $this->seriesRecords->page($host, $channel === 'advisor' ? $actor : null, $after);
+            $rows = $page();
             $items = array_slice($rows, 0, 10);
             $this->audit->record($actor, 'advising.recurring_availability_read', $host);
-            foreach ($items as $item) {
-                if ($this->seriesRecords->find(new EntityId($item->facts()['id']))?->facts() !== $item->facts()) {
-                    throw new ConcurrentModificationException();
-                }
+            $facts = static fn(AdvisingAvailabilitySeries $item): array => $item->facts();
+            if (array_map($facts, $rows) !== array_map($facts, $page())) {
+                throw new ConcurrentModificationException(
+                    trans('The recurring availability page changed. Refresh it.')
+                );
             }
             $this->finish($host, $channel, $actor, $subject);
-            return ['items' => array_map(static fn(AdvisingAvailabilitySeries $s): array => [
+            return ['host_person_id' => $host->value, 'after' => $after?->value,
+                'items' => array_map(static fn(AdvisingAvailabilitySeries $s): array => [
                 'id' => $s->facts()['id'], 'from' => $s->facts()['pattern']['from'], 'through' =>
                     $s->facts()['pattern']['through'],
                 'status' => $s->facts()['status'], 'count' => count($s->facts()['windows'])], $items),

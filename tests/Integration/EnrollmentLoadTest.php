@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace Tests\Integration;
 
+use Domain\Audit\Repository\AuditTrail;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\Exception\ValidationException;
 use Domain\Shared\ValueObject\EntityId;
 use Domain\Student\Service\EnrollmentLoadPolicyService;
@@ -63,6 +65,50 @@ final class EnrollmentLoadTest extends TestCase
         );
     }
 
+    public function testOriginalPolicyPublicationLookupKeepsLaterBandsAndRequiresTheOriginalActorAndScope(): void
+    {
+        $fixture = new SisFixture();
+        $service = $fixture->loadPolicies();
+        $original = $this->publish($service, $fixture->program, $this->bands(6000));
+        $inheritance = $this->publish($service, $fixture->program, null);
+        $operation = new EntityId($original['operation_id']);
+        $receipt = $service->publicationReceipt($fixture->program, $operation);
+        self::assertSame($fixture->program->value, $receipt['program_id']);
+        self::assertSame($original['version'], $receipt['version']);
+        self::assertSame($this->bands(6000), $receipt['definition']);
+        self::assertSame([
+            'position' => $inheritance['version'], 'operation_id' => $inheritance['operation_id'], 'definition' => null,
+        ], $receipt['current']);
+        self::assertArrayNotHasKey('reason', $receipt);
+        $audit = $this->createMock(AuditTrail::class);
+        $audit->expects(self::once())->method('record')->with(
+            $fixture->access->actor,
+            'enrollment_load.policy_receipt_read',
+            $fixture->program,
+        )->willReturnCallback(static function () use ($fixture, $operation): void {
+            $fixture->sql->update(
+                'sis_history_operations',
+                ['sealed_receipt' => 'fictional invalid load policy receipt'],
+                ['id' => $operation->value],
+            );
+        });
+        try {
+            $fixture->loadPolicies($audit)->publicationReceipt($fixture->program, $operation);
+            self::fail('Lookup returned a publication after its protected evidence changed.');
+        } catch (CorruptHistoryException) {
+            self::assertSame($receipt, $service->publicationReceipt($fixture->program, $operation));
+        }
+        try {
+            $service->publicationReceipt(null, $operation);
+            self::fail('The institution scope opened a program publication.');
+        } catch (RecordNotFoundException) {
+            self::assertSame($receipt, $service->publicationReceipt($fixture->program, $operation));
+        }
+        $fixture->access->actor = $fixture->user();
+        $this->expectException(RecordNotFoundException::class);
+        $service->publicationReceipt($fixture->program, $operation);
+    }
+
     private function pursuit(SisFixture $s, EntityId $student): EntityId
     {
         return new EntityId(
@@ -83,6 +129,10 @@ final class EnrollmentLoadTest extends TestCase
         $pursuit = $this->pursuit($s, $student->id);
         $events = $s->sql->rows('sis_history_events');
         $page = $s->enrollmentLoad()->policyChoices($student->id, $pursuit, 'global');
+        self::assertSame($student->id->value, $page['student_id']);
+        self::assertSame($pursuit->value, $page['pursuit_id']);
+        self::assertArrayHasKey('cursor', $page);
+        self::assertNull($page['cursor']);
         self::assertCount(20, $page['items']);
         self::assertNotNull($page['next_cursor']);
         self::assertSame(
@@ -90,6 +140,7 @@ final class EnrollmentLoadTest extends TestCase
             array_keys($page['items'][0]),
         );
         $next = $s->enrollmentLoad()->policyChoices($student->id, $pursuit, 'global', $page['next_cursor']);
+        self::assertSame($page['next_cursor'], $next['cursor']);
         self::assertSame([21, 22], array_column($next['items'], 'publication_version'));
         self::assertNull($next['next_cursor']);
         $program = $s->enrollmentLoad()->policyChoices($student->id, $pursuit, 'program');
@@ -365,6 +416,29 @@ final class EnrollmentLoadTest extends TestCase
             self::assertSame($events, $s->sql->rows("sis_history_events"));
             self::assertSame($finance, $s->financialEvents());
         }
+    }
+
+    public function testCurrentLoadIncludesADropRecordedDuringTheRequiredAudit(): void
+    {
+        $s = new SisFixture();
+        $student = $s->student();
+        $pursuit = $this->pursuit($s, $student->id);
+        $section = $s->section();
+        $s->service->register($student->id, $section->id);
+        $before = $s->enrollmentLoad()->review($student->id, $pursuit, $s->term, 'staff');
+        self::assertSame(3000, $before['credits_milli']);
+        $s->clock->time = new \DateTimeImmutable('2026-09-01T10:00:00-07:00');
+        $audit = $this->createMock(AuditTrail::class);
+        $audit->expects(self::once())->method('record')
+            ->with($s->access->actor, 'student.enrollment_load_reviewed', $student->id)
+            ->willReturnCallback(static function () use ($s, $student, $section): void {
+                $s->drops->drop($student->id, $section->id);
+            });
+        $result = $s->enrollmentLoad(audit: $audit)->review($student->id, $pursuit, $s->term, 'staff');
+        self::assertSame('not_registered', $result['status']);
+        self::assertSame(0, $result['credits_milli']);
+        self::assertSame([], $result['items']);
+        self::assertSame('W', $s->registration->enrollment($student->id, $section->id)->status->value);
     }
 
     public function testProgramChangeKeepsAllActiveTermRegistrationsAndUsesNewPrimaryPolicy(): void

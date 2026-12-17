@@ -36,6 +36,7 @@ return [
     'attempted' => trans_html('Attempted credits'),
     'earned_credits' => trans_html('Earned credits'),
     'grade' => trans_html('Grade'),
+    'no_mark' => trans_html('No mark recorded'),
     'not_graded' => trans_html('Not yet graded'),
     'unknown' => trans_html('Not recorded'),
     'older_choices' => trans_html('Older coursework'),

@@ -40,7 +40,9 @@ final readonly class PersonHistoryReview
     ) {
     }
 
-    /** @return array{items:list<array<string,mixed>>,through_version:int,next_after:?int,earlier_history_unknown:bool} */
+    /** @return array{person_id:string,after:int,items:list<array<string,mixed>>,
+     *     through_version:int,next_after:?int,earlier_history_unknown:bool}
+     */
     public function page(EntityId $person, int $after = 0, ?int $throughVersion = null): array
     {
         if (
@@ -107,7 +109,7 @@ final readonly class PersonHistoryReview
             $result[] = $item;
         }
         $root->verifyPerson($this->authorize($actor, $person));
-        return ['items' => $result, 'through_version' => $through,
+        return ['person_id' => $person->value, 'after' => $after, 'items' => $result, 'through_version' => $through,
             'next_after' => $through > $after + self::PAGE_SIZE ? $after + self::PAGE_SIZE : null,
             'earlier_history_unknown' => $unknown];
     }

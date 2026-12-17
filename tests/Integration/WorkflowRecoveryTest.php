@@ -681,14 +681,9 @@ final class WorkflowRecoveryTest extends TestCase
         $s->sql->update('sis_program_specialization_contexts', ['snapshot_json' => '{}'], ['id' => $latest]);
         $s->sql->update('sis_program_catalog_details', ['description' => 'Damaged details'], ['id' => $latest]);
         self::assertSame('maintenance_required', $repair->run($s->program, true, 500));
-        $pdo = $s->connection->pdo;
-        $pg = $s->sql->driver() === 'pgsql';
-        $pdo->exec($pg ? 'SET default_transaction_read_only = on' : 'PRAGMA query_only = ON');
-        try {
+        $this->fixture->withReadOnlyConnection(static function () use ($repair, $s): void {
             self::assertSame('needs_reconciliation', $repair->run($s->program, false, 500));
-        } finally {
-            $pdo->exec($pg ? 'SET default_transaction_read_only = off' : 'PRAGMA query_only = OFF');
-        }
+        });
         $window = MaintenanceState::down(300, $s->clock->now());
         $receipt = $s->sql->one('sis_history_operations', ['id' => $first]);
         $s->sql->execute('DELETE FROM sis_history_operations WHERE id = ?', [$first]);
@@ -767,16 +762,11 @@ final class WorkflowRecoveryTest extends TestCase
             self::assertSame('maintenance_required', $repair->run($kind, $id, true, 500));
             self::assertSame('unverified', $verifier->verify($kind, $id)->status);
         }
-        $pdo = $s->connection->pdo;
-        $pg = $s->sql->driver() === 'pgsql';
-        $pdo->exec($pg ? 'SET default_transaction_read_only = on' : 'PRAGMA query_only = ON');
-        try {
+        $this->fixture->withReadOnlyConnection(static function () use ($scope, $repair): void {
             foreach ($scope as [$kind, , $id]) {
                 self::assertSame('needs_reconciliation', $repair->run($kind, $id, false, 500));
             }
-        } finally {
-            $pdo->exec($pg ? 'SET default_transaction_read_only = off' : 'PRAGMA query_only = OFF');
-        }
+        });
 
         $window = MaintenanceState::down(300, $s->clock->now());
         $receipt = $s->sql->one('sis_history_operations', ['id' => $firstDegree]);
@@ -878,14 +868,9 @@ final class WorkflowRecoveryTest extends TestCase
             $s->sql, $history, $versions, $mode, $s->transactions,
         );
         self::assertSame('maintenance_required', $repair->run($course, true, 500));
-        $pdo = $s->connection->pdo;
-        $pg = $s->sql->driver() === 'pgsql';
-        $pdo->exec($pg ? 'SET default_transaction_read_only = on' : 'PRAGMA query_only = ON');
-        try {
+        $this->fixture->withReadOnlyConnection(static function () use ($repair, $course): void {
             self::assertSame('needs_reconciliation', $repair->run($course, false, 500));
-        } finally {
-            $pdo->exec($pg ? 'SET default_transaction_read_only = off' : 'PRAGMA query_only = OFF');
-        }
+        });
 
         $window = MaintenanceState::down(300, $s->clock->now());
         $receipt = $s->sql->one('sis_history_operations', ['id' => $first->value]);
@@ -956,14 +941,9 @@ final class WorkflowRecoveryTest extends TestCase
             $s->transactions,
         );
         self::assertSame('maintenance_required', $recovery->run($section, true, 500));
-        $pdo = $s->connection->pdo;
-        $pg = $s->sql->driver() === 'pgsql';
-        $pdo->exec($pg ? 'SET default_transaction_read_only = on' : 'PRAGMA query_only = ON');
-        try {
+        $this->fixture->withReadOnlyConnection(static function () use ($recovery, $section): void {
             self::assertSame('needs_reconciliation', $recovery->run($section, false, 500));
-        } finally {
-            $pdo->exec($pg ? 'SET default_transaction_read_only = off' : 'PRAGMA query_only = OFF');
-        }
+        });
         $window = MaintenanceState::down(300, $s->clock->now());
         $operation = $offering->operation->value;
         $receipt = $s->sql->one('sis_history_operations', ['id' => $operation]);
@@ -1028,14 +1008,9 @@ final class WorkflowRecoveryTest extends TestCase
             $s->transactions,
         );
         self::assertSame('maintenance_required', $repair->run(true, 500));
-        $pdo = $s->connection->pdo;
-        $pg = $s->sql->driver() === 'pgsql';
-        $pdo->exec($pg ? 'SET default_transaction_read_only = on' : 'PRAGMA query_only = ON');
-        try {
+        $this->fixture->withReadOnlyConnection(static function () use ($repair): void {
             self::assertSame('needs_reconciliation', $repair->run(false, 500));
-        } finally {
-            $pdo->exec($pg ? 'SET default_transaction_read_only = off' : 'PRAGMA query_only = OFF');
-        }
+        });
         $window = MaintenanceState::down(300, $s->clock->now());
         self::assertSame('applied', $repair->run(true, 500));
         $s->sql->execute('DELETE FROM sis_advising_booking_policies WHERE id = ?', [$first['id']]);
@@ -1070,6 +1045,11 @@ final class WorkflowRecoveryTest extends TestCase
                 new EntityId($review['id']), $review['rules'], $index, $review['reason'], $review['review_token'],
             ));
         }
+        $saved = $policy->receipt(new EntityId($first['id']));
+        self::assertSame($first['id'], $saved['publication_id']);
+        self::assertSame(3, $saved['rules']['maximum_active']);
+        self::assertSame($second['id'], $saved['current']['publication_id']);
+        self::assertSame(4, $saved['current']['rules']['maximum_active']);
     }
 
     public function testBookingInputsRecoveryRestoresPublishedMeetingPlanAndTimetable(): void
@@ -1109,14 +1089,9 @@ final class WorkflowRecoveryTest extends TestCase
             $s->sql, $f->history, $faculty, $mode, $s->transactions,
         );
         self::assertSame('maintenance_required', $repair->run($section, true, 500));
-        $pdo = $s->connection->pdo;
-        $pg = $s->sql->driver() === 'pgsql';
-        $pdo->exec($pg ? 'SET default_transaction_read_only = on' : 'PRAGMA query_only = ON');
-        try {
+        $this->fixture->withReadOnlyConnection(static function () use ($repair, $section): void {
             self::assertSame('needs_reconciliation', $repair->run($section, false, 500));
-        } finally {
-            $pdo->exec($pg ? 'SET default_transaction_read_only = off' : 'PRAGMA query_only = OFF');
-        }
+        });
 
         $window = MaintenanceState::down(300, $s->clock->now());
         $offering = new \Domain\Shared\EventSourcing\StreamReference(
@@ -1199,15 +1174,10 @@ final class WorkflowRecoveryTest extends TestCase
             $s->transactions,
         );
         self::assertSame('maintenance_required', $repair->run($series, true, true));
-        $pdo = $s->connection->pdo;
-        $pg = $s->sql->driver() === 'pgsql';
-        $pdo->exec($pg ? 'SET default_transaction_read_only = on' : 'PRAGMA query_only = ON');
-        try {
+        $this->fixture->withReadOnlyConnection(static function () use ($repair, $series, $single): void {
             self::assertSame('needs_reconciliation', $repair->run($series, true, false));
             self::assertSame('needs_reconciliation', $repair->run($single, false, false));
-        } finally {
-            $pdo->exec($pg ? 'SET default_transaction_read_only = off' : 'PRAGMA query_only = OFF');
-        }
+        });
 
         $window = MaintenanceState::down(300, $s->clock->now());
         $siblingKey = ['id' => $review['window_ids'][2]];
@@ -1226,11 +1196,16 @@ final class WorkflowRecoveryTest extends TestCase
         $s->sql->update($windowsTable, ['sealed_data' => 'Unreadable window'], $firstKey);
         self::assertSame('needs_reconciliation', $repair->run($series, true, false));
         self::assertSame('needs_reconciliation', $repair->run($first, false, false));
+        $pdo = $s->connection->pdo;
+        $pg = $s->sql->driver() === 'pgsql';
         if ($pg) {
             $pdo->exec("CREATE FUNCTION reject_restored_window() RETURNS trigger LANGUAGE plpgsql AS
                 'BEGIN RAISE EXCEPTION ''fictional window refusal''; END'");
             $pdo->exec('CREATE TRIGGER reject_restored_window BEFORE INSERT ON sis_advising_availability
                 FOR EACH ROW EXECUTE FUNCTION reject_restored_window()');
+        } elseif ($s->sql->driver() === 'mysql') {
+            $pdo->exec("CREATE TRIGGER reject_restored_window BEFORE INSERT ON sis_advising_availability
+                FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'fictional window refusal'");
         } else {
             $pdo->exec("CREATE TRIGGER reject_restored_window BEFORE INSERT ON sis_advising_availability
                 BEGIN SELECT RAISE(ABORT, 'fictional window refusal'); END");
@@ -1351,15 +1326,10 @@ final class WorkflowRecoveryTest extends TestCase
             $s->sql, $s->dropCipher, $f->records, $roles, $mode, $s->transactions,
         );
         self::assertSame('maintenance_required', $repair->run($appointment, true, true));
-        $pdo = $s->connection->pdo;
-        $pg = $s->sql->driver() === 'pgsql';
-        $pdo->exec($pg ? 'SET default_transaction_read_only = on' : 'PRAGMA query_only = ON');
-        try {
+        $this->fixture->withReadOnlyConnection(static function () use ($repair, $appointment, $checkIn): void {
             self::assertSame('needs_reconciliation', $repair->run($appointment, true, false));
             self::assertSame('needs_reconciliation', $repair->run($checkIn, false, false));
-        } finally {
-            $pdo->exec($pg ? 'SET default_transaction_read_only = off' : 'PRAGMA query_only = OFF');
-        }
+        });
 
         $replacement = EntityId::generate();
         $f->schedule($replacement);
@@ -1458,14 +1428,9 @@ final class WorkflowRecoveryTest extends TestCase
             $s->transactions,
         );
         self::assertSame('maintenance_required', $repair->run($app, $pendingId, true, 500));
-        $pdo = $s->connection->pdo;
-        $pg = $s->sql->driver() === 'pgsql';
-        $pdo->exec($pg ? 'SET default_transaction_read_only = on' : 'PRAGMA query_only = ON');
-        try {
+        $this->fixture->withReadOnlyConnection(static function () use ($repair, $app, $pendingId): void {
             self::assertSame('needs_reconciliation', $repair->run($app, $pendingId, false, 500));
-        } finally {
-            $pdo->exec($pg ? 'SET default_transaction_read_only = off' : 'PRAGMA query_only = OFF');
-        }
+        });
         $window = MaintenanceState::down(300, $s->clock->now());
         foreach ([$cancelId, $declineId, $pendingId] as $index => $id) {
             self::assertSame('applied', $repair->run($app, $id, true, 500));
@@ -1598,11 +1563,16 @@ final class WorkflowRecoveryTest extends TestCase
         $s->sql->update($copyTable, ['status' => 'cancelled'], $directKey);
         $damagedRequest = $s->sql->one($table, $keys[2]);
         $damagedCopy = $s->sql->one($copyTable, $keys[2]);
+        $pdo = $s->connection->pdo;
+        $pg = $s->sql->driver() === 'pgsql';
         if ($pg) {
             $pdo->exec("CREATE FUNCTION refuse_withdrawal_copy() RETURNS trigger LANGUAGE plpgsql AS
                 'BEGIN RAISE EXCEPTION ''fictional copy update failure''; END'");
             $pdo->exec('CREATE TRIGGER refuse_withdrawal_copy BEFORE UPDATE ON sis_withdrawal_request_recovery_copies
                 FOR EACH ROW EXECUTE FUNCTION refuse_withdrawal_copy()');
+        } elseif ($s->sql->driver() === 'mysql') {
+            $pdo->exec("CREATE TRIGGER refuse_withdrawal_copy BEFORE UPDATE ON sis_withdrawal_request_recovery_copies
+                FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'fictional copy update failure'");
         } else {
             $pdo->exec("CREATE TRIGGER refuse_withdrawal_copy BEFORE UPDATE ON sis_withdrawal_request_recovery_copies
                 BEGIN SELECT RAISE(ABORT, 'fictional copy update failure'); END");
@@ -1698,8 +1668,16 @@ final class WorkflowRecoveryTest extends TestCase
         $records = new \Infrastructure\Persistence\Repository\SqlAdmissionChangeRequestRepository($s->sql, $s->dropCipher);
         $roles = new \Infrastructure\Persistence\Repository\SqlAccessRepository($s->sql);
         $service = new \Domain\Admissions\Service\AdmissionChangeRequestService(
-            $records, $s->admissions, $s->decisionLedger(), $s->access, $roles, $s->transactions, $s->audit,
-            $s->clock, new \Infrastructure\Persistence\Repository\SqlAdmissionUpdatesRepository($s->sql),
+            $records,
+            $s->admissions,
+            $s->decisionLedger(),
+            $s->access,
+            $roles,
+            $s->transactions,
+            $s->audit,
+            $s->clock,
+            new \Infrastructure\Persistence\Repository\SqlAdmissionUpdatesRepository($s->sql),
+            $s->feeClearance(),
         );
         $revision = $s->admissions->application($app)->version;
         $program = EntityId::generate();
@@ -1742,16 +1720,11 @@ final class WorkflowRecoveryTest extends TestCase
             $records, $roles, $mode, $s->transactions,
         );
         self::assertSame('maintenance_required', $repair->run($app, $program, true, 500));
-        $pdo = $s->connection->pdo;
-        $pg = $s->sql->driver() === 'pgsql';
-        $pdo->exec($pg ? 'SET default_transaction_read_only = on' : 'PRAGMA query_only = ON');
-        try {
+        $this->fixture->withReadOnlyConnection(static function () use ($program, $term, $answers, $repair, $app): void {
             foreach ([$program, $term, $answers] as $id) {
                 self::assertSame('needs_reconciliation', $repair->run($app, $id, false, 500));
             }
-        } finally {
-            $pdo->exec($pg ? 'SET default_transaction_read_only = off' : 'PRAGMA query_only = OFF');
-        }
+        });
 
         $window = MaintenanceState::down(300, $s->clock->now());
         $s->sql->update($copies, ['sealed_data' => $rows[1]['sealed_data']], $keys[0]);
@@ -1940,14 +1913,9 @@ final class WorkflowRecoveryTest extends TestCase
         self::assertSame('not_found', $repair->run($app, true, 500));
         self::assertSame([], $s->sql->rows('sis_applications', $key));
         $s->sql->insert($copyTable, $checkpoint);
-        $pdo = $s->connection->pdo;
-        $pg = $s->sql->driver() === 'pgsql';
-        $pdo->exec($pg ? 'SET default_transaction_read_only = on' : 'PRAGMA query_only = ON');
-        try {
+        $this->fixture->withReadOnlyConnection(static function () use ($repair, $app): void {
             self::assertSame('needs_reconciliation', $repair->run($app, false, 500));
-        } finally {
-            $pdo->exec($pg ? 'SET default_transaction_read_only = off' : 'PRAGMA query_only = OFF');
-        }
+        });
         self::assertSame('applied', $repair->run($app, true, 500));
         self::assertSame('ready', $repair->run($app, true, 500));
         self::assertSame($appRow, $s->sql->one('sis_applications', $key));
@@ -2020,14 +1988,9 @@ final class WorkflowRecoveryTest extends TestCase
             $s->transactions,
         );
         self::assertSame('maintenance_required', $repair->run($id, true, 500, $pendingId));
-        $pdo = $s->connection->pdo;
-        $pg = $s->sql->driver() === 'pgsql';
-        $pdo->exec($pg ? 'SET default_transaction_read_only = on' : 'PRAGMA query_only = ON');
-        try {
+        $this->fixture->withReadOnlyConnection(static function () use ($repair, $id, $cancelId): void {
             self::assertSame('needs_reconciliation', $repair->run($id, false, 500, $cancelId));
-        } finally {
-            $pdo->exec($pg ? 'SET default_transaction_read_only = off' : 'PRAGMA query_only = OFF');
-        }
+        });
         $window = MaintenanceState::down(300, $s->clock->now());
         self::assertSame('applied', $repair->run($id, true, 500, $cancelId));
         self::assertSame('needs_reconciliation', $repair->run($id, false, 500, $pendingId));
@@ -2127,11 +2090,16 @@ final class WorkflowRecoveryTest extends TestCase
         $s->sql->update($table, ['version' => 5, 'status' => 'cancelled'], $laterKey);
         $s->sql->update($copyTable, ['status' => 'cancelled', 'sealed_data' => 'damaged'], $laterKey);
         $damaged = $s->sql->one($table, $laterKey);
+        $pdo = $s->connection->pdo;
+        $pg = $s->sql->driver() === 'pgsql';
         if ($pg) {
             $pdo->exec("CREATE FUNCTION refuse_answer_copy() RETURNS trigger LANGUAGE plpgsql AS
                 'BEGIN RAISE EXCEPTION ''fictional answer copy failure''; END'");
             $pdo->exec('CREATE TRIGGER refuse_answer_copy BEFORE UPDATE ON sis_answer_request_recovery_copies
                 FOR EACH ROW EXECUTE FUNCTION refuse_answer_copy()');
+        } elseif ($s->sql->driver() === 'mysql') {
+            $pdo->exec("CREATE TRIGGER refuse_answer_copy BEFORE UPDATE ON sis_answer_request_recovery_copies
+                FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'fictional answer copy failure'");
         } else {
             $pdo->exec("CREATE TRIGGER refuse_answer_copy BEFORE UPDATE ON sis_answer_request_recovery_copies
                 BEGIN SELECT RAISE(ABORT, 'fictional answer copy failure'); END");
@@ -2259,14 +2227,9 @@ final class WorkflowRecoveryTest extends TestCase
             $s->transactions,
         );
         self::assertSame('maintenance_required', $repair->run($id, true, 500));
-        $pdo = $s->connection->pdo;
-        $pg = $s->sql->driver() === 'pgsql';
-        $pdo->exec($pg ? 'SET default_transaction_read_only = on' : 'PRAGMA query_only = ON');
-        try {
+        $this->fixture->withReadOnlyConnection(static function () use ($repair, $id): void {
             self::assertSame('needs_reconciliation', $repair->run($id, false, 500));
-        } finally {
-            $pdo->exec($pg ? 'SET default_transaction_read_only = off' : 'PRAGMA query_only = OFF');
-        }
+        });
 
         $window = MaintenanceState::down(300, $s->clock->now());
         $stream = new \Domain\Shared\EventSourcing\StreamReference(
@@ -2664,6 +2627,9 @@ final class WorkflowRecoveryTest extends TestCase
                 'BEGIN RAISE EXCEPTION ''fictional casework update failure''; END'");
             $pdo->exec('CREATE TRIGGER refuse_casework_repair BEFORE UPDATE OF version ON sis_admission_cases
                 FOR EACH ROW EXECUTE FUNCTION refuse_casework_repair()');
+        } elseif ($s->sql->driver() === 'mysql') {
+            $pdo->exec("CREATE TRIGGER refuse_casework_repair BEFORE UPDATE ON sis_admission_cases
+                FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'fictional casework update failure'");
         } else {
             $pdo->exec("CREATE TRIGGER refuse_casework_repair BEFORE UPDATE OF version ON sis_admission_cases
                 BEGIN SELECT RAISE(ABORT, 'fictional casework update failure'); END");
@@ -2859,15 +2825,10 @@ final class WorkflowRecoveryTest extends TestCase
             $s->transactions,
         );
         self::assertSame('maintenance_required', $repair->run($award, true, true, 500));
-        $pdo = $s->connection->pdo;
-        $pg = $s->sql->driver() === 'pgsql';
-        $pdo->exec($pg ? 'SET default_transaction_read_only = on' : 'PRAGMA query_only = ON');
-        try {
+        $this->fixture->withReadOnlyConnection(static function () use ($repair, $award, $fixture): void {
             self::assertSame('needs_reconciliation', $repair->run($award, true, false, 500));
             self::assertSame('needs_reconciliation', $repair->run($fixture->fund, false, false, 500));
-        } finally {
-            $pdo->exec($pg ? 'SET default_transaction_read_only = off' : 'PRAGMA query_only = OFF');
-        }
+        });
 
         $window = MaintenanceState::down(300, $s->clock->now());
         $originalFund = $original['definition']['lines'][0]['fund_event_id'];
@@ -2905,6 +2866,16 @@ final class WorkflowRecoveryTest extends TestCase
         self::assertSame('returned', $restored['definition']['status']);
         self::assertSame(1, $restored['definition']['lines'][0]['fund_version']);
         self::assertFalse($fixture->service->fund($fixture->fund)['definition']['active']);
+        $paidReceipt = $fixture->service->packageReceipt(
+            $fixture->account,
+            new EntityId($paid['operation_id']),
+            'staff',
+            compare: true,
+        );
+        self::assertSame('disbursed', $paidReceipt['status']);
+        self::assertSame($award->value, $paidReceipt['current']['id']);
+        self::assertSame('returned', $paidReceipt['current']['status']);
+        self::assertSame(4, $paidReceipt['current']['version']);
     }
 
     public function testAttendanceBudgetRecoveryPreservesPublicationAndWithdrawnEstimate(): void
@@ -2952,15 +2923,10 @@ final class WorkflowRecoveryTest extends TestCase
             $s->transactions,
         );
         self::assertSame('maintenance_required', $repair->run($estimate, true, true, 500));
-        $pdo = $s->connection->pdo;
-        $pg = $s->sql->driver() === 'pgsql';
-        $pdo->exec($pg ? 'SET default_transaction_read_only = on' : 'PRAGMA query_only = ON');
-        try {
+        $this->fixture->withReadOnlyConnection(static function () use ($repair, $estimate, $f): void {
             self::assertSame('needs_reconciliation', $repair->run($estimate, true, false, 500));
             self::assertSame('needs_reconciliation', $repair->run($f->preset, false, false, 500));
-        } finally {
-            $pdo->exec($pg ? 'SET default_transaction_read_only = off' : 'PRAGMA query_only = OFF');
-        }
+        });
         $window = MaintenanceState::down(300, $s->clock->now());
         $s->sql->execute('DELETE FROM sis_history_operations WHERE id = ?', [$receipt['id']]);
         try {
@@ -3028,15 +2994,10 @@ final class WorkflowRecoveryTest extends TestCase
             $s->transactions,
         );
         self::assertSame('maintenance_required', $repair->run('period', $period->value, true, 500));
-        $pdo = $s->connection->pdo;
-        $pg = $s->sql->driver() === 'pgsql';
-        $pdo->exec($pg ? 'SET default_transaction_read_only = on' : 'PRAGMA query_only = ON');
-        try {
+        $this->fixture->withReadOnlyConnection(static function () use ($repair, $period): void {
             self::assertSame('needs_reconciliation', $repair->run('book', 'USD', false, 500));
             self::assertSame('needs_reconciliation', $repair->run('period', $period->value, false, 500));
-        } finally {
-            $pdo->exec($pg ? 'SET default_transaction_read_only = off' : 'PRAGMA query_only = OFF');
-        }
+        });
 
         $window = MaintenanceState::down(300, $s->clock->now());
         $stream = new \Domain\Shared\EventSourcing\StreamReference(
@@ -3136,15 +3097,10 @@ final class WorkflowRecoveryTest extends TestCase
         $s->sql->update('sis_processor_settlements', ['state' => 'reconcile'], $settlementKey);
         $s->sql->update('sis_journals', ['posted_on' => '2026-09-10'], $journalKey);
         self::assertSame('maintenance_required', $repair->run($journal, false, true, 500));
-        $pdo = $s->connection->pdo;
-        $pg = $s->sql->driver() === 'pgsql';
-        $pdo->exec($pg ? 'SET default_transaction_read_only = on' : 'PRAGMA query_only = ON');
-        try {
+        $this->fixture->withReadOnlyConnection(static function () use ($repair, $settlement, $journal): void {
             self::assertSame('needs_reconciliation', $repair->run($settlement, true, false, 500));
             self::assertSame('needs_reconciliation', $repair->run($journal, false, false, 500));
-        } finally {
-            $pdo->exec($pg ? 'SET default_transaction_read_only = off' : 'PRAGMA query_only = OFF');
-        }
+        });
         $window = MaintenanceState::down(300, $s->clock->now());
         $originalJournal = new \Domain\Finance\ValueObject\JournalId($original['journal_id']);
         $evidence = $history->latest(new \Domain\Shared\EventSourcing\StreamReference($originalJournal, 'journal'));
@@ -3314,16 +3270,11 @@ final class WorkflowRecoveryTest extends TestCase
 
         self::assertSame('maintenance_required', $copies->recover('policy', new EntityId($policy['id']), true, $mode));
         self::assertSame('no_recovery_copy', $copies->recover('receipt', EntityId::generate(), false, $mode));
-        $pdo = $s->connection->pdo;
-        $pg = $s->sql->driver() === 'pgsql';
-        $pdo->exec($pg ? 'SET default_transaction_read_only = on' : 'PRAGMA query_only = ON');
-        try {
+        $this->fixture->withReadOnlyConnection(static function () use ($rows, $copies, $mode): void {
             foreach ($rows as $scope => [, $row]) {
                 self::assertSame('needs_reconciliation', $copies->recover($scope, new EntityId($row['id']), false, $mode));
             }
-        } finally {
-            $pdo->exec($pg ? 'SET default_transaction_read_only = off' : 'PRAGMA query_only = OFF');
-        }
+        });
         $window = MaintenanceState::down(300, $s->clock->now());
         $copyHashes = static fn (): array => array_map(
             static fn (array $row): string => hash('sha256', $row['sealed_row']),
@@ -3429,15 +3380,10 @@ final class WorkflowRecoveryTest extends TestCase
         $s->sql->update('sis_service_fees', ['applied_to' => null], $feeKey);
         $s->sql->execute('DELETE FROM sis_payment_checkouts WHERE id = ?', [$checkoutId->value]);
         self::assertSame('maintenance_required', $repair->run($fee, false, true, 500));
-        $pdo = $s->connection->pdo;
-        $pg = $s->sql->driver() === 'pgsql';
-        $pdo->exec($pg ? 'SET default_transaction_read_only = on' : 'PRAGMA query_only = ON');
-        try {
+        $this->fixture->withReadOnlyConnection(static function () use ($repair, $fee, $checkoutId): void {
             self::assertSame('needs_reconciliation', $repair->run($fee, false, false, 500));
             self::assertSame('needs_reconciliation', $repair->run($checkoutId, true, false, 500));
-        } finally {
-            $pdo->exec($pg ? 'SET default_transaction_read_only = off' : 'PRAGMA query_only = OFF');
-        }
+        });
         $window = MaintenanceState::down(300, $s->clock->now());
         $s->sql->execute('DELETE FROM sis_history_operations WHERE id = ?', [$receipt['id']]);
         try {
@@ -3511,14 +3457,9 @@ final class WorkflowRecoveryTest extends TestCase
         $s->sql->update($planTable, array_diff_key($active, ['id' => true]), $scope);
         $s->sql->execute('DELETE FROM sis_payment_plan_requests WHERE id = ?', [$account->value]);
         self::assertSame('maintenance_required', $repair->run($account, true, 500));
-        $pdo = $s->connection->pdo;
-        $pg = $s->sql->driver() === 'pgsql';
-        $pdo->exec($pg ? 'SET default_transaction_read_only = on' : 'PRAGMA query_only = ON');
-        try {
+        $this->fixture->withReadOnlyConnection(static function () use ($repair, $account): void {
             self::assertSame('needs_reconciliation', $repair->run($account, false, 500));
-        } finally {
-            $pdo->exec($pg ? 'SET default_transaction_read_only = off' : 'PRAGMA query_only = OFF');
-        }
+        });
         self::assertSame($active, $s->sql->one($planTable, $scope));
         self::assertSame([], $s->sql->rows($requestTable, $scope));
         $window = MaintenanceState::down(300, $s->clock->now());
@@ -3592,15 +3533,10 @@ final class WorkflowRecoveryTest extends TestCase
         $s->sql->execute('DELETE FROM sis_payment_plan_templates WHERE id = ?', [$template->value]);
         $s->sql->update($assignments, ['source_hash' => str_repeat('0', 64)], $assignmentKey);
         self::assertSame('maintenance_required', $repair->run($schedule, true, true, 500));
-        $pdo = $s->connection->pdo;
-        $pg = $s->sql->driver() === 'pgsql';
-        $pdo->exec($pg ? 'SET default_transaction_read_only = on' : 'PRAGMA query_only = ON');
-        try {
+        $this->fixture->withReadOnlyConnection(static function () use ($repair, $template, $schedule): void {
             self::assertSame('needs_reconciliation', $repair->run($template, false, false, 500));
             self::assertSame('needs_reconciliation', $repair->run($schedule, true, false, 500));
-        } finally {
-            $pdo->exec($pg ? 'SET default_transaction_read_only = off' : 'PRAGMA query_only = OFF');
-        }
+        });
 
         $window = MaintenanceState::down(300, $s->clock->now());
         $s->sql->execute('DELETE FROM sis_history_operations WHERE id = ?', [$receipt['id']]);
@@ -3645,6 +3581,12 @@ final class WorkflowRecoveryTest extends TestCase
         $matches = $f->match();
         $f->sap->input['minimum_gpa_milli'] = 1750;
         $f->sap->save($policy, 2, null, $f->sap->input);
+        $policyOperation = new EntityId($f->sap->service->show($policy)['history'][1]['operation_id']);
+        $scheduleOperation = new EntityId($f->sap->service->show($schedule)['history'][0]['operation_id']);
+        $originalPolicy = $f->sap->service->publicationReceipt($policy, $policyOperation);
+        $originalSchedule = $f->sap->service->publicationReceipt($schedule, $scheduleOperation);
+        self::assertSame(2, $originalPolicy['version']);
+        self::assertSame(3, $originalPolicy['current']['version']);
         $before = $this->fixture->facts();
         $expectedPolicy = $s->sql->one($table, $policyKey);
         $expectedSchedule = $s->sql->one($table, $scheduleKey);
@@ -3671,15 +3613,10 @@ final class WorkflowRecoveryTest extends TestCase
         $s->sql->update($table, ['active' => 0, 'version' => 99], $scheduleKey);
         $damaged = $s->sql->one($table, $scheduleKey);
         self::assertSame('maintenance_required', $repair->run($schedule, false, true, 500));
-        $pdo = $s->connection->pdo;
-        $pg = $s->sql->driver() === 'pgsql';
-        $pdo->exec($pg ? 'SET default_transaction_read_only = on' : 'PRAGMA query_only = ON');
-        try {
+        $this->fixture->withReadOnlyConnection(static function () use ($repair, $policy, $schedule): void {
             self::assertSame('needs_reconciliation', $repair->run($policy, false, false, 500));
             self::assertSame('needs_reconciliation', $repair->run($schedule, false, false, 500));
-        } finally {
-            $pdo->exec($pg ? 'SET default_transaction_read_only = off' : 'PRAGMA query_only = OFF');
-        }
+        });
         self::assertSame($damaged, $s->sql->one($table, $scheduleKey));
         $window = MaintenanceState::down(300, $s->clock->now());
         $events = $history->page(\Domain\Aid\Service\SapAssessmentLedger::stream($policy))->events;
@@ -3701,6 +3638,8 @@ final class WorkflowRecoveryTest extends TestCase
         self::assertSame($expectedPolicy, $s->sql->one($table, $policyKey));
         self::assertSame($expectedSchedule, $s->sql->one($table, $scheduleKey));
         self::assertSame($before, $this->fixture->facts());
+        self::assertSame($originalPolicy, $f->sap->service->publicationReceipt($policy, $policyOperation));
+        self::assertSame($originalSchedule, $f->sap->service->publicationReceipt($schedule, $scheduleOperation));
         $match = $f->match();
         self::assertSame(2, $match['policy']['version']);
         self::assertSame($matches['policy'], $match['policy']);
@@ -3742,15 +3681,10 @@ final class WorkflowRecoveryTest extends TestCase
         $s->sql->update('sis_sap_outcomes', ['notice_pending' => 1, 'source_hash' => str_repeat('0', 64)], $outcomeKey);
         $damaged = $s->sql->one('sis_sap_outcomes', $outcomeKey);
         self::assertSame('maintenance_required', $repair->run($id, true, true, 500));
-        $pdo = $s->connection->pdo;
-        $pg = $s->sql->driver() === 'pgsql';
-        $pdo->exec($pg ? 'SET default_transaction_read_only = on' : 'PRAGMA query_only = ON');
-        try {
+        $this->fixture->withReadOnlyConnection(static function () use ($repair, $assessment, $id): void {
             self::assertSame('needs_reconciliation', $repair->run($assessment, false, false, 500));
             self::assertSame('needs_reconciliation', $repair->run($id, true, false, 500));
-        } finally {
-            $pdo->exec($pg ? 'SET default_transaction_read_only = off' : 'PRAGMA query_only = OFF');
-        }
+        });
         self::assertSame($damaged, $s->sql->one('sis_sap_outcomes', $outcomeKey));
         $window = MaintenanceState::down(300, $s->clock->now());
 
@@ -3856,14 +3790,9 @@ final class WorkflowRecoveryTest extends TestCase
         }
         $damaged = $s->sql->rows($table, $scope);
         self::assertSame('maintenance_required', $repair->run($permission, true, 500));
-        $pdo = $s->connection->pdo;
-        $pg = $s->sql->driver() === 'pgsql';
-        $pdo->exec($pg ? 'SET default_transaction_read_only = on' : 'PRAGMA query_only = ON');
-        try {
+        $this->fixture->withReadOnlyConnection(static function () use ($repair, $permission): void {
             self::assertSame('needs_reconciliation', $repair->run($permission, false, 500));
-        } finally {
-            $pdo->exec($pg ? 'SET default_transaction_read_only = off' : 'PRAGMA query_only = OFF');
-        }
+        });
         self::assertSame($damaged, $s->sql->rows($table, $scope));
         $window = MaintenanceState::down(300, $s->clock->now());
 
@@ -3966,15 +3895,10 @@ final class WorkflowRecoveryTest extends TestCase
         $s->sql->update($termTable, ['publication_id' => $initialTerm['publication_id'], 'windows' => '{'], $termKey);
         $s->sql->execute('DELETE FROM sis_section_drop_policies WHERE section_id = ?', [$section->id->value]);
         self::assertSame('maintenance_required', $repair->run($s->term, false, true, 500));
-        $pdo = $s->connection->pdo;
-        $pg = $s->sql->driver() === 'pgsql';
-        $pdo->exec($pg ? 'SET default_transaction_read_only = on' : 'PRAGMA query_only = ON');
-        try {
+        $this->fixture->withReadOnlyConnection(static function () use ($repair, $s, $section): void {
             self::assertSame('needs_reconciliation', $repair->run($s->term, false, false, 500));
             self::assertSame('needs_reconciliation', $repair->run($section->id, true, false, 500));
-        } finally {
-            $pdo->exec($pg ? 'SET default_transaction_read_only = off' : 'PRAGMA query_only = OFF');
-        }
+        });
         self::assertSame('{', $s->sql->one($termTable, $termKey)['windows']);
         self::assertSame([], $s->sql->rows($sectionTable, $sectionKey));
 
@@ -4056,16 +3980,9 @@ final class WorkflowRecoveryTest extends TestCase
         $s->sql->execute('DELETE FROM sis_account_entry_heads WHERE id = ?', [(string) $account]);
         $s->sql->execute('DELETE FROM sis_account_entries WHERE account_id = ?', [(string) $account]);
         $damage = $f->facts();
-        $pdo = $s->connection->pdo;
-        $postgres = $s->sql->driver() === 'pgsql';
-        $readOnly = $postgres ? 'SET default_transaction_read_only = on' : 'PRAGMA query_only = ON';
-        $readWrite = $postgres ? 'SET default_transaction_read_only = off' : 'PRAGMA query_only = OFF';
-        $pdo->exec($readOnly);
-        try {
+        $this->fixture->withReadOnlyConnection(static function () use ($repair, $enrollment): void {
             self::assertSame('needs_reconciliation', $repair->run($enrollment, false, 500));
-        } finally {
-            $pdo->exec($readWrite);
-        }
+        });
         self::assertSame($damage, $f->facts());
 
         $window = MaintenanceState::down(300, $s->clock->now());
@@ -4096,11 +4013,16 @@ final class WorkflowRecoveryTest extends TestCase
         $s->sql->insert('sis_history_operations', $billingReceipt);
 
         // Fail the last of the three main rows after registration and credit have been staged.
+        $pdo = $s->connection->pdo;
+        $postgres = $s->sql->driver() === 'pgsql';
         if ($postgres) {
             $pdo->exec("CREATE FUNCTION reject_fixture_balance() RETURNS trigger LANGUAGE plpgsql AS
                 'BEGIN RAISE EXCEPTION ''fictional repair refusal''; END'");
             $pdo->exec('CREATE TRIGGER reject_fixture_balance BEFORE INSERT ON sis_account_balances
                 FOR EACH ROW EXECUTE FUNCTION reject_fixture_balance()');
+        } elseif ($s->sql->driver() === 'mysql') {
+            $pdo->exec("CREATE TRIGGER reject_fixture_balance BEFORE INSERT ON sis_account_balances
+                FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'fictional repair refusal'");
         } else {
             $pdo->exec("CREATE TRIGGER reject_fixture_balance BEFORE INSERT ON sis_account_balances
                 BEGIN SELECT RAISE(ABORT, 'fictional repair refusal'); END");

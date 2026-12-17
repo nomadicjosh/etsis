@@ -177,6 +177,10 @@ final readonly class TransferCourseService
             ];
             $this->actor($actor);
             return [
+                "operation_id" => $operation->value,
+                "award_id" => $award->value,
+                "student_id" => $student->value,
+                "course_id" => $course->value,
                 "replacement" => $course->value !== $facts["course_id"],
                 "previous_course_version_id" => $root->courseVersion(),
                 "before" => [
@@ -363,6 +367,9 @@ final readonly class TransferCourseService
             }
             $this->actor($actor);
             return [
+                "student_id" => $student->value,
+                "award_id" => $award->value,
+                "cursor" => $cursor,
                 "items" => $items,
                 "next_cursor" => $page->nextCursor,
                 "earlier_history_unknown" =>

@@ -129,6 +129,7 @@ for (const context of ['workspace-config', 'campus-config']) {
             };
             document.getElementById('checks').append(window.createRegistrationSchedule({node}).prerequisites({
                 course_statuses: ['met', 'missing'], groups: [{positions: [0, 1], required_count: 2, completed_count: 1, met: false,
+                    matches: [{required_position: 0, course_position: 2}],
                     equivalents: [{required_position: 0, positions: [2]}, {required_position: 1, positions: [2]}]}],
                 group_policy: {required_count: 1, completed_count: 0, total_count: 1},
             }, [{code: 'SCI.101', title: 'Science'}, {code: 'SCI.102', title: 'Advanced science'}, {code: 'SCI.110', title: 'Alternative <img> science'}]));
@@ -136,6 +137,8 @@ for (const context of ['workspace-config', 'campus-config']) {
         await page.getByText('Required courses', {exact: true}).press('Enter');
         await expect(page.getByText('SCI.101 · Equivalent courses: SCI.110 · Alternative <img> science', {exact: true})).toBeVisible();
         await expect(page.getByText('SCI.102 · Equivalent courses: SCI.110 · Alternative <img> science', {exact: true})).toBeVisible();
+        await expect(page.getByText('SCI.101 · Satisfied by SCI.110 · Alternative <img> science', {exact: true})).toBeVisible();
+        await expect(page.getByText(/SCI.102 · Satisfied by/)).toHaveCount(0);
         await expect(page.locator('ol')).toContainText('2 distinct courses required · 1 verified');
         await expect(page.locator('img')).toHaveCount(0);
         await page.setViewportSize({width: 320, height: 800});

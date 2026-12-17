@@ -88,7 +88,7 @@ window.createEarnedCeus = function (ui) {
         [L.earned_recorded, time(receipt.recorded_at)],
     ]);
     function receiptForm(s, reference, options) {
-        const { enrollment, base, correction, back } = options;
+        const { enrollment, base, correction, back, validComparison } = options;
         const direct = !enrollment;
         const turn = s.next(); if (turn === null || !s.live()) return;
         const field = node('input', { id: 'earned-ceu-receipt-reference', class: 'form-control', maxlength: 26,
@@ -118,9 +118,9 @@ window.createEarnedCeus = function (ui) {
                 try {
                     const receipt = direct
                         ? await request(base + 'archived-corrections/receipt/', 'POST', { operation_id: operation })
-                        : await request((correction?.path ?? base) + `receipts/${operation}/`);
+                        : await request((correction?.path ?? base) + `receipts/${operation}/` + (correction ? '' : '?compare=1'));
                     if (!s.current(turn)) return;
-                    if (!(correction ? correction.valid(receipt, operation) : savedReceipt(receipt, operation))) { s.deny(); return; }
+                    if (!(correction ? correction.valid(receipt, operation) : validComparison(receipt, operation))) { s.deny(); return; }
                     const result = s.next(); if (result === null) return;
                     s.root.replaceChildren(s.status, heading(lookupTitle),
                         paragraph(correction ? L.earned_archive_receipt_found : L.earned_receipt_original),
@@ -128,6 +128,10 @@ window.createEarnedCeus = function (ui) {
                             [L.earned_attempt_reference, enrollment],
                             [L.earned_receipt_reference, receipt.operation_id],
                             [L.earned_receipt_position, String(receipt.first_version)],
+                            [L.earned_original_award, quantity(receipt.original_award)],
+                            [L.earned_ceu_completion, receipt.original_award.completed_on],
+                            [L.earned_current_award, quantity(receipt.current_award)],
+                            [L.earned_current_completion, receipt.current_award?.completed_on || L.earned_date_unknown],
                         ]), actions(action(s, result, backLabel, returnToEvidence),
                             action(s, result, lookupTitle, () => receiptForm(s, operation, options))));
                     s.announce(correction ? L.earned_archive_receipt_found : L.earned_receipt_found);
@@ -152,8 +156,10 @@ window.createEarnedCeus = function (ui) {
         const base = `/sis/students/${student}/sections/${section}/enrollments/${enrollment}/earned-ceus/`;
         const leave = () => { if (s.beforeLeave()) { s.dispose(); return back(); } };
         const backAction = turn => action(s, turn, returnLabel, leave);
-        const archivedScope = value => value && value.removed === true && value.student_id === student
+        const matchesAttempt = value => value && value.student_id === student
             && value.section_id === section && value.enrollment_id === enrollment;
+        const matchesCurrent = value => matchesAttempt(value) && value.removed === false && validView(value);
+        const archivedScope = value => matchesAttempt(value) && value.removed === true;
         const context = () => node('div', {}, paragraph(`${evidence.course_code} · ${evidence.course_title}`), details([
             [L.section_title, window.continuingEducationText(evidence.offered_milli === null ? null : { ceu_milli: evidence.offered_milli }, L)],
             [L.earned_title, quantity(evidence.earned_ceus)],
@@ -166,7 +172,13 @@ window.createEarnedCeus = function (ui) {
             return button;
         };
         function lookup(reference = '', correction = null) {
-            receiptForm(s, reference, { enrollment, base, correction, back: () => load(false, true) });
+            receiptForm(s, reference, { enrollment, base, correction, back: () => load(false, true),
+                validComparison: (receipt, operation) => savedReceipt(receipt, operation) && matchesAttempt(receipt)
+                    && receipt.removed === removed && award(receipt.original_award)
+                    && (receipt.current_award === null || award(receipt.current_award))
+                    && integer(receipt.current_position) && receipt.current_position >= receipt.first_version
+                    && (receipt.current_position > receipt.first_version || sameAward(receipt.current_award, receipt.original_award)),
+            });
         }
         function load(saved = false, focusLookup = false) {
             if (removed) return read(s, base + 'view/', { removed: true }, result => summary(result)
@@ -183,7 +195,7 @@ window.createEarnedCeus = function (ui) {
                             findReceipt(turn), action(s, turn, L.earned_reload, () => load()), backAction(turn)));
                     (focusLookup ? s.root.querySelector('[data-ceu-receipt-lookup]') : title).focus();
                 }, () => load(false, focusLookup), [[returnLabel, leave]]);
-            return read(s, base + 'view/', {}, validView, result => {
+            return read(s, base + 'view/', {}, matchesCurrent, result => {
                 if (evidence?.can_manage && !result.can_manage) { s.deny(); return; }
                 evidence = result;
                 draft ??= { mode: 'value', value: result.earned_ceus?.earned_milli == null ? '' : String(result.earned_ceus.earned_milli / 1000),
@@ -241,7 +253,7 @@ window.createEarnedCeus = function (ui) {
                 effective_on: draft.effective, reason: draft.reason, acknowledged: draft.acknowledged, completed_on: draft.completion };
             return s.review({
                 read: () => request(base + 'review/', 'POST', structuredClone(input)),
-                valid: plan => summary(plan) && ['course_code', 'course_title', 'withdrawn', 'offered_milli', 'completed_on', 'expected_version', 'expected_position'].every(key => plan[key] === source[key])
+                valid: plan => matchesAttempt(plan) && summary(plan) && ['course_code', 'course_title', 'withdrawn', 'offered_milli', 'completed_on', 'expected_version', 'expected_position'].every(key => plan[key] === source[key])
                     && sameAward(plan.earned_ceus, source.earned_ceus) && plan.command && Object.keys(plan.command).length === 8 && id(plan.command.operation_id)
                     && plan.command.expected_version === input.expected_version && plan.command.expected_position === input.expected_position
                     && sameAward(plan.command.previous_award, source.earned_ceus) && award(plan.command.award) && plan.command.award.earned_milli === amount
@@ -262,7 +274,7 @@ window.createEarnedCeus = function (ui) {
                 checkReceipt: original => accepted(original,
                     () => request(base + `receipts/${original.command.operation_id}/`)),
                 checkLabel: L.earned_check_receipt,
-                validReceipt: (result, original) => result && validReceipt(result.receipt, original.command) && validView(result.current)
+                validReceipt: (result, original) => result && validReceipt(result.receipt, original.command) && matchesCurrent(result.current)
                     && result.current.expected_version >= original.command.expected_version + 1 && result.current.expected_position >= original.command.expected_position + 1,
                 done: result => { draft = null; evidence = result.current; historyPage = { cursor: null, stack: [] };
                     draft = { mode: 'value', value: evidence.earned_ceus?.earned_milli == null ? '' : String(evidence.earned_ceus.earned_milli / 1000),
@@ -420,7 +432,7 @@ window.createEarnedCeus = function (ui) {
             const body = { ...(removed ? { removed: true } : {}), ...(cursor ? { cursor } : {}),
                 ...(decision ? { decision_id: decision } : {}) };
             return read(s, base + 'history/', body,
-                result => result && (!removed || archivedScope(result) && result.cursor === cursor)
+                result => matchesAttempt(result) && result.removed === removed && result.cursor === cursor
                 && (decision ? result.decision_id === decision && result.next_cursor === null : result.decision_id === undefined)
                 && Array.isArray(result.items) && result.items.length <= (decision ? 1 : 10)
                 && result.items.every((item, index, items) => item && (item.before === null || award(item.before)) && award(item.after)

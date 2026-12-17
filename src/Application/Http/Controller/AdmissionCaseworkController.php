@@ -33,7 +33,8 @@ final readonly class AdmissionCaseworkController
             $this->values($request),
             $f->integer('version'),
             $f->text('claim', 20),
-            $f->optionalId('assignee_id')
+            $f->optionalId('assignee_id'),
+            $f->optionalId('assignee_person_id')
         );
         return new JsonResponse(['status' => 'saved']);
     }

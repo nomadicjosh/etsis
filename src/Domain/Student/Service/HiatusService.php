@@ -112,47 +112,79 @@ final readonly class HiatusService
     /** @return array<string, mixed> */
     public function page(EntityId $studentId, ?EntityId $after = null): array
     {
-        $this->access->requirePermission("sis:registration:manage");
-        $student = $this->admissions->student($studentId);
-        $person = $this->admissions->person($student->personId);
-        $rows = $this->repository->page($studentId, $after, 51);
-        $more = count($rows) > 50;
-        $rows = array_slice($rows, 0, 50);
-        return [
-            "student" => [
-                "id" => $studentId->value,
-                "given_name" => $person->givenName,
-                "family_name" => $person->familyName,
-                "institutional_id" => $person->institutionalId->value,
-            ],
-            "today" => $this->clock->now()->format("Y-m-d"),
-            "timezone" => $this->clock->now()->getTimezone()->getName(),
-            "items" => array_map($this->describe(...), $rows),
-            "next_after" => $more ? $rows[49]->id->value : null,
-        ];
+        $actor = $this->access->requirePermission("sis:registration:manage");
+        return $this->transactions->run(function () use ($studentId, $after, $actor): array {
+            $this->repository->lockStudent($studentId);
+            $student = $this->admissions->student($studentId);
+            $person = $this->admissions->person($student->personId);
+            $rows = $this->caseRows($studentId, $after);
+            $this->audit->record($actor, "student.hiatus_list_read", $studentId);
+            $this->authorize($actor);
+            $current = $this->admissions->student($studentId);
+            $profile = $this->admissions->person($current->personId);
+            if (
+                $current->personId->value !== $student->personId->value ||
+                $profile->givenName !== $person->givenName || $profile->familyName !== $person->familyName ||
+                $profile->institutionalId->value !== $person->institutionalId->value ||
+                $this->caseRows($studentId, $after) !== $rows
+            ) {
+                throw new ConcurrentModificationException("The saved hiatus list changed.");
+            }
+            $now = $this->clock->now();
+            return [
+                "after" => $after?->value,
+                "student" => [
+                    "id" => $studentId->value,
+                    "given_name" => $profile->givenName,
+                    "family_name" => $profile->familyName,
+                    "institutional_id" => $profile->institutionalId->value,
+                ],
+                "today" => $now->format("Y-m-d"),
+                "timezone" => $now->getTimezone()->getName(),
+                "items" => array_slice($rows, 0, 50),
+                "next_after" => count($rows) > 50 ? $rows[49]["id"] : null,
+            ];
+        });
+    }
+
+    private function caseRows(EntityId $student, ?EntityId $after): array
+    {
+        return array_map($this->describe(...), $this->repository->page($student, $after, 51));
     }
 
     /** @return array<string, mixed> */
     public function view(EntityId $student, EntityId $id): array
     {
         $actor = $this->access->requirePermission("sis:registration:manage");
-        $hiatus = $this->forStudent($student, $id);
-        $initial =
-        $this->repository->action($id) ??
-        throw new RecordNotFoundException("Hiatus comment not found.");
-        $status = $this->ledger->verify($hiatus);
-        $this->ledger->evidencePage($hiatus, [$initial]);
-        $data = $this->payload($initial);
-        $this->audit->record($actor, "student.hiatus_read", $id);
-        $this->authorize($actor);
-        return $this->describe($hiatus) + [
-            "history_tracked" => $status["tracked"],
-            "comment" => $data["request"]["note"],
-            "created_at" => $initial["created_at"],
-            "impact" => $data["impact_result"] ?? null,
-            "return_operation_id" =>
-                $this->repository->returned($id)["id"] ?? null,
-        ];
+        return $this->transactions->run(function () use ($student, $id, $actor): array {
+            $this->repository->lockStudent($student);
+            $this->repository->lock($id);
+            $person = $this->admissions->student($student)->personId;
+            $hiatus = $this->forStudent($student, $id);
+            $initial = $this->repository->action($id) ??
+                throw new RecordNotFoundException("Hiatus comment not found.");
+            $returned = $this->repository->returned($id);
+            $status = $this->ledger->verify($hiatus);
+            $this->audit->record($actor, "student.hiatus_read", $id);
+            $current = $this->checkRead($student, $id, $person, $actor, $hiatus, $status);
+            if ($this->repository->action($id) !== $initial || $this->repository->returned($id) !== $returned) {
+                throw new ConcurrentModificationException("The saved hiatus evidence changed.");
+            }
+            $tracked = $this->ledger->evidencePage($current, $returned === null ? [$initial] : [$initial, $returned]);
+            foreach ($tracked as $operation => $verified) {
+                if ($verified) {
+                    $this->ledger->verifyReceiptOperation(new EntityId($operation));
+                }
+            }
+            $data = $this->payload($initial);
+            return $this->describe($current) + [
+                "history_tracked" => $status["tracked"],
+                "comment" => $data["request"]["note"],
+                "created_at" => $initial["created_at"],
+                "impact" => $data["impact_result"] ?? null,
+                "return_operation_id" => $returned["id"] ?? null,
+            ];
+        });
     }
 
     public function end(
@@ -259,12 +291,27 @@ final readonly class HiatusService
         ?EntityId $after = null,
     ): array {
         $actor = $this->access->requirePermission("sis:registration:manage");
-        $current = $this->forStudent($student, $id);
-        $this->ledger->verify($current);
-        $rows = $this->repository->history($id, $after, 51);
+        return $this->transactions->run(function () use ($student, $id, $after, $actor): array {
+            $this->repository->lockStudent($student);
+            $this->repository->lock($id);
+            $person = $this->admissions->student($student)->personId;
+            $hiatus = $this->forStudent($student, $id);
+            $status = $this->ledger->verify($hiatus);
+            $rows = $this->repository->history($id, $after, 51);
+            $this->audit->record($actor, "student.hiatus_history_read", $id);
+            $current = $this->checkRead($student, $id, $person, $actor, $hiatus, $status);
+            if ($this->repository->history($id, $after, 51) !== $rows) {
+                throw new ConcurrentModificationException("The saved hiatus history changed.");
+            }
+            return $this->historyPage($current, $after, $rows);
+        });
+    }
+
+    private function historyPage(StudentHiatus $current, ?EntityId $after, array $rows): array
+    {
         $more = count($rows) > 50;
-        $rows = array_slice($rows, 0, 50);
         $verified = $this->ledger->evidencePage($current, $rows);
+        $rows = array_slice($rows, 0, 50);
         $items = [];
         foreach ($rows as $row) {
             $data = $this->payload($row);
@@ -285,12 +332,32 @@ final readonly class HiatusService
                 "return_result" => $data["return_result"] ?? null,
             ];
         }
-        $this->audit->record($actor, "student.hiatus_history_read", $id);
-        $this->authorize($actor);
         return [
+            "student_id" => $current->studentId->value,
+            "hiatus_id" => $current->id->value,
+            "after" => $after?->value,
             "items" => $items,
             "next_after" => $more ? (string) $rows[49]["id"] : null,
         ];
+    }
+
+    private function checkRead(
+        EntityId $student,
+        EntityId $id,
+        EntityId $person,
+        EntityId $actor,
+        StudentHiatus $before,
+        array $status,
+    ): StudentHiatus {
+        $this->authorize($actor);
+        $current = $this->forStudent($student, $id);
+        if (
+            $this->admissions->student($student)->personId->value !== $person->value ||
+            $current->revision() !== $before->revision() || $this->ledger->verify($current) !== $status
+        ) {
+            throw new ConcurrentModificationException("The saved hiatus changed.");
+        }
+        return $current;
     }
 
     private function forStudent(EntityId $student, EntityId $id): StudentHiatus

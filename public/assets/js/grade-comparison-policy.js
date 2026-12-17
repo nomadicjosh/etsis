@@ -63,7 +63,12 @@ window.createGradeComparisonPolicy = function (ui) {
         const reference = value => node('p', { class: 'text-break' }, L.reference + ' · ' + value);
         const readReceipt = publication_id => request(base + 'receipt/', 'POST', { publication_id });
         const validReceipt = (data, ref) => data?.status === 'published' && data.publication_id === ref
-            && sourceValid(data) && data.version > 0;
+            && sourceValid(data) && data.version > 0 && sourceValid(data.current) && data.current.version >= data.version
+            && (data.current.version === data.version
+                ? data.current.publication_id === ref && same(data.current.rules, data.rules)
+                : data.current.publication_id !== ref);
+        const comparison = current => [heading(L.source.replace('{version}', L.version.replace('{version}', current.version))),
+            describe(current.rules)];
         function resume() {
             edit();
             document.getElementById('find-comparison-policy')?.focus();
@@ -96,7 +101,7 @@ window.createGradeComparisonPolicy = function (ui) {
                         const title = heading(L.published);
                         s.root.replaceChildren(title, s.status, reference(ref),
                             node('p', {}, L.receipt.replace('{version}', result.version)), describe(result.rules),
-                            action(turn, L.find, lookup), leave());
+                            ...comparison(result.current), action(turn, L.find, lookup), leave());
                         s.announce('');
                         title.focus();
                     } catch (error) {
@@ -166,9 +171,12 @@ window.createGradeComparisonPolicy = function (ui) {
         }
         function receipt() {
             const turn = s.next(); if (turn === null || !s.live() || !accepted) return;
-            s.root.replaceChildren(heading(L.published), s.status, reference(accepted.receipt.publication_id), node('p', {}, L.receipt.replace('{version}', accepted.receipt.version)),
-                describe(accepted.rules), guidance(), actions(action(turn, L.current, () => load(false)), action(turn, L.back, back)));
+            const title = heading(L.published);
+            s.root.replaceChildren(title, s.status, reference(accepted.receipt.publication_id), node('p', {}, L.receipt.replace('{version}', accepted.receipt.version)),
+                describe(accepted.rules), ...(accepted.receipt.current ? comparison(accepted.receipt.current) : []),
+                guidance(), actions(action(turn, L.current, () => load(false)), action(turn, L.back, back)));
             s.announce('');
+            title.focus();
         }
         s.begin(() => load(false));
     }

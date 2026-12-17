@@ -89,16 +89,31 @@ final readonly class StudentCatalogService
             $this->active($p);
             $this->programs->verify($p);
             $rows = $this->catalogs->releases($p->programId, $after, true);
-            $more = count($rows) > 50;
-            $rows = array_slice($rows, 0, 50);
-            $items = array_map(StudentProgramStatusLedger::catalogSnapshot(...), $rows);
+            $checked = $after === null ? $rows : [...$rows, $this->catalogs->release($after)];
+            foreach ($checked as $release) {
+                if ($release['program_id'] !== $p->programId->value || !$release['published']) {
+                    throw new RecordNotFoundException();
+                }
+            }
+            $publications = $this->publications->versions(
+                $p->programId,
+                array_column($checked, 'year_id', 'id'),
+                new HistoryReadBudget(),
+            );
+            $items = [];
+            foreach ($checked as $release) {
+                $snapshot = StudentProgramStatusLedger::catalogSnapshot($release);
+                $this->verifyPublication($snapshot, $publications[$release['id']] ?? null);
+                $items[] = $snapshot;
+            }
             $this->authorize($actor);
             return [
                 "student_id" => $student->value,
                 "assignment_id" => $assignment->value,
                 "program_id" => $p->programId->value,
-                "items" => $items,
-                "next_after" => $more ? $rows[49]["id"] : null,
+                "after" => $after?->value,
+                "items" => array_slice($items, 0, min(50, count($rows))),
+                "next_after" => count($rows) > 50 ? $rows[49]["id"] : null,
             ];
         });
     }
@@ -205,8 +220,13 @@ final readonly class StudentCatalogService
                     $receipt["review_revision"],
                     accepted: true,
                 );
-                $result =
-                    $this->programs->receipt($p, $operation, $actor) ?? throw new CorruptHistoryException();
+                $result = $this->programs->cohortReceipt(
+                    $p,
+                    $operation,
+                    $actor,
+                    $reason,
+                    $previous['previous_catalog_id'],
+                );
                 if (
                     ($result["catalog"]["catalog_id"] ?? null) !== $catalog->value ||
                     ($result["binding_version"] ?? null) !== $version + 1
@@ -250,8 +270,16 @@ final readonly class StudentCatalogService
                 ),
                 $result["effective_at"],
             );
+            $recorded = $this->catalogs->action($operation);
+            if ($recorded === null) {
+                throw new CorruptHistoryException();
+            }
             $this->audit->record($actor, "student.catalog_changed", $assignment);
             $this->programs->verify($p);
+            if ($this->catalogs->action($operation) !== $recorded) {
+                throw new CorruptHistoryException();
+            }
+            $this->programs->verifyReceiptOperation($operation);
             $this->authorize($actor);
             $this->reviews->validate(
                 $reviewToken,
@@ -310,6 +338,14 @@ final readonly class StudentCatalogService
             if ($this->access->requirePermission('sis:student:read')->value !== $actor->value) {
                 throw new AccessDeniedException();
             }
+            $current = $this->records->assignment($assignment);
+            if (
+                $current->studentId->value !== $student->value || $current->programId->value !== $p->programId->value
+                || $this->catalogs->action($operation) !== $row
+            ) {
+                throw new CorruptHistoryException();
+            }
+            $this->programs->verifyReceiptOperation($operation);
             return $saved + ['student_id' => $student->value];
         });
     }
@@ -440,15 +476,7 @@ final readonly class StudentCatalogService
             $budget,
         );
         $after = StudentProgramStatusLedger::catalogSnapshot($release);
-        if (
-            $publication !== null &&
-            ($publication["catalog_revision"] !== $after["revision"] ||
-                $publication["academic_year_code"] !== $after["year_code"] ||
-                $publication["definition"]["code"] !== $after["program_code"] ||
-                $publication["definition"]["title"] !== $after["program_title"])
-        ) {
-            throw new CorruptHistoryException();
-        }
+        $this->verifyPublication($after, $publication);
         return [
             "student_id" => $p->studentId->value,
             "assignment_id" => $p->id->value,
@@ -462,6 +490,19 @@ final readonly class StudentCatalogService
             "earlier_history_unknown" => $before["earlier_history_unknown"],
             "reason" => $reason,
         ];
+    }
+
+    private function verifyPublication(array $snapshot, ?array $publication): void
+    {
+        if (
+            $publication !== null
+            && ($publication['catalog_revision'] !== $snapshot['revision']
+                || $publication['academic_year_code'] !== $snapshot['year_code']
+                || $publication['definition']['code'] !== $snapshot['program_code']
+                || $publication['definition']['title'] !== $snapshot['program_title'])
+        ) {
+            throw new CorruptHistoryException();
+        }
     }
     /** @param array<string,mixed> $context */
     public static function revision(#[\SensitiveParameter] array $context): string

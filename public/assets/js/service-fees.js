@@ -25,8 +25,13 @@ window.createServiceFees = function (ui) {
         && /^[A-Z]{3}$/.test(policy.currency) && typeof policy.waivers === 'boolean';
     const sameQuote = (a, b) => validQuote(a) && validQuote(b)
         && ['revision', 'minor', 'currency', 'waivers'].every(key => a[key] === b[key]);
-    const revisedQuote = (item) => validQuote(item.previous_policy) && validQuote(item.policy)
-        && item.policy.revision > item.previous_policy.revision;
+    const revisedQuote = (item, net = item.net_minor) => validQuote(item.previous_policy) && validQuote(item.policy)
+        && item.policy.revision > item.previous_policy.revision && Number.isSafeInteger(net) && net >= 0
+        && (net === 0 || item.previous_policy.currency === item.policy.currency);
+    const reassessmentBalance = (policy, net) => {
+        const due = policy.minor - net;
+        return (due < 0 ? l.reassess_excess : l.reassess_due) + ' · ' + money(Math.abs(due), policy.currency);
+    };
     const quoteComparison = item => node('dl', { class: 'detail-list text-break' },
         ...[[l.reassess_previous, item.previous_policy], [l.reassess_new, item.policy]].map(([label, policy]) =>
             node('div', {}, node('dt', {}, label),
@@ -39,6 +44,8 @@ window.createServiceFees = function (ui) {
         const total = items.reduce((amount, item) => amount + item.minor, 0);
         return Number.isSafeInteger(total) ? total : null;
     }
+    const remainingPayment = (data, net) => data.waived || (data.applied_to && !data.bank_returns?.length)
+        ? 0 : Math.max(0, data.policy.minor - net);
     function summary(data, publishedPolicy = null) {
         const box = node('section', { class: 'service-fee-summary bg-white border rounded p-3 mb-3', 'aria-label': l.title });
         box.append(node('h3', { class: 'h5' }, heading(data)));
@@ -47,8 +54,7 @@ window.createServiceFees = function (ui) {
         const returns = activityAmount(data.bank_returns);
         const excess = Math.max(0, data.net_minor - data.policy.minor);
         const received = refunds !== null || returns !== null || excess > 0 ? activityAmount(data.payments) : null;
-        const remaining = data.waived || (data.applied_to && !data.bank_returns?.length)
-            ? 0 : Math.max(0, data.policy.minor - data.net_minor);
+        const remaining = remainingPayment(data, data.net_minor);
         for (const [label, amount] of [
             [l.quoted, data.policy.minor],
             [l.gross_payments, received],
@@ -179,12 +185,35 @@ window.createServiceFees = function (ui) {
         });
         host.append(form, preview, refresh);
     }
+    function validAdjustmentBalance(item) {
+        const balance = item.balance_after;
+        if (!['payment', 'refund', 'bank_return', 'waive', 'void_waiver'].includes(item.action)) return balance === undefined;
+        if (['waive', 'void_waiver'].includes(item.action)
+            && (balance?.basis !== (item.action === 'waive' ? 'waived' : 'quote')
+                || balance.quote_minor - item.net_minor !== item.minor)) return false;
+        if (item.action === 'bank_return' && balance?.basis === 'applied') return false;
+        return balance && ['quote', 'waived', 'applied'].includes(balance.basis)
+            && [balance.quote_minor, balance.due_minor, balance.excess_minor].every(n => Number.isSafeInteger(n) && n >= 0)
+            && balance.quote_minor <= 2000000000
+            && balance.due_minor === (balance.basis === 'quote' ? Math.max(0, balance.quote_minor - item.net_minor) : 0)
+            && balance.excess_minor === Math.max(0, item.net_minor - balance.quote_minor);
+    }
+    function adjustmentBalanceText(item, currency) {
+        const balance = item.balance_after;
+        return [l[item.action + '_quote'], money(balance.quote_minor, currency),
+            l[item.action + '_due'], money(balance.due_minor, currency),
+            ...(balance.excess_minor ? [l[item.action + '_excess'], money(balance.excess_minor, currency)] : []),
+            ...(balance.basis === 'quote' || item.action === 'waive' ? [] : [l['refund_' + balance.basis]])].join(' · ');
+    }
     const historyItem = (item, before) => Number.isInteger(item?.version) && item.version >= 1 && item.version < before
         && ['assess', 'reassess', 'payment', 'waive', 'void_waiver', 'refund', 'apply', 'capture_reserve', 'capture_progress', 'bank_return'].includes(item.action)
+        && (item.action !== 'assess' || item.version === 1 && validQuote(item.policy))
         && (item.action !== 'reassess' || revisedQuote(item))
-        && Number.isSafeInteger(item.net_minor)
+        && Number.isSafeInteger(item.net_minor) && validAdjustmentBalance(item)
         && (['payment', 'waive', 'void_waiver', 'refund', 'bank_return'].includes(item.action)
-            ? Number.isSafeInteger(item.minor) && item.minor > 0 : item.minor === null)
+            ? Number.isSafeInteger(item.minor) && item.minor > 0
+                && typeof item.currency === 'string' && /^[A-Z]{3}$/.test(item.currency)
+            : item.minor === null)
         && (['refund', 'bank_return'].includes(item.action)
             ? Number.isInteger(item.payment_version) && item.payment_version > 1 && item.payment_version < item.version
             : item.payment_version === null)
@@ -196,41 +225,110 @@ window.createServiceFees = function (ui) {
         && Array.isArray(r.items) && r.items.length <= 20
         && r.items.every((item, i) => historyItem(item, i === 0 ? before : r.items[i - 1].version))
         && (r.next_before === null || r.items.length === 20 && r.next_before === r.items.at(-1).version && r.next_before > 1);
-    const validPaymentBreakdown = (result, fee, version) => result?.fee_id === fee
+    const validPaymentBreakdown = (result, fee, version, adjustmentVersion = undefined) => result?.fee_id === fee
+        && result.adjustment?.version === adjustmentVersion
         && historyItem(result.payment, version + 1) && result.payment.action === 'payment'
         && result.payment.version === version
         && Number.isSafeInteger(result.refund_minor) && result.refund_minor >= 0
         && result.refund_minor <= result.payment.minor
-        && [0, result.payment.minor].includes(result.bank_return_minor);
-    const paymentAmounts = (result, currency) => node('dl', { class: 'record-summary record-summary-paired' },
-        ...[[l.payment_refunds, result.refund_minor], [l.payment_returns, result.bank_return_minor],
-            [l.payment_net, result.payment.minor - result.refund_minor - result.bank_return_minor]]
-            .map(([label, minor]) => node('div', {}, node('dt', {}, label), node('dd', {}, money(minor, currency)))));
+        && [0, result.payment.minor].includes(result.bank_return_minor)
+        && verifiedAdjustments(result);
+    function verifiedAdjustments(result) {
+        const { payment, adjustments, adjustment } = result;
+        if (!Array.isArray(adjustments) || adjustments.length > 200 - payment.version) return false;
+        let previous = payment.version, refunded = 0, returned = 0, selected = false;
+        for (const entry of adjustments) {
+            if (!Number.isInteger(entry?.version) || entry.version <= previous || entry.version > 200
+                || entry.payment_version !== payment.version || entry.currency !== payment.currency
+                || !Number.isSafeInteger(entry.minor) || entry.minor <= 0 || returned
+                || typeof entry.recorded_at !== 'string' || entry.recorded_at.length > 40
+                || !Number.isFinite(Date.parse(entry.recorded_at))) return false;
+            previous = entry.version;
+            if (entry.action === 'refund') refunded += entry.minor;
+            else if (entry.action === 'bank_return') returned = entry.minor;
+            else return false;
+            if (entry.version === adjustment?.version) {
+                if (!['action', 'minor', 'currency', 'payment_version', 'recorded_at'].every(key => entry[key] === adjustment[key])
+                    || result.payment_net_after_minor !== payment.minor - refunded - returned) return false;
+                selected = true;
+            }
+        }
+        return selected === Boolean(adjustment) && refunded === result.refund_minor && returned === result.bank_return_minor;
+    }
+    const matchesDecision = (actual, expected) => historyItem(actual, 201)
+        && ['version', 'action', 'recorded_at', 'minor', 'net_minor', 'payment_version', 'currency']
+            .every(key => actual[key] === expected[key])
+        && ['basis', 'quote_minor', 'due_minor', 'excess_minor']
+            .every(key => actual.balance_after[key] === expected.balance_after[key]);
+    const paymentQuery = item => item.payment_version
+        ? { payment_version: item.payment_version, adjustment_version: item.version }
+        : { payment_version: item.version };
+    const matchesWaiver = (page, fee, item) => historyPage(page, fee, item.waiver_version + 1)
+        && page.items[0]?.version === item.waiver_version && page.items[0].action === 'waive'
+        && page.items[0].currency === item.currency
+        && page.items[0].balance_after.quote_minor === item.balance_after.quote_minor;
+    const sourceLabel = item => item.action === 'payment' ? l.payment_details + ' ' + item.version
+        : item.waiver_version ? l.waiver_trace + ' ' + item.waiver_version
+        : item.payment_version ? l.payment_trace + ' ' + item.payment_version : null;
+    function matchesPayment(result, fee, item) {
+        if (!validPaymentBreakdown(result, fee, item.payment_version ?? item.version, item.payment_version ? item.version : undefined)) return false;
+        if (item.action === 'payment') return matchesDecision(result.payment, item);
+        if (result.payment.currency !== item.currency || !matchesDecision(result.adjustment, item)) return false;
+        const after = result.payment_net_after_minor;
+        const current = result.payment.minor - result.refund_minor - result.bank_return_minor;
+        return Number.isSafeInteger(after) && (item.action === 'bank_return'
+            ? result.bank_return_minor === item.minor && after === current
+            : after >= result.payment.minor - result.refund_minor && after <= result.payment.minor - item.minor);
+    }
+    function paymentAmounts(result) {
+        const totals = node('dl', { class: 'record-summary record-summary-paired' },
+            ...[...(result.adjustment ? [[l.payment_then, result.payment_net_after_minor]] : []),
+                [l.payment_refunds, result.refund_minor], [l.payment_returns, result.bank_return_minor],
+                [l.payment_net, result.payment.minor - result.refund_minor - result.bank_return_minor]]
+                .map(([label, minor]) => node('div', {}, node('dt', {}, label), node('dd', {}, money(minor, result.payment.currency)))));
+
+        if (!result.adjustments.length) return totals;
+        let remaining = result.payment.minor;
+        const list = node('ol', { class: 'text-break', 'aria-label': l.payment_changes });
+        for (const item of result.adjustments) {
+            remaining -= item.minor;
+            list.append(node('li', { class: 'mb-2' }, [l.decision_number + ' ' + item.version,
+                l['decision_' + item.action] || l[item.action], item.recorded_at.slice(0, 10),
+                money(item.minor, item.currency), l.payment_left, money(remaining, item.currency)].join(' · ')));
+        }
+        return node('div', {}, totals, node('p', { class: 'fw-semibold' }, l.payment_changes), list);
+    }
 
     function ownerPayment(host, fee, version, currency, back, backLabel) {
         const { view } = window.createOwnerBillingReader({ node, request, task, labels: l, prefix: '/portal/api/service-fees/' });
         const v = view(host, back, backLabel, l.payment_link);
-        const load = () => v.run(`${fee}/history/`, result => validPaymentBreakdown(result, fee, version), result => {
+        const load = () => v.run(`${fee}/history/`, result => validPaymentBreakdown(result, fee, version)
+            && result.payment.currency === currency, result => {
             const title = node('h2', { class: 'h4', tabindex: '-1' }, l.payment_link);
-            v.content.replaceChildren(title, node('p', {}, historyText(result.payment, currency)), paymentAmounts(result, currency));
+            v.content.replaceChildren(title, node('p', {}, historyText(result.payment)), paymentAmounts(result));
             v.say(l.owner_loaded);
             title.focus();
         }, load, { payment_version: version });
         v.start(load);
     }
-    function historyText(item, currency) {
+    function historyText(item) {
+        const currency = item.currency;
         const label = l['decision_' + item.action] || l[item.action];
         const date = item.recorded_at.slice(0, 10);
+        if (item.action === 'assess') return [label, date, money(item.policy.minor, item.policy.currency)].join(' · ');
         if (item.action === 'reassess') return [label, date,
             l.reassess_previous + ' ' + money(item.previous_policy.minor, item.previous_policy.currency),
-            l.reassess_new + ' ' + money(item.policy.minor, item.policy.currency)].join(' · ');
+            l.reassess_new + ' ' + money(item.policy.minor, item.policy.currency),
+            l.decision_net + ' ' + money(item.net_minor, item.policy.currency),
+            reassessmentBalance(item.policy, item.net_minor)].join(' · ');
         if (item.minor === null) return label + ' · ' + date;
         const number = item.action === 'payment' ? item.version : item.payment_version;
         const waiver = item.action === 'waive' ? item.version : item.waiver_version;
         return [label, date, money(item.minor, currency),
             ...(number ? [l.payment_number + ' ' + number] : []),
             ...(waiver ? [l.waiver_number + ' ' + waiver] : []),
-            l.decision_net + ' ' + money(item.net_minor, currency)].join(' · ');
+            l.decision_net + ' ' + money(item.net_minor, currency),
+            ...(item.balance_after ? [adjustmentBalanceText(item, currency)] : [])].join(' · ');
     }
     function assessmentFinder(key, available, find) {
         const input = node('input', { id: 'fee-search-' + key, type: 'text', autocomplete: 'off',
@@ -335,31 +433,24 @@ window.createServiceFees = function (ui) {
         function timeline(data, source) {
             const fee = data.fee_id;
             const v = view(host, () => listView(source, fee), l.owner_back, l.history);
-            const text = item => historyText(item, data.policy.currency);
+            const text = historyText;
             const payment = (item, target) => {
-                const version = item.payment_version ?? item.version;
-                return v.run(`${fee}/history/`, result => validPaymentBreakdown(result, fee, version)
-                    && (item.action !== 'payment' || result.payment.minor === item.minor)
-                    && (item.action !== 'refund' || result.refund_minor >= item.minor)
-                    && (item.action !== 'bank_return' || result.bank_return_minor === item.minor), result => {
+                const query = paymentQuery(item);
+                return v.run(`${fee}/history/`, result => matchesPayment(result, fee, item), result => {
                     const title = node('h2', { class: 'h4', tabindex: '-1' }, l.payment_link);
                     v.content.replaceChildren(title, node('h3', { class: 'h5 text-break' }, heading(data)),
                         node('p', { class: 'text-break' }, text(result.payment)),
-                        paymentAmounts(result, data.policy.currency),
+                        paymentAmounts(result),
                         ...(item.action === 'payment' ? [] : [node('p', { class: 'text-break' }, text(item))]));
                     v.controls.replaceChildren(v.button(l.history_return, () => load(target, item.version)));
                     v.say(l.owner_loaded);
                     title.focus();
-                }, () => payment(item, target), { payment_version: version });
+                }, () => payment(item, target), query);
             };
             const original = (item, target) => {
                 if (item.action !== 'void_waiver') return payment(item, target);
-                const version = item.waiver_version;
-                const before = version + 1;
-                return v.run(`${fee}/history/`, page => historyPage(page, fee, before)
-                    && page.items[0]?.version === version && page.items[0].action === 'waive'
-                    && page.items[0].minor + page.items[0].net_minor === data.policy.minor
-                    && item.minor + item.net_minor === data.policy.minor, page => {
+                const before = item.waiver_version + 1;
+                return v.run(`${fee}/history/`, page => matchesWaiver(page, fee, item), page => {
                     const title = node('h2', { class: 'h4', tabindex: '-1' }, l.waiver_link);
                     v.content.replaceChildren(title, node('h3', { class: 'h5 text-break' }, heading(data)),
                         node('p', { class: 'text-break' }, text(page.items[0])), node('p', { class: 'text-break' }, text(item)));
@@ -373,10 +464,8 @@ window.createServiceFees = function (ui) {
                     let selected;
                     const entries = page.items.map(item => {
                         const row = node('li', { class: 'list-group-item text-break' }, node('p', {}, text(item)));
-                        if (item.action === 'payment' || item.payment_version || item.waiver_version) {
-                            const label = item.action === 'payment' ? l.payment_details + ' ' + item.version
-                                : item.waiver_version ? l.waiver_trace + ' ' + item.waiver_version
-                                : l.payment_trace + ' ' + item.payment_version;
+                        const label = sourceLabel(item);
+                        if (label) {
                             const link = v.button(label, () => original(item, target));
                             row.append(link);
                             if (focus === item.version) selected = link;
@@ -435,6 +524,27 @@ window.createServiceFees = function (ui) {
         }
         await load();
     }
+    function staffHistorySource(host, data, item, label) {
+        const details = node('details', { class: 'mb-2' },
+            node('summary', { class: 'text-break' }, label + ' · ' + l.decision_number + ' ' + item.version));
+        const waiver = item.action === 'void_waiver';
+        const query = waiver ? { before: item.waiver_version + 1 } : paymentQuery(item);
+        details.addEventListener('toggle', () => {
+            details.querySelector('div')?.remove();
+            if (!details.open || !active(host)) return;
+            const output = node('div', { class: 'pt-2 text-break' });
+            details.append(output);
+            void staffPage(host, output,
+                () => request(`/sis/service-fees/${data.fee_id}/history/`, 'POST', query),
+                result => waiver ? matchesWaiver(result, data.fee_id, item) : matchesPayment(result, data.fee_id, item),
+                result => {
+                    const source = waiver ? result.items[0] : result.payment;
+                    output.append(node('p', {}, historyText(source)));
+                    if (!waiver) output.append(paymentAmounts(result));
+                });
+        });
+        return details;
+    }
     async function history(host, data, before = 201, list = null) {
         if (!list) {
             list = node('section', { 'data-fee-history': '', class: 'mt-3', 'aria-label': l.history });
@@ -444,8 +554,12 @@ window.createServiceFees = function (ui) {
             () => request(`/sis/service-fees/${data.fee_id}/history/`, 'POST', { before }),
             page => historyPage(page, data.fee_id, before) && page.items.length > 0,
             page => {
-                for (const item of page.items) list.append(node('p', { class: 'border-top pt-2 text-break' },
-                    `${historyText(item, data.policy.currency)}${item.reason ? ` · ${item.reason}` : ''}`));
+                for (const item of page.items) {
+                    list.append(node('p', { class: 'border-top pt-2 text-break' },
+                        `${historyText(item)}${item.reason ? ` · ${item.reason}` : ''}`));
+                    const label = sourceLabel(item);
+                    if (label) list.append(staffHistorySource(host, data, item, label));
+                }
                 if (page.next_before) {
                     const more = button(l.more_history, () => {
                         more.remove();
@@ -457,25 +571,113 @@ window.createServiceFees = function (ui) {
     }
     async function policies() {
         const host = ui.openDrawer(l.policies); host.classList.add('service-fee-workbench');
-        const data = await request('/sis/service-fees/policies/');
-        if (!host.isConnected) return;
-        host.append(node('p', {}, l.policy_help));
-        for (const purpose of ['application', 'transcript']) {
-            const p = data[purpose];
-            const fields = [['minor', l.amount, 'money'], ['currency', l.currency, 'currency'], ['waivers', l.waivers, 'checkbox']];
-            const digits = new Intl.NumberFormat(undefined, { style: 'currency', currency: p.currency }).resolvedOptions().maximumFractionDigits;
-            const form = await ui.buildForm(fields, { ...p, minor: (p.minor / 10 ** digits).toFixed(digits) });
-            if (!host.isConnected) return;
-            form.elements.minor.min = '0';
-            form.prepend(node('h3', { class: 'h5' }, l[purpose]));
-            const save = node('button', { type: 'submit', class: 'btn btn-primary' }, l.save);
-            form.append(save); host.append(node('section', { class: 'bg-white border rounded p-3 mb-3' }, form));
-            form.addEventListener('submit', event => { event.preventDefault(); task(async () => {
-                if (!form.reportValidity()) return;
-                const saved = await request(`/sis/service-fees/policies/${purpose}/`, 'POST', { ...ui.formData(form, fields), version: p.revision });
-                p.revision = saved.revision; ui.notify?.(l.recorded);
-            }, save); });
+        const kinds = ['application', 'transcript'];
+        const opening = node('p', { role: 'status', tabindex: '-1' });
+        const retry = button(l.policy_refresh, load, 'arrow-clockwise');
+        host.append(opening, retry);
+        async function readPolicies() {
+            const response = await request('/sis/service-fees/policies/');
+            if (!kinds.every(purpose => response?.[purpose]?.purpose === purpose && validQuote(response[purpose]))) {
+                throw Object.assign(new Error(), { status: 403 });
+            }
+            return response;
         }
+        function retire() {
+            host.replaceChildren(opening);
+            opening.textContent = l.policy_unavailable;
+            opening.focus();
+        }
+        async function load() {
+            retry.hidden = true;
+            opening.textContent = '';
+            try {
+                const data = await readPolicies();
+                if (!active(host)) return;
+                host.replaceChildren(node('p', {}, l.policy_help));
+                for (const purpose of kinds) await editor(purpose, data[purpose]);
+            } catch (error) {
+                if (active(host)) {
+                    if ([401, 403, 404].includes(error.status)) retire();
+                    else {
+                        host.replaceChildren(opening, retry);
+                        opening.textContent = l.policy_unavailable; retry.hidden = false; opening.focus();
+                    }
+                }
+            }
+        }
+        async function editor(purpose, p) {
+            let current = p, attempted = null, busy = false;
+            const fields = [['minor', l.amount, 'money'], ['currency', l.currency, 'currency'], ['waivers', l.waivers, 'checkbox']];
+            const digits = new Intl.NumberFormat(undefined, { style: 'currency', currency: p.currency })
+                .resolvedOptions().maximumFractionDigits;
+            const form = await ui.buildForm(fields, { ...p, minor: (p.minor / 10 ** digits).toFixed(digits) });
+            if (!active(host)) return;
+            const baseline = node('p', { class: 'form-text text-break' });
+            const status = node('p', { role: 'status', tabindex: '-1' });
+            const save = node('button', { type: 'submit', class: 'btn btn-primary' }, l.save);
+            const refresh = button(l.policy_refresh, refreshPolicy, 'arrow-clockwise');
+            function sync() {
+                baseline.textContent = [l.policy_current, money(current.minor, current.currency),
+                    current.waivers ? l.reassess_waivers_allowed : l.reassess_waivers_disallowed].join(' · ');
+                save.disabled = busy || attempted !== null;
+                refresh.disabled = busy;
+                refresh.hidden = attempted === null;
+            }
+            async function refreshPolicy() {
+                if (busy || attempted === null || !active(host) || !form.isConnected) return;
+                busy = true; sync();
+                try {
+                    const next = (await readPolicies())[purpose];
+                    if (!active(host) || !form.isConnected) return;
+                    if (next.revision < current.revision ||
+                        next.revision === current.revision && !sameQuote(next, current)) { retire(); return; }
+                    current = next;
+                    status.textContent = ['minor', 'currency', 'waivers'].every(key => current[key] === attempted[key])
+                        ? l.policy_matches : l.policy_draft;
+                    attempted = null;
+                } catch (error) {
+                    if (!active(host) || !form.isConnected) return;
+                    if ([401, 403, 404].includes(error.status)) { retire(); return; }
+                    status.textContent = l.policy_unavailable;
+                } finally {
+                    busy = false;
+                    if (form.isConnected) { sync(); status.focus(); }
+                }
+            }
+            form.elements.minor.min = '0';
+            form.prepend(node('h3', { class: 'h5' }, l[purpose]), baseline);
+            form.append(node('div', { class: 'd-flex flex-wrap gap-2' }, save, refresh), status);
+            host.append(node('section', { class: 'bg-white border rounded p-3 mb-3' }, form));
+            sync();
+            form.addEventListener('submit', event => {
+                event.preventDefault();
+                if (busy || attempted !== null || !active(host) || !form.isConnected || !form.reportValidity()) return;
+                const draft = ui.formData(form, fields);
+                const expected = { ...draft, revision: current.revision + 1 };
+                busy = true; sync();
+                void task(async () => {
+                    try {
+                        const saved = await request(`/sis/service-fees/policies/${purpose}/`, 'POST', {
+                            ...draft, version: current.revision,
+                        });
+                        if (!active(host) || !form.isConnected) return;
+                        if (saved?.purpose !== purpose || !sameQuote(saved, expected)) { retire(); return; }
+                        current = saved; status.textContent = l.recorded;
+                    } catch (error) {
+                        if (!active(host) || !form.isConnected) return;
+                        if ([401, 403, 404].includes(error.status)) { retire(); return; }
+                        if ([400, 422].includes(error.status)) throw error;
+                        attempted = draft;
+                        status.textContent = l.policy_uncertain;
+                        status.focus();
+                    } finally {
+                        busy = false;
+                        if (form.isConnected) sync();
+                    }
+                });
+            });
+        }
+        await load();
     }
     async function person(personId, back, after = null, host = null, privacy = null, fee = null, returning = false) {
         if (!host) {
@@ -570,18 +772,52 @@ window.createServiceFees = function (ui) {
         if (student && ui.can('sis:student:read')) ui.setStudentPrivacy?.(host, student, data.person_id);
     }
     function refundable(data) {
-        const remaining = new Map(data.payments.map(p => [p.payment_id, p.minor]));
-        for (const item of data.refunds) {
-            remaining.set(item.payment_id, remaining.get(item.payment_id) - item.minor);
+        if (!validQuote(data?.policy) || !Array.isArray(data.payments) || !Array.isArray(data.refunds)
+            || !Array.isArray(data.bank_returns) || typeof data.waived !== 'boolean'
+            || (data.applied_to !== null && !reference(data.applied_to))) return [];
+        const payments = new Map(), returned = new Set();
+        const positive = amount => Number.isSafeInteger(amount) && amount > 0;
+        let net = 0;
+        for (const row of data.payments) {
+            if (!reference(row?.payment_id) || payments.has(row.payment_id) || !positive(row.minor)
+                || row.currency !== data.policy.currency) return [];
+            payments.set(row.payment_id, { ...row, available: row.minor });
+            net += row.minor;
+            if (net > 2000000000) return [];
         }
-        for (const item of data.bank_returns ?? []) remaining.delete(item.payment_id);
-        return data.payments.map(p => ({ ...p, available: remaining.get(p.payment_id) }))
-            .filter(p => Number.isSafeInteger(p.available) && p.available > 0);
+        for (const row of data.refunds) {
+            const payment = payments.get(row?.payment_id);
+            if (!payment || !positive(row.minor) || row.minor > payment.available) return [];
+            payment.available -= row.minor;
+            net -= row.minor;
+        }
+        // A full bank return can follow a partial refund, leaving a negative net.
+        for (const row of data.bank_returns) {
+            const payment = payments.get(row?.payment_id);
+            if (!payment || returned.has(row.payment_id) || row.minor !== payment.minor) return [];
+            returned.add(row.payment_id);
+            net -= row.minor;
+        }
+        if (net !== data.net_minor) return [];
+        return [...payments.values()].filter(row => row.available > 0 && !returned.has(row.payment_id));
     }
-    async function detail(expected, back, recordBack = null, backLabel = l.back_fees, observed = null) {
+    function feeDrawer(back, recordBack, backLabel) {
         const host = ui.openDrawer(l.title); host.classList.add('service-fee-workbench');
         if (recordBack) host.append(button(l.back, recordBack, 'arrow-left'));
         host.append(node('section', { class: 'my-3', 'aria-label': backLabel }, button(backLabel, back, 'arrow-left')));
+        return host;
+    }
+    function fromJournal(journal, back, backLabel) {
+        const host = feeDrawer(back, null, backLabel);
+        const fee = journal.accounting.source.fee_id;
+        return staffPage(host, host, () => request(`/sis/service-fees/${fee}/`),
+            data => validTarget(data) && data.fee_id === fee && validQuote(data.policy)
+                && data.policy.currency === journal.currency && Array.isArray(data.payments)
+                && Array.isArray(data.refunds) && Array.isArray(data.bank_returns),
+            data => showFee(host, data, back, null, backLabel));
+    }
+    async function detail(expected, back, recordBack = null, backLabel = l.back_fees, observed = null) {
+        const host = feeDrawer(back, recordBack, backLabel);
         const render = data => showFee(host, data, back, recordBack, backLabel);
         if (observed) return render(observed);
         return staffPage(host, host, () => currentFee(expected), data => data.fee_id === expected.fee_id, render);
@@ -609,6 +845,8 @@ window.createServiceFees = function (ui) {
             currency: l.reassess_block_currency,
             owner: l.reassess_block_owner,
             activity: l.reassess_block_activity,
+            waiver: l.reassess_block_waiver,
+            waiver_currency: l.reassess_block_waiver_currency,
         };
         if (Object.hasOwn(reassessmentBlock, data.reassessment_block)) {
             host.append(node('p', { class: 'alert alert-info' }, reassessmentBlock[data.reassessment_block]));
@@ -653,7 +891,7 @@ window.createServiceFees = function (ui) {
             && (receipt.action === 'reassess'
                 ? revisedQuote(receipt) && receipt.minor === receipt.policy.minor && receipt.currency === receipt.policy.currency
                 : Number.isSafeInteger(receipt.minor) && receipt.minor > 0)
-            && Number.isSafeInteger(receipt.net_minor)
+            && Number.isSafeInteger(receipt.net_minor) && validAdjustmentBalance(receipt)
             && (receipt.action !== 'void_waiver' || reference.test(receipt.waiver_id))
             && (receipt.action === 'refund' ? reference.test(receipt.payment_id) : receipt.payment_id === null)
             && typeof receipt.recorded_at === 'string' && Number.isFinite(Date.parse(receipt.recorded_at));
@@ -691,15 +929,57 @@ window.createServiceFees = function (ui) {
                     node('p', {}, l['decision_' + receipt.action] + ' · ' + money(receipt.minor, receipt.currency)),
                     node('p', {}, l.decision_date + ' ' + new Date(receipt.recorded_at).toLocaleString()),
                     node('p', {}, l.decision_net + ' · ' + money(receipt.net_minor, receipt.currency)));
-                if (receipt.action === 'reassess') result.append(quoteComparison(receipt));
+                if (receipt.action === 'reassess') result.append(quoteComparison(receipt),
+                    node('p', {}, reassessmentBalance(receipt.policy, receipt.net_minor)));
                 if (receipt.action === 'void_waiver') result.append(node('p', {}, l.waiver_reference + ' ' + receipt.waiver_id));
+                if (receipt.balance_after) result.append(node('p', {}, adjustmentBalanceText(receipt, receipt.currency)));
                 if (receipt.payment_id) result.append(node('p', {}, l.receipt + ' ' + receipt.payment_id));
                 if (openAssessment) result.append(node('p', {}, l.assessment_reference + ' ' + receipt.fee_id),
                     button(l.open_assessment, () => openAssessment(receipt.fee_id), 'receipt'));
                 if (privacy && receipt.linked_student_id) {
                     result.append(privacy.button(receipt.linked_student_id, l.decision_saved, { person: data.person_id }));
                 }
+                const comparison = node('div', { 'aria-live': 'polite' });
+                const compare = button(l.decision_compare, () => staffControls(host).guard(async () => {
+                    const stillSelected = () => active(host) && current === revision && comparison.isConnected;
+                    comparison.replaceChildren(node('p', { role: 'status' }, l.owner_loading));
+                    let fee;
+                    try {
+                        fee = await request(`/sis/service-fees/${receipt.fee_id}/`);
+                    } catch (error) {
+                        if (!stillSelected()) return;
+                        if ([401, 403, 404].includes(error.status)) throw error;
+                        comparison.replaceChildren(node('p', { role: 'alert' }, l.owner_failed));
+                        return;
+                    }
+                    if (!stillSelected()) return;
+                    const totals = [fee?.payments, fee?.refunds, fee?.bank_returns].map(items =>
+                        Array.isArray(items) && items.length === 0 ? 0 : activityAmount(items));
+                    const [gross, refunds, returns] = totals;
+                    if (!validTarget(fee) || fee.fee_id !== receipt.fee_id || fee.person_id !== data.person_id
+                        || (!openAssessment && !sameTarget(fee, data)) || !validQuote(fee.policy)
+                        || !Number.isSafeInteger(fee.version) || fee.version < receipt.version
+                        || (fee.version === receipt.version && (fee.net_minor !== receipt.net_minor
+                            || fee.policy.currency !== receipt.currency))
+                        || totals.includes(null) || !Number.isSafeInteger(fee.net_minor)
+                        || fee.net_minor !== gross - refunds - returns
+                        || typeof fee.waived !== 'boolean' || typeof fee.cleared !== 'boolean'
+                        || (fee.applied_to !== null && !reference.test(fee.applied_to))) {
+                        throw Object.assign(new Error(staffControls(host).labels.denied), { status: 403 });
+                    }
+                    const heading = node('h4', { class: 'h6', tabindex: '-1' }, l.decision_current);
+                    const balances = node('dl', { class: 'detail-list text-break' }, ...[
+                        [l.quoted, fee.policy.minor], [l.gross_payments, gross], [l.completed_refund_total, refunds],
+                        [l.bank_return_total, returns], [l.paid, fee.net_minor],
+                        [l.remaining, remainingPayment(fee, fee.net_minor)],
+                    ].map(([label, amount]) => node('div', {}, node('dt', {}, label),
+                        node('dd', {}, money(amount, fee.policy.currency)))));
+                    comparison.replaceChildren(node('section', { 'aria-label': l.decision_current }, heading, balances,
+                        node('p', {}, fee.applied_to ? l.used : fee.waived ? l.waived : fee.cleared ? l.cleared : l.due)));
+                    heading.focus();
+                }), 'arrow-repeat');
                 result.append(node('p', { class: 'form-text' }, l.decision_original),
+                    compare, comparison,
                     button(l.decision_clear, () => { clear(); field.value = ''; field.focus(); }, 'x-lg'));
                 title.focus();
             }), submit);
@@ -709,6 +989,22 @@ window.createServiceFees = function (ui) {
     async function decision(data, action, back, draft = {}, recordBack = null, backLabel = l.back_fees) {
         const host = ui.openDrawer(l[action]); host.classList.add('service-fee-workbench'); host.append(button(l.edit, () => detail(data, back, recordBack, backLabel), 'arrow-left'), summary(data));
         bindPrivacy(host, data);
+        function changedQuote(current, values) {
+            const view = ui.openDrawer(l[action]);
+            view.classList.add('service-fee-workbench');
+            bindPrivacy(view, current);
+            const warning = node('p', { role: 'alert', tabindex: '-1', class: 'alert alert-warning' }, l.draft_quote_changed);
+            const original = node('section', { class: 'record-section text-break', 'aria-label': l.original_draft },
+                node('h3', { class: 'h6' }, l.original_draft));
+            if (Number.isSafeInteger(values.minor))
+                original.append(node('p', {}, money(values.minor, data.policy.currency) + ' · ' + data.policy.currency));
+            if (values.method) original.append(node('p', {}, l[values.method] || values.method));
+            if (values.reference) original.append(node('p', {}, values.reference));
+            original.append(node('p', {}, values.reason));
+            view.append(button(l.edit, () => detail(current, back, recordBack, backLabel), 'arrow-left'),
+                warning, quoteComparison({ previous_policy: data.policy, policy: current.policy }), original);
+            warning.focus();
+        }
         const correction = action === 'void_waiver' ? waiverCorrection(data) : null;
         if (action === 'void_waiver') {
             if (!correction || (draft.waiver_id && (draft.waiver_id !== correction.waiver_id || draft.minor !== correction.minor))) {
@@ -787,24 +1083,23 @@ window.createServiceFees = function (ui) {
             let result, reviewedPayment;
             try { result = await staffControls(host).guard(async () => {
                 const reviewed = await request(`/sis/service-fees/${data.fee_id}/review/`, 'POST', { action, details: values, reason });
-                if (action === 'refund' && Array.isArray(reviewed?.summary?.payments) &&
-                    Array.isArray(reviewed.summary.refunds) &&
-                    (reviewed.summary.bank_returns === undefined || Array.isArray(reviewed.summary.bank_returns))) {
-                    reviewedPayment = refundable(reviewed.summary).find(payment => payment.payment_id === values.payment_id);
+                if (action === 'refund') {
+                    reviewedPayment = refundable(reviewed?.summary).find(row => row.payment_id === values.payment_id);
                 }
                 if (reviewed?.fee_id !== data.fee_id || reviewed.summary?.fee_id !== data.fee_id
                     || !sameTarget(reviewed.summary, data) || noticeStudent(reviewed.summary) !== noticeStudent(data)
                     || reviewed.action !== action || reviewed.reason !== reason.trim()
                     || !/^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(reviewed.operation_id)
-                    || !Number.isSafeInteger(reviewed.summary.version) || !reviewed.review_token
+                    || !Number.isSafeInteger(reviewed.summary.version) || reviewed.summary.version < data.version
+                    || !validQuote(reviewed.summary.policy) || !reviewed.review_token
                     || correction && (waiverCorrection(reviewed.summary)?.waiver_id !== correction.waiver_id
                         || waiverCorrection(reviewed.summary)?.minor !== correction.minor
                         || reviewed.summary.policy.currency !== data.policy.currency)
                     || action === 'refund' && (!reviewedPayment || reviewedPayment.available < values.minor
                         || reviewedPayment.currency !== data.policy.currency
                         || reviewed.summary.policy?.currency !== data.policy.currency)
-                    || action === 'reassess' && (!Number.isSafeInteger(reviewed.summary.net_minor)
-                        || reviewed.summary.net_minor < 0 || !reviewed.details || !revisedQuote(reviewed.details)
+                    || action === 'reassess' && (reviewed.summary.net_minor !== data.net_minor
+                        || !reviewed.details || !revisedQuote(reviewed.details, reviewed.summary.net_minor)
                         || !sameQuote(reviewed.details.previous_policy, reviewed.summary.policy)
                         || !sameQuote(reviewed.details.previous_policy, data.policy))
                     || !reviewed.details || Object.keys(values).some(key => reviewed.details[key] !== values[key]))
@@ -812,14 +1107,23 @@ window.createServiceFees = function (ui) {
                 return reviewed;
             }); } finally { if (active(host) && form.isConnected) inputs.forEach(([input, disabled]) => { input.disabled = disabled; }); }
             if (!active(host) || !form.isConnected || ticket !== revision) return;
+            if (!sameQuote(result.summary.policy, data.policy)) return changedQuote(result.summary, { ...values, reason });
             const confirmHost = ui.openDrawer(l.review); confirmHost.classList.add('service-fee-workbench');
             bindPrivacy(confirmHost, data);
             const controls = staffControls(confirmHost);
             controls.protect();
             const revise = button(l.edit, async () => {
                 if (controls.pending || !active(confirmHost)) return;
-                const current = await controls.guard(() => currentFee(data));
-                if (active(confirmHost)) await decision(current, action, back, { ...values, reason }, recordBack, backLabel);
+                const current = await controls.guard(async () => {
+                    const fresh = await currentFee(data);
+                    if (noticeStudent(fresh) !== noticeStudent(data) || !validQuote(fresh.policy)
+                        || !Number.isSafeInteger(fresh.version) || fresh.version < result.summary.version)
+                        throw Object.assign(new Error(controls.labels.denied), { status: 403 });
+                    return fresh;
+                });
+                if (!active(confirmHost)) return;
+                if (!sameQuote(current.policy, data.policy)) return changedQuote(current, { ...values, reason });
+                await decision(current, action, back, { ...values, reason }, recordBack, backLabel);
             }, 'arrow-left');
             confirmHost.append(revise, summary(result.summary),
                 node('p', {}, l.review_help), node('p', { class: 'fw-semibold' }, l[action]), node('p', {}, result.reason));
@@ -827,17 +1131,24 @@ window.createServiceFees = function (ui) {
                 node('p', { class: 'form-text' }, l.decision_keep));
             if (correction) confirmHost.append(correctionSummary(result.summary, correction));
             else if (action === 'reassess') {
-                const remaining = result.details.policy.minor - result.summary.net_minor;
                 confirmHost.append(quoteComparison(result.details),
-                    node('p', {}, (remaining < 0 ? l.reassess_excess : l.reassess_due) + ' · ' +
-                        money(Math.abs(remaining), result.details.policy.currency)));
+                    node('p', {}, reassessmentBalance(result.details.policy, result.summary.net_minor)));
             } else if (result.details.minor) confirmHost.append(node('p', {}, money(result.details.minor, data.policy.currency)));
             if (result.details.method) confirmHost.append(node('p', {}, `${l.method}: ${l[result.details.method] || result.details.method}`));
             if (action === 'refund') {
                 const original = reviewedPayment;
+                const net = result.summary.net_minor - result.details.minor;
+                const excess = Math.max(0, net - result.summary.policy.minor);
                 confirmHost.append(node('p', { class: 'text-break' },
                     `${l.receipt}: ${money(original.minor, data.policy.currency)}${original.reference ? ` · ${original.reference}` : ''} · ${original.payment_id}`),
-                    node('p', {}, `${l.refund_left}: ${money(original.available - result.details.minor, data.policy.currency)}`));
+                    node('p', {}, `${l.refund_left}: ${money(original.available - result.details.minor, data.policy.currency)}`),
+                    node('dl', { class: 'record-summary record-summary-paired' },
+                        ...[[l.refund_net, net], [l.refund_due, remainingPayment(result.summary, net)],
+                            ...(excess > 0 ? [[l.refund_excess, excess]] : [])].map(([label, amount]) =>
+                            node('div', {}, node('dt', {}, label), node('dd', {}, money(amount, data.policy.currency))))));
+                if (result.summary.applied_to && !result.summary.refunds.length) {
+                    confirmHost.append(node('p', { class: 'form-text' }, l.applied_refund_help));
+                }
             }
             if (result.details.reference) confirmHost.append(node('p', {}, result.details.reference));
             if (action === 'refund') confirmHost.append(node('p', { class: 'alert alert-info' }, l.refund_help));
@@ -897,5 +1208,5 @@ window.createServiceFees = function (ui) {
         if (current?.fee_id !== id || !sameTarget(current, expected) || !Array.isArray(current.payments) || !Array.isArray(current.refunds)) throw Object.assign(new Error(JSON.parse(document.getElementById('workflow-recovery-labels').textContent).denied), { status: 403 });
         return current;
     }
-    return { policies, person, detail, ownerGate, ownerList, ownerPayment, summary };
+    return { policies, person, detail, fromJournal, ownerGate, ownerList, ownerPayment, summary };
 };

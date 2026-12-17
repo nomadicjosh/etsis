@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Application\Http\Response;
 
-use Application\Http\Security\ApplicationContinuation;
+use Application\Http\Security\PortalContinuation;
 use Laminas\Diactoros\Response\HtmlResponse;
 use Laminas\Diactoros\Response\JsonResponse;
 use Psr\Http\Message\ResponseInterface;
@@ -44,8 +44,8 @@ final class RegistrationPolicyResponse
             $loginPath = '/login/';
         }
         $values = $request->getMethod() === 'POST' ? $request->getParsedBody() : $request->getQueryParams();
-        $selection = ApplicationContinuation::selection(is_array($values) ? $values : []);
-        $loginPath .= ApplicationContinuation::query(['continue' => 'apply'] + $selection);
+        $selection = PortalContinuation::selection(is_array($values) ? $values : []);
+        $loginPath .= PortalContinuation::query(['continue' => 'apply'] + $selection);
         $registerPath = '/register/' . ($selection === [] ? '' : '?' . http_build_query($selection));
         $headers = [
             'Cache-Control' => 'private, no-store, max-age=0', 'Vary' => 'Accept',

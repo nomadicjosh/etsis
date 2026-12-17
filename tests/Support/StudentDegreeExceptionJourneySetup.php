@@ -29,7 +29,7 @@ final class StudentDegreeExceptionJourneySetup
         return self::account($sis, 'Browser Student', 'student');
     }
 
-    public static function create(SisFixture $sis): array
+    public static function create(SisFixture $sis, bool $trialAccess = false): array
     {
         $officer = self::account($sis, 'Degree Registrar', 'registrar');
         $sis->access->actor = $officer->ownerUserId;
@@ -37,6 +37,7 @@ final class StudentDegreeExceptionJourneySetup
             'admin:dashboard', 'sis:student:read', 'sis:degree-audit:assign', 'sis:degree-audit:adjust',
             'sis:degree-audit:record', 'sis:gradebook:manage', 'sis:gradebook:amend',
             'sis:registration:manage', 'sis:graduation:review', 'sis:graduation:confer',
+            ...($trialAccess ? ['sis:catalog:manage'] : []),
         ]);
         return ['checked_authority' => true];
     }

@@ -109,7 +109,8 @@ final readonly class SqlOfficeRepository implements OfficeRepository
             . $q('institutional_id') . ") LIKE ? ESCAPE '!')";
             array_push($parameters, $like, $like, $like);
         }
-        return $this->sql->fetch('SELECT p.' . $q('id') . ', p.' . $q('owner_user_id') . ', p.' . $q('given_name')
+        $account = $accountsOnly ? ', p.' . $q('owner_user_id') : '';
+        return $this->sql->fetch('SELECT p.' . $q('id') . $account . ', p.' . $q('given_name')
             . ', p.' . $q('family_name') . ', i.' . $q('institutional_id') . ' FROM ' . $q('sis_persons') . ' p'
             . ' LEFT JOIN ' . $q('sis_person_identifiers') . ' i ON i.' . $q('person_id') . ' = p.' . $q('id')
             . ($accountsOnly ? ' JOIN ' . $q('users') . ' u ON u.' . $q('user_id') . ' = p.' . $q('owner_user_id')

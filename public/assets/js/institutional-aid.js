@@ -67,8 +67,20 @@ window.createInstitutionalAid = function (ui) {
             node('p', { class: 'fw-semibold' }, `${L.total}: ${money(d.total_minor, d.currency)}`));
     }
     const key = value => typeof value === 'string' && /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(value);
-    async function readReceipt(body, scope, operation, review = null) {
-        const response = await call(body, `accounts/${scope.account_id}/receipt/`, 'POST', { operation_id: operation }, result => {
+    function validCurrentReceipt(receipt) {
+        const current = receipt.current;
+        const versions = { offered: [1], accepted: [2], declined: [2], cancelled: [2, 3], disbursed: [3], returned: [4] };
+        const later = { offered: ['accepted', 'declined', 'cancelled', 'disbursed', 'returned'],
+            accepted: ['cancelled', 'disbursed', 'returned'], disbursed: ['returned'] };
+        return current?.id === receipt.id && current.account_id === receipt.account_id
+            && versions[current.status]?.includes(current.version)
+            && /^\d{4}-\d{2}-\d{2}$/.test(current.recorded_on) && current.recorded_on >= receipt.recorded_on
+            && (current.version === receipt.version && current.status === receipt.status && current.recorded_on === receipt.recorded_on
+                || current.version > receipt.version && later[receipt.status]?.includes(current.status));
+    }
+    async function readReceipt(body, scope, operation, review = null, compare = false) {
+        const input = { operation_id: operation, ...(compare ? { compare: true } : {}) };
+        const response = await call(body, `accounts/${scope.account_id}/receipt/`, 'POST', input, result => {
             const r = result?.receipt;
             if (r === null) return true;
             const states = ui.staff ? ['offered', 'cancelled', 'disbursed', 'returned'] : ['accepted', 'declined'];
@@ -77,6 +89,7 @@ window.createInstitutionalAid = function (ui) {
                 && Number.isInteger(r.version) && r.version >= 1 && r.version <= 4
                 && typeof r.title === 'string' && Number.isSafeInteger(r.total_minor) && r.total_minor > 0
                 && /^\d{4}-\d{2}-\d{2}$/.test(r.recorded_on)
+                && (!compare || validCurrentReceipt(r))
                 && (!review || (review.id === r.id && review.decision_version === r.version
                     && review.definition.status === r.status && review.definition.total_minor === r.total_minor
                     && review.definition.title === r.title));
@@ -112,7 +125,7 @@ window.createInstitutionalAid = function (ui) {
                 receipt_reference: L.publication_reference, receipt_missing: L.publication_missing },
             read: async operation => {
                 if (!scope) return readPublication(body, operation);
-                try { return await readReceipt(ownerView ? finder : body, scope, operation); }
+                try { return await readReceipt(ownerView ? finder : body, scope, operation, null, true); }
                 catch (error) {
                     if (ownerView?.active() && [401, 403, 404].includes(error.status)) ownerView.deny();
                     throw error;
@@ -122,7 +135,8 @@ window.createInstitutionalAid = function (ui) {
                 const result = !scope ? card(L.publication_title, details(r.definition),
                     text(L.publication_revision + ' ' + r.version), text(r.recorded_on),
                     node('code', {}, r.operation_id), text(L.publication_note)) : card(L.receipt_title, text(r.title), text(L['receipt_' + r.status]),
-                    text(money(r.total_minor, r.currency)), text(r.recorded_on), node('code', {}, r.operation_id), text(L.receipt_note));
+                    text(money(r.total_minor, r.currency)), text(r.recorded_on), node('code', {}, r.operation_id), text(L.receipt_note),
+                    node('h4', { class: 'h6' }, L.receipt_current), text(L['receipt_' + r.current.status]), text(r.current.recorded_on));
                 result.tabIndex = -1;
                 output.replaceChildren(result);
                 result.focus();
@@ -245,7 +259,8 @@ window.createInstitutionalAid = function (ui) {
             const v = view(body, back, L.back_account);
             const load = (target = source, focus = null) => v.run(
                 `accounts/${account}/${target.after ? `?${new URLSearchParams({ after: target.after })}` : ''}`,
-                r => r?.account_id === account && r.currency === scope.currency && label(r.term_code)
+                r => r?.account_id === account && r.after === (target.after || null)
+                    && r.currency === scope.currency && label(r.term_code)
                     && page(r.items, r.next_after, target, row, true), r => {
                     v.content.replaceChildren(text(L.intro),
                         receiptFinder(body, { account_id: account, currency: scope.currency }, v), node('p', { class: 'fw-semibold text-break' }, r.term_code),
@@ -295,7 +310,7 @@ window.createInstitutionalAid = function (ui) {
         const body = ui.open(L.title);
         body.append(button(L.back_account, back, 'arrow-left'), text(L.intro));
         const r = await call(body, `accounts/${encodeURIComponent(account)}/${after ? `?after=${encodeURIComponent(after)}` : ''}`,
-            'GET', undefined, result => result.account_id === account && validList(result, scope));
+            'GET', undefined, result => result?.account_id === account && result.after === after && validList(result, scope));
         if (!activeView(body)) return;
         ui.setStudentPrivacy(body, scope.student_id);
         body.append(receiptFinder(body, scope));
@@ -315,7 +330,9 @@ window.createInstitutionalAid = function (ui) {
         if (allowed('sis:aid:manage') && allowed('sis:finance:ledger')) {
             body.append(receiptFinder(body, null), button(L.new_fund, () => fundForm(null, () => funds(back)), 'plus-lg'));
         }
-        const r = await call(body, `funds/${after ? `?after=${encodeURIComponent(after)}` : ''}`);
+        const r = await call(body, `funds/${after ? `?after=${encodeURIComponent(after)}` : ''}`, 'GET', undefined,
+            result => result?.after === after && Array.isArray(result.items)
+                && result.items.every(row => typeof row?.id === 'string' && /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(row.id)));
         if (!activeView(body)) return;
         for (const row of r.items) {
             const panel = details(row.definition);

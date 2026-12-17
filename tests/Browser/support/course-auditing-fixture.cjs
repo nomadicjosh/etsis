@@ -33,7 +33,7 @@ async function fixture(page, options = {}) {
             if (state.lost) { state.lost = false; return route.abort('failed'); }
         } else if (['/portal/api/me/', '/portal/api/registration-context/'].includes(path)) result = { person: student, students: [student],
             applications: [], accounts: [], news: [], restrictions: [], transcript_requests: [] };
-        else if (path.endsWith('/degree-programs/')) result = { items: [{ id: id(11), program_code: 'SCI',
+        else if (path.endsWith('/degree-programs/')) result = { student_id: path.split('/')[4], after: null, items: [{ id: id(11), program_code: 'SCI',
             program_title: 'Fictional science', term_code: '26/FA', status: 'active' }], next_after: null };
         else if (path === '/portal/api/courses/') result = { items: [section], next_after: null };
         else if (path === '/sis/registrations/review/' || path === '/portal/api/registration/review/') result = {

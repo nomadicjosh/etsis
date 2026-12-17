@@ -4,10 +4,13 @@ declare(strict_types=1);
 
 namespace Tests\Integration;
 
+use Domain\Audit\Repository\AuditTrail;
+use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\ValueObject\EntityId;
 use Domain\Tuition\Service\TuitionLedger;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\PaymentGatewayFixture;
+use Tests\Support\WorkflowRecoveryFixture;
 
 final class TuitionRefundTest extends TestCase
 {
@@ -15,9 +18,9 @@ final class TuitionRefundTest extends TestCase
     {
         require_once dirname(__DIR__) . "/Support/PaymentGatewayFixture.php";
     }
-    private function configured(array $options = []): array
+    private function configured(array $options = [], ?\SisFixture $fixture = null): array
     {
-        $g = new PaymentGatewayFixture();
+        $g = new PaymentGatewayFixture(fixture: $fixture);
         $s = $g->sis;
         $student = $s->student();
         $r = $s->tuition()->reviewSchedule(
@@ -145,6 +148,77 @@ final class TuitionRefundTest extends TestCase
         ];
     }
 
+    public function testRefundPublicationReceiptPreservesPolicyAndSeparateAccountOverride(): void
+    {
+        require_once dirname(__DIR__) . '/Support/WorkflowRecoveryFixture.php';
+        $workflow = new WorkflowRecoveryFixture();
+        try {
+            $this->verifyPublicationReceipts($this->configured(fixture: $workflow->sis));
+        } finally {
+            $workflow->close();
+        }
+    }
+
+    private function verifyPublicationReceipts(array $fixture): void
+    {
+        [$g, $student, , , $bill, , $policyId, $schedule, $invoice] = $fixture;
+        $s = $g->sis;
+        $refunds = $s->refunds();
+        $policy = $refunds->policy($policyId);
+        $first = $refunds->reviewPolicy(
+            $policyId,
+            $policy['version'],
+            ['name' => 'Fictional earlier policy'] + $policy['definition'],
+            'Fictional earlier reviewed refund policy.'
+        );
+        $refunds->confirm($first['review_token']);
+        $operation = new EntityId($first['operation_id']);
+        $later = $refunds->reviewPolicy(
+            $policyId,
+            $policy['version'] + 1,
+            ['name' => 'Fictional later policy'] + $policy['definition'],
+            'Fictional newer reviewed refund policy.'
+        );
+        $refunds->confirm($later['review_token']);
+        $saved = $refunds->settingReceipt($operation);
+        self::assertSame('Fictional earlier policy', $saved['definition']['name']);
+        self::assertSame('Fictional later policy', $saved['current']['definition']['name']);
+        self::assertArrayNotHasKey('reason', $saved);
+        self::assertSame($policyId->value, $refunds->confirm($first['review_token'])['id']);
+
+        $ledger = $s->financialEvents();
+        $account = new EntityId($s->tuition()->invoice(new EntityId($invoice['id']))['account_id']);
+        $manual = $refunds->reviewAssignment('account', $account, 'manual', null, 0, 'Fictional manual override.');
+        $refunds->confirm($manual['review_token']);
+        $ref = new EntityId($manual['operation_id']);
+        $inherit = $refunds->reviewAssignment('account', $account, 'inherit', null, 1, 'Fictional default restored.');
+        $refunds->confirm($inherit['review_token']);
+        $receipt = $refunds->settingReceipt($ref, 'account', $account);
+        self::assertSame($student->id->value, $receipt['student_id']);
+        self::assertSame($student->personId->value, $receipt['person_id']);
+        self::assertSame($bill->value, $receipt['bill_id']);
+        self::assertSame('manual', $receipt['definition']['mode']);
+        self::assertSame('inherit', $receipt['current']['definition']['mode']);
+        self::assertNull($refunds->settingReceipt($ref, 'schedule', $schedule));
+        $audit = $this->createMock(AuditTrail::class);
+        $audit->expects(self::once())->method('record')
+            ->with($s->access->actor, 'tuition.refund_setting_receipt_read', new EntityId($receipt['id']))
+            ->willReturnCallback(static function () use ($s, $ref): void {
+                $s->sql->update(
+                    'sis_history_operations',
+                    ['sealed_receipt' => 'fictional invalid policy assignment receipt'],
+                    ['id' => $ref->value]
+                );
+            });
+        try {
+            $s->refunds($audit)->settingReceipt($ref, 'account', $account);
+            self::fail('An invalid original refund policy was disclosed.');
+        } catch (CorruptHistoryException) {
+            self::assertSame($receipt, $refunds->settingReceipt($ref, 'account', $account));
+            self::assertSame($ledger, $s->financialEvents());
+        }
+    }
+
     public function testFlatTermFeeUsesDiscountedOriginalInvoiceCreditsAndOnlyApprovalPostsTheCredit(): void
     {
         [$g, $student, $a, , $bill, , , , $issued] = $this->configured([
@@ -158,7 +232,15 @@ final class TuitionRefundTest extends TestCase
         $s->service->register($student->id, $s->section(fee: 0)->id, true);
         $before = $s->sql->rows("sis_account_balances");
         $providerCalls = $g->client->calls;
-        $id = new EntityId($this->withdraw($s, $student->id, $a->id)["tuition_refund"]["id"]);
+        $withdrawal = $this->withdraw($s, $student->id, $a->id);
+        $id = new EntityId($withdrawal['tuition_refund']['id']);
+        $operation = new EntityId($withdrawal['operation_id']);
+        $pending = $s->refunds()->ownerWithdrawal($operation);
+        self::assertSame($id->value, $pending['id']);
+        self::assertSame('pending', $pending['status']);
+        self::assertNull($pending['decision_minor']);
+        self::assertArrayNotHasKey('student_id', $pending);
+        self::assertArrayNotHasKey('lines', $pending);
         $case = $s->refunds()->case($id);
         self::assertSame($student->id->value, $case['student_id']);
         self::assertSame($invoice['term_id'], $case['term_id']);
@@ -181,6 +263,10 @@ final class TuitionRefundTest extends TestCase
         self::assertSame($invoice, $s->tuition()->invoice($invoiceId));
         self::assertSame($accepted, $s->refunds()->confirm($r["review_token"]));
         self::assertSame("approved", $s->refunds()->case($id)["status"]);
+        $decision = $s->refunds()->ownerWithdrawal($operation);
+        self::assertSame('approved', $decision['status']);
+        self::assertSame($pending['minor'], $decision['minor']);
+        self::assertSame($s->refunds()->case($id)['decision_minor'], $decision['decision_minor']);
         $period = new EntityId($s->studentLedger()->overview("USD")["periods"][0]["id"]);
         self::assertTrue($s->studentLedger()->reconcile($period)["done"]);
         self::assertSame($providerCalls, $g->client->calls);
@@ -244,6 +330,13 @@ final class TuitionRefundTest extends TestCase
                 $s->tuitionLedger()->bill($bill)->state()["refunds"][$id->value]["lines"],
                 static fn(array $l): bool => $l["source_id"] === $source->value,
             );
+            $ownerLine = array_find(
+                $s->refunds()->case($id, 'owner')['lines'],
+                static fn(array $item): bool => $item['name'] === $fee['name'],
+            );
+            self::assertSame($fee['original_minor'] - $fee['credited_minor'], $ownerLine['available_minor']);
+            self::assertSame($fee['offset_minor'], $ownerLine['offset_minor']);
+            self::assertSame($fee['eligible_minor'], $ownerLine['eligible_minor']);
             self::assertSame($i === 0 ? 200 : 0, $fee["offset_minor"]);
             self::assertSame($i === 0 ? 300 : 500, $fee["minor"]);
             $r = $this->reviewCredit($s, $id);
@@ -339,13 +432,40 @@ final class TuitionRefundTest extends TestCase
         self::assertArrayNotHasKey('reason', $saved);
         self::assertArrayNotHasKey('actor', $saved);
         self::assertNull($s->refunds()->decisionReceipt($id, EntityId::generate()));
+        $audit = $this->createMock(AuditTrail::class);
+        $audit->expects(self::once())->method('record')->with(
+            $s->access->actor,
+            'tuition.refund_decision_receipt_read',
+            $id,
+        )->willReturnCallback(static function () use ($s, $operation): void {
+            $s->sql->update(
+                'sis_history_operations',
+                ['sealed_receipt' => 'fictional invalid tuition refund receipt'],
+                ['id' => $operation->value],
+            );
+        });
+        try {
+            $s->refunds($audit)->decisionReceipt($id, $operation);
+            self::fail('Lookup returned the refund decision after its protected receipt changed.');
+        } catch (CorruptHistoryException) {
+            self::assertSame($saved, $s->refunds()->decisionReceipt($id, $operation));
+        }
         self::assertSame("approved", $s->refunds()->case($id)["status"]);
         $owner = $s->refunds()->case($id, 'owner');
         self::assertSame($owner['decision_minor'], array_sum(array_column($owner['lines'], 'approved_minor')));
         self::assertSame(array_column($case['lines'], 'minor'), array_column($owner['lines'], 'approved_minor'));
         self::assertSame(array_column($case['lines'], 'invoice_id'), array_column($owner['lines'], 'invoice_id'));
         foreach ($owner['lines'] as $line) {
-            self::assertSame(['name', 'invoice_id', 'minor', 'approved_minor'], array_keys($line));
+            self::assertSame([
+                'name', 'invoice_id', 'original_minor', 'eligible_minor', 'offset_minor',
+                'available_minor', 'minor', 'approved_minor',
+            ], array_keys($line));
+            self::assertSame($line['original_minor'], $line['available_minor']);
+            self::assertSame(0, $line['offset_minor']);
+            self::assertSame(
+                intdiv($line['eligible_minor'] * $owner['basis_points'] + 5000, 10000),
+                $line['minor'],
+            );
         }
         self::assertSame(
             46500,
@@ -593,6 +713,16 @@ final class TuitionRefundTest extends TestCase
         );
         $owner = $s->refunds()->case($id, "owner");
         self::assertArrayNotHasKey("source_id", $owner["lines"][0]);
+        $bill = new EntityId($owner['bill_id']);
+        $summary = $s->refunds()->cases(bill: $bill, mode: 'owner')['items'][0];
+        self::assertSame([
+            'id', 'bill_id', 'status', 'student_label', 'currency', 'section_label', 'effective_on',
+        ], array_keys($summary));
+        $queue = $s->refunds()->cases()['items'][0];
+        self::assertSame($id->value, $queue['id']);
+        self::assertSame($student->id->value, $queue['student_id']);
+        self::assertArrayNotHasKey('lines', $queue);
+        self::assertArrayNotHasKey('decision_minor', $queue);
         $r = $this->reviewCredit($s, $id);
         $s->clock->time = $s->clock->time->modify("+21 minutes");
         try {

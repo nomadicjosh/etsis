@@ -113,7 +113,11 @@ if ($send($path, $body, false)->getStatusCode() !== 403) {
 $response = $send($path, $body);
 $result = json_decode((string) $response->getBody(), true, flags: JSON_THROW_ON_ERROR);
 if ($response->getStatusCode() !== 200 || ($result['mode'] ?? null) !== 'runtime_test' ||
-    ($result['status'] ?? null) !== 'review') {
+    ($result['status'] ?? null) !== 'review' || ($result['trial_scope'] ?? null) !== [
+        'template_id' => $f->f->degree->value, 'student_id' => $f->student->value,
+        'assignment_id' => $f->assignment->value, 'source' => 'draft', 'version_id' => null,
+        'include_exceptions' => false,
+    ]) {
     throw new RuntimeException('Runtime draft testing did not resolve through the actual providers.');
 }
 $publishedBody = ['source' => 'publication', 'version_id' => $f->version->value,

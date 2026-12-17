@@ -70,13 +70,37 @@ window.createWorkspacePrerequisitePermissions = function (ui) {
                         if (!s.current(turn)) return;
                         if (!validSaved(saved, operation, sectionId, stream)) { s.deny(); return; }
                         const title = heading(L.receipt_title);
+                        const comparison = node('div');
+                        const compare = action(turn, L.receipt_compare, async () => {
+                            const current = () => s.current(turn) && output.contains(compare);
+                            if (!current()) return;
+                            compare.disabled = true;
+                            comparison.replaceChildren();
+                            s.announce(L.loading);
+                            try {
+                                const latest = await request(`${base}${sectionId}/view/`, 'POST', {});
+                                if (!current()) return;
+                                if (!sourceValid(latest) || latest.stream_id !== saved.stream_id || latest.state.position < saved.version
+                                    || (latest.state.position === saved.version && !equalApproval(latest.state.approval, saved.approval))) {
+                                    s.deny(); return;
+                                }
+                                const label = L.receipt_current_title, title = heading(label);
+                                comparison.append(node('section', { 'aria-label': label, class: 'record-section text-break' }, title,
+                                    node('p', {}, summary(latest.state.approval, latest.active ? L.approved : L.inactive_approval))));
+                                s.announce(''); title.focus({ preventScroll: true });
+                            } catch (error) {
+                                if (!current()) return;
+                                if ([401, 403, 404].includes(error.status)) s.deny();
+                                else s.announce(L.read_failed, true);
+                            } finally { if (current()) compare.disabled = false; }
+                        });
                         output.replaceChildren(node('section', { 'aria-label': L.receipt_title, class: 'record-section text-break' },
                             title, reference(operation), node('p', {},
                                 L[saved.status === 'approved' ? 'accepted_approval' : 'accepted_revocation'].replace('{version}', saved.version)),
                             ...(saved.approval ? [node('p', {}, summary(saved.approval))] : []),
                             node('time', { datetime: saved.recorded_at }, new Date(saved.recorded_at).toLocaleString()),
                             node('p', { class: 'form-text' }, L.receipt_help)),
-                            actions(action(turn, L.receipt_current, () => { accepted = null; return readSource('refresh'); })));
+                            actions(compare, action(turn, L.receipt_current, () => { accepted = null; return readSource('refresh'); })), comparison);
                         s.announce(''); title.focus({ preventScroll: true });
                     } catch (error) {
                         if (!s.current(turn)) return;

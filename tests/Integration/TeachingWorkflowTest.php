@@ -64,6 +64,8 @@ final class TeachingWorkflowTest extends TestCase
             $f->registration,
             $f->admissions,
             $campaigns,
+            $f->transactions,
+            $f->audit,
         );
     }
 

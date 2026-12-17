@@ -302,14 +302,15 @@ if ($path === '/' || str_starts_with($path, '/portal/') || in_array($path, ['/lo
         $template = 'email-verification';
     } elseif ($path === '/login/' || $path === '/register/') {
         $template = 'auth'; $data += ['mode' => $path === '/login/' ? 'login' : 'register',
-            'continue' => true, 'signInFailed' => ($_GET['notice'] ?? '') === 'credentials',
+            'continuation' => \Application\Http\Security\PortalContinuation::fields($_GET + ['continue' => 'apply']),
+            'signInFailed' => ($_GET['notice'] ?? '') === 'credentials',
             'institutionalProviders' => ($_GET['sso'] ?? '') === '1' ? ['google', 'microsoft'] : [],
             'institutionalPending' => ($_GET['pending'] ?? '') === '1',
             'institutionalNotice' => $_GET['notice'] ?? null,
             'registrationEmailDomains' => ($_GET['domains'] ?? '') === '1'
                 ? ['alumni.institution.example', 'institution.example'] : [],
             'publicRegistrationEnabled' => ($_GET['registration'] ?? '') !== 'closed',
-            'applicationSelection' => \Application\Http\Security\ApplicationContinuation::selection($_GET),
+            'applicationSelection' => \Application\Http\Security\PortalContinuation::selection($_GET),
             'url' => $path === '/login/' ? '/auth/' : '/create/'];
     } elseif (preg_match('~^/portal/student/coursework/([^/]+)/$~D', $path, $courseworkMatch)) {
         $template = 'workspace';
@@ -364,6 +365,14 @@ if ($path === '/' || str_starts_with($path, '/portal/') || in_array($path, ['/lo
                 'pursuit_id' => $graduationMatch[2],
                 'evaluation_version' => isset($_GET['evaluation']) ? (int) $_GET['evaluation'] : null,
             ],
+        ];
+    } elseif (preg_match('~^/portal/student/transcripts/requests/([0-7][0-9A-HJKMNP-TV-Z]{25})/$~D', $path, $requestMatch)) {
+        $template = 'workspace';
+        $data += [
+            'section' => 'transcriptstatus',
+            'public' => ['programs' => [], 'terms' => []],
+            'applicationPage' => false,
+            'transcriptRequestTarget' => $requestMatch[1],
         ];
     } elseif (
         in_array($path, [

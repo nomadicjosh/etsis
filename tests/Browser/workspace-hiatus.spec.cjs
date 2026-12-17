@@ -48,10 +48,10 @@ async function fixture(page, interrupted = false) {
             else result = { id: hiatus, impact };
         } else if (path === `/sis/students/${student}/hiatuses/`) {
             const { comment, impact: omitted, ...metadata } = value;
-            result = { student: { id: student, given_name: 'Alex', family_name: 'Example', institutional_id: 'S-FICTIONAL' }, items: saved ? [metadata] : [], next_after: null, today: '2026-11-07', timezone: 'America/Los_Angeles' };
+            result = { after: data.after || null, student: { id: student, given_name: 'Alex', family_name: 'Example', institutional_id: 'S-FICTIONAL' }, items: saved ? [metadata] : [], next_after: null, today: '2026-11-07', timezone: 'America/Los_Angeles' };
         } else if (path === `/sis/students/${student}/hiatuses/${hiatus}/`) {
             if (!saved) { status = 404; result = { error: 'Record not found.' }; } else result = value;
-        } else if (path.endsWith('/history/')) result = { items: [...amendments.values(), { id: hiatus, action: 'created', actor_name: 'Taylor Example', created_at: '2026-11-07T12:00:00Z', note, previous_ends_on: null, new_ends_on: null }], next_after: null };
+        } else if (path.endsWith('/history/')) result = { after: null, student_id: student, hiatus_id: hiatus, items: [...Array.from(amendments.values()).reverse(), { id: hiatus, action: 'created', actor_name: 'Taylor Example', created_at: '2026-11-07T12:00:00Z', note, previous_ends_on: null, new_ends_on: null }].map((item, i) => ({ ...item, id: id(String(99 - i)) })), next_after: null };
         else if (path.endsWith('/end/') || path.endsWith('/void/')) {
             if (!amendments.has(data.operation_id)) {
                 if (data.revision !== revision) { status = 409; result = { error: 'This record changed. Reload it before trying again.' }; }
@@ -321,5 +321,51 @@ test('access loss during the saved case hand-off read clears the whole private h
     await expect(page.locator('#drawer-body')).not.toContainText('Fictional sensitive comment');
     await expect(page.locator('#drawer-body')).not.toContainText('Fictional upstream private details.');
     await expect(page.getByRole('button', { name: 'Review return / readmission', exact: true })).toHaveCount(0);
+    expect(f.errors).toEqual([]);
+});
+
+test('a later hiatus page is reread on return and a stale page clears the student', async ({ page }) => {
+    const f = await fixture(page);
+    await details(page, f);
+    const action = name => page.getByRole('button', { name, exact: true });
+    await action('Confirm hiatus plan').click();
+    await action('Review saved hiatus').click();
+    const item = { student_id: f.student, label: 'Withdrawal', starts_on: '2026-11-01', state: 'active' };
+    const items = Array.from({ length: 50 }, (_, i) => ({ ...item, id: '01K' + String(200 - i).padStart(23, '0') }));
+    const cursor = items.at(-1).id;
+    const reads = [];
+    await page.route('**/hiatuses/', route => {
+        const after = JSON.parse(new URLSearchParams(route.request().postData()).get('_workspace_json')).after || null;
+        reads.push(after);
+        return route.fulfill({ json: { student: { id: f.student, given_name: 'Alex', family_name: 'Example',
+            institutional_id: 'S-FICTIONAL' }, after: reads.length === 4 ? cursor : after,
+            today: '2026-11-07', timezone: 'UTC', items: after ? [{ ...item, id: f.hiatus }] : items,
+            next_after: after ? null : cursor } });
+    });
+    await action('Back to hiatus history').click();
+    await action('Next hiatus page').press('Enter');
+    await expect(action('Review hiatus')).toHaveCount(1);
+    await action('Review hiatus').press('Enter');
+    await action('Back to hiatus history').press('Enter');
+    await expect(action('Review hiatus')).toBeFocused();
+    expect(reads).toEqual([null, cursor, cursor]);
+    await action('Previous hiatus page').press('Enter');
+    await expect(page.locator('#drawer-body')).toContainText('Private academic decision details have been cleared');
+    await expect(action('Review hiatus')).toHaveCount(0);
+    expect(f.errors).toEqual([]);
+});
+
+test('an amendment response for a different case clears the private review', async ({ page }) => {
+    const f = await fixture(page);
+    await details(page, f);
+    await page.getByRole('button', { name: 'Confirm hiatus plan', exact: true }).click();
+    await page.route('**/hiatuses/*/history/', route => route.fulfill({ json: {
+        student_id: f.student, hiatus_id: f.section, after: null, next_after: null,
+        items: [{ id: f.graded, note: 'Unrelated private amendment' }],
+    } }));
+    await page.getByRole('button', { name: 'Review saved hiatus', exact: true }).click();
+    await expect(page.locator('#drawer-body')).toContainText('Private academic decision details have been cleared');
+    await expect(page.locator('#drawer-body')).not.toContainText('Unrelated private amendment');
+    await expect(page.locator('#drawer-body')).not.toContainText('Fictional sensitive comment');
     expect(f.errors).toEqual([]);
 });

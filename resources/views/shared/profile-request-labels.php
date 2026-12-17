@@ -5,6 +5,20 @@ declare(strict_types=1);
 use function Codefy\Framework\Helpers\trans_html;
 
 return [
+    'profile_pages' => trans_html('Profile request pages'),
+    'older_requests' => trans_html('Older requests'),
+    'newer_requests' => trans_html('Newer requests'),
+    'finished_page' => trans_html('Finished requests, page {page}'),
+    'refreshed' => trans_html('Requests refreshed.'),
+    'unsent_updates' => trans_html('Unsent profile request drafts'),
+    'unsent_help' => trans_html(
+        'These drafts have no editor in this list. Check active and finished requests using the reference. '
+        . 'Each draft stays with its original request.'
+    ),
+    'discard_draft' => trans_html('Discard unsent draft'),
+    'discard_confirm' => trans_html('Discard this unsent draft? You cannot recover it after discarding it.'),
+    'discarded' => trans_html('Unsent draft discarded. Saved profile details and requests are unchanged.'),
+    'choose_outcome' => trans_html('Choose an outcome after reviewing the account change'),
     'application_pages' => trans_html('Application pages'),
     'older' => trans_html('Older applications'),
     'newer' => trans_html('Newer applications'),
@@ -38,7 +52,14 @@ return [
     'receipt_find' => trans_html('Find my profile request receipts'),
     'receipt_keep' => trans_html('Keep this reference to check your action after closing this page.'),
     'receipt_missing' => trans_html('No matching profile request receipt could be verified.'),
-    'receipt_help' => trans_html('These are your original actions. Check the request list for its current status.'),
+    'receipt_help' => trans_html('Your original actions are shown with the current status of this request.'),
+    'receipt_current' => trans_html('Current request status'),
+    'receipt_statuses' => [
+        'requested' => trans_html('Update requested'),
+        'responded' => trans_html('Ready for staff review'),
+        'closed' => trans_html('Closed'),
+        'cancelled' => trans_html('Cancelled'),
+    ],
     'receipt_loading' => trans_html('Checking saved profile request actions…'),
     'receipt_refresh' => trans_html('Your action was saved. Refresh the list to see the current request.'),
     'receipt_actions' => [
@@ -51,6 +72,7 @@ return [
     'identity_requests' => trans_html('Identity correction requests'),
     'request_identity' => trans_html('Request an identity correction'),
     'review_identity' => trans_html('Review recorded identity'),
+    'private_cleared' => trans_html('Private request details cleared. Refresh after access is restored.'),
     'current_identity' => trans_html('Current recorded identity'),
     'identity_loading' => trans_html('Loading recorded identity…'),
     'identity_failed' => trans_html('Recorded identity could not be loaded. Retry this review.'),

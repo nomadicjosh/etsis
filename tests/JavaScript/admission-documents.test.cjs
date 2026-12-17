@@ -29,7 +29,7 @@ async function fixture(data = packet(), callback = async () => data, staff = fal
 test('disabled setup exposes guidance and no file input or hidden upload request', async () => {
     const f = await fixture({ ...packet(), enabled: false });
     assert.equal(walk(f.root).some(element => element.attributes.type === 'file'), false);
-    assert.match(f.root.textContent, /New uploads are not enabled/);
+    assert.match(f.root.textContent, /New uploads are unavailable/);
     assert.equal(f.calls.length, 1);
 });
 

@@ -75,7 +75,8 @@ final readonly class SisPersonEditorController
 
     public function contact(string $id): ResponseInterface
     {
-        return new JsonResponse($this->contacts->staffView(new EntityId($id)));
+        $person = new EntityId($id);
+        return new JsonResponse(['person_id' => $person->value] + $this->contacts->staffView($person));
     }
 
     public function saveContact(ServerRequest $request, string $id): ResponseInterface

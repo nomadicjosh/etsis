@@ -1,6 +1,8 @@
 /* Private working follow-up retains one exact command through its required current read. */
 (() => {
     'use strict';
+    const calendarDate = value => typeof value === 'string' && /^[1-9]\d{3}-\d{2}-\d{2}$/.test(value)
+        && Number.isFinite(Date.parse(value)) && new Date(value).toISOString().slice(0, 10) === value;
     let sequence = 0;
     window.createAdvisingCheckIns = ({ node, request }) => ({
         mount(container, endpoint, { student, pursuit, owner = false, portal = false, selectedCheckIn = null, onDenied = null } = {}) {
@@ -41,6 +43,11 @@
             });
             const actionKeys = owner ? ['respond'] : ['record', 'close', 'cancel'];
             const receiptBox = node('div', { class: 'mb-3 text-break' });
+            const comparison = node('div');
+            const compare = button(L.compare, () => {
+                if (live() && !pending && !busy && original) void compareReceipt(original);
+            });
+            let original = null;
             const check = button(L.receipt_check, () => {
                 if (!pending) return;
                 return pending.verified ? load(pending.target, pending)
@@ -78,6 +85,7 @@
                 check.hidden = !pending; check.disabled = busy;
                 check.textContent = pending?.verified ? L.refresh : L.receipt_check;
                 find.hidden = !!pending;
+                compare.disabled = busy || !!pending;
                 [ref, actionChoice, lookup].forEach(control => { control.disabled = busy; });
                 if (pending) root.setAttribute('data-private-confirmation-pending', '');
                 else root.removeAttribute('data-private-confirmation-pending');
@@ -99,13 +107,11 @@
             function valid(data, target) {
                 return data && typeof student === 'string' && typeof pursuit === 'string'
                     && data.student_id === student && data.pursuit_id === pursuit
-                    && Array.isArray(data.items) && data.items.length <= 10 && typeof data.new_id === 'string' &&
-                    typeof data.today === 'string' && (data.next_after === null || typeof data.next_after === 'string') && typeof data.can_record === 'boolean' && (!owner || !data.can_record) &&
-                    (!target.selected || (data.items.length === 1 && data.items[0].id === target.selected)) &&
-                    new Set(data.items.map(item => item.id)).size === data.items.length &&
+                    && window.matchesAdvisingPage(data, target, target.selected, status => ['closed', 'cancelled'].includes(status)) && typeof data.new_id === 'string' &&
+                    calendarDate(data.today) && typeof data.can_record === 'boolean' && (!owner || !data.can_record) &&
                     data.items.every(item => item && typeof item.id === 'string' && Number.isSafeInteger(item.version) && item.version >= 0 &&
-                        ['open', 'responded', 'closed', 'cancelled'].includes(item.status) && typeof item.held_on === 'string' &&
-                        (item.due_on === null || typeof item.due_on === 'string') && typeof item.next_step === 'string' &&
+                        ['open', 'responded', 'closed', 'cancelled'].includes(item.status) && calendarDate(item.held_on) &&
+                        (item.due_on === null || calendarDate(item.due_on) && item.due_on >= item.held_on) && typeof item.next_step === 'string' &&
                         ['response', 'resolution', 'responded_at', 'resolved_at'].every(key => item[key] === null || typeof item[key] === 'string') &&
                         typeof item.created_at === 'string' && (owner ? !Object.hasOwn(item, 'private_note') :
                             typeof item.private_note === 'string' && typeof item.owner_changed === 'boolean'));
@@ -115,6 +121,7 @@
                 failedPage = null;
                 const ticket = ++generation; busy = true; sync(); status.setAttribute('role', 'status'); status.textContent = L.loading;
                 try {
+                    comparison.replaceChildren();
                     const data = await request(endpoint + 'list/', 'POST', { finished: target.finished, after: target.after,
                         ...(target.selected ? { checkin_id: target.selected } : {}) });
                     if (!current(ticket)) return;
@@ -152,6 +159,39 @@
                 return data?.id === body.checkin_id && data.status === outcomes[action]
                     && data.version === (action === 'record' ? 0 : body.version + 1);
             }
+            function matchesCurrent(data, saved) {
+                if (!['id', 'action', 'status', 'version', 'recorded_at'].every(key => data?.[key] === saved[key])) return false;
+                const item = data.current;
+                if (item?.student_id !== student || item.pursuit_id !== pursuit || item.id !== saved.id ||
+                    !Number.isInteger(item.version) || item.version < saved.version) return false;
+                for (const time of [saved.recorded_at, item.updated_at]) {
+                    if (typeof time !== 'string' || !/^[1-9]\d{3}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/.test(time) ||
+                        !Number.isFinite(Date.parse(time)) || new Date(time).toISOString() !== time.replace('Z', '.000Z')) return false;
+                }
+                if (item.version === saved.version) return item.status === saved.status && item.updated_at === saved.recorded_at;
+                if (item.updated_at < saved.recorded_at || !['open', 'responded'].includes(saved.status)) return false;
+                return item.status === 'responded' && item.version === 1 ||
+                    ['closed', 'cancelled'].includes(item.status) && [1, 2].includes(item.version);
+            }
+            async function compareReceipt(saved) {
+                const ticket = ++generation;
+                comparison.replaceChildren();
+                busy = true; sync(); announce('receipt_loading', false);
+                try {
+                    const data = await request(endpoint + `${saved.id}/receipts/${saved.action}/?compare=1`, 'GET');
+                    if (!current(ticket)) return;
+                    if (!matchesCurrent(data, saved)) { deny(); return; }
+                    const item = data.current;
+                    comparison.append(node('section', { 'aria-label': L.current_title, class: 'mt-3' },
+                        node('h5', { class: 'h6' }, L.current_title),
+                        node('p', {}, L.receipt_status[item.status] + ' · ', node('time', { datetime: item.updated_at }, item.updated_at))));
+                    announce('current_loaded', false);
+                } catch (error) {
+                    if (!current(ticket)) return;
+                    if ([401, 403, 404, 409].includes(error.status)) deny(error);
+                    else announce('current_failed');
+                } finally { busy = false; if (current(ticket)) sync(); }
+            }
             async function readReceipt(id, action, command = null) {
                 const ticket = ++generation;
                 let found = false;
@@ -168,10 +208,12 @@
                         typeof data.recorded_at !== 'string') {
                         deny(); return;
                     }
+                    original = data;
+                    comparison.replaceChildren();
                     receiptBox.replaceChildren(node('section', { class: 'border rounded p-3', 'aria-label': L.receipt_title },
                         node('h4', { class: 'h6' }, L.receipt_title), referenceText(id, action),
                         node('p', {}, L.receipt_status[data.status] + ' · ', node('time', { datetime: data.recorded_at }, data.recorded_at)),
-                        node('p', { class: 'form-text' }, L.receipt_help)));
+                        node('p', { class: 'form-text' }, L.receipt_help), compare, comparison));
                     if (command) command.verified = true;
                     found = true; announce('receipt_verified', false);
                 } catch (error) {
@@ -260,6 +302,10 @@
                     const box = node('article', { class: 'border rounded p-3 mb-3 text-break' }, node('h4', { class: 'h6' }, text('checkin', { date: item.held_on })),
                         node('p', {}, L[`status_${item.status}`]), node('p', { class: 'form-text' }, text('created', { at: item.created_at })),
                         ...(item.due_on ? [node('p', { class: 'form-text' }, text('due_at', { date: item.due_on }))] : []));
+                    if (owner && item.status === 'open' && item.due_on && item.due_on <= packet.today) {
+                        box.append(node('p', { class: 'fw-semibold' }, text(item.due_on === packet.today
+                            ? 'due_today' : 'due_passed', { today: packet.today })));
+                    }
                     const detail = (label, value) => { if (value) box.append(node('h5', { class: 'h6' }, label), node('p', { class: 'private-text', style: 'white-space: pre-wrap; overflow-wrap: anywhere' }, value)); };
                     detail(L.step, item.next_step); if (!owner) detail(L.note, item.private_note);
                     detail(L.response, item.response); if (item.responded_at) box.append(node('p', { class: 'form-text' }, text('responded_at', { at: item.responded_at })));

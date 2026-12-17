@@ -223,6 +223,7 @@ window.createStudentSpecializationRequirements = function (ui) {
             typeof value.assignable === 'boolean';
         const validPage = (value, after, trail) =>
             bound(value) &&
+            value.cursor === after &&
             scope(value.scope) &&
             integer(value.version) &&
             revision(value.revision) &&

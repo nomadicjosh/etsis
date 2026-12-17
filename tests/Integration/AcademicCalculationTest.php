@@ -30,6 +30,21 @@ final class AcademicCalculationTest extends TestCase
         require_once dirname(__DIR__) . "/Support/TransferAwardFixture.php";
     }
 
+    private function progressDates(StudentRequirementsFixture $f): array
+    {
+        require_once dirname(__DIR__) . '/Support/DegreeProgressFixture.php';
+        $review = \DegreeProgressFixture::service(
+            $f->f->sis,
+            $f->f->history,
+            $f->service,
+            $f->f->catalog->fixture->cipher,
+        )->preview($f->student, $f->assignment);
+        $student = new \Domain\Portal\ValueObject\StudentDegreeProgress($review)->describe();
+        $dates = array_column($review['records'], 'ordering_on');
+        self::assertSame($dates, array_column($student['records'], 'ordering_on'));
+        return $dates;
+    }
+
     private function service(
         StudentRequirementsFixture $f,
         ?AcademicInputRepository $repository = null,
@@ -534,6 +549,7 @@ final class AcademicCalculationTest extends TestCase
         $s->sql->update("sis_terms", ["starts_on" => "2026-11-01"], ["id" => $s->term->value]);
         $before = $s->sql->rows("sis_history_events");
         self::assertSame(3000, $service->preview($f->student, $f->assignment)["totals"]["gpa_milli"]);
+        self::assertEqualsCanonicalizing(['2026-08-24', '2026-10-01'], $this->progressDates($f));
         self::assertSame($before, $s->sql->rows("sis_history_events"));
         self::assertSame(
             ["status" => "limited"],
@@ -580,6 +596,7 @@ final class AcademicCalculationTest extends TestCase
         $this->publish($f, "latest_eligible", "academic_period");
         $result = $this->service($f)->preview($f->student, $f->assignment);
         self::assertSame("completion_date", $result["policy"]["attempt_order"]);
+        self::assertEqualsCanonicalizing([null, null], $this->progressDates($f));
         self::assertFalse($result["totals"]["gpa_ready"]);
         self::assertSame([null, null], array_column($result["records"], "ordering_on"));
         self::assertContains(["component" => "gpa", "code" => "chronology_unknown"], $result["issues"]);
@@ -631,6 +648,7 @@ final class AcademicCalculationTest extends TestCase
         $completion->commit($f->student, $first->id, $changed["review_token"]);
         $after = $calculation->preview($f->student, $f->assignment);
         self::assertSame(0, $after["totals"]["gpa_milli"]);
+        self::assertEqualsCanonicalizing(['2027-01-02', '2026-12-20'], $this->progressDates($f));
         self::assertSame(3000, $after["totals"]["earned_milli"]);
         self::assertSame(3000, $original["totals"]["gpa_milli"]);
         $clear = $completion->review(

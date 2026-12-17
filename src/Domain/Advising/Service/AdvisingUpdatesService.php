@@ -84,11 +84,13 @@ final readonly class AdvisingUpdatesService
             }
         }
         $inventory = $this->updates->page($actor, $person->id, $unreadOnly, $afterAt, $after);
+        foreach ($inventory as $row) {
+            $this->source($row);
+        }
         $more = count($inventory) > 20;
         $rows = array_slice($inventory, 0, 20);
         $items = [];
         foreach ($rows as $row) {
-            $this->source($row);
             $items[] = array_intersect_key($row, array_flip([
                 'id', 'student_id', 'pursuit_id', 'checkin_id', 'status', 'recorded_at',
                 'program_code', 'program_title',
@@ -155,7 +157,19 @@ final readonly class AdvisingUpdatesService
             ) {
                 throw new ConcurrentModificationException(trans('Advising updates changed. Refresh the list.'));
             }
-            return $delete ? ['deleted' => true] : ['unread' => false];
+            if ($delete) {
+                return ['deleted' => true];
+            }
+            return [
+                'unread' => false,
+                'notice_id' => $notice->value,
+                'revision' => $revision,
+                'status' => $row['status'],
+                'recorded_at' => $row['recorded_at'],
+                'student_id' => $row['student_id'],
+                'pursuit_id' => $row['pursuit_id'],
+                'checkin_id' => $row['checkin_id'],
+            ];
         });
     }
 }

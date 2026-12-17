@@ -66,6 +66,38 @@ final readonly class TranscriptCalculationPolicyService
         return array_intersect_key($state, array_flip(['version', 'publication_id', 'definition']));
     }
 
+    public function publicationReceipt(EntityId $operation): array
+    {
+        $actor = $this->authorize(true);
+        return $this->transactions->run(function () use ($operation, $actor): array {
+            $this->roles->lock();
+            $this->authorize(true, $actor);
+            $budget = $this->budget();
+            $state = $this->ledger->state($budget, $operation);
+            $original = $state['operations'][$operation->value] ?? null;
+            if ($original === null || $original['actor_id'] !== $actor->value) {
+                throw new RecordNotFoundException(trans('Saved calculation publication not found.'));
+            }
+            $this->audit->record($actor, 'transcript.calculation_policy_receipt_read', $operation);
+            $this->authorize(true, $actor);
+            if ($state !== $this->ledger->state($budget, $operation)) {
+                throw new ConcurrentModificationException();
+            }
+            $this->ledger->assertOperation($operation, $budget);
+            if ($state['publication_id'] !== $operation->value) {
+                $this->ledger->assertOperation(new EntityId($state['publication_id']), $budget);
+            }
+            $this->authorize(true, $actor);
+            return [
+                'publication_id' => $operation->value,
+                'version' => $original['version'],
+                'definition' => $original['definition'],
+                'recorded_at' => $original['recorded_at'],
+                'current' => array_intersect_key($state, array_flip(['version', 'publication_id', 'definition'])),
+            ];
+        });
+    }
+
     public function profileId(): EntityId
     {
         $actor = $this->authorize(true);
@@ -112,9 +144,12 @@ final readonly class TranscriptCalculationPolicyService
                 'field' => 'search', 'message' => trans('Use a search of up to eighty characters.'),
             ]]);
         }
-        $rows = $this->levels->page(ClassificationKind::AcademicLevel, trim($search), $after);
+        $search = trim($search);
+        $rows = $this->levels->page(ClassificationKind::AcademicLevel, $search, $after);
         $this->authorize(true, $actor);
         return [
+            'search' => $search,
+            'after' => $after?->value,
             'items' => array_map(static fn(array $row): array => array_intersect_key(
                 $row,
                 array_flip(['id', 'code', 'title', 'active'])

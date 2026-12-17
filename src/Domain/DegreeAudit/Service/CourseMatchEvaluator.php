@@ -62,7 +62,9 @@ final readonly class CourseMatchEvaluator
                 );
                 $matches[] = $candidate + [
                     "status" => $status->value,
-                    "explanation" => $status->explanation(),
+                    "explanation" => $status->explanation(
+                        internalTransfer: ($item['transfer_source'] ?? null) === 'same_institution',
+                    ),
                     'named_card_checks' => $checks,
                     'more_named_card_checks' => count($cards) > self::CARD_MATCH_LIMIT,
                 ];
@@ -113,7 +115,9 @@ final readonly class CourseMatchEvaluator
                     Status::RequirementGradeInsufficient => trans_html(
                         'The recorded grade is below this requirement card’s minimum.'
                     ),
-                    default => $status->explanation(),
+                    default => $status->explanation(
+                        internalTransfer: ($work['transfer_source'] ?? null) === 'same_institution',
+                    ),
                 },
             ];
         }

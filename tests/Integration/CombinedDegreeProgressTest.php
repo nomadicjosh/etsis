@@ -36,8 +36,10 @@ final class CombinedDegreeProgressTest extends TestCase
         ?string $cardOrigin = null,
         ?int $cardGrade = null,
         bool $sinceStart = false,
+        bool $latest = false,
+        ?\SisFixture $fixture = null,
     ): StudentSpecializationRequirementsFixture {
-        $r = new ReusableGroupFixture();
+        $r = new ReusableGroupFixture($fixture);
         $includeTransferGrade = $transferSource || $cardOrigin !== null;
         $r->sis->gradeScale([
             ['code' => 'A','min_score_milli' => 90000,'max_score_milli' => 100000,'points_milli' => 4000,'passes' => true,'counts_gpa' => true],
@@ -77,6 +79,10 @@ final class CombinedDegreeProgressTest extends TestCase
         $r->groupDefinition = $d;
         $r->definition['groups'] = [['group_id' => $r->group->value,'version_id' => $r->groupVersion->value]];
         $r->definition['min_credits_milli'] = $r->definition['min_resident_milli'] = 3000;
+        if ($latest) {
+            $r->definition['policies']['repeat_gpa'] = 'latest_eligible';
+            $r->definition['policies']['repeat_attempt_order'] = 'completion_date';
+        }
         $f = new StudentSpecializationRequirementsFixture(
             $r,
             $sharing,
@@ -127,8 +133,12 @@ final class CombinedDegreeProgressTest extends TestCase
     {
         return $this->service($f)->combined($f->student, $f->assignment, $budget);
     }
-    private function work(StudentSpecializationRequirementsFixture $f, int $index, string $grade = 'A'): array
-    {
+    private function work(
+        StudentSpecializationRequirementsFixture $f,
+        int $index,
+        string $grade = 'A',
+        ?string $sectionCode = null,
+    ): array {
         $s = $f->r->sis;
         $c = $f->r->groupDefinition['courses'][$index];
         $section = new Section(
@@ -136,7 +146,7 @@ final class CombinedDegreeProgressTest extends TestCase
             new EntityId($c['course_id']),
             $s->term,
             $s->access->actor,
-            'FICTIONAL.' . $index,
+            $sectionCode ?? 'FICTIONAL.' . $index,
             20,
             true,
             true,
@@ -163,6 +173,24 @@ final class CombinedDegreeProgressTest extends TestCase
         }
         return $out;
     }
+    public function testRepeatEvidenceExplainsLiveWorkWithoutChangingTheReproducedCalculation(): void
+    {
+        $f = $this->fixture('multiple_components', latest: true);
+        $this->work($f, 0);
+        $this->work($f, 0, 'B', 'FICTIONAL.REPEAT');
+        $service = $this->service($f);
+        $live = $this->preview($f)['components'][0]['progress']['records'];
+        self::assertSame([null, null], array_column($live, 'ordering_on'));
+        $basis = $service->capture($f->student, $f->assignment, new HistoryReadBudget());
+        $captured = $basis['result']['components'][0]['progress']['records'];
+        self::assertCount(2, $captured);
+        self::assertSame([], array_column($captured, 'ordering_on'));
+        $snapshot = new \Domain\DegreeAudit\ValueObject\DegreeProgressSnapshot($basis);
+        self::assertTrue($service->verifySnapshot($snapshot));
+        $basis['result']['components'][0]['progress']['records'][0]['course_title'] = 'Different course';
+        self::assertFalse($service->verifySnapshot(new \Domain\DegreeAudit\ValueObject\DegreeProgressSnapshot($basis)));
+    }
+
     public function testJointSharingChangesFeasibilityWithoutDoublingOverallCreditsOrCollapsingReusableGroups(): void
     {
         foreach (['one_component' => 'infeasible','multiple_components' => 'feasible'] as $sharing => $expected) {
@@ -1453,6 +1481,46 @@ final class CombinedDegreeProgressTest extends TestCase
         $this->expectException(AccessDeniedException::class);
         $this->recordedService($f, $audit)->show($f->student, $f->assignment, $id, "staff");
     }
+
+    public function testRecordedProgressReadRefusesEvidenceDamagedDuringTheRequiredAudit(): void
+    {
+        require_once dirname(__DIR__) . '/Support/WorkflowRecoveryFixture.php';
+        $workflow = new \Tests\Support\WorkflowRecoveryFixture();
+        try {
+            $f = $this->fixture(fixture: $workflow->sis);
+            $s = $f->r->sis;
+            $service = $this->recordedService($f);
+            $review = $service->review($f->student, $f->assignment, 'Fictional progress review.');
+            $id = new EntityId($review['operation_id']);
+            $service->confirm(
+                $f->student,
+                $f->assignment,
+                $id,
+                $review['revision'],
+                $review['reason'],
+                $review['review_token'],
+            );
+            $expected = $service->show($f->student, $f->assignment, $id, 'staff');
+            $audit = $this->createMock(\Domain\Audit\Repository\AuditTrail::class);
+            $audit->expects(self::once())->method('record')->with($s->access->actor, 'degree.progress_record_read', $id)
+                ->willReturnCallback(static function () use ($s, $id): void {
+                    $s->sql->update(
+                        'sis_history_operations',
+                        ['sealed_receipt' => 'fictional invalid degree progress receipt'],
+                        ['id' => $id->value]
+                    );
+                });
+            try {
+                $this->recordedService($f, $audit)->show($f->student, $f->assignment, $id, 'staff');
+                self::fail('Returned an academic observation after its receipt was damaged.');
+            } catch (\Domain\Shared\EventSourcing\CorruptHistoryException) {
+                self::assertSame($expected, $service->show($f->student, $f->assignment, $id, 'staff'));
+            }
+        } finally {
+            $workflow->close();
+        }
+    }
+
     public function testRecordedReviewRetainsTheInstitutionDateAcrossUtcMidnight(): void
     {
         $f = $this->fixture();

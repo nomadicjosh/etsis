@@ -106,6 +106,52 @@ test('private password setup leads through real email sign-in to the same studen
     expect(errors).toEqual([]);
 });
 
+test('a lost setup completion can continue to sign-in with the password already saved', async ({ page }) => {
+    const ids = await start(page, '?authentication=1');
+    const before = await facts(page);
+    await page.goto('/fixture/invitation/');
+    await expect(page.locator('#account-setup-token')).toHaveValue(/^[a-f0-9]{64}$/);
+    await page.getByLabel('New password', { exact: true }).fill(password);
+    await page.getByLabel('Confirm password', { exact: true }).fill(password);
+    let submissions = 0;
+    page.on('request', request => {
+        if (request.method() === 'POST' && new URL(request.url()).pathname === '/portal/password-setup/') submissions++;
+    });
+    await page.route('**/portal/password-setup/', async route => {
+        if (route.request().method() !== 'POST') return route.continue();
+        const response = await route.fetch();
+        expect(response.status()).toBe(200);
+        expect(await response.text()).toContain('Your password is ready');
+        await route.abort('failed');
+    }, { times: 1 });
+    const lost = page.waitForEvent('requestfailed', request =>
+        request.method() === 'POST' && new URL(request.url()).pathname === '/portal/password-setup/');
+    await page.getByRole('button', { name: 'Set password', exact: true }).press('Enter');
+    await lost;
+    expect(submissions).toBe(1);
+    const afterSetup = await facts(page);
+    expect(afterSetup).toEqual({ ...before, events: before.events + 1, history_digest: afterSetup.history_digest });
+    expect(afterSetup.history_digest).not.toEqual(before.history_digest);
+    const resumed = await page.context().newPage();
+    await resumed.goto('/portal/password-setup/');
+    await expect(resumed.locator('#account-setup-token')).toHaveValue('');
+    await expect(resumed.getByRole('button', { name: 'Set password', exact: true })).toBeDisabled();
+    await resumed.setViewportSize({ width: 320, height: 900 });
+    await accessible(resumed);
+    await resumed.getByRole('link', { name: 'Continue to sign in', exact: true }).press('Enter');
+    await expect(resumed).toHaveURL(/\/login\/$/);
+    await resumed.getByRole('textbox', { name: 'Email address', exact: true }).fill('student@example.invalid');
+    await resumed.getByLabel('Password', { exact: true }).fill(password);
+    await resumed.getByRole('button', { name: 'Login', exact: true }).press('Enter');
+    await expect(resumed).toHaveURL(/\/portal\/student\/$/);
+    const me = await (await resumed.request.get('/portal/api/me/')).json();
+    expect(me.person.id).toBe(ids.person);
+    expect(me.students.map(student => student.id)).toEqual([ids.student]);
+    expect(await facts(resumed)).toEqual(afterSetup);
+    expect(submissions).toBe(1);
+    expect(await resumed.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0);
+});
+
 test('a real registrar disables and restores sign-in without reviving an old student session or changing charges', async ({ page, browser }) => {
     const errors = observe(page);
     const ids = await start(page, '?authentication=1');

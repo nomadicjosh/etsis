@@ -91,6 +91,16 @@ final class ServiceFeeAccountingTest extends TestCase
         $g->campus->service->requestTranscript($fee, $student->id, 'pickup', '');
         self::assertSame($this->expected([$liability->value => 1200, $g->income->value => -1200]), $this->last($g));
         $journals = $g->sis->sql->rows('sis_journals');
+        foreach ($journals as $row) {
+            $journal = $g->sis->journalRepository()->get(new JournalId($row['id']));
+            $source = $journal->accounting()['source'];
+            self::assertSame('service_fee', $source['kind']);
+            self::assertSame($fee->value, $source['fee_id']);
+            $detail = $fees->show(new EntityId($source['fee_id']), 'staff');
+            self::assertSame($student->personId->value, $detail['person_id']);
+            self::assertSame($student->id->value, $detail['target']['student_id']);
+            self::assertSame([], $detail['bank_returns']);
+        }
         self::assertSame($receipt, $this->confirm($g, $review));
         self::assertSame($receipt, $fees->receipt(
             $fee,
@@ -102,6 +112,38 @@ final class ServiceFeeAccountingTest extends TestCase
             $review['review_token'],
         ));
         self::assertSame($journals, $g->sis->sql->rows('sis_journals'));
+    }
+
+    public function testReassessmentAfterWaiverCorrectionKeepsActualReceiptsAndSeparateRefunds(): void
+    {
+        foreach (['receipt', 'acceptance'] as $timing) {
+            [$g, $liability] = $this->configured($timing);
+            [, $fee] = $this->assess($g);
+            $fees = $g->sis->fees();
+            $payment = $this->pay($g, $fee, 1000);
+            $waiver = $fees->review($fee, 'waive', [], 'Fictional waiver.');
+            $this->confirm($g, $waiver);
+            $fees->savePolicy('transcript', 1, 700, 'USD', false);
+            $this->confirm($g, $fees->review($fee, 'void_waiver', [
+                'waiver_id' => $waiver['operation_id'], 'minor' => 1500,
+            ], 'Fictional waiver correction.'));
+            self::assertCount(1, $g->sis->sql->rows('sis_journals'));
+            $review = $fees->review($fee, 'reassess', [], 'Fictional same-currency reassessment.');
+            $receipt = $this->confirm($g, $review);
+            self::assertSame($receipt, $this->confirm($g, $review));
+            self::assertSame(1000, $fees->show($fee, 'owner')['net_minor']);
+            self::assertSame([], $fees->show($fee, 'owner')['refunds']);
+            self::assertCount($timing === 'receipt' ? 2 : 1, $g->sis->sql->rows('sis_journals'));
+            if ($timing === 'receipt') {
+                self::assertSame($this->expected([$liability->value => -300, $g->income->value => 300]), $this->last($g));
+            }
+            $this->confirm($g, $fees->review($fee, 'refund', [
+                'payment_id' => $payment['operation_id'], 'minor' => 300, 'reference' => 'Fictional completed refund',
+            ], 'Fictional excess returned separately.'));
+            self::assertSame($this->expected([$g->bank->value => -300, $liability->value => 300]), $this->last($g));
+            self::assertSame(700, $fees->show($fee, 'owner')['net_minor']);
+            self::assertSame(1000, $fees->findReceipt($fee, new EntityId($payment['operation_id']))['minor']);
+        }
     }
 
     public function testReassessmentReclassifiesReceivedIncomeAndKeepsCashRefundSeparate(): void

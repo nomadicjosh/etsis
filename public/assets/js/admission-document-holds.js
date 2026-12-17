@@ -408,9 +408,42 @@
           if (saved === null) return report("missing_receipt");
           const heading = node("h4", { class: "h6", tabindex: "-1" },
             text(saved.action === "place" ? "placed_receipt" : "released_receipt"));
+          const comparison = node("div");
+          const compare = button("compare_receipt", () => {
+            if (!beforeChange()) return;
+            return write(async () => {
+              const notice = node("p", { role: "status", tabindex: "-1" }, text("checking_receipt"));
+              comparison.replaceChildren(notice);
+              try {
+                const details = await request(base + "receipt/", "POST", { operation_id: id, compare: true });
+                if (!alive() || !result.contains(comparison)) return;
+                const current = details?.current;
+                if (details?.application_id !== application || details.operation_id !== id
+                  || !Object.entries(saved).every(([key, value]) => details.receipt?.[key] === value)
+                  || current?.hold_id !== saved.hold_id || current.scope !== saved.scope
+                  || typeof current.original_active !== "boolean"
+                  || (current.active_hold_id !== null && !isId(current.active_hold_id))
+                  || current.original_active !== (current.active_hold_id === saved.hold_id)
+                  || (saved.action === "release" && current.original_active)) {
+                  throw Object.assign(new Error(), { status: 403 });
+                }
+                notice.textContent = text(current.original_active ? "receipt_hold_active" : "receipt_hold_released");
+                if (!current.original_active) comparison.append(node("p", {},
+                  current.active_hold_id ? text("receipt_other_hold") + " · " + current.active_hold_id
+                    : text("receipt_no_hold")));
+                notice.focus();
+              } catch (error) {
+                if (!alive() || !result.contains(comparison)) return;
+                if (denied(error)) throw error;
+                notice.textContent = text("receipt_comparison_failed");
+                notice.setAttribute("role", "alert");
+                notice.focus();
+              }
+            });
+          });
           result.replaceChildren(heading, node("p", {}, scopeLabel(saved.scope) + " · " + stamp(saved.recorded_at)),
             node("p", {}, text("original_hold") + " · " + saved.hold_id),
-            node("p", { class: "form-text" }, text("receipt_help")),
+            node("p", { class: "form-text" }, text("receipt_help")), compare, comparison,
             button("clear_receipt", () => {
               reference.value = "";
               result.replaceChildren();

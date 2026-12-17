@@ -254,6 +254,7 @@ async function fixture(page, options = {}) {
             result = {
                 ...subject,
                 version: events.length,
+                cursor: data.cursor ?? null,
                 items: events.slice(offset, Math.min(head, offset + 10)),
                 next_cursor: next,
             };

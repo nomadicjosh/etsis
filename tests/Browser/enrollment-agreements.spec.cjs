@@ -13,7 +13,7 @@ test('agreement choice recovery retries only the failed continuation and refuses
         cursors.push(after);
         if (cursors.length === 2) return route.fulfill({status:409,json:{error:'Fictional private term error.'}});
         const item = after ? {id:id(5),code:'Fictional later term'} : {id:id(4),code:'Fictional original term'};
-        return route.fulfill({json:{items:[item],next_after:id(4)}});
+        return route.fulfill({json:{after,items:[item],next_after:id(4)}});
     });
     await b(page,'Assign enrollment agreement').click();
     const term = body(page).getByLabel('Agreement term',{exact:true});
@@ -133,6 +133,7 @@ test('a mismatched receipt stays uncertain, then its recovered acceptance retrie
     await expect(b(page,'Retry agreement read')).toBeEnabled();
     s.faults.record = 0;
     s.record.definition.status = 'withdrawn';s.record.version++;
+    s.record.history.push({ action: 'withdraw', version: s.record.version, recorded_at: '2026-08-10T17:00:00+00:00' });
     await b(page,'Retry agreement read').click();await expect(body(page)).toContainText('Assignment withdrawn');
     const writes = s.calls.filter(c => c.stage === 'commit');
     expect(writes).toHaveLength(2);expect(writes[1].data).toEqual(writes[0].data);
@@ -161,4 +162,16 @@ for (const action of ['assign', 'sign', 'withdraw']) test(`a substituted student
     await expect(b(page, 'Confirm agreement decision')).toHaveCount(0);
     await expect(body(page)).not.toContainText('Fictional private original terms.');
     expect(state.calls.filter(call => call.stage === 'commit')).toHaveLength(0);
+});
+
+test('an accepted signature with an incomplete current decision history clears private terms and copy links', async ({ page }) => {
+    const state = await setup(page, 'sign');
+    await review(page);
+    state.alter.record = record => ({ ...record, history: record.history.slice(0, 1) });
+    await b(page, 'Confirm agreement decision').press('Enter');
+    await expect(body(page).getByRole('alert')).toBeFocused();
+    await expect(body(page)).not.toContainText('Fictional private original terms.');
+    await expect(body(page).getByRole('link', { name: 'Save accessible HTML copy' })).toHaveCount(0);
+    expect(state.accepted.size).toBe(1);
+    expect(state.errors).toEqual([]);
 });

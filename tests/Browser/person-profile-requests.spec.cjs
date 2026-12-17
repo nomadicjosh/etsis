@@ -17,6 +17,7 @@ async function fixture(page, owner = false, { stale = false, delayed = null, are
     let names = { givenName: 'Fictional', familyName: 'Person', directoryRestricted: true };
     let education = { version: 1, entries: [{key:'school_one',institution:'Fictional School',
         start_date:'2020-08-01',end_date:'2024-05-01',review_status:'changes_requested',feedback:'Correct the final attendance date.'}] };
+    const educationReceipts = new Map();
     const contact = { preferred_name: 'Fictional', phone: '001234', address: '', version: 0, mailing_managed: false };
     page.on('pageerror', e => errors.push(e.message));
     await page.route(/\/(?:sis\/|portal\/api\/).*/, async route => {
@@ -38,7 +39,8 @@ async function fixture(page, owner = false, { stale = false, delayed = null, are
         else if (path.endsWith('/update-requests/identity/') || path === '/portal/api/profile-update-requests/identity/') {
             if (identityDelay) await identityDelay();
             if (denyIdentity) return route.fulfill({ status: 403, json: { error: 'Access removed.' } });
-            result = { given_name: names.givenName, family_name: names.familyName, institutional_id: 'S-FICTIONAL <id>' };
+            result = { person_id: person, channel: owner ? 'owner' : 'staff', given_name: names.givenName,
+                family_name: names.familyName, institutional_id: 'S-FICTIONAL' };
         }
         else if (path === `/sis/ui/people/${person}/profile/`) {
             if (denyProfile === (data ? 'write' : 'read')) return route.fulfill({ status: 403, json: { error: 'Access removed.' } });
@@ -53,20 +55,20 @@ async function fixture(page, owner = false, { stale = false, delayed = null, are
                 contact: { mailing_managed: false, ...contact } };
             else if (path.endsWith('/contact/')) {
             if (data) { calls.push({ path, data, csrf: req.headers()['x-csrf-token'] }); Object.assign(contact, data, { version: contact.version + 1 }); }
-            result = contact;
+            result = data ? { status: 'saved' } : { person_id: person, ...contact };
         }
-        else if (path.endsWith('/addresses/')) result = { addresses: [], version: 0, mailing_managed: false,
+        else if (path.endsWith('/addresses/')) result = { person_id: person, addresses: [], version: 0, mailing_managed: false,
             new_ids: Array.from({ length: 10 }, (_, n) => id(100 + n)), today: '2026-11-20',
             purposes: { mailing: 'Mailing' }, countries: { US: 'United States' }, earlier_mailing_address: '', mailing_address: '' };
         else if (path.endsWith('/emergency-contacts/')) {
             if (data) { calls.push({ path, data, csrf: req.headers()['x-csrf-token'] }); emergency = { contacts: data.contacts, version: emergency.version + 1 }; }
-            result = emergency;
+            result = data ? { status: 'saved' } : { person_id: person, ...emergency };
         }
         else if (path.endsWith('/education/review/')) {
             calls.push({path,data,csrf:req.headers()['x-csrf-token']});
             education={version:education.version+1,entries:education.entries.map(entry=>({...entry,
                 review_status:data.review_status,feedback:data.reason}))};
-            result={status:'saved'};
+            result = { status: 'saved', version: education.version };
         }
         else if (path === `/sis/applications/${person}/review/`) result={
             application:{id:{value:person},status:'submitted',version:0},
@@ -75,10 +77,17 @@ async function fixture(page, owner = false, { stale = false, delayed = null, are
         };
         else if (path.endsWith('/education/')) {
             if (data) {
-                calls.push({path,data,csrf:req.headers()['x-csrf-token']});
-                education={version:education.version+1,entries:data.entries.map(entry=>({...entry,review_status:'unreviewed',feedback:''}))};
+                calls.push({ path, data, csrf: req.headers()['x-csrf-token'] });
+                const confirmation = JSON.stringify(data);
+                if (!educationReceipts.has(confirmation)) {
+                    education = { version: education.version + 1,
+                        entries: data.entries.map(entry => ({ ...entry, review_status: 'unreviewed', feedback: '' })) };
+                    educationReceipts.set(confirmation, education.version);
+                }
+                result = { status: 'saved', version: educationReceipts.get(confirmation) };
+            } else {
+                result = { person_id: person, ...education };
             }
-            result=education;
         }
         else if (path.startsWith(endpoint)) {
             if (data) {
@@ -94,9 +103,13 @@ async function fixture(page, owner = false, { stale = false, delayed = null, are
                     else { row.status = data.action === 'close' ? 'closed' : 'cancelled'; row.resolution = data.message; }
                 }
                 const accepted = rows.find(row => row.id === data.request_id || path.includes(row.id));
-                result = { id: accepted.id, status: accepted.status, version: accepted.version };
+                result = { id: accepted.id, status: accepted.status, version: accepted.version, area: accepted.area,
+                    person_id: person, channel: owner ? 'owner' : 'staff',
+                    action: owner ? 'respond' : path === endpoint ? 'request' : data.action };
             } else if (denyRefresh && reads++ > 0) return route.fulfill({status:403,json:{error:'Access removed.'}});
-            else result = { items: rows.filter(row => ['closed', 'cancelled'].includes(row.status) === (url.searchParams.get('finished') === '1') && (!url.searchParams.get('area') || row.area === url.searchParams.get('area'))),
+            else result = { person_id: person, channel: owner ? 'owner' : 'staff', area: url.searchParams.get('area'),
+                finished: url.searchParams.get('finished') === '1', after: url.searchParams.get('after'),
+                items: rows.map(row => ({ owner_changed: false, ...row })).filter(row => ['closed', 'cancelled'].includes(row.status) === (url.searchParams.get('finished') === '1') && (!url.searchParams.get('area') || row.area === url.searchParams.get('area'))),
                 next_after: null, new_id: id(50 + calls.length), areas: {} };
         }
         await route.fulfill({ json: result, headers: { 'Cache-Control': 'private, no-store' } });
@@ -205,7 +218,7 @@ for (const denied of [false, true]) test(`education comparison ${denied ? 'clear
             return route.fulfill({ status: 409, json: { error: 'Background changed.' } });
         }
         return denied ? route.fulfill({ status: 403, json: { error: 'Fictional private diagnostic' } })
-            : route.fulfill({ json: { entries: [], version: 2 } });
+            : route.fulfill({ json: { person_id: id(10), entries: [], version: 2 } });
     });
     await editor.getByRole('button', { name: 'Save background', exact: true }).click();
     await editor.getByRole('button', { name: 'Compare saved educational background', exact: true }).press('Enter');
@@ -299,7 +312,7 @@ test('owner identity review keeps replies separate and clears private names afte
     await f.panel.getByLabel('Update for staff', { exact: true }).fill('Fictional corrected spelling.');
     await f.panel.getByRole('button', { name: 'Review recorded identity', exact: true }).click();
     const identity = f.panel.getByRole('region', { name: 'Current recorded identity', exact: true });
-    await expect(identity).toContainText('S-FICTIONAL <id>');
+    await expect(identity).toContainText('S-FICTIONAL');
     await expect(f.panel).toContainText('Sending a reply does not change identity details');
     await expect(identity.getByRole('textbox')).toHaveCount(0);
     await expect(identity.locator('id')).toHaveCount(0);
@@ -598,7 +611,7 @@ test('a delayed education save cannot restore a closed staff drawer', async ({ p
     let release; const pending = new Promise(resolve => { release = resolve; });
     await page.route('**/education/', async route => {
         if (route.request().method() !== 'POST') return route.fallback();
-        await pending; await route.fulfill({ json: { status: 'saved' } });
+        await pending; await route.fulfill({ json: { status: 'saved', version: 2 } });
     });
     await editor.getByRole('button', { name: 'Save background', exact: true }).click();
     await expect(editor.getByLabel('Reason for update', { exact: true })).toBeDisabled();
@@ -709,7 +722,7 @@ test('a saved response with a failed refresh permits only read recovery', async 
     await page.route(base + 'receipts/', async route => {
         const data = JSON.parse(new URLSearchParams(route.request().postData()).get('_workspace_json'));
         expect(data).toEqual({ request_id: id(30), action: 'respond', version: 0, area: 'contact', message: 'Fictional reply' });
-        await route.fulfill({ json: { items: [{ id: id(30), action: 'respond', area: 'contact',
+        await route.fulfill({ json: { items: [{ person_id: id(10), channel: 'owner', id: id(30), action: 'respond', area: 'contact',
             version: 1, status: 'responded', at: '2026-12-01T12:00:00Z' }] } });
     });
     await panel.getByLabel('Update for staff', { exact: true }).fill('Fictional reply');
@@ -733,7 +746,7 @@ test('an unverified check retains the owner draft and a mismatched receipt clear
     const check = f.panel.getByRole('button', { name: 'Check saved profile request action', exact: true });
     let reads = 0;
     await page.route('**/profile-update-requests/receipts/', route => route.fulfill({ json: { items: ++reads === 1 ? []
-        : [{ id: id(999), action: 'respond', area: 'contact', status: 'responded', version: 1, at: '2026-12-01T12:00:00Z' }] } }));
+        : [{ person_id: id(10), channel: 'owner', id: id(999), action: 'respond', area: 'contact', status: 'responded', version: 1, at: '2026-12-01T12:00:00Z' }] } }));
     await check.press('Enter');
     await expect(f.panel.getByRole('alert')).toContainText('No matching profile request receipt');
     await expect(edit).toBeDisabled();
@@ -746,6 +759,49 @@ test('an unverified check retains the owner draft and a mismatched receipt clear
     expect(commands).toHaveLength(1);
     expect(f.errors).toEqual([]);
 });
+
+test('a profile response receipt clears an impossible current request status', async ({ page }) => {
+    const f = await fixture(page, true, { area: 'contact' });
+    await page.route('**/profile-update-requests/receipts/', route => route.fulfill({ json: { items: [{
+        person_id: id(10), channel: 'owner', id: id(30), action: 'respond', area: 'contact',
+        status: 'responded', version: 1, at: '2026-12-01T12:00:00Z', current: { status: 'closed', version: 1 },
+    }] } }));
+    const finder = f.panel.locator('details').filter({ hasText: 'Find my profile request receipts' });
+    await finder.locator('summary').press('Enter');
+    const reference = finder.getByLabel('Profile request reference', { exact: true });
+    await reference.fill(id(30));
+    await reference.press('Enter');
+    await expect(f.panel).toContainText('Private request details cleared');
+    await expect(f.panel).not.toContainText('Current request status');
+    expect(f.errors).toEqual([]);
+});
+
+for (const problem of ['different area', 'lost access']) {
+    test('an unsent profile reply stays private after ' + problem, async ({ page }) => {
+        const f = await fixture(page, true, { area: 'contact' });
+        const draft = f.panel.getByLabel('Update for staff', { exact: true });
+        await draft.fill('Fictional private <b>draft</b>');
+        await f.panel.getByRole('button', { name: 'Finished requests', exact: true }).click();
+        const unsent = f.panel.getByRole('region', { name: 'Unsent profile request drafts' });
+        await expect(unsent).toContainText('Fictional private <b>draft</b>');
+        await expect(unsent.locator('b')).toHaveCount(0);
+        await page.setViewportSize({ width: 320, height: 900 });
+        await accessible(page);
+        await page.route('**/profile-update-requests/?*', route => problem === 'lost access'
+            ? route.fulfill({ status: 403, json: {} })
+            : route.fulfill({ json: {
+                person_id: id(10), channel: 'owner', area: null, finished: false, after: null, next_after: null,
+                new_id: id(50), items: [{ id: id(30), area: 'addresses', owner_changed: false, version: 0,
+                    status: 'requested', instructions: 'Wrong instructions', created_at: '2026-11-20T12:00:00Z' }],
+            } }));
+        await f.panel.getByRole('button', { name: 'Active requests', exact: true }).press('Enter');
+        await expect(f.panel).toContainText('Private request details cleared');
+        await expect(f.panel).not.toContainText('Fictional private');
+        await expect(f.panel).not.toContainText('Wrong instructions');
+        await expect(f.panel.getByRole('button', { name: 'Discard unsent draft' })).toHaveCount(0);
+        expect(f.errors).toEqual([]);
+    });
+}
 
 test('request list failure hides upstream diagnostics and keeps the active page until switching succeeds', async ({ page }) => {
     const f = await fixture(page, true, { area: 'contact' });
@@ -820,3 +876,99 @@ test('staff contact checks keep an unverified edit locked and clear it on a wron
     expect(commands).toHaveLength(1);
     expect(f.errors).toEqual([]);
 });
+
+test('an account change cannot silently turn an unsent closure into cancellation', async ({ page }) => {
+    const f = await fixture(page, false, { identityRows: true, area: 'contact' });
+    const note = f.panel.getByLabel('Resolution note visible to the owner');
+    const outcome = f.panel.getByLabel('Request outcome');
+    await note.fill('Fictional closure draft.');
+    await expect(outcome).toHaveValue('close');
+    await page.route('**/update-requests/?*', route => route.fulfill({ json: {
+        person_id: id(10), channel: 'staff', area: null, finished: false, after: null, next_after: null, new_id: id(60),
+        items: [{ id: id(30), area: 'contact', owner_changed: true, status: 'requested', version: 0,
+            instructions: 'Fictional profile request.', created_at: '2026-11-20T12:00:00Z' }],
+    } }));
+    const refresh = f.panel.getByRole('button', { name: 'Refresh requests' });
+    await refresh.press('Enter');
+    await expect(outcome).toHaveValue('');
+    await expect(note).toHaveValue('Fictional closure draft.');
+    await f.panel.getByRole('button', { name: 'Save request outcome' }).press('Enter');
+    await expect(outcome).toBeFocused();
+    await note.fill('Fictional revised draft.');
+    await refresh.press('Enter');
+    await expect(outcome).toHaveValue('');
+    await expect(note).toHaveValue('Fictional revised draft.');
+    expect(f.calls).toEqual([]);
+    await outcome.selectOption('cancel');
+    await expect(outcome).toHaveValue('cancel');
+});
+
+for (const [field, value] of Object.entries({ person_id: id(99), channel: 'staff', area: 'contact',
+    after: id(33), finished: true, next_after: id(30) })) {
+    test('owner profile refresh clears private requests on a mismatched ' + field, async ({ page }) => {
+        const f = await fixture(page, true);
+        await f.panel.getByLabel('Update for staff').fill('Fictional private response.');
+        await page.route('**/profile-update-requests/?*', route => route.fulfill({ json: {
+            person_id: id(10), channel: 'owner', area: null, after: null, finished: false, next_after: null,
+            new_id: id(90), [field]: value, items: [{ id: id(30), owner_changed: false, status: 'requested', version: 0,
+                area: 'addresses', instructions: 'Fictional unrelated request.', created_at: '2026-11-20T12:00:00Z' }],
+        } }));
+        await f.panel.getByRole('button', { name: 'Refresh requests' }).press('Enter');
+        await expect(f.panel.getByRole('alert')).toContainText('Private request details cleared');
+        await expect(f.panel.getByRole('article')).toHaveCount(0);
+        await expect(f.panel.locator('textarea')).toHaveCount(0);
+        expect(f.calls).toEqual([]);
+    });
+}
+
+for (const owner of [true, false]) {
+    for (const field of ['person_id', 'channel', 'given_name', 'family_name', 'institutional_id']) {
+        test(`${owner ? 'owner' : 'staff'} recorded identity rejects a substituted ${field}`, async ({ page }) => {
+            const f = await fixture(page, owner, { area: 'identity', identityRows: true });
+            const item = { person_id: id(10), channel: owner ? 'owner' : 'staff', given_name: 'Fictional borrowed',
+                family_name: 'Record', institutional_id: 'OTHER-99' };
+            item[field] = { person_id: id(99), channel: owner ? 'staff' : 'owner', given_name: ' ', family_name: 'a'.repeat(192),
+                institutional_id: '../unexpected' }[field];
+            await page.route('**/*update-requests/identity/', route => route.fulfill({ json: item }));
+            await f.panel.getByRole('button', { name: 'Review recorded identity', exact: true }).click();
+            await expect(f.panel).toContainText('Private request details cleared');
+            await expect(f.panel).not.toContainText('Fictional borrowed');
+            await expect(f.panel.getByRole('button', { name: 'Edit person names', exact: true })).toHaveCount(0);
+            expect(f.errors).toEqual([]);
+        });
+    }
+}
+
+test('a profile correction cannot accept the current identity of another person as confirmation', async ({ page }) => {
+    const f = await identityNameDraft(page);
+    await page.route('**/update-requests/identity/', route => route.fulfill({ json: {
+        person_id: id(99), channel: 'staff', given_name: 'Fictional unrelated', family_name: 'Record', institutional_id: 'OTHER-99',
+    } }));
+    await f.panel.getByRole('button', { name: 'Save person names', exact: true }).click();
+    await expect(f.panel).toContainText('Private request details cleared');
+    await expect(f.panel).not.toContainText('Fictional unrelated');
+    await expect(f.panel.getByRole('textbox')).toHaveCount(0);
+    expect(f.calls.filter(call => call.path.endsWith('/profile/'))).toHaveLength(1);
+    expect(f.errors).toEqual([]);
+});
+
+for (const [field, value] of [['person_id', id(19)], ['channel', 'staff'], ['area', 'education'], ['action', 'close']]) {
+    test(`an owner reply with a different ${field} clears private details without confirming the write`, async ({ page }) => {
+        const f = await fixture(page, true, { area: 'contact' });
+        let writes = 0;
+        await page.route('**/profile-update-requests/*/respond/', async route => {
+            writes++;
+            await route.fulfill({ json: { id: id(30), person_id: id(10), channel: 'owner', action: 'respond',
+                area: 'contact', status: 'responded', version: 1, [field]: value } });
+        });
+        const edit = f.panel.getByLabel('Update for staff', { exact: true });
+        await edit.fill('Fictional private reply');
+        await f.panel.getByRole('button', { name: 'Send update for review', exact: true }).press('Enter');
+        await expect(f.panel.getByRole('alert')).toContainText('Private request details cleared');
+        await expect(f.panel).not.toContainText('Response recorded');
+        await expect(f.panel).not.toContainText(id(30));
+        await expect(edit).toHaveCount(0);
+        expect(writes).toBe(1);
+        expect(f.errors).toEqual([]);
+    });
+}

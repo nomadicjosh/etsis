@@ -166,6 +166,7 @@ async function fixture(page, options = {}) {
             result = {
                 ...bound,
                 program_id: id(20),
+                after: data.after ?? null,
                 items,
                 next_after: rows.length > 50 ? items.at(-1).catalog_id : null,
             };

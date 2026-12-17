@@ -73,14 +73,16 @@ final readonly class MatriculationService
             $offer = $this->eligible($a);
             $source = $this->entry->proposal($a->programId, $a->entryTermId);
             $person = $this->admissions->person($a->personId);
+            $student = EntityId::generate()->value;
+            $assignment = EntityId::generate()->value;
             $token = $this->cipher->seal(
                 json_encode(
                     [
                         "purpose" => "matriculation.v1",
                         "application" => $a->id->value,
                         "actor" => $actor->value,
-                        "student" => EntityId::generate()->value,
-                        "assignment" => EntityId::generate()->value,
+                        "student" => $student,
+                        "assignment" => $assignment,
                         "operation" => EntityId::generate()->value,
                         "reason" => trim($reason),
                         "context" => $this->context($a, $source, $offer),
@@ -91,6 +93,13 @@ final readonly class MatriculationService
             );
             $this->authorize($actor);
             return [
+                "application_id" => $a->id->value,
+                "person_id" => $a->personId->value,
+                "version" => $a->version,
+                "student_id" => $student,
+                "assignment_id" => $assignment,
+                "program_id" => $a->programId->value,
+                "entry_term_id" => $a->entryTermId->value,
                 "source" => $source,
                 "person" => [
                     "given_name" => $person->givenName,
@@ -233,18 +242,22 @@ final readonly class MatriculationService
         return $this->transactions->run(function () use ($route, $actor): array {
             $a = $this->lock($route, $actor);
             $r = $this->recorded($a, $actor);
+            $scope = ["application_id" => $a->id->value, "person_id" => $a->personId->value];
             if ($r === null) {
-                return ["history_recorded" => false, "earlier_history_unknown" => true];
+                $this->authorize($actor);
+                return $scope + ["history_recorded" => false, "earlier_history_unknown" => true];
             }
             $f = $r["facts"];
             $assignment = $this->students->assignment(new EntityId($f["assignment_id"]));
-            return [
+            $result = $scope + [
                 "history_recorded" => true,
                 "earlier_history_unknown" => false,
                 "acceptance_history_unknown" => !$this->decisions->hasRecordedAcceptance($a),
                 "matriculation" => $this->result($f, $r["effective_at"]),
                 "source" => $this->programs->timeline($assignment, null)["assignment_source"],
             ];
+            $this->authorize($actor);
+            return $result;
         });
     }
 

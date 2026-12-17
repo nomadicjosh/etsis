@@ -205,10 +205,10 @@ final class WorkflowRecoveryFixture
         $this->workers[$worker]['process']->getOutput();
     }
 
-    public function await(int $worker, string $phase): void
+    public function await(int $worker, string $phase, int $timeoutSeconds = 4): void
     {
         $process = $this->workers[$worker]['process'];
-        $deadline = microtime(true) + 4;
+        $deadline = microtime(true) + $timeoutSeconds;
         do {
             if (in_array($phase, explode("\n", $process->getOutput()), true)) {
                 return;
@@ -238,6 +238,23 @@ final class WorkflowRecoveryFixture
         $process->signal(9);
         $process->wait();
         $this->workers[$worker]['input']->close();
+    }
+
+    public function withReadOnlyConnection(callable $checks): void
+    {
+        $s = $this->sis;
+        [$enable, $disable] = match ($s->sql->driver()) {
+            'pgsql' => ['SET default_transaction_read_only = on', 'SET default_transaction_read_only = off'],
+            'mysql' => ['SET SESSION TRANSACTION READ ONLY', 'SET SESSION TRANSACTION READ WRITE'],
+            'sqlite' => ['PRAGMA query_only = ON', 'PRAGMA query_only = OFF'],
+        };
+        $pdo = $s->connection->pdo;
+        $pdo->exec($enable);
+        try {
+            $checks();
+        } finally {
+            $pdo->exec($disable);
+        }
     }
 
     /** Prove native SQL contention, without reading query text or another database's sessions. */

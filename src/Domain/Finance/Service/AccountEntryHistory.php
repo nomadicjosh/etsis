@@ -69,6 +69,8 @@ final readonly class AccountEntryHistory
             $throughPosition,
             $actor,
         ): array {
+            $this->audit->record($actor, "account.entry_history_read", new EntityId((string) $id));
+            $this->authorize($actor);
             $budget = new HistoryReadBudget();
             $cursor = null;
             $through = $throughPosition;
@@ -163,10 +165,11 @@ final readonly class AccountEntryHistory
                 }
             }
             unset($row);
-            $this->audit->record($actor, "account.entry_history_read", new EntityId((string) $id));
             $this->authorize($actor);
             return [
+                "account_id" => (string) $id,
                 "operation_id" => $operation->value,
+                "after" => $after,
                 "entry" => $entry,
                 "through_position" => $through,
                 "items" => $items,

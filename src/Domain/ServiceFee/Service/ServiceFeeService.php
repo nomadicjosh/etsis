@@ -53,11 +53,15 @@ final readonly class ServiceFeeService
     }
     public function policies(): array
     {
-        $this->access->requirePermission(self::CONFIGURE);
-        return [
-            "application" => $this->records->policy("application")->values(),
-            "transcript" => $this->records->policy("transcript")->values(),
+        $actor = $this->access->requirePermission(self::CONFIGURE);
+        $policies = [
+            "application" => ['purpose' => 'application'] + $this->records->policy("application")->values(),
+            "transcript" => ['purpose' => 'transcript'] + $this->records->policy("transcript")->values(),
         ];
+        if ($this->access->requirePermission(self::CONFIGURE)->value !== $actor->value) {
+            throw new AccessDeniedException();
+        }
+        return $policies;
     }
     public function savePolicy(
         string $purpose,
@@ -367,6 +371,9 @@ final readonly class ServiceFeeService
             if (!$matches && $after !== null) {
                 throw new AccessDeniedException();
             }
+            if ($after !== null) {
+                $this->verifyPageAssessment($after, $person, $owner, $purpose);
+            }
             if ($fee !== null && $matches) {
                 $rows[] = $record;
             }
@@ -375,11 +382,22 @@ final readonly class ServiceFeeService
             $rows = $this->records->page($person, $owner, $after, $purpose);
         }
         $items = [];
-        foreach (array_slice($rows, 0, 10) as $row) {
-            $data = $this->show(new EntityId($row['id']), $channel);
+        foreach ($rows as $index => $row) {
             if (
                 $row['person_id'] !== $person->value || ($owner !== null && $row['owner_user_id'] !== $owner->value)
-                || ($purpose !== null && $data['purpose'] !== $purpose)
+                || ($purpose !== null && $row['purpose'] !== $purpose)
+            ) {
+                throw new AccessDeniedException();
+            }
+            $id = new EntityId($row['id']);
+            if ($index === 10) {
+                $this->verifyPageAssessment($id, $person, $owner, $purpose);
+                break;
+            }
+            $data = $this->show($id, $channel);
+            if (
+                ($channel === 'staff' && $data['person_id'] !== $person->value)
+                || $data['purpose'] !== $row['purpose']
             ) {
                 throw new AccessDeniedException();
             }
@@ -396,16 +414,36 @@ final readonly class ServiceFeeService
         ];
     }
 
+    private function verifyPageAssessment(
+        EntityId $fee,
+        EntityId $person,
+        ?EntityId $owner,
+        ?string $purpose,
+    ): void {
+        $assessment = $this->ledger->load($fee)->state()['assessment'];
+        if (
+            ($assessment['person_id'] ?? null) !== $person->value
+            || ($owner !== null && $assessment['owner_id'] !== $owner->value)
+            || ($purpose !== null && $assessment['purpose'] !== $purpose)
+        ) {
+            throw new AccessDeniedException();
+        }
+    }
+
     public function timeline(
         EntityId $fee,
         string $channel,
         int $before = 201,
         ?int $paymentVersion = null,
+        ?int $adjustmentVersion = null,
     ): array {
-        if (
-            $before < 1 || $before > 201 ||
-            ($paymentVersion !== null && ($before !== 201 || $paymentVersion < 2 || $paymentVersion >= $before))
-        ) {
+        $invalidPayment = $paymentVersion !== null && (
+            $before !== 201 || $paymentVersion < 2 || $paymentVersion >= $before
+        );
+        $invalidAdjustment = $adjustmentVersion !== null && (
+            $paymentVersion === null || $adjustmentVersion <= $paymentVersion || $adjustmentVersion >= $before
+        );
+        if ($before < 1 || $before > 201 || $invalidPayment || $invalidAdjustment) {
             throw new \InvalidArgumentException("Invalid fee history page.");
         }
         $row = $this->records->find($fee) ?? throw new RecordNotFoundException();
@@ -418,8 +456,16 @@ final readonly class ServiceFeeService
             $person,
             $actor,
             $paymentVersion,
+            $adjustmentVersion,
         ): array {
             $this->admissions->lockPerson($person);
+            $this->authorize($person, $channel, $actor);
+            if ($channel === 'staff') {
+                $this->audit->record($actor, 'service_fee.history_read', $fee);
+            }
+            if (($this->records->find($fee)['person_id'] ?? null) !== $person->value) {
+                throw new RecordNotFoundException();
+            }
             $this->authorize($person, $channel, $actor);
             [$root, $events] = $this->ledger->decisions($fee, $before, $channel === 'staff', $paymentVersion);
             $assessment = $root->state()['assessment'];
@@ -430,9 +476,6 @@ final readonly class ServiceFeeService
                 throw new AccessDeniedException();
             }
             $items = array_slice($events, 0, 20);
-            if ($channel === 'staff') {
-                $this->audit->record($actor, 'service_fee.history_read', $fee);
-            }
             $this->authorize($person, $channel, $actor);
             if ($paymentVersion !== null) {
                 $payment = array_pop($events);
@@ -440,18 +483,39 @@ final readonly class ServiceFeeService
                     throw new RecordNotFoundException();
                 }
                 $refund = $return = 0;
-                foreach ($events as $item) {
+                $selected = [];
+                $adjustments = [];
+                foreach (array_reverse($events) as $item) {
+                    $adjustments[] = [
+                        'version' => $item['version'],
+                        'action' => $item['action'],
+                        'payment_version' => $item['payment_version'],
+                        'recorded_at' => $item['recorded_at'],
+                        'minor' => $item['minor'],
+                        'currency' => $item['currency'],
+                    ];
                     if ($item['action'] === 'refund') {
                         $refund += $item['minor'];
                     } else {
                         $return += $item['minor'];
                     }
+                    if ($item['version'] === $adjustmentVersion) {
+                        $selected = [
+                            'adjustment' => $item,
+                            'payment_net_after_minor' => $payment['minor'] - $refund - $return,
+                        ];
+                    }
+                }
+                if ($adjustmentVersion !== null && $selected === []) {
+                    throw new RecordNotFoundException();
                 }
                 return [
                     'fee_id' => $fee->value,
                     'payment' => $payment,
+                    'adjustments' => $adjustments,
                     'refund_minor' => $refund,
                     'bank_return_minor' => $return,
+                    ...$selected,
                 ];
             }
             return [
@@ -587,6 +651,10 @@ final readonly class ServiceFeeService
             }
             $result = $this->ledger->staffReceipt($fee, $person, $operation, $actor);
             $this->audit->record($actor, 'service_fee.receipt_read', $fee);
+            if (($this->records->find($fee)['person_id'] ?? null) !== $person->value) {
+                throw new RecordNotFoundException();
+            }
+            $this->ledger->verifyReceipt($operation);
             if ($byPerson) {
                 $result['person_id'] = $person->value;
                 $student = $this->linkedStudent($person, $actor);
@@ -701,9 +769,12 @@ final readonly class ServiceFeeService
                 if ($receipt['actor'] !== $actor->value || $receipt['intent'] !== $recorded) {
                     throw new AccessDeniedException();
                 }
-                $this->ledger->verifyReceipt($operation);
                 $this->audit->record($actor, 'service_fee.receipt_read', $fee);
                 $this->authorize($person, 'staff', $actor);
+                if (($this->records->find($fee)['person_id'] ?? null) !== $person->value) {
+                    throw new RecordNotFoundException();
+                }
+                $this->ledger->verifyReceipt($operation);
                 return $result;
             }
             if (!$accepted) {
@@ -857,8 +928,11 @@ final readonly class ServiceFeeService
         if ($state['payments'] !== [] && $assessment['policy']['currency'] !== $policy->currency) {
             return 'currency';
         }
+        if ($state['waived']) {
+            return 'waiver';
+        }
         if (!$root->canReassess($policy->currency)) {
-            return 'activity';
+            return $root->canReassess($assessment['policy']['currency']) ? 'waiver_currency' : 'activity';
         }
         if ($this->admissions->person($person)->ownerUserId?->value !== $assessment['owner_id']) {
             return 'owner';
@@ -877,8 +951,8 @@ final readonly class ServiceFeeService
             throw new ValidationException([[
                 'field' => 'fee',
                 'message' => trans(
-                    'Reassessment requires an unapplied fee and a newer policy. A checkout or waiver prevents it. '
-                    . 'Existing manual receipts must keep their currency.'
+                    'Reassessment requires an unapplied fee and a newer policy. A checkout or active waiver prevents it. '
+                    . 'Existing receipts and corrected waivers must keep their currency.'
                 ),
             ]]);
         }

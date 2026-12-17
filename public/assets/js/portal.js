@@ -47,8 +47,6 @@
     let registrationDenied = null;
     const registrationLabels = one('#registration-discovery-labels') ? JSON.parse(one('#registration-discovery-labels').textContent) : {};
     let controlSequence = 0;
-    let catalogAfter = '';
-    let catalogCount = 0;
     const applicationProgress = Object.freeze({
         submitted: Object.freeze({ label: 'Submitted', positive: false,
             next: 'Admissions has your application. Check here for a decision or contact admissions with questions.' }),
@@ -331,6 +329,13 @@
         bootstrap.Modal.getOrCreateInstance(one('#campus-dialog')).show();
     }
 
+    // A fast schedule response can arrive before Bootstrap finishes moving focus into the dialog.
+    one('#campus-dialog')?.addEventListener('shown.bs.modal', event => {
+        if (document.activeElement === event.currentTarget) {
+            event.currentTarget.querySelector('[data-registration-alert]')?.focus();
+        }
+    });
+
     one('#campus-dialog')?.addEventListener('hidden.bs.modal', () => {
         portalDialogGeneration++;
         one('#campus-dialog-body [data-section-waitlist]')?.remove();
@@ -479,40 +484,12 @@
                     'a',
                     {
                         class: 'btn campus-button-outline',
-                        href: `/portal/student/registration/?section=${encodeURIComponent(course.id)}`,
+                        href: `/portal/student/registration/?section=${encodeURIComponent(course.id)}&term=${encodeURIComponent(course.term_id)}`,
                     },
                     seats ? 'View registration options' : 'Section full',
                 ),
             );
         return card;
-    }
-
-    async function loadPublicCatalog(append = false) {
-        const form = one('#campus-course-search');
-        const query = new URLSearchParams(new FormData(form));
-        const selectedCourse = new URLSearchParams(location.search).get('course');
-        if (selectedCourse) query.set('course', selectedCourse);
-        if (append && catalogAfter) query.set('after', catalogAfter);
-        const result = await request(`/portal/api/courses/?${query}`);
-        const container = one('#campus-course-results');
-        if (!append) {
-            container.replaceChildren();
-            catalogCount = 0;
-        }
-        catalogAfter = result.next_after || '';
-        catalogCount += result.items.length;
-        result.items.forEach((course) => container.append(courseCard(course)));
-        if (!catalogCount)
-            container.append(
-                empty(
-                    'A little room for possibility.',
-                    selectedCourse ? window.degreeEligibilityLabels.sections_none
-                        : 'No course sections match these filters. Try another term or search.',
-                ),
-            );
-        one('#campus-course-count').textContent =
-            `${catalogCount} course ${catalogCount === 1 ? 'section' : 'sections'} shown${catalogAfter ? '. More are available.' : '.'}`;
-        one('#campus-course-more').hidden = !catalogAfter;
     }
 
     async function refreshMe() {
@@ -884,12 +861,13 @@
             );
         });
         const education = el('div');
-        const educationEditor = window.createPersonEducation({ node: el, request, task, notify: notice, labels: config.education_recovery_labels })
+        const educationEditor = window.createPersonEducation({ node: el, request: profileRequest(me?.person?.id),
+            task, notify: notice, labels: config.education_recovery_labels })
             .mount(education, '/portal/api/education/', { personId: me?.person?.id });
         const profileRequests = el('section', { 'aria-label': 'Profile update requests' });
         container.append(surface('Requested updates', profileRequests));
         window.createPersonProfileRequests({ node: el, request: profileRequest(me?.person?.id), task, notify: notice }).mount(
-            profileRequests, '/portal/api/profile-update-requests/', { openEditor: area => {
+            profileRequests, '/portal/api/profile-update-requests/', { personId: me?.person?.id, openEditor: area => {
                 if (area === 'photo') return photoEditor.focus();
                 if (area === 'education') return educationEditor.open();
                 return openContact(area);
@@ -901,11 +879,12 @@
             .mount(photo, '/portal/api/person/photo/', { owner: me.person.id });
         const notificationPreferences = el('div');
         container.append(surface(notificationLabels.preferences, notificationPreferences));
-        void window.createPersonNotificationPreferences({ node: el, request, labels: notificationLabels,
-            player: notifications }).mount(notificationPreferences, '/portal/api/notification-preferences/', { expanded: false });
+        void window.createPersonNotificationPreferences({ node: el, request: profileRequest(me.person.id), labels: notificationLabels,
+            player: notifications }).mount(notificationPreferences, '/portal/api/notification-preferences/',
+            { person: me.person.id, ownerOnly: true, expanded: false });
     }
 
-    function submittedApplications(applications, documentGuards, denyAccess) {
+    function submittedApplications(applications, documentGuards, denyAccess, refreshTarget) {
         const identity = `submitted-answers-${++controlSequence}`;
         const guidance = new Map();
         const detail = el('section', { id: identity, class: 'campus-application-answers mt-4', hidden: true,
@@ -996,9 +975,10 @@
             const steps = el('div');
             const guard = window.createAdmissionCasework({ node: el, request, task, notify: notice,
                 uploadLabels: config.document_upload_recovery_labels })
-                .applicant(steps, application.id, `${programLabel(application)} · ${termLabel(application)}`, documentArea, result => {
+                .applicant(steps, application, `${programLabel(application)} · ${termLabel(application)}`, documentArea, result => {
                     application.status = result.application_status; showProgress(application.status);
-                }, application.submission_id ? shortcut => view(application, answers, false, shortcut) : null);
+                }, application.submission_id ? shortcut => view(application, answers, false, shortcut) : null,
+                current => refreshTarget(application, current));
             documentGuards?.push(guard);
             guidance.set(application.id, guard);
             const records = el('div', { class: 'd-flex flex-wrap gap-2' }, answers,
@@ -1058,7 +1038,7 @@
                 if (!live()) return;
                 panel.replaceChildren();
                 window.createPersonProfileRequests({ node: el, request: profileRequest(me?.person?.id), task, notify: notice }).mount(
-                    panel, '/portal/api/profile-update-requests/', { area, openEditor, showHeading: false, onDenied: denied },
+                    panel, '/portal/api/profile-update-requests/', { personId: me?.person?.id, area, openEditor, showHeading: false, onDenied: denied },
                 );
             } }, name));
             panels.append(panel);
@@ -1077,7 +1057,11 @@
         let boundaries = [];
         const refreshApplications = (selected = false) => {
             documentGuards = [];
-            saved.replaceChildren(...(me?.applications.length ? [submittedApplications(me.applications, documentGuards, denyAccess)] : []));
+            saved.replaceChildren(...(me?.applications.length ? [submittedApplications(
+                me.applications, documentGuards, denyAccess, (application, current) => reloadApplications([], {
+                    id: application.id, submission_id: application.submission_id, fromGuidance: true,
+                }, current),
+            )] : []));
             if (selected) {
                 saved.append(button(config.application_receipt_labels.latest, () => reloadApplications([])));
                 return;
@@ -1101,7 +1085,7 @@
                 el('button', { type: 'button', class: 'btn campus-button-outline', onclick: () => {
                     identity.replaceChildren();
                     identityUpdates = window.createPersonProfileRequests({ node: el, request: profileRequest(me?.person?.id), task, notify: notice })
-                        .mount(identity, '/portal/api/profile-update-requests/', { area: 'identity', showHeading: false });
+                        .mount(identity, '/portal/api/profile-update-requests/', { personId: me?.person?.id, area: 'identity', showHeading: false });
                 } }, labels.identity_requests));
             container.append(surface(labels.identity_requests, identity));
             const photoRequests = el('section', { 'aria-label': labels.photo_requests });
@@ -1110,7 +1094,7 @@
             photoRequests.append(el('button', { type: 'button', class: 'btn campus-button-outline', onclick: () => {
                 photoRequests.replaceChildren();
                 window.createPersonProfileRequests({ node: el, request: profileRequest(me?.person?.id), task, notify: notice }).mount(
-                    photoRequests, '/portal/api/profile-update-requests/', {
+                    photoRequests, '/portal/api/profile-update-requests/', { personId: me?.person?.id,
                         area: 'photo', showHeading: false,
                         onDenied: () => { photoEditor?.dispose(); photoEditor = null; photo.replaceChildren(); },
                         openEditor: () => {
@@ -1123,13 +1107,14 @@
             } }, labels.photo_requests));
             container.append(surface(labels.photo_requests, photoRequests, photo));
             const education = el('div');
-            const editor = window.createPersonEducation({ node: el, request, task, notify: notice, labels: config.education_recovery_labels })
+            const editor = window.createPersonEducation({ node: el, request: profileRequest(me?.person?.id),
+                task, notify: notice, labels: config.education_recovery_labels })
                 .mount(education, '/portal/api/education/', { personId: me?.person?.id });
             const updates = el('section', { 'aria-label': 'Education update requests' });
             const open = el('button', { type: 'button', class: 'btn campus-button-outline', onclick: () => {
                 updates.replaceChildren();
                 window.createPersonProfileRequests({ node: el, request: profileRequest(me?.person?.id), task, notify: notice }).mount(
-                    updates, '/portal/api/profile-update-requests/', {
+                    updates, '/portal/api/profile-update-requests/', { personId: me?.person?.id,
                         area: 'education', openEditor: () => editor.open(),
                     },
                 );
@@ -1168,13 +1153,15 @@
                 me.nextAfter = result.next_after;
                 me.selectedApplication = selected ? {
                     id: selected.id, submission_id: selected.submission_id, fromFee: selected.fromFee,
+                    fromGuidance: selected.fromGuidance,
                 } : null;
                 boundaries = target || [];
                 refreshApplications(!!selected);
                 if (target) {
                     const heading = saved.querySelector('h2') || saved.querySelector('button');
                     if (heading) { if (heading.tagName === 'H2') heading.tabIndex = -1; heading.focus(); }
-                    status.textContent = selected ? (selected.fromFee ? config.service_fee_labels.application_selected : config.application_receipt_labels.selected)
+                    status.textContent = selected ? (selected.fromFee ? config.service_fee_labels.application_selected
+                        : selected.fromGuidance ? config.application_receipt_labels.refreshed : config.application_receipt_labels.selected)
                         : window.profileRequestLabels.page_loaded + ' ' + (boundaries.length + 1);
                     return;
                 }
@@ -1209,7 +1196,7 @@
             program,
             config.programs.map((item) => ({
                 id: item.id,
-                label: `${item.title}${item.form_id ? '' : ' — application not yet available'}`,
+                label: `${item.title}${item.form_id ? '' : config.application_receipt_labels.program_closed}`,
             })),
         );
         const requested = new URLSearchParams(location.search).get('program');
@@ -1285,9 +1272,11 @@
         }
         const next = el('div', { class: 'mt-4' });
         const finder = programFinder(program, () => applicationRequest);
+        const termFinder = window.createTermFinder({ node: el, request, labels: registrationLabels,
+            select: term, terms: config.terms, active: () => !locked && !pageLeaving });
         function onLockChange(value) {
             locked = value;
-            finder.inert = value;
+            termFinder.inert = finder.inert = value;
             program.disabled = term.disabled = one('[type="submit"]', form).disabled = value;
         }
         const selectionChanged = () => {
@@ -1507,6 +1496,7 @@
                     el('li', {}, 'Submit, then follow your progress here.'),
                 ),
                 finder,
+                termFinder,
                 form,
                 next,
             ),
@@ -1514,115 +1504,153 @@
     }
 
     function programFinder(program, generation) {
-        const details = el(
-            'details',
-            { class: 'mb-4' },
-            el(
-                'summary',
-                { class: 'campus-text-link mb-3' },
-                'Search all academic programs',
-            ),
-        );
+        const labels = config.application_receipt_labels;
+        const details = el('details', { class: 'mb-4' },
+            el('summary', { class: 'campus-text-link mb-3' }, labels.program_search));
         const form = el('form');
-        const search = control(
-            form,
-            'program_search',
-            'Program code or title',
-            'search',
-            { maxlength: 80 },
-        );
-        const status = el('p', { class: 'campus-muted mt-3', role: 'status' });
-        let after = '', accepted = '', serial = 0, matches = new Set([...program.options].map(option => option.value).filter(Boolean));
-        const more = button('Show more programs', () => load(true));
-        if (config.programs.length >= 100) after = config.programs[99].id;
-        const updateMore = () => { more.hidden = !after || search.value.trim() !== accepted; };
-        updateMore();
-        search.addEventListener('input', () => { serial++; updateMore(); });
-        const load = async (append = false) => {
-            const query = search.value.trim();
-            if (details.inert || (append && (!after || query !== accepted))) return false;
+        const search = control(form, 'program_search', labels.program_query, 'search', { maxlength: 80 });
+        const status = el('p', { class: 'campus-muted mt-3', role: 'status', tabindex: '-1', 'aria-atomic': 'true' });
+        const retry = el('button', { type: 'button', class: 'btn campus-button-outline', hidden: true }, labels.program_retry);
+        const more = el('button', { type: 'button', class: 'btn campus-button-outline', hidden: true }, labels.program_more);
+        const identifier = value => typeof value === 'string' && /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(value);
+        const live = () => !pageLeaving && details.isConnected && !details.inert && !program.disabled;
+        let serial = 0, failed = null, busy = false, accepted = '';
+        let after = config.programs[99]?.id || '';
+        let matches = new Set(config.programs.slice(0, 100).map(item => item.id));
+        function update() {
+            more.hidden = busy || !!failed || !after || search.value.trim() !== accepted;
+            retry.hidden = !failed;
+        }
+        function announce(message, alert = false) {
+            status.setAttribute('role', alert ? 'alert' : 'status');
+            status.textContent = message;
+        }
+        function cancel() {
+            serial++;
+            busy = false;
+            failed = null;
+            announce('');
+            update();
+        }
+        function valid(data, query) {
+            let last = query.after;
+            return Array.isArray(data?.items) && data.items.length <= 100 && data.items.every(item => {
+                if (!identifier(item?.id) || item.id <= last || (query.after && matches.has(item.id))
+                    || typeof item.title !== 'string' || !item.title.trim()
+                    || typeof item.code !== 'string' || !item.code.trim()
+                    || !(item.form_id === null || identifier(item.form_id))) return false;
+                last = item.id;
+                return true;
+            }) && (data.next_after === null || data.items.length === 100 && data.next_after === last);
+        }
+        async function load(query) {
+            if (!live()) return;
             const ticket = generation(), operation = ++serial;
-            const params = new URLSearchParams({ q: query });
-            if (append) params.set('after', after);
-            const current = () => operation === serial && !details.inert && ticket === generation() && search.value.trim() === query;
-            let result;
+            const current = () => operation === serial && live() && ticket === generation();
+            if ([retry, more].includes(document.activeElement)) status.focus();
+            failed = null;
+            busy = true;
+            update();
+            announce(labels.program_loading);
             try {
-                result = await request(`/portal/api/programs/?${params}`);
-            } catch (error) {
-                if (!current()) return false;
-                throw error;
+                const params = new URLSearchParams({ q: query.q });
+                if (query.after) params.set('after', query.after);
+                const result = await request('/portal/api/programs/?' + params);
+                if (!current()) return;
+                if (!valid(result, query)) throw new Error();
+                if (query.link && !result.items.some(item => item.id === query.link)) {
+                    announce(labels.program_missing, true);
+                    return;
+                }
+                const known = new Map(config.programs.map(item => [item.id, item]));
+                const selected = query.link || program.value;
+                const choices = new Set(query.after ? matches : []);
+                for (const item of result.items) {
+                    known.set(item.id, item);
+                    choices.add(item.id);
+                }
+                const ids = [...choices];
+                if (selected && !choices.has(selected)) ids.unshift(selected);
+                const options = ids.map(value => {
+                    const item = known.get(value);
+                    return el('option', { value }, item.title + (item.form_id ? '' : labels.program_closed));
+                });
+                program.replaceChildren(el('option', { value: '' }, labels.program_choose), ...options);
+                program.value = selected;
+                config.programs = [...known.values()];
+                matches = choices;
+                accepted = query.q;
+                after = result.next_after || '';
+                announce(labels.program_loaded.replace('{count}', String(matches.size)));
+            } catch {
+                if (!current()) return;
+                failed = query;
+                announce(labels.program_failed, true);
+                if (details.open) status.focus();
+            } finally {
+                if (operation === serial) {
+                    busy = false;
+                    if (ticket !== generation()) announce('');
+                    update();
+                }
             }
-            if (!current()) return false;
-            const known = new Map(config.programs.map(item => [item.id, item]));
-            const selected = program.value;
-            if (!append) matches = new Set();
-            for (const item of result.items) {
-                known.set(item.id, item);
-                matches.add(item.id);
-            }
-            config.programs = [...known.values()];
-            const choices = [...matches];
-            if (selected && !matches.has(selected)) choices.unshift(selected);
-            program.replaceChildren(el('option', { value: '' }, 'Choose…'));
-            for (const value of choices) {
-                const item = known.get(value);
-                program.append(el('option', { value }, `${item.title}${item.form_id ? '' : ' — application not yet available'}`));
-            }
-            program.value = selected;
-            accepted = query;
-            after = result.next_after || '';
-            updateMore();
-            status.textContent = `${matches.size} matching programs loaded. Choose one below.`;
-            return true;
-        };
-        form.append(
-            el(
-                'button',
-                { class: 'btn campus-button-outline', type: 'submit' },
-                'Find programs',
-            ),
-        );
-        form.addEventListener('submit', (event) => {
+        }
+        form.append(el('button', { class: 'btn campus-button-outline', type: 'submit' }, labels.program_find));
+        form.addEventListener('submit', event => {
             event.preventDefault();
-            task(() => load(), one('[type="submit"]', form));
+            void load({ q: search.value.trim(), after: '' });
         });
-        details.append(form, status, more);
+        search.addEventListener('input', cancel);
+        program.addEventListener('change', cancel);
+        retry.addEventListener('click', () => { if (failed && !busy) void load(failed); });
+        more.addEventListener('click', () => {
+            if (!more.hidden && !busy && after && accepted === search.value.trim()) void load({ q: accepted, after });
+        });
+        details.append(form, status, retry, more);
+        update();
         const requested = new URLSearchParams(location.search).get('program');
-        if (
-            requested &&
-            ![...program.options].some((option) => option.value === requested)
-        ) {
-            search.value = requested;
-            task(async () => {
-                if (await load()) program.value = requested;
-            });
+        if (requested && !program.value) {
+            details.open = true;
+            if (identifier(requested)) {
+                search.value = requested;
+                const initial = serial;
+                requestAnimationFrame(() => {
+                    if (serial === initial && !program.value) void load({ q: requested, after: '', link: requested });
+                });
+            } else announce(labels.program_missing, true);
         }
         return details;
     }
 
+    function advisingAction(container, key, title, mount) {
+        const host = el('div');
+        function show() {
+            if (!container.isConnected) return;
+            if (!container[key]) {
+                open.remove();
+                container[key] = mount(host);
+            }
+            return host;
+        }
+        const open = button(title, show, true);
+        container.append(open, host);
+        return show;
+    }
+
     function appointmentAction(container, student, pursuit, advisor = false, onDenied = null) {
         const labels = JSON.parse(document.getElementById('advising-appointment-labels').textContent);
-        const host = el('div');
-        const open = button(labels.title, () => {
-            if (!container.isConnected) return;
-            open.remove();
-            container.appointmentEditor = window.createAdvisingAppointments({ node: el, request, labels }).mount(host,
+        return advisingAction(container, 'appointmentEditor', labels.title, host =>
+            window.createAdvisingAppointments({ node: el, request, labels }).mount(host,
                 `/portal/api/${advisor ? 'advising/' : ''}students/${student}/programs/${pursuit}/appointments/`,
-                { student, pursuit, owner: !advisor, portal: true, onDenied });
-        }, true);
-        container.append(open, host);
+                { student, pursuit, owner: !advisor, portal: true, onDenied }));
     }
 
     function checkInAction(container, student, pursuit, advisor = false, onDenied = null) {
         const labels = JSON.parse(document.getElementById('advising-checkin-labels').textContent);
-        const host = el("div");
-        const open = button(labels.title, () => {
-            if (!container.isConnected) return;
-            open.remove();
-            container.checkInEditor = window.createAdvisingCheckIns({ node: el, request }).mount(host,
-                `/portal/api/${advisor ? "advising/" : ""}students/${student}/programs/${pursuit}/checkins/`, { student, pursuit, owner: !advisor, portal: true, onDenied });
-        }, true);
-        container.append(open, host);
+        return advisingAction(container, 'checkInEditor', labels.title, host =>
+            window.createAdvisingCheckIns({ node: el, request }).mount(host,
+                `/portal/api/${advisor ? 'advising/' : ''}students/${student}/programs/${pursuit}/checkins/`,
+                { student, pursuit, owner: !advisor, portal: true, onDenied }));
     }
 
     const graduateRegistration = window.createGraduateRegistration?.({ node: el, request, task,
@@ -1782,10 +1810,10 @@
         return window.createStudentProgressWorkspace({ node: el, request, labels, active: () => !pageLeaving,
             renderProgress: renderPortalProgress, renderAdvisors, renderStanding,
             graduationLabel: config.graduation_labels.title,
-            actions: (host, student, pursuit, guard) => {
-                checkInAction(host, student, pursuit, false, guard.denied);
-                appointmentAction(host, student, pursuit, false, guard.denied);
-            },
+            actions: (host, student, pursuit, guard) => ({
+                checkins: checkInAction(host, student, pursuit, false, guard.denied),
+                appointments: appointmentAction(host, student, pursuit, false, guard.denied),
+            }),
             afterProgress: (host, student, pursuit, guard) => {
                 window.createEnrollmentLoadReview({ node: el, request, isCurrent: guard.active, onDenied: guard.denied,
                     task: run => run().catch(() => { if (guard.active()) guard.failed(); })
@@ -1799,6 +1827,7 @@
                 records: (host, student, pursuit, guard) => {
                     const records = window.createRecordedDegreeProgress({ node: el, student, pursuit, request: scopedRequest(guard, labels.view_failed, true, true),
                         exceptions: config.graduation_labels.evaluation_summary?.exceptions,
+                        currentProgressPath: `/portal/api/students/${student}/programs/${pursuit}/degree-progress/`,
                         readLabels: config.recorded_progress_read_labels, buttonClass: 'campus-button-outline' },
                         `/portal/api/students/${student}/programs/${pursuit}/degree-progress-records/`);
                     host.replaceChildren(records.element); return records.start();
@@ -1817,7 +1846,8 @@
         }).mount(container, students);
     }
 
-    function portalCourseRuleChecks(checks, records) {
+    function portalCourseRuleChecks(group, records) {
+        const checks = group.course_rule_checks;
         if (!checks?.length) return null;
         const labels = window.degreeEligibilityLabels;
         const summary = el('summary', {}, labels.course_rule_checks);
@@ -1830,30 +1860,70 @@
             does_not_match: labels.course_rule_does_not_match,
             unknown: labels.course_rule_unknown,
         };
+        const cardName = number => labels.named_card_number.replace('{number}', () => number);
+        const cards = [...new Set(checks.map(check => check.requirement))].sort((a, b) => a - b);
+        const choice = (value, text) => el('option', { value }, text);
+        const requirement = el('select', { class: 'form-select', onchange: filter },
+            choice('', labels.course_rule_all_cards), ...cards.map(number => choice(number, cardName(number))));
+        const outcome = el('select', { class: 'form-select', onchange: filter },
+            choice('', labels.course_rule_all_results),
+            ...Object.keys(outcomes).map(key => choice(key, labels['course_rule_filter_' + key])));
+        const filters = el('div', { class: 'row g-2 mb-3' },
+            el('label', { class: 'col-12 col-md-6' }, labels.course_rule_requirement, requirement),
+            el('label', { class: 'col-12 col-md-6' }, labels.course_rule_result, outcome),
+            el('div', { class: 'col-12' }, button(labels.course_rule_clear, () => {
+                requirement.value = outcome.value = '';
+                filter();
+                requirement.focus();
+            })));
+        const count = el('p', { role: 'status', tabindex: '-1' });
+        const results = el('div');
+        let filtered = checks;
+        function filter() {
+            filtered = checks.filter(check => (!requirement.value || Number(requirement.value) === check.requirement)
+                && (!outcome.value || outcome.value === check.outcome));
+            show(0);
+        }
         function show(offset, focus = false) {
-            const count = el('p', { role: 'status', tabindex: '-1' }, labels.course_rule_page
+            count.textContent = filtered.length ? labels.course_rule_page
                 .replace('{first}', () => offset + 1)
-                .replace('{last}', () => Math.min(offset + pageSize, checks.length))
-                .replace('{total}', () => checks.length));
-            const list = el('ul', { class: 'text-break' }, ...checks.slice(offset, offset + pageSize).map(check => {
+                .replace('{last}', () => Math.min(offset + pageSize, filtered.length))
+                .replace('{total}', () => filtered.length) : labels.course_rule_empty;
+            const list = el('ul', { class: 'text-break' }, ...filtered.slice(offset, offset + pageSize).map(check => {
                 const record = records[check.record_index];
+                const origin = group.requirement_origins?.find(rule => rule.requirement === check.requirement)?.credit_origin;
+                const minimum = group.requirement_grade_floors?.find(rule => rule.requirement === check.requirement)?.minimum_points_milli;
+                const points = record.retained_grade?.points_milli;
+                const work = [
+                    record.course_code, record.course_title, record.term_label_retained ? record.term_code : null,
+                    record.retained_grade?.code ? labels.course_rule_grade.replace('{grade}', () => record.retained_grade.code) : null,
+                    Number.isSafeInteger(points) ? labels.course_rule_points.replace('{points}', () => points / 1000) : null,
+                    ['institutional', 'transfer'].includes(record.credit_type)
+                        ? labels.course_rule_origin.replace('{origin}', () => labels['named_card_origin_' + record.credit_type]) : null,
+                ];
+                const card = [
+                    cardName(check.requirement),
+                    origin ? labels.course_rule_required_origin.replace('{origin}', () => labels['named_card_origin_' + origin]) : null,
+                    Number.isSafeInteger(minimum) ? labels.named_card_points.replace('{points}', () => minimum / 1000) : null,
+                ];
                 return el('li', { class: 'mb-2' },
-                    el('strong', {}, [record.course_code, record.course_title,
-                        record.term_label_retained ? record.term_code : null,
-                        record.retained_grade?.code
-                            ? labels.course_rule_grade.replace('{grade}', () => record.retained_grade.code) : null,
-                    ].filter(Boolean).join(' · ')),
-                    el('div', {}, labels.named_card_number.replace('{number}', () => check.requirement)),
+                    el('strong', {}, work.filter(Boolean).join(' · ')),
+                    el('div', {}, window.degreeCompletionEvidence(record, group)),
+                    el('div', {}, card.filter(Boolean).join(' · ')),
                     el('div', {}, outcomes[check.outcome]));
             }));
-            content.replaceChildren(count, list, el('div', { class: 'd-flex flex-wrap gap-2' },
+            results.replaceChildren();
+            if (filtered.length) results.append(list, el('div', { class: 'd-flex flex-wrap gap-2' },
                 offset > 0 ? button(labels.course_rule_previous, () => show(offset - pageSize, true)) : null,
-                offset + pageSize < checks.length
+                offset + pageSize < filtered.length
                     ? button(labels.course_rule_more, () => show(offset + pageSize, true)) : null));
             if (focus) count.focus();
         }
         details.addEventListener('toggle', () => {
-            if (details.open && !content.firstChild) show(0);
+            if (details.open && !content.firstChild) {
+                content.append(filters, count, results);
+                show(0);
+            }
         });
         return details;
     }
@@ -1935,6 +2005,10 @@
             data.context?.kind === "specialization" ? "General specialization minimums" : "General degree minimums",
         );
         const actions = (...children) => el("div", { class: "d-flex flex-wrap gap-2 mb-3" }, ...children);
+        const openRecords = () => {
+            records.open = true;
+            recordHeading.focus();
+        };
         const guide = window.createDegreeProgressGuide(
             { node: el, button, actions },
             layout,
@@ -1944,10 +2018,7 @@
             state,
             {
                 minimums: () => minimumHeading.focus(),
-                contributions: () => {
-                    records.open = true;
-                    recordHeading.focus();
-                },
+                contributions: openRecords,
                 groups: () => {
                     groups.open = true;
                     groupHeading.focus();
@@ -2009,6 +2080,42 @@
             not_required: "No minimum required",
         };
         const cards = el("div", { class: "portal-progress-cards" });
+        const eligibility = window.degreeEligibilityLabels;
+        const componentKeys = {
+            min_credits_milli: 'credit',
+            min_cumulative_gpa_milli: 'cumulative_gpa',
+            min_overall_gpa_milli: 'overall_gpa',
+        };
+        const contributions = {};
+        const returnArea = el('div');
+        let previousWork = null, workOffset = 0;
+        function contributionLink(check) {
+            const component = componentKeys[check.key];
+            if (!component || !Number.isSafeInteger(check.actual_minimum_milli)
+                || check.actual_minimum_milli !== check.actual_maximum_milli) return null;
+            const tie = component === 'credit' ? 'equivalent_credit_alternative' : 'equivalent_gpa_alternative';
+            const included = row => row[component] === 'included' || row[component] === tie;
+            if (!data.records.some(included)) return null;
+            contributions[component] = included;
+            const link = button(eligibility.review_contributions[component], () => {
+                previousWork ??= { filter: filter.value, offset: workOffset };
+                filter.value = component;
+                records.open = true;
+                returnArea.replaceChildren(button(
+                    eligibility.return_contributions[component],
+                    () => {
+                        filter.value = previousWork.filter;
+                        page(previousWork.offset);
+                        previousWork = null;
+                        returnArea.replaceChildren();
+                        link.focus();
+                    },
+                ));
+                page(0, true);
+            });
+            return link;
+        }
+        let residencyLink;
         data.minimums.forEach((check) => {
             const gpa =
                 check.key === "min_cumulative_gpa_milli"
@@ -2017,6 +2124,9 @@
                       ? data.gpa.overall
                       : null;
             const residency = window.degreeResidencyNote(el, check, milli);
+            if (residency && check.required_milli != null && data.records.length) {
+                residencyLink = button(eligibility.review_residency, openRecords);
+            }
             cards.append(
                 el(
                     "article",
@@ -2052,7 +2162,11 @@
                               ),
                           ]
                         : []),
+                    window.degreeEarnedCreditGap(el, check, milli, data.work_summary),
+                    window.degreeGpaInputs(el, check, data.gpa, milli),
+                    contributionLink(check),
                     ...(residency ? [residency] : []),
+                    ...(residency && residencyLink ? [residencyLink] : []),
                 ),
             );
         });
@@ -2126,10 +2240,10 @@
                         heading: "h5",
                     }),
                     groupCoverage(group),
-                    portalCourseRuleChecks(group.course_rule_checks, data.records),
+                    portalCourseRuleChecks(group, data.records),
                     window.createDegreeNamedCourseReview(
                         { node: el, button, milli, catalogLinks: true },
-                        group.course_review,
+                        group,
                         (attempt) => data.records[attempt.record_index],
                     ),
                     ...(group.placements.length
@@ -2161,6 +2275,10 @@
         );
         records.append(
             recordHeading,
+            ...(residencyLink ? [
+                el('p', {}, eligibility.residency_treatment),
+                button(eligibility.return_residency, () => residencyLink.focus()),
+            ] : []),
             el(
                 "p",
                 {},
@@ -2168,7 +2286,29 @@
             ),
         );
         const recordsPage = el("div");
-        records.append(recordsPage);
+        const filters = {
+            all: () => true,
+            ...contributions,
+            pending: row => row.academic_state === 'awaiting_grade',
+            unused: row => row.academic_state === 'completed' && row.placement === 'not_used',
+            placed: row => ['proposed', 'alternative'].includes(row.placement),
+            other: row => !['completed', 'awaiting_grade'].includes(row.academic_state),
+            institutional: row => row.credit_type === 'institutional',
+            transfer: row => row.credit_type === 'transfer',
+            unknown: row => !['institutional', 'transfer'].includes(row.credit_type),
+        };
+        const filter = el('select', { class: 'form-select', 'aria-label': eligibility.work_filter });
+        for (const [key, matches] of Object.entries(filters)) {
+            const count = data.records.filter(matches).length;
+            if (count) filter.append(el('option', { value: key }, eligibility.work_filters[key] + ' (' + count + ')'));
+        }
+        if (filter.options.length > 1) {
+            records.append(el('label', { class: 'd-block mb-3' }, eligibility.work_filter, filter));
+            filter.addEventListener('change', () => page());
+        }
+        const recordStatus = el('p', { role: 'status', tabindex: '-1', 'aria-atomic': 'true' });
+        const contributionHelp = el('p', { class: 'form-text' }, eligibility.contribution_help);
+        records.append(returnArea, recordStatus, contributionHelp, recordsPage);
         const workStates = {
             awaiting_grade: "Awaiting a final grade",
             completed: "Completed passing work",
@@ -2180,32 +2320,38 @@
         };
         const disposition = (value) => window.degreeProgressCalculationReasons[value] || "Needs review";
         function page(offset = 0, focus = false) {
-            const items = data.records.slice(offset, offset + 20);
+            workOffset = offset;
+            contributionHelp.hidden = !Object.hasOwn(contributions, filter.value);
+            const matching = data.records.filter(filters[filter.value || 'all']);
+            const items = matching.slice(offset, offset + 20);
+            recordStatus.textContent = matching.length ? eligibility.work_showing
+                .replace('{first}', offset + 1).replace('{last}', offset + items.length).replace('{count}', matching.length)
+                : eligibility.work_empty;
             recordsPage.replaceChildren(
-                el(
-                    "p",
-                    { role: "status", tabindex: "-1" },
-                    data.records.length
-                        ? `Showing ${offset + 1}–${offset + items.length} of ${data.records.length} records`
-                        : "No current academic work is recorded.",
-                ),
                 table(
                     [
                         "Course",
                         "Posting term",
+                        eligibility.work_origin,
                         "Academic status",
                         "Recorded grade",
+                        eligibility.work_attempted,
                         "Recorded earned credits",
+                        eligibility.work_placement,
                         "Credit treatment",
                         "Cumulative GPA",
                         "Overall GPA",
                     ],
                     items.map((record) => [
                         `${record.course_code} · ${record.course_title}`,
-                        record.term_label_retained ? record.term_code : "Earlier term label not retained",
+                        [record.term_label_retained ? record.term_code : "Earlier term label not retained",
+                            window.degreeProgressRepeatDate(record, data.policy)].filter(Boolean).join(' · '),
+                        window.degreeProgressWorkOrigin(record),
                         workStates[record.academic_state] || "Needs review",
                         window.degreeProgressGradeText(record, milli),
+                        milli(record.attempted_milli),
                         record.recorded_earned_milli == null ? "Unavailable" : milli(record.recorded_earned_milli),
+                        eligibility.work_placements[record.placement] ?? eligibility.work_placements.not_established,
                         disposition(record.credit),
                         disposition(record.cumulative_gpa),
                         disposition(record.overall_gpa),
@@ -2214,12 +2360,12 @@
                 ),
                 actions(
                     ...(offset ? [button("Previous progress records", () => page(offset - 20, true))] : []),
-                    ...(offset + 20 < data.records.length
+                    ...(offset + 20 < matching.length
                         ? [button("More progress records", () => page(offset + 20, true))]
                         : []),
                 ),
             );
-            if (focus) recordsPage.querySelector('[role="status"]').focus();
+            if (focus) recordStatus.focus();
         }
         page();
         body.append(groups, records);
@@ -2276,6 +2422,7 @@
         return {
             student: item.student_id, reference: result.batch_id, referenceLabel: labels.registration_reference,
             message: item.created ? labels.registration_receipt_created : labels.registration_receipt_existing,
+            creditSummary: window.registeredQuantityText(item, labels),
             entries: [{ enrollment: item.enrollment_id, action: section === null ? labels.registration_receipt_status
                 : notificationLabels.enrollment_row_status.replace('{section}', section) }],
         };
@@ -2286,7 +2433,7 @@
             student: result.student_id, reference: result.plan_id, referenceLabel: labels.schedule_reference,
             message: notificationLabels.sections_registered.replace('{count}', result.created),
             entries: result.registrations.map((row, index) => ({
-                enrollment: row.enrollment_id,
+                enrollment: row.enrollment_id, creditSummary: window.registeredQuantityText(row, labels),
                 action: sectionLabels ? notificationLabels.enrollment_row_status.replace('{section}', sectionLabels.get(row.section_id))
                     : labels.schedule_receipt_status.replace('{number}', index + 1),
             })),
@@ -2295,6 +2442,7 @@
     function sectionChangeOutcome(receipt) {
         return {
             student: receipt.student_id, reference: receipt.change_id, message: notificationLabels.section_changed,
+            creditSummary: window.describeSavedSectionChangeCredits(receipt, registrationChangeLabels),
             breakdown: window.describeSavedSectionChangeCharges(receipt.financial, registrationChangeLabels, amount),
             entries: [
                 { enrollment: receipt.removed_enrollment_id, action: notificationLabels.removed_enrollment_status },
@@ -2306,10 +2454,47 @@
     const ownerDropOutcome = receipt => ({
         student: receipt.student_id, reference: receipt.operation_id, referenceLabel: registrationChangeLabels.drop_reference,
         message: (receipt.academic_records_removed ? notificationLabels.course_removed
+            : receipt.basis === 'audit' ? registrationChangeLabels.audit_withdrawn
             : notificationLabels.course_withdrawn.replace('{grade}', receipt.grade_code)) + ' ' + originalDropCharge(receipt),
+        withdrawal: receipt.tuition_refund?.status === 'pending' ? receipt : null,
         entries: [{ enrollment: receipt.enrollment_id, action: notificationLabels.drop_enrollment_status }],
     });
 
+    function withdrawalDecision(receipt, active, denied) {
+        const labels = registrationChangeLabels, proposal = receipt.tuition_refund;
+        const result = el('p', { role: 'status', tabindex: '-1', 'aria-live': 'polite' });
+        const host = el('div', { class: 'mt-2' });
+        const current = () => active() && host.isConnected && !host.closest('details:not([open]), [hidden], [inert]');
+        const check = button(labels.drop_credit_check, async () => {
+            if (!current()) return;
+            result.setAttribute('role', 'status');
+            result.textContent = labels.drop_credit_loading;
+            try {
+                const data = await request(`/portal/api/tuition/withdrawals/${receipt.operation_id}/`);
+                if (!current()) return;
+                if (data?.id !== proposal.id || data.operation_id !== receipt.operation_id
+                    || data.enrollment_id !== receipt.enrollment_id || data.early !== receipt.academic_records_removed
+                    || data.effective_on !== receipt.effective_on || data.currency !== proposal.currency
+                    || data.minor !== proposal.minor || !['approved', 'pending', 'declined'].includes(data.status)
+                    || (data.status === 'approved' ? !Number.isSafeInteger(data.decision_minor)
+                        || data.decision_minor < 0 || data.decision_minor > proposal.minor
+                        : data.decision_minor !== (data.status === 'declined' ? 0 : null))) return denied();
+                result.textContent = data.status === 'approved'
+                    ? labels.drop_credit_approved.replace('{amount}', amount(data.decision_minor, data.currency))
+                    : data.status === 'pending' ? labels.drop_credit_pending : labels.drop_credit_declined;
+                check.textContent = labels.drop_credit_check;
+            } catch (error) {
+                if (!current()) return;
+                if ([401, 403, 404].includes(error.status)) return denied();
+                result.setAttribute('role', 'alert');
+                result.textContent = labels.drop_credit_failed;
+                check.textContent = labels.drop_credit_retry;
+            }
+            if (document.activeElement === check || document.activeElement === document.body) result.focus();
+        });
+        host.append(check, result);
+        return host;
+    }
     const dropPlanLabels = JSON.parse(one('#registration-drop-labels').textContent);
     const dropPlans = window.createRegistrationDrops({ node: el, request, task, labels: dropPlanLabels, refundLabels: config.tuition_refund_labels, ceuLabels,
         creditLabels: withdrawalLabels, money: amount,
@@ -2317,7 +2502,9 @@
         readDrop: operation => request(`/portal/api/drop-receipts/${operation}/`), enrollmentOutcome,
         dropChargeEvidence: receipt => el('section', { class: 'mt-3' },
             el('h3', { class: 'h6' }, notificationLabels.drop_original_charge),
-            el('p', {}, originalDropCharge(receipt))),
+            el('p', {}, originalDropCharge(receipt)),
+            receipt.tuition_refund?.status === 'pending'
+                ? withdrawalDecision(receipt, registrationParentActive, registrationDenied) : null),
         context: () => registrationParentActive, onDenied: () => registrationDenied?.(),
         close: () => bootstrap.Modal.getInstance(one('#campus-dialog'))?.hide(),
         open: title => { const body = el('div'); dialog(title, body); return body; } });
@@ -2414,12 +2601,16 @@
         registrationParentActive = current;
         let immediateReceipt = null;
         function receiptPanel(receipt) {
-            const actions = receipt.entries.map(entry => registrationButton(entry.action,
-                () => openOutcome(receipt.student, entry.enrollment)));
+            const actions = receipt.entries.map(entry => {
+                const action = registrationButton(entry.action, () => openOutcome(receipt.student, entry.enrollment));
+                return entry.creditSummary ? el('div', {}, action, el('p', {}, entry.creditSummary)) : action;
+            });
             return el('div', { class: 'alert alert-info', 'data-enrollment-receipt': '' },
                 el('p', { role: 'status', tabindex: '-1', class: 'mb-2' }, receipt.message),
                 receipt.reference ? el('p', { class: 'text-break' }, (receipt.referenceLabel || registrationChangeLabels.change_reference) + ' ',
                     el('code', {}, receipt.reference)) : null,
+                receipt.creditSummary ? el('p', {}, receipt.creditSummary) : null,
+                receipt.withdrawal ? withdrawalDecision(receipt.withdrawal, current, denyRegistration) : null,
                 ...(receipt.breakdown ? [el('section', { 'aria-label': registrationChangeLabels.saved_change_charges },
                     el('h2', { class: 'h6' }, registrationChangeLabels.saved_change_charges),
                     el('ul', {}, ...receipt.breakdown.map(line => el('li', {}, line))))] : []),
@@ -2460,7 +2651,7 @@
                     matches: (saved, id) => saved?.student_id === student && enrollmentReference(saved.enrollment_id)
                         && saved.change_id === id && saved.cash_refund_issued === false
                         && enrollmentReference(saved.removed_enrollment_id) && saved.removed_enrollment_id !== saved.enrollment_id
-                        && window.validSavedSectionChangeCharges(saved.financial),
+                        && window.validSavedSectionChangeCredits(saved) && window.validSavedSectionChangeCharges(saved.financial),
                     outcome: sectionChangeOutcome,
                 },
             };
@@ -2728,6 +2919,7 @@
         }
         restoreRegistrationPosition();
         const selected = new Map();
+        let creditDraft = null;
         const cart = el(
             'section',
             { class: 'campus-surface p-4 my-4', 'aria-label': 'Your planned schedule' },
@@ -2781,6 +2973,8 @@
                                 }, registrationLabels.inspect_section),
                                 registrationButton(registrationLabels.remove, () => {
                                     selected.delete(id);
+                                    delete creditDraft?.creditChoices[id];
+                                    delete creditDraft?.unfinished[id];
                                     drawSelection();
                                 })),
                         ]),
@@ -2790,7 +2984,11 @@
             reviewScheduleButton.disabled = !selected.size || !studentChoice.value || !pursuitChoice.value
                 || !pursuitChoices.ready();
         }
-        studentChoice.addEventListener('change', () => { if (current()) pursuitChoices.load(); });
+        studentChoice.addEventListener('change', () => {
+            creditDraft = null;
+            if (current()) pursuitChoices.load();
+        });
+        pursuitChoice.addEventListener('change', () => { creditDraft = null; });
         let generation = 0;
         let planContext = null;
         const samePlan = () => current() && pursuitChoices.ready() && cart.isConnected
@@ -2808,6 +3006,12 @@
                 return body;
             },
             isCurrent: () => samePlan() && generation === portalDialogGeneration,
+            approvals: graduateRegistration && {
+                label: config.graduate_registration_labels.plan_approvals,
+                open: (row, back) => graduateRegistration.open(row.student.id, row.section.id,
+                    () => { if (samePlan()) return back(); }, row.student.assignment_id, null,
+                    config.graduate_registration_labels.back_schedule),
+            },
         });
         const reviewScheduleButton = registrationButton(
             registrationLabels.review,
@@ -2816,6 +3020,7 @@
                 planContext = { student: studentChoice.value, assignment: pursuitChoice.value,
                     sections: JSON.stringify([...selected.keys()]) };
                 return reviewSchedule({
+                    ...(creditDraft?.pursuit === pursuitChoice.value ? creditDraft : {}),
                     student: studentChoice.value,
                     assignment: pursuitChoice.value,
                     assignmentLabel: pursuitChoice.selectedOptions[0].textContent,
@@ -2836,7 +3041,8 @@
                         labels: registrationChangeLabels,
                         path: id => `/portal/api/students/${planContext.student}/schedule-receipts/${id}/`,
                     },
-                    onRevise: () => {
+                    onRevise: draft => {
+                        creditDraft = { ...draft, pursuit: pursuitChoice.value };
                         bootstrap.Modal.getInstance(one('#campus-dialog')).hide();
                     },
                     onComplete: async (result, sectionLabels) => {
@@ -2877,7 +3083,7 @@
                 one('#campus-dialog-title').textContent = registrationLabels.title;
                 one('#campus-dialog-body').replaceChildren();
                 if (denied && one('#campus-dialog').classList.contains('show')) {
-                    const notice = el('p', { role: 'alert', tabindex: '-1', class: 'campus-notice' }, registrationLabels.denied);
+                    const notice = el('p', { role: 'alert', tabindex: '-1', class: 'campus-notice', 'data-registration-alert': '' }, registrationLabels.denied);
                     one('#campus-dialog-body').append(notice); notice.focus();
                 }
             }
@@ -2963,6 +3169,7 @@
             serial++; reviewed = null; confirmation.disabled = true;
             schedulePanel.querySelector('[data-registration-reference]')?.remove();
             schedulePanel.querySelector('[data-registration-waitlist]')?.remove();
+            schedulePanel.querySelector('[data-registration-approvals]')?.remove();
         }
         const pursuitChoices = window.createRegistrationPursuitChoices({ node: el, request, labels: registrationLabels,
             eligibility: pursuitLabels, select: pursuit, status: pursuitNote, more: pursuitMore,
@@ -3017,7 +3224,8 @@
             }
             if (!current()) return;
             if (result?.section?.id !== course.id || result.students?.length !== 1 || result.students[0]?.id !== selected
-                || result.students[0].assignment_id !== selectedPursuit) return denyReview();
+                || result.students[0].assignment_id !== selectedPursuit || (result.basis ?? 'standard') !== basis.value
+                || !window.matchesRegistrationCredits(result.section, result.students[0], creditsMilli)) return denyReview();
             if (waitlistEntry !== null && (selected !== presetStudent || result.students[0].waitlist?.entry_id !== waitlistEntry)) {
                 const alert = el('p', { role: 'alert', tabindex: '-1' }, config.waitlist_labels.request_changed);
                 schedulePanel.replaceChildren(alert);
@@ -3028,7 +3236,7 @@
             reviewedPursuit = selectedPursuit;
             reviewed = result;
             creditControl = result.students[0]?.enrollment_id ? null : window.createRegistrationCreditInput({ node: el }, result.section,
-                creditsMilli ?? result.students[0]?.credits_milli, invalidateReview);
+                creditsMilli ?? result.students[0]?.credits_milli, invalidateReview, '', result.students[0].waitlist);
             schedulePanel.replaceChildren(...[creditControl?.card, presenter.registration(result, amount)].filter(Boolean));
             const checks = schedulePanel.querySelector('details[data-checks-attention]');
             if (restoreChecks && checks) checks.open = true;
@@ -3046,9 +3254,18 @@
                 reviewWaitlist.dataset.registrationWaitlist = '';
                 schedulePanel.append(reviewWaitlist);
             }
-            if (graduateRegistration && result.students[0]?.readiness?.some(check => check.code.startsWith('graduate_')))
-                schedulePanel.append(button(config.graduate_registration_labels.open_approvals,
-                    () => graduateRegistration.open(selected, course.id, () => confirmRegistration(course, selected, basis.value, waitlistEntry), result.students[0].assignment_id)));
+            if (graduateRegistration && candidate.readiness?.some(check => check.code.startsWith('graduate_'))) {
+                const approvals = button(config.graduate_registration_labels.open_approvals, () => {
+                    if (!current() || reviewed !== result || original) return;
+                    const draft = { pursuit: selectedPursuit, credits: creditsMilli };
+                    const reviewedBasis = basis.value;
+                    return graduateRegistration.open(selected, course.id,
+                        () => confirmRegistration(course, selected, reviewedBasis, waitlistEntry, draft),
+                        selectedPursuit, null, config.graduate_registration_labels.back_registration);
+                });
+                approvals.dataset.registrationApprovals = '';
+                schedulePanel.append(approvals);
+            }
             confirmation.disabled = !presenter.canConfirm(result) || !enrollmentReference(result.operation_id);
             if (refresh) recovery.textContent = confirmation.disabled
                 ? notificationLabels.registration_review_blocked : notificationLabels.registration_review_ready;
@@ -3099,7 +3316,7 @@
             else { form.replaceChildren(recovery); announce(registrationLabels.denied, true); }
         }
         function matches(result) {
-            return original && window.validSingleRegistrationReceipt(result, original.student_id, original.operation_id)
+            return original && window.validSingleRegistrationReceipt(result, original.student_id, original.operation_id, original.credits_milli)
                 && result.section_id === original.section_id
                 && (result.registrations[0].basis ?? 'standard') === original.basis;
         }
@@ -3220,6 +3437,46 @@
         }
         const copyLabels = config.transcript_design_labels;
         const owner = me;
+        const earnedTotal = items => items.length
+            ? items.reduce((sum, item) => sum + item.earned_ceus.earned_milli, 0) : null;
+        const verifiedRows = (response, student, ceu) => {
+            const text = value => typeof value === 'string' && value.trim() !== '';
+            const valid = item => {
+                if (!text(item?.course_code) || !text(item.course_title)) return false;
+                if (ceu) {
+                    const units = item.earned_ceus, day = units?.completed_on;
+                    return text(item.term_code) && typeof item.term_label_retained === 'boolean'
+                        && !('completed_milli' in item) && !('grade_code' in item)
+                        && Number.isSafeInteger(units?.earned_milli) && units.earned_milli >= 0 && units.earned_milli <= 999999
+                        && text(day) && /^\d{4}-\d{2}-\d{2}$/.test(day) && Number.isFinite(Date.parse(day))
+                        && new Date(day).toISOString().slice(0, 10) === day;
+                }
+                return item.student_id === student.id && window.academicRecordPresentation.id(item.id)
+                    && ['transfer', 'institutional'].includes(item.credit_type) && !('earned_ceus' in item)
+                    && (item.term_code === null || text(item.term_code))
+                    && (item.completed_milli === null || Number.isSafeInteger(item.completed_milli) && item.completed_milli >= 0)
+                    && (item.grade_code === null || text(item.grade_code));
+            };
+            const items = response?.items;
+            if (response?.student_id !== student.id || response.purpose !== (ceu ? 'continuing_education' : 'academic')
+                || !Array.isArray(items) || !items.every(valid)
+                || (ceu ? response.award_count !== items.length || response.earned_ceu_milli !== earnedTotal(items)
+                    : new Set(items.map(row => row.id)).size !== items.length)) {
+                throw Object.assign(new Error(), { status: 403 });
+            }
+            return items;
+        };
+        const recordTerm = item => !item.term_code ? copyLabels.record_unknown
+            : [1, '1', true].includes(item.term_label_retained) ? item.term_code
+                : item.term_code + ' · ' + copyLabels.record_current_label;
+        const academicRow = item => {
+            const term = recordTerm(item);
+            const type = item.credit_type === 'transfer' ? copyLabels.record_transfer
+                : item.basis === 'audit' ? copyLabels.record_audit : copyLabels.record_institutional;
+            return [term, item.course_code, item.course_title, type,
+                item.completed_milli === null ? copyLabels.record_unknown : item.completed_milli / 1000,
+                item.status === 'V' ? copyLabels.record_voided : item.grade_code || copyLabels.record_ungraded];
+        };
         const openRecord = (student, ceu = false) => {
             if (pageLeaving || !container.isConnected || me !== owner) return;
             const identity = `${me.person.given_name} ${me.person.family_name} · ${me.person.institutional_id}`;
@@ -3228,19 +3485,21 @@
                 active: () => !pageLeaving && container.isConnected && turn === portalDialogGeneration });
             const record = viewer({ path: `/portal/api/students/${encodeURIComponent(student.id)}/transcript/`
                 + (ceu ? '?purpose=continuing_education' : ''),
-                rows: response => response.items,
+                rows: response => verifiedRows(response, student, ceu),
                 render: (items, root, denied) => {
                     if (ceu) root.append(
-                        table([ceuLabels.record_course, ceuLabels.record_title, ceuLabels.earned_completion, ceuLabels.earned_title],
-                            items.map(item => [item.course_code, item.course_title, item.earned_ceus.completed_on,
-                                earnedCeuText(item.earned_ceus)]), ceuLabels.ceu_transcript),
-                        ...(items.length ? [] : [el('p', { role: 'status' }, ceuLabels.ceu_empty)]),
+                        table([ceuLabels.record_term, ceuLabels.record_course, ceuLabels.record_title,
+                            ceuLabels.earned_completion, ceuLabels.earned_title],
+                        items.map(item => [recordTerm(item), item.course_code, item.course_title,
+                            item.earned_ceus.completed_on, earnedCeuText(item.earned_ceus)]), ceuLabels.ceu_transcript),
+                        items.length ? el('p', { class: 'fw-semibold' }, ceuLabels.earned_total + ' · ',
+                            earnedCeuText({ earned_milli: earnedTotal(items) })) : el('p', { role: 'status' }, ceuLabels.ceu_empty),
                         transcriptCopies(student.id, true, '/portal/api', denied),
                         el('p', { class: 'campus-muted mt-3' }, ceuLabels.ceu_record_help));
                     else root.append(el('p', {}, identity),
-                        table([copyLabels.record_course, copyLabels.record_title, copyLabels.record_credits, copyLabels.record_grade],
-                            items.map(item => [item.course_code, item.course_title, Number(item.completed_milli) / 1000,
-                                item.grade_code || copyLabels.record_ungraded]), copyLabels.record_table),
+                        table([copyLabels.record_term, copyLabels.record_course, copyLabels.record_title, copyLabels.record_type,
+                            copyLabels.record_credits, copyLabels.record_grade], items.map(academicRow), copyLabels.record_table),
+                        ...(items.length ? [] : [el('p', { role: 'status' }, copyLabels.record_empty)]),
                         el('p', { class: 'campus-muted mt-3' }, copyLabels.record_reference),
                         transcriptCopies(student.id, false, '/portal/api', denied));
                 },
@@ -3475,6 +3734,12 @@
                     },
                     open: title => { const body = el('div'); dialog(title, body); return body; }
                 }).mount(invoices); });
+                for (const student of context.students) {
+                    const tax = config.tax_form_request_labels;
+                    if (context.students.length > 1) body.append(el('p', { class: 'text-break' }, tax.student, ' ', student.id));
+                    window.createTaxFormRequests({ node: el, request, labels: tax, student: student.id,
+                        active: () => !pageLeaving && body.isConnected }).mount(body);
+                }
                 if (!context.accounts.length) { body.append(empty(labels.no_accounts, labels.no_accounts_help)); return; }
                 for (const account of context.accounts) {
                     const balance = account.balance_minor;
@@ -3923,7 +4188,7 @@
         container.replaceChildren(el('p', {}, el('a', { href: '/portal/student/transcripts/' }, t.transcript_requests)),
             el('p', { class: 'form-text' }, t.transcript_privacy), content);
         const valid = () => !pageLeaving && content.isConnected && container.contains(content);
-        let busy = false;
+        let busy = false, previous = null;
         const load = async (focus = false, cancellation = null) => {
             if (!valid() || busy) return;
             busy = true;
@@ -3952,29 +4217,23 @@
                 if (!valid()) return;
                 const hasPreparationTime = record != null && Object.hasOwn(record, 'prepared_at');
                 const hasDeliveryTime = record != null && Object.hasOwn(record, 'delivered_at');
-                const validTime = value => typeof value === 'string'
-                    && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\+00:00$/.test(value)
-                    && Number.isFinite(Date.parse(value))
-                    && new Date(value).toISOString() === value.replace('+00:00', '.000Z');
-                if (record?.request_id !== target || !['pending', 'ready', 'fulfilled', 'cancelled'].includes(record.status)
-                    || !Number.isSafeInteger(record.version) || record.version < 0
-                    || !['pickup', 'electronic'].includes(record.delivery)
-                    || (cancellation && (record.delivery !== cancellation.delivery
-                        || record.requested_at !== cancellation.requested_at || record.version < cancellation.version))
-                    || typeof record.requested_at !== 'string' || !/^\d{4}-\d{2}-\d{2}T/.test(record.requested_at)
-                    || !Number.isFinite(Date.parse(record.requested_at))
-                    || (Object.hasOwn(record, 'fee_id') && !validTranscriptReference(record.fee_id))
+                if (!window.validOwnerTranscriptStatus(record, target, previous)
+                    || (Object.hasOwn(record, 'fee_id') && (!validTranscriptReference(record.fee_id)
+                        || previous?.fee_id && previous.fee_id !== record.fee_id))
                     || (Object.hasOwn(record, 'fee_unverified')
                         && (record.fee_unverified !== true || Object.hasOwn(record, 'fee_id')))
-                    || (hasPreparationTime && (record.status !== 'ready' || !validTime(record.prepared_at)))
-                    || (hasDeliveryTime && (record.status !== 'fulfilled' || !validTime(record.delivered_at)))) {
+                ) {
                     throw Object.assign(new Error(), { status: 403 });
                 }
+                previous = { delivery: record.delivery, requested_at: record.requested_at,
+                    version: record.version, status: record.status, fee_id: record.fee_id ?? previous?.fee_id,
+                    prepared_at: record.prepared_at ?? (record.version === previous?.version ? previous.prepared_at : undefined),
+                    delivered_at: record.delivered_at ?? (record.version === previous?.version ? previous.delivered_at : undefined) };
                 const fields = [['requested_on', record.requested_at.slice(0, 10)], ['delivery', t[`transcript_${record.delivery}`]],
                     ['status', record.status === 'cancelled' ? t.transcript_status_cancelled
                         : record.status === 'fulfilled' && !hasDeliveryTime ? t.transcript_status_closed : t[`transcript_${record.status}`]]];
-                if (hasPreparationTime || hasDeliveryTime) {
-                    const field = hasPreparationTime ? 'prepared_at' : 'delivered_at';
+                for (const field of ['prepared_at', 'delivered_at']) {
+                    if (!Object.hasOwn(record, field)) continue;
                     const value = record[field];
                     const timestamp = new Intl.DateTimeFormat(undefined, {
                         dateStyle: 'medium', timeStyle: 'short',
@@ -3987,6 +4246,9 @@
                 const nextStep = record.status === 'ready' ? `ready_${record.delivery}`
                     : record.status === 'fulfilled' && !hasDeliveryTime ? 'unverified_delivery' : record.status;
                 content.replaceChildren(facts, el('p', { class: 'form-text' }, t[`transcript_next_${nextStep}`]), action);
+                if (hasPreparationTime && hasDeliveryTime && record.delivered_at < record.prepared_at) {
+                    action.before(el('p', { class: 'alert alert-warning', role: 'status' }, t.transcript_time_order));
+                }
                 if (record.fee_id) {
                     content.append(el('p', { class: 'mt-3' }, el('a', {
                         href: '/portal/student/transcripts/?fee=' + encodeURIComponent(record.fee_id),
@@ -4213,24 +4475,14 @@
         if (event.persisted) location.reload();
     });
 
-    if (one('#campus-course-search')) {
-        const term = new URLSearchParams(location.search).get('term');
-        if (term) one('#campus-term').value = term;
-        if (new URLSearchParams(location.search).has('course')) one('#campus-course-search').after(
-            el('p', { class: 'form-text' }, window.degreeEligibilityLabels.selected_course),
-            el('a', { href: '/portal/courses/', class: 'btn campus-button-outline mb-3' }, window.degreeEligibilityLabels.all_courses),
-        );
-        one('#campus-course-search').addEventListener('submit', (event) => {
-            event.preventDefault();
-            task(
-                () => loadPublicCatalog(),
-                one('[type="submit"]', event.currentTarget),
-            );
-        });
-        one('#campus-course-more').addEventListener('click', (event) =>
-            task(() => loadPublicCatalog(true), event.currentTarget),
-        );
-        task(() => loadPublicCatalog());
+    const catalogForm = one('#campus-course-search');
+    if (catalogForm) {
+        window.createRegistrationDiscovery({
+            node: el, request, labels: registrationLabels, eligibility: window.degreeEligibilityLabels,
+            terms: Array.from(catalogForm.elements.term.options).filter(option => option.value)
+                .map(option => ({ id: option.value, code: option.textContent })),
+            card: course => courseCard(course), active: () => !pageLeaving,
+        }).mount(catalogForm.closest('.campus-catalog'), catalogForm);
     }
     if (one('#campus-service-content')) task(() => renderService());
 })();

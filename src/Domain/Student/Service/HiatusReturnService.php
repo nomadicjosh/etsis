@@ -148,7 +148,7 @@ final readonly class HiatusReturnService
                     $request,
                 );
                 $this->authorize($actor);
-                return $this->receipt($previous);
+                return $this->verifiedReturn($student, $hiatus, $person, $plan->operation, $previous);
             }
             $context = $this->context($current, $plan->on);
             $this->reviews->validate(
@@ -194,17 +194,20 @@ final readonly class HiatusReturnService
             );
             $this->history->save($next, $current->version);
             $this->history->markHistory($next->id, $journal["position"]);
+            $activityOperation = null;
+            $activityResult = null;
             if ($result["activity_changed"]) {
-                $this->activity->decide(
+                $activityOperation = \Domain\Gradebook\ValueObject\PublishedGradeId::forVersion(
+                    $plan->operation,
+                    "activity.hiatus_return",
+                );
+                $activityResult = $this->activity->decide(
                     $this->admissions->student($student),
                     true,
                     $request["on"],
                     "hiatus_return",
                     $hiatus,
-                    \Domain\Gradebook\ValueObject\PublishedGradeId::forVersion(
-                        $plan->operation,
-                        "activity.hiatus_return",
-                    ),
+                    $activityOperation,
                     $actor,
                     $request["note"],
                     true,
@@ -247,11 +250,26 @@ final readonly class HiatusReturnService
                 $plan->revision,
             );
             $this->authorize($actor);
-            return [
+            $expected = [
                 "operation_id" => $plan->operation->value,
                 "hiatus_id" => $hiatus->value,
                 "result" => $result,
             ];
+            $saved = $this->verifiedReturn($student, $hiatus, $person, $plan->operation);
+            if ($saved !== $expected) {
+                throw new ConcurrentModificationException("The recorded return changed.");
+            }
+            $currentStudent = $this->admissions->student($student);
+            if ($currentStudent->active !== $result["student_active"]) {
+                throw new ConcurrentModificationException("The student activity changed. Review again.");
+            }
+            if ($activityOperation !== null) {
+                $this->activity->verifyReceiptOperation($activityOperation);
+                if ($this->activity->verify($currentStudent) !== $activityResult["version"]) {
+                    throw new ConcurrentModificationException("The student activity changed. Review again.");
+                }
+            }
+            return $saved;
         });
     }
 
@@ -262,20 +280,42 @@ final readonly class HiatusReturnService
         EntityId $operation,
     ): array {
         $actor = $this->access->requirePermission("sis:registration:manage");
-        $current = $this->owned($student, $hiatus);
-        $this->ledger->verify($current);
+        return $this->transactions->run(function () use ($student, $hiatus, $operation, $actor): array {
+            $person = $this->admissions->student($student)->personId;
+            $current = $this->lock($student, $hiatus, $person);
+            $row = $this->returnEvidence($hiatus, $operation);
+            $this->ledger->evidencePage($current, [$row]);
+            $this->audit->record($actor, "student.hiatus_return_read", $hiatus);
+            $this->authorize($actor);
+            return $this->verifiedReturn($student, $hiatus, $person, $operation, $row);
+        });
+    }
+
+    private function verifiedReturn(
+        EntityId $student,
+        EntityId $hiatus,
+        EntityId $person,
+        EntityId $operation,
+        ?array $expected = null,
+    ): array {
+        $current = $this->lock($student, $hiatus, $person);
+        $row = $this->returnEvidence($hiatus, $operation);
+        if ($expected !== null && $row !== $expected) {
+            throw new ConcurrentModificationException("The recorded return evidence changed.");
+        }
+        if ($this->ledger->evidencePage($current, [$row])[$operation->value]) {
+            $this->ledger->verifyReceiptOperation($operation);
+        }
+        return $this->receipt($row);
+    }
+
+    private function returnEvidence(EntityId $hiatus, EntityId $operation): array
+    {
         $row = $this->history->action($operation);
-        if (
-            $row === null ||
-            $row["hiatus_id"] !== $hiatus->value ||
-            $row["action"] !== "returned"
-        ) {
+        if ($row === null || $row["hiatus_id"] !== $hiatus->value || $row["action"] !== "returned") {
             throw new RecordNotFoundException("Return case not found.");
         }
-        $this->ledger->evidencePage($current, [$row]);
-        $this->audit->record($actor, "student.hiatus_return_read", $hiatus);
-        $this->authorize($actor);
-        return $this->receipt($row);
+        return $row;
     }
 
     private function lock(

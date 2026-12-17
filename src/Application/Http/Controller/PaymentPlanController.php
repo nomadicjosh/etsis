@@ -54,6 +54,15 @@ final readonly class PaymentPlanController
         return $this->json(['receipt' => $this->service->receipt(new EntityId($id), $operation, 'staff')]);
     }
 
+    public function settingReceipt(ServerRequest $request): ResponseInterface
+    {
+        $input = FormInput::from($request);
+        return $this->json(['receipt' => $this->service->settingReceipt(
+            $input->id('operation_id'),
+            $input->optionalId('schedule_id')
+        )]);
+    }
+
     public function ownerReceipt(ServerRequest $request, string $id): ResponseInterface
     {
         $input = FormInput::from($request);

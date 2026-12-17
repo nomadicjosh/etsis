@@ -68,6 +68,7 @@ for (const known of [true, false]) {
                 };
             else if (path.endsWith("/correction/review/"))
                 result = {
+                    application_id: app, person_id: person, decision_id: id(3), version: 10, evidence: [],
                     before: { status, history_recorded: known },
                     status: target,
                     source,
@@ -81,7 +82,7 @@ for (const known of [true, false]) {
                 };
             else if (path.endsWith("/correction/commit/")) {
                 status = target;
-                result = { status };
+                result = { application_id: app, decision_id: id(3), version: 11, status };
             } else if (path.endsWith("/decision/history/"))
                 result = {
                     application_id: app, current_version: 11, through_version: 11,

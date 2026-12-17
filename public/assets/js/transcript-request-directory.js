@@ -25,7 +25,9 @@ window.createTranscriptRequestDirectory = function (ui) {
         ui.deny?.();
     }
     function verified(data, instruction) {
-        if (!data || !Array.isArray(data.items) || data.items.length > 20
+        if (!data || data.scope !== instruction.scope || data.status !== instruction.status
+            || data.search !== instruction.search || data.after !== (instruction.after || null)
+            || !Array.isArray(data.items) || data.items.length > 20
             || !(data.next_after === null || identifier(data.next_after))) throw { status: 403 };
         let previous = instruction.after || null;
         for (const row of data.items) {
@@ -138,7 +140,7 @@ window.createTranscriptRequestDirectory = function (ui) {
         search.removeAttribute('aria-invalid'); search.removeAttribute('aria-describedby');
         document.getElementById('transcript-search-error')?.remove();
         accepted = null; selected = null;
-        return read({ ...criteria, search: query, after: '', stack: [] });
+        return read({ ...criteria, search: query.replace(/^ +| +$/g, ''), after: '', stack: [] });
     }
     function refresh() {
         if (accepted) return read(accepted.instruction, true);

@@ -55,8 +55,13 @@ final class AdmissionCaseworkTest extends TestCase
         self::assertSame('Fictional private staff note.', $staff['case']['private_notes']);
         $owner = $f->service->applicant($f->application);
         self::assertSame($f->application->value, $owner['application_id']);
+        self::assertSame($before['program_id'], $owner['program_id']);
+        self::assertSame($before['entry_term_id'], $owner['entry_term_id']);
         self::assertSame('submitted', $owner['application_status']);
+        self::assertSame($s->clock->now()->format('Y-m-d'), $owner['today']);
         self::assertCount(1, $owner['items']);
+        self::assertMatchesRegularExpression('/^[a-f0-9]{64}$/D', $owner['items'][0]['reference']);
+        self::assertArrayNotHasKey('key', $owner['items'][0]);
         self::assertSame('Admissions', $owner['office']);
         foreach (['assigned_to', 'private_notes', 'version', 'work_status'] as $key) {
             self::assertArrayNotHasKey($key, $owner);
@@ -69,6 +74,77 @@ final class AdmissionCaseworkTest extends TestCase
             json_encode($s->sql->rows('sis_admission_cases'), JSON_THROW_ON_ERROR)
         );
     }
+    public function testWithdrawalHistoryAndChecklistFollowTheCurrentOwnerAcrossPages(): void
+    {
+        $case = new AdmissionCaseworkFixture();
+        $s = $case->campus->sis;
+        $app = $case->application;
+        $person = $s->admissions->application($app)->personId;
+        $owner = $s->access->actor;
+        $other = $s->user();
+        $service = $s->withdrawalService();
+        $switch = static function (EntityId $account) use ($s, $person): void {
+            $s->sql->update('sis_persons', ['owner_user_id' => $account->value], ['id' => $person->value]);
+            $s->access->actor = $account;
+        };
+        $own = [];
+        for ($i = 0; $i < 12; $i++) {
+            $switch($i === 5 ? $other : $owner);
+            $review = $service->review($app, 'request', null, 'Fictional private reason ' . $i, true);
+            $sent = $service->commit($app, $review['review_token'], true);
+            $id = new EntityId($sent['request_id']);
+            if ($i === 5) {
+                $foreign = $id;
+            } else {
+                $own[] = $id->value;
+            }
+            if ($i !== 11) {
+                $cancel = $service->review($app, 'cancel', $id, '', true);
+                $service->commit($app, $cancel['review_token'], true);
+            }
+        }
+        rsort($own, SORT_STRING);
+        $first = $service->current($app, true);
+        self::assertSame('owner', $first['channel']);
+        self::assertSame(array_slice($own, 0, 10), array_column($first['items'], 'id'));
+        self::assertSame($own[9], $first['next']);
+        $last = $service->current($app, true, new EntityId($first['next']));
+        self::assertSame($first['next'], $last['after']);
+        self::assertSame([$own[10]], array_column($last['items'], 'id'));
+        self::assertNull($last['next']);
+        self::assertSame('staff', $service->current($app, false)['channel']);
+        self::assertArrayNotHasKey('withdrawal_contact_office', $case->service->applicant($app));
+        $switch($other);
+        $guidance = $case->service->applicant($app);
+        self::assertTrue($guidance['withdrawal_pending']);
+        self::assertTrue($guidance['withdrawal_contact_office']);
+        self::assertStringNotContainsString('private reason', json_encode($guidance, JSON_THROW_ON_ERROR));
+        $page = $service->current($app, true);
+        self::assertSame([$foreign->value], array_column($page['items'], 'id'));
+        self::assertNull($page['pending_id']);
+        self::assertNull($page['next']);
+        $this->expectException(\Domain\Shared\Exception\RecordNotFoundException::class);
+        $service->current($app, true, new EntityId($first['next']));
+    }
+
+    public function testRegistrationTermRequiresVerifiedMatriculationOnThisApplication(): void
+    {
+        $fixture = new AdmissionCaseworkFixture();
+        $sis = $fixture->campus->sis;
+        $id = $fixture->application;
+        $term = $sis->admissions->application($id)->entryTermId;
+        $decisions = $sis->decisionService();
+        $review = $decisions->review($id, true, 'Fictional acceptance.');
+        $decisions->commit($id, $review['review_token']);
+        self::assertArrayNotHasKey('registration_term_id', $fixture->service->applicant($id));
+        $sis->matriculate($id);
+        $before = \EventStoreFixture::historyDigest($sis->sql);
+        $result = $fixture->service->applicant($id);
+        self::assertSame('matriculated', $result['application_status']);
+        self::assertSame($term->value, $result['registration_term_id']);
+        self::assertSame($before, \EventStoreFixture::historyDigest($sis->sql));
+    }
+
     public function testAnUnverifiedMatriculationDoesNotBecomeOwnerStatus(): void
     {
         $f = new AdmissionCaseworkFixture();
@@ -78,6 +154,7 @@ final class AdmissionCaseworkTest extends TestCase
         $before = \EventStoreFixture::historyDigest($s->sql);
         $result = $f->service->applicant($f->application);
         self::assertSame('unverified', $result['application_status']);
+        self::assertArrayNotHasKey('registration_term_id', $result);
         self::assertNull($result['readiness']);
         self::assertSame('Contact the admissions office.', $result['next_step']);
         self::assertSame($before, \EventStoreFixture::historyDigest($s->sql));
@@ -172,6 +249,9 @@ final class AdmissionCaseworkTest extends TestCase
         }
         $first = $f->service->queue();
         $second = $f->service->queue(after: new EntityId($first['next_after']));
+        self::assertSame($first['next_after'], $second['after']);
+        self::assertSame('all', $second['scope']);
+        self::assertFalse($second['due']);
         self::assertCount(20, $first['items']);
         self::assertCount(4, $second['items']);
         $overlap = array_intersect(array_column($first['items'], 'id'), array_column($second['items'], 'id'));

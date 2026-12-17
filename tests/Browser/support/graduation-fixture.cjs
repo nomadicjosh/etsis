@@ -98,7 +98,7 @@ async function fixture(page, { eligible = true, awarded = false, stale = false }
             state.awarded = true; result = { items: data.reviews.map(r => ({ operation_id: r.operation_id })) };
         } else if (['/portal/api/me/', '/portal/api/student-links/'].includes(path)) result = { person: { id: id(5), given_name: 'Fictional', family_name: 'Learner' },
             students: [{ id: student, primary_program_id: program }], applications: [], accounts: [], news: [], restrictions: [], transcript_requests: [] };
-        else if (path.endsWith('/degree-programs/')) result = { items: [{ id: pursuit, program_code: 'ARTS.UG', program_title: 'Fictional arts', term_code: '26/FA', status: 'closed' }], next_after: null };
+        else if (path.endsWith('/degree-programs/')) result = { student_id: path.split('/')[4], after: null, items: [{ id: pursuit, program_code: 'ARTS.UG', program_title: 'Fictional arts', term_code: '26/FA', status: 'closed' }], next_after: null };
         if (path.endsWith('/graduation/') && state.alterCurrent) state.alterCurrent(result);
         if (path.endsWith('/evaluation/') && state.alterEvaluation) state.alterEvaluation(result);
         await route.fulfill({ json: result, headers: { 'Cache-Control': 'private, no-store' } });

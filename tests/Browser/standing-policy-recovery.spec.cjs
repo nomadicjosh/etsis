@@ -21,6 +21,23 @@ async function cleared(page) {
     expect(await page.locator('#drawer-body').innerText()).not.toMatch(/Fictional private|Fictional <Arts>|Fictional <Good>/);
     await expect(page.getByRole('button', { name: 'Publish proposal policy', exact: true })).toHaveCount(0);
 }
+test('a substituted standing policy receipt clears the earlier private publication and draft', async ({ page }) => {
+    const state = await open(page);
+    const operation = id(410);
+    state.publish({ publication_id: operation, rules: state.rules });
+    await page.getByLabel('Reason for policy publication', { exact: true }).fill('Fictional private standing draft.');
+    await page.getByRole('button', { name: 'Find a saved standing policy publication', exact: true }).click();
+    const input = page.getByLabel('Standing policy publication reference', { exact: true });
+    await input.fill(id(411));
+    await input.press('Enter');
+    await expect(page.getByRole('alert')).toContainText('No saved standing policy publication matches');
+    await expect(input).toHaveValue(id(411));
+    state.damage = { stage: 'policy_receipt', change: result => { result.publication_id = id(412); } };
+    await input.fill(operation);
+    await input.press('Enter');
+    await cleared(page);
+    expect(state.requests.filter(request => request.stage === 'publish')).toHaveLength(0);
+});
 const lookup = async (page, stage) => {
     if (stage === 'definition') {
         await page.getByRole('button', { name: 'Add GPA band', exact: true }).click();

@@ -42,6 +42,11 @@ final readonly class SqlAcademicUpdatesRepository implements AcademicUpdatesRepo
         . ' JOIN ' . $q('sis_academic_credits') . ' a ON a.' . $q('id') . ' = n.' . $q('credit_id')
         . ' AND a.' . $q('student_id') . ' = n.' . $q('student_id')
         . ' AND a.' . $q('source_id') . ' = n.' . $q('enrollment_id')
+        . ' AND a.' . $q('version') . ' >= n.' . $q('revision')
+        . ' JOIN ' . $q('sis_academic_credit_streams') . ' r ON r.' . $q('id') . ' = n.' . $q('credit_id')
+        . ' AND r.' . $q('student_id') . ' = n.' . $q('student_id')
+        . ' AND r.' . $q('enrollment_id') . ' = n.' . $q('enrollment_id')
+        . ' AND r.' . $q('section_id') . ' = n.' . $q('section_id')
         . ' JOIN ' . $q('sis_sections') . ' c ON c.' . $q('id') . ' = n.' . $q('section_id')
         . ' JOIN ' . $q('sis_courses') . ' g ON g.' . $q('id') . ' = a.' . $q('course_id')
         . ' JOIN ' . $q('sis_terms') . ' t ON t.' . $q('id') . ' = a.' . $q('term_id');

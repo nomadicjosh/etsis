@@ -447,4 +447,43 @@ final class AccountEntryHistoryTest extends TestCase
             self::assertSame([], $s->sql->rows("sis_audit", ["action" => "account.entry_history_read"]));
         }
     }
+
+    public function testProtectedEntryDamagedByAuditRollsBackTheRead(): void
+    {
+        require_once dirname(__DIR__) . '/Support/WorkflowRecoveryFixture.php';
+        $workflow = new \Tests\Support\WorkflowRecoveryFixture();
+        try {
+            $s = $workflow->sis;
+            $id = $this->account($s);
+            $source = $this->post($s, $id);
+            $stream = $s->sql->one('sis_history_streams', [
+                'aggregate_id' => (string) $id, 'stream_type' => 'student_account',
+            ]);
+            $event = $s->sql->rows('sis_history_events', ['stream_id' => $stream['id']], 1)[0];
+            $audit = $this->createMock(AuditTrail::class);
+            $audit->expects(self::once())->method('record')->willReturnCallback(static function (
+                EntityId $actor,
+                string $action,
+                EntityId $subject,
+            ) use (
+                $s,
+                $event,
+            ): void {
+                $s->audit->record($actor, $action, $subject);
+                $s->sql->update('sis_history_events', ['sealed_event' => 'damaged fictional payment'], [
+                    'id' => $event['id'],
+                ]);
+            });
+            $before = $this->monetaryFacts($s);
+            try {
+                $this->query($s, $audit)->page($id, $source);
+                self::fail('The financial reader returned history with damaged evidence.');
+            } catch (CorruptHistoryException) {
+                self::assertSame($before, $this->monetaryFacts($s));
+                self::assertSame([], $s->sql->rows('sis_audit', ['action' => 'account.entry_history_read']));
+            }
+        } finally {
+            $workflow->close();
+        }
+    }
 }

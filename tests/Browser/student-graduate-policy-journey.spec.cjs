@@ -54,7 +54,7 @@ test('a saved graduate policy receipt retains its own thresholds and preserves a
     await check.press('Enter');
     await expect(body).toContainText('The current policy has changed since this publication was accepted');
     const { receipt } = await json(office, base + 'receipt/', data);
-    expect(receipt).toMatchObject({ ...data, rules: { minimum_gpa_milli: 2000 } });
+    expect(receipt).toMatchObject({ ...data, rules: { minimum_gpa_milli: 2000 }, current: { rules: { minimum_gpa_milli: 3500 } } });
     for (const key of ['actor_id', 'intent', 'reason', 'review_token']) expect(receipt).not.toHaveProperty(key);
     await json(office, base + 'receipt/', data, { ...staff, 'X-CSRF-Token': '' }, 403);
     await open(state);
@@ -67,6 +67,7 @@ test('a saved graduate policy receipt retains its own thresholds and preserves a
     await input.press('Enter');
     await expect(body.getByRole('heading', { name: 'Original graduate policy publication' })).toBeFocused();
     await expect(body).toContainText('2.000');
+    await expect(body.getByRole('region', { name: /^Current institutional policy · / })).toContainText('3.500');
     await expect(body).not.toContainText('Fictional private unfinished draft.');
     await b(office, 'Back to policy draft').click();
     await expect(gpa(office)).toHaveValue('3.750');

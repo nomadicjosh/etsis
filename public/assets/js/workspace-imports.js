@@ -74,6 +74,7 @@ window.createWorkspaceImports = function (ui) {
             reviewedChoices: new Map(),
             preview: null,
             reviewedRequest: null,
+            confirmation: null,
         };
         page = 0;
     };
@@ -113,15 +114,23 @@ window.createWorkspaceImports = function (ui) {
     }
     const pending = () =>
         JSON.stringify([...state.choices].sort()) !== JSON.stringify([...state.reviewedChoices].sort());
+    const referenceId = value => typeof value === "string" && /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(value);
+    const reviewedJob = () => referenceId(state.preview?.job_id) && typeof state.preview.review_token === "string"
+        && state.preview.review_token && state.preview.plan?.length > 0 && state.preview.target === state.reviewedRequest?.target;
     function synchronize() {
         all(
             "[data-import-back], #import-inspect, #import-review, #import-refresh, #import-again, #import-reference-subjects, #import-reference-classes, #import-reference-program-fields, #import-reference-campus, #import-reference-award, .import-choice-action, #import-target, #import-source, #import-file, #import-delimiter, #import-mapping select, #import-plan-filter, #import-plan-search",
         ).forEach((control) => {
-            control.disabled = busy;
+            control.disabled = busy || state.confirmation !== null;
         });
         one("#import-commit").disabled =
-            busy || !state.preview?.ready || !state.preview?.review_token || pending();
-        one("#import-choice-status").textContent = pending()
+            busy || !state.preview?.ready || !reviewedJob() || pending();
+        one("#import-commit-label").textContent = state.confirmation ? importLabels.retry_queue : importLabels.catalog_queue;
+        const check = one("#import-check");
+        check.textContent = importLabels.check_queue;
+        check.hidden = state.confirmation === null;
+        check.disabled = busy;
+        one("#import-choice-status").textContent = state.confirmation ? importLabels.queue_unverified : pending()
             ? "Choices changed. Select Review choices before confirming the import."
             : state.preview?.review_token
               ? "This review expires in 20 minutes. Catalog changes require a fresh review."
@@ -146,7 +155,7 @@ window.createWorkspaceImports = function (ui) {
         });
     }
     function choose(row, choice) {
-        if (busy) return;
+        if (busy || state.confirmation) return;
         if (choice) state.choices.set(row.external_id, choice);
         else state.choices.delete(row.external_id);
         render();
@@ -304,6 +313,17 @@ window.createWorkspaceImports = function (ui) {
             token = ++serial;
         const preview = await request("/sis/imports/preview/", "POST", input);
         if (token !== serial) return;
+        if (preview.ready && (
+            !referenceId(preview.job_id) || preview.target !== input.target || typeof preview.review_token !== "string"
+            || !preview.review_token || !Array.isArray(preview.plan) || preview.plan.length < 1
+        )) {
+            state.preview = null;
+            one("#import-preview-table").replaceChildren();
+            one("#import-plan-table").replaceChildren();
+            one("#import-plan-summary").replaceChildren();
+            one("#import-review-errors").replaceChildren();
+            throw Object.assign(new Error(importLabels.activity_denied), { status: 403 });
+        }
         state.preview = preview;
         state.reviewedRequest = input;
         state.reviewedChoices = new Map(state.choices);
@@ -533,23 +553,53 @@ window.createWorkspaceImports = function (ui) {
         if (target() === "subject") await subjects();
         else await classifications(target());
     });
-    action("#import-commit", async () => {
-        if (!state.preview?.review_token || pending()) return;
+    async function confirmImport(checking = false) {
+        if (!reviewedJob() || pending()) return;
+        const original = state.confirmation ??= {
+            id: state.preview.job_id, target: state.reviewedRequest.target,
+            total: state.preview.plan.length, token: state.preview.review_token,
+        };
         try {
-            const result = await request("/sis/imports/commit/", "POST", {
-                review_token: state.preview.review_token,
-            });
+            const result = checking ? await request(`/sis/imports/jobs/${original.id}/`)
+                : await request("/sis/imports/commit/", "POST", { review_token: original.token });
+            if (state.confirmation !== original) return;
+            if (result?.id !== original.id || result.target !== original.target || result.total !== original.total) {
+                throw Object.assign(new Error(importLabels.activity_denied), { status: 403 });
+            }
+            if (result.state === "review" && checking) return;
+            if (!["queued", "running", "completed", "needs_attention", "cancelled"].includes(result.state)) {
+                throw Object.assign(new Error(importLabels.activity_denied), { status: 403 });
+            }
             latestJob = result.id;
             one("#import-summary").textContent = importLabels.queued_summary.replace("{total}", number(result.total));
             reset();
             one("#import-file").value = "";
             step(4);
-            notify(importLabels.queued_help, { tone: "info" });
+            if (["queued", "running"].includes(result.state)) notify(importLabels.queued_help, { tone: "info" });
         } catch (error) {
-            if ([409, 422].includes(error.status)) state.preview.review_token = null;
-            throw error;
+            if (state.confirmation !== original) return;
+            if ([401, 403, 404].includes(error.status)) {
+                reset();
+                one("#import-file").value = "";
+                step(1);
+                throw error;
+            }
+            if (!checking && [400, 409, 410, 422].includes(error.status)) {
+                state.confirmation = null;
+                state.preview.review_token = null;
+                throw error;
+            }
+        } finally {
+            if (state.confirmation === original && window.privateWorkflowActive(one('[data-panel="imports"]'))) {
+                const status = one("#import-choice-status");
+                status.tabIndex = -1;
+                status.textContent = importLabels.queue_unverified;
+                status.focus();
+            }
         }
-    });
+    }
+    action("#import-commit", () => confirmImport());
+    action("#import-check", () => confirmImport(true));
     action("#import-job-progress", () => latestJob ? jobs.detail(latestJob) : jobs.activity());
     action("#import-again", () => {
         reset();

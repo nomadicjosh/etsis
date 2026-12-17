@@ -2,6 +2,7 @@ const { recordAction } = require('./support/workspace-actions.cjs');
 const { test, expect } = require('@playwright/test');
 const AxeBuilder = require('@axe-core/playwright').default;
 const person = '00000000000000000000000001';
+const student = '00000000000000000000000005';
 async function fixture(page, options = {}) {
     const calls = [], errors = [];
     let link = null;
@@ -14,15 +15,19 @@ async function fixture(page, options = {}) {
         let result = {};
         if (path === '/sis/ui/metrics/') result = { cards: [], intake: [], pipeline: [], queue: [] };
         else if (path.startsWith('/sis/ui/data/people/')) result = { items: [{ id: person, given_name: 'Alex', family_name: 'Example', institutional_id: 'S-FICTIONAL' }], next_after: null };
-        else if (path === `/sis/ui/people/${person}/`) result = { person: { id: { value: person }, givenName: 'Alex', familyName: 'Example', institutionalId: { value: 'S-FICTIONAL' }, ownerUserId: null }, students: [], applications: [], accounts: [], employees: [] };
+        else if (path === `/sis/ui/people/${person}/`) result = { person: { id: { value: person }, givenName: 'Alex', familyName: 'Example', institutionalId: { value: 'S-FICTIONAL' }, ownerUserId: null }, students: options.student ? [{ id: student, person_id: person, program_code: 'FICT', status: 'active' }] : [], applications: [], accounts: [], employees: [] };
+        else if (path === `/sis/students/${student}/directory-privacy/`) result = {
+            student_id: student, person_id: person, name: 'Alex Example', institutional_id: 'S-FICTIONAL',
+            status: 'restricted', directory_sharing_restricted: false, as_of: '2026-11-12', timezone: 'UTC',
+        };
         else if (path === `/sis/people/${person}/moodle/`) result = { enabled: !options.disabled, installation_approved: !options.unapproved, person: { id: person, name: 'Alex Example', institutional_id: 'S-FICTIONAL' }, link };
-        else if (path.endsWith('/moodle/review/')) result = { review_token: 'fictional-private-person-review', moodle_user_id: '123', status: { suspended: false, deleted: null }, expires_at: 1794410000 };
+        else if (path.endsWith('/moodle/review/')) result = { person_id: person, review_token: 'fictional-private-person-review', moodle_user_id: '123', status: { suspended: false, deleted: null }, expires_at: 1794410000 };
         else if (path.endsWith('/moodle/confirm/')) {
             link = { id: '00000000000000000000000002', binding_id: '00000000000000000000000003', moodle_user_id: '123', approved_at: '2026-11-11T12:00:00Z' };
             if (options.interrupted) {
                 await route.fulfill({ status: 503, json: { error: 'Fictional interrupted response.' } }); return;
             }
-            result = { link };
+            result = { person_id: person, link };
         }
         await route.fulfill({ json: result, headers: { 'Cache-Control': 'private, no-store' } });
     });
@@ -84,7 +89,7 @@ test('cancellation preserves the person workflow without creating a link', async
     expect(f.errors).toEqual([]);
 });
 test('refresh recovers saved link after an interrupted response without repeating confirmation', async ({ page }) => {
-    const f = await fixture(page, { interrupted: true });
+    const f = await fixture(page, { interrupted: true, student: true });
     await recordAction(page, 'Moodle account link');
     await page.getByLabel('Moodle user ID', { exact: true }).fill('123');
     await page.getByLabel('Reason for linking', { exact: true }).fill('Fictional initial setup.');
@@ -94,6 +99,8 @@ test('refresh recovers saved link after an interrupted response without repeatin
     await expect(page.locator('[data-moodle-link-status]')).toContainText('Reload saved details');
     await page.getByRole('button', { name: 'Refresh saved link', exact: true }).click();
     await expect(page.locator('[data-moodle-link-status]')).toContainText('link saved');
+    await expect(page.getByRole('region', { name: 'Student directory privacy', exact: true }))
+        .toContainText('FERPA directory restriction recorded');
     expect(f.calls.filter(c => c.path.endsWith('/confirm/'))).toHaveLength(1);
     expect(f.errors).toEqual([]);
 });
@@ -111,3 +118,41 @@ test('Moodle administration permission alone does not show the person-link actio
     expect(f.calls.some(c => c.path.includes('/moodle/'))).toBe(false);
     expect(f.errors).toEqual([]);
 });
+
+for (const failure of ['refresh', 'review', 'confirmation']) {
+    test('Moodle person link clears student details after a failed ' + failure, async ({ page }) => {
+        const f = await fixture(page, { student: true });
+        const notice = page.getByRole('region', { name: 'Student directory privacy', exact: true });
+        await recordAction(page, 'Moodle account link');
+        await expect(notice).toContainText('FERPA directory restriction recorded');
+        if (failure === 'refresh') {
+            let reads = 0;
+            await page.route('**/moodle/', route => ++reads === 1
+                ? route.fulfill({ status: 503, json: { error: 'Unavailable' } })
+                : route.fulfill({ json: { person: { id: student, name: 'Wrong person' } } }));
+            const refresh = page.getByRole('button', { name: 'Refresh saved link', exact: true });
+            await refresh.click();
+            await expect(refresh).toBeFocused();
+            await expect(notice).toHaveCount(0);
+            await refresh.press('Enter');
+        } else {
+            if (failure === 'review') await page.route('**/moodle/review/', route =>
+                route.fulfill({ json: { person_id: student, moodle_user_id: '123' } }));
+            await page.getByLabel('Moodle user ID', { exact: true }).fill('123');
+            await page.getByLabel('Reason for linking', { exact: true }).fill('Fictional review.');
+            await page.getByRole('button', { name: 'Review Moodle account link', exact: true }).click();
+            if (failure === 'confirmation') {
+                await page.route('**/moodle/confirm/', route => route.fulfill({ status: 403, json: { error: 'Denied' } }));
+                await page.getByRole('checkbox').check();
+                await page.getByRole('button', { name: 'Approve reviewed person link', exact: true }).click();
+            }
+        }
+        await expect(page.getByRole('alert').filter({ hasText: 'Student record unavailable' })).toBeFocused();
+        await expect(notice).toContainText('Privacy status is unavailable');
+        await expect(notice).not.toContainText('FERPA directory restriction recorded');
+        await expect(notice).not.toContainText('Alex Example');
+        await expect(page.locator('#drawer-body')).not.toContainText('Alex Example');
+        await expect(page.getByLabel('Moodle user ID', { exact: true })).toHaveCount(0);
+        expect(f.errors).toEqual([]);
+    });
+}

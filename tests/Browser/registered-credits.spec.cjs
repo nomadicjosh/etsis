@@ -1,3 +1,5 @@
+const part = { code: 'PART', label: 'Part time', min_credits_milli: 0 };
+const full = { code: 'FULL', label: 'Full time', min_credits_milli: 4000 };
 const { test, expect } = require('@playwright/test');
 const AxeBuilder = require('@axe-core/playwright').default;
 const { recordAction } = require('./support/workspace-actions.cjs');
@@ -33,12 +35,14 @@ async function fixture(page, { readOnly = false, reject = false } = {}) {
             institutional_id: 'S-FICTIONAL', status: 'restricted', directory_sharing_restricted: false,
             as_of: '2026-08-10', timezone: 'UTC' };
         else if (path.endsWith('/programs/')) result = { items: [{ id: pursuit, program_id: program, program_code: 'BS.CS', program_title: 'Fictional computing', term_code: '26/FA', status: 'active', is_primary: true }], next_after: null };
-        else if (path.endsWith('/load/terms/')) result = { items: [{ id: term, code: '26/FA', starts_on: '2026-08-01', ends_on: '2026-12-31' }], next_after: null };
+        else if (path.endsWith('/load/terms/')) result = { student_id: student, pursuit_id: pursuit, search: data.search, after: data.after, for_records: !!data.for_records,
+            items: [{ id: term, code: '26/FA', starts_on: '2026-08-01', ends_on: '2026-12-31' }], next_after: null };
         else if (path.endsWith('/load/review/')) result = { status: 'ready', student_id: student, pursuit_id: pursuit,
             term: { id: term, code: '26/FA', starts_on: '2026-08-01', ends_on: '2026-12-31' }, term_timing: 'current',
             reviewed_on: '2026-11-21', reviewed_at: '2026-11-21T12:00:00Z', basis: 'active_registered_credits', official: false,
             program: { code: 'BS.CS', title: 'Fictional computing' }, credits_milli: current,
-            classification: { label: current >= 4000 ? 'Full time' : 'Part time' }, policy: { source: 'global' },
+            enrollment_count: 1, classification: current >= 4000 ? full : part,
+            policy: { source: 'global', version_id: id(23), definition: { bands: [part, full] } },
             items: [{ enrollment_id: enrollment, section_id: section, course_code: 'MATH.101', course_title: 'Fictional <b>Algebra</b>', credits_milli: current }] };
         else if (path === base + 'view/') result = view();
         else if (path === base + 'review/') {

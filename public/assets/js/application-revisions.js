@@ -15,6 +15,7 @@
             const panel = node('div', { id: regionId, hidden: !initiallyOpen });
             let busy = false, dirty = false, generation = 0, denied = false, needsRefresh = false, rejected = null;
             let checkSaved = null;
+            let openingInitial = initiallyOpen && !initialRecord;
             const alive = ticket => !denied && live() && ticket === generation;
             const leave = (checking = false) => {
                 if (busy) return false;
@@ -227,8 +228,12 @@
             if (initiallyOpen && initialRecord) {
                 render(initialRecord, '');
                 initialRecord = null;
-            } else if (initiallyOpen) task(() => load());
-            return { beforeLeave: leave, focus: () => (denied ? status : open).focus() };
+            } else if (initiallyOpen) task(async () => {
+                try { await load(); }
+                finally { openingInitial = false; }
+            });
+            return { beforeLeave: leave, beforeSiblingRead: () => openingInitial || leave(),
+                focus: () => (denied ? status : open).focus() };
         },
     });
 })();

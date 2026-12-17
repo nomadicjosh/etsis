@@ -89,6 +89,32 @@ final class AdvisingAvailabilityTest extends TestCase
         self::assertSame([], $s->sql->rows('sis_advising_updates'));
     }
 
+    public function testDatedAndOwnerAvailabilityReadsRefuseOffersThatExpireDuringTheAudit(): void
+    {
+        $f = $this->fixture();
+        $a = $f->appointments;
+        $window = EntityId::generate();
+        $f->offer($window);
+        $clock = $a->sis->clock;
+        $retained = $f->records->find($window)->facts();
+        $originalTime = $clock->now();
+        $audit = $a->audit(static function () use ($clock, $retained, $originalTime): void {
+            $clock->time = new DateTimeImmutable($retained['time']['ends_at'])->setTimezone($originalTime->getTimezone());
+        });
+        $this->rejects(
+            fn() => $f->service($audit)->listing($a->host, 'staff'),
+            ConcurrentModificationException::class
+        );
+        $clock->time = $originalTime;
+        $a->sis->access->actor = $a->owner;
+        $this->rejects(
+            fn() => $a->service($audit)->bookingChoices($a->student, $a->pursuit, $a->host, '2026-08-11'),
+            ConcurrentModificationException::class
+        );
+        self::assertSame([], $a->service()->bookingChoices($a->student, $a->pursuit, $a->host, '2026-08-11')['windows']);
+        self::assertSame($retained, $f->records->find($window)->facts());
+    }
+
     public function testAdvisorManagesOwnAvailabilityWithoutStudentReadOrAssignmentManagementDuties(): void
     {
         $f = $this->fixture();
@@ -281,11 +307,15 @@ final class AdvisingAvailabilityTest extends TestCase
         }
         $page = $f->service()->listing($a->host, 'staff');
         self::assertCount(10, $page['items']);
-        self::assertCount(1, $f->service()->listing(
+        $continuation = $f->service()->listing(
             $a->host,
             'staff',
             after: new EntityId($page['next_after'])
-        )['items']);
+        );
+        self::assertCount(1, $continuation['items']);
+        self::assertSame($a->host->value, $continuation['host_person_id']);
+        self::assertFalse($continuation['finished']);
+        self::assertSame($page['next_after'], $continuation['after']);
         $originalId = EntityId::generate();
         $receipt = $f->offer($originalId);
         $a->sis->clock->time = new DateTimeImmutable('2026-08-12T10:00:00-07:00');

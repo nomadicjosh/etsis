@@ -12,6 +12,10 @@ return [
     'receipt_title' => trans("Original check-in action"),
     'receipt_loading' => trans("Checking the saved check-in action…"),
     'receipt_help' => trans("This is the original result. Later follow-up may have changed the current status."),
+    'compare' => trans("Check current follow-up"),
+    'current_title' => trans("Current follow-up"),
+    'current_loaded' => trans("Current follow-up verified."),
+    'current_failed' => trans("The current follow-up could not be checked. Try again from the original action."),
     'receipt_verified' => trans("Saved check-in action verified."),
     'receipt_missing' => trans("No saved check-in action was found for that reference."),
     'receipt_conflict' => trans(
@@ -115,6 +119,8 @@ return [
     "created" => trans(
         "Recorded {at}",
     ),
+    'due_today' => trans('Follow-up is due today ({today}).'),
+    'due_passed' => trans('The follow-up date has passed as of {today}. You can still respond.'),
     "due_at" => trans(
         "Follow-up due {date}",
     ),

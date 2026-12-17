@@ -6,6 +6,7 @@ namespace Tests\Integration;
 
 use Domain\Access\Enum\GrantKind;
 use Domain\Audit\Repository\AuditTrail;
+use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
 use Domain\Shared\ValueObject\EntityId;
@@ -22,10 +23,10 @@ use PHPUnit\Framework\TestCase;
 
 final class TranscriptDesignTest extends TestCase
 {
-    private function fixture(?AuditTrail $audit = null): array
+    private function fixture(?AuditTrail $audit = null, ?\SisFixture $sis = null): array
     {
         require_once dirname(__DIR__) . "/Support/TranscriptFixture.php";
-        $t = new \TranscriptFixture();
+        $t = new \TranscriptFixture($sis === null ? null : new \CampusFixture($sis));
         $s = $t->sis;
         $roles = new SqlAccessRepository($s->sql);
         $roles->assign(
@@ -101,6 +102,11 @@ final class TranscriptDesignTest extends TestCase
         $this->save($service, $d, $id, 1);
         $t->sis->clock->time = $t->sis->clock->now()->modify("+30 minutes");
         self::assertSame($saved, $service->confirm(...$args));
+        $receipt = $service->receipt($id, new EntityId($r['operation_id']));
+        self::assertSame($saved, array_intersect_key($receipt, $saved));
+        self::assertTrue($receipt['definition']['active']);
+        self::assertArrayNotHasKey('reason', $receipt);
+        self::assertArrayNotHasKey('actor_id', $receipt);
         self::assertCount(6, $catalog->available());
         self::assertCount(2, $service->show($id)["history"]);
         self::assertSame(
@@ -153,6 +159,55 @@ final class TranscriptDesignTest extends TestCase
         );
     }
 
+    public function testSavedLayoutRefusesReceiptDamageDuringAudit(): void
+    {
+        require_once dirname(__DIR__) . '/Support/WorkflowRecoveryFixture.php';
+        $workflow = new \Tests\Support\WorkflowRecoveryFixture();
+        try {
+            $s = $workflow->sis;
+            $operation = null;
+            $audit = $this->createStub(AuditTrail::class);
+            $audit->method('record')->willReturnCallback(static function (
+                EntityId $actor,
+                string $action,
+                EntityId $subject,
+            ) use (
+                $s,
+                &$operation,
+            ): void {
+                $s->audit->record($actor, $action, $subject);
+                if ($action === 'transcript_layout.receipt_read') {
+                    $s->sql->update('sis_history_operations', ['sealed_receipt' => 'damaged fictional layout'], [
+                        'id' => $operation->value,
+                    ]);
+                }
+            });
+            [, $service, , , , $definition] = $this->fixture($audit, $s);
+            $review = $service->review(null, 0, $definition, 'Fictional reviewed layout.');
+            $id = new EntityId($review['proposal']['id']);
+            $operation = new EntityId($review['operation_id']);
+            $accepted = $service->confirm(
+                $id,
+                0,
+                $definition,
+                $review['proposal']['reason'],
+                $operation,
+                $review['review_token'],
+            );
+            $before = $s->sql->rows('sis_audit');
+            try {
+                $service->receipt($id, $operation);
+                self::fail('Returned a layout receipt after its evidence changed.');
+            } catch (CorruptHistoryException) {
+                self::assertSame($before, $s->sql->rows('sis_audit'));
+            }
+            [, $reader] = $this->fixture(sis: $s);
+            self::assertSame($accepted['event_id'], $reader->receipt($id, $operation)['event_id']);
+        } finally {
+            $workflow->close();
+        }
+    }
+
     public function testOriginalPreparedBytesSurviveDesignRevisionAndOwnerUnofficialRemainsPrivate(): void
     {
         [$t, $service, , $catalog, $renderer, $d] = $this->fixture();
@@ -187,13 +242,13 @@ final class TranscriptDesignTest extends TestCase
             $t->sis->admissions->student($student)->personId,
         )->ownerUserId;
         $events = $t->sis->sql->rows("sis_history_events");
-        $copy = $transcripts->unofficial($student, false, $d["code"]);
+        $copy = $transcripts->unofficial($student, staff: false, ceu: false, code: $d["code"]);
         self::assertStringContainsString("Unofficial copy", $copy);
         self::assertStringContainsString("Later institutional heading", $copy);
         self::assertSame($events, $t->sis->sql->rows("sis_history_events"));
         $t->sis->access->actor = EntityId::generate();
         $this->expectException(AccessDeniedException::class);
-        $transcripts->unofficial($student, false);
+        $transcripts->unofficial($student, staff: false, ceu: false);
     }
 
     public function testExpiredAlteredAndRevokedReviewsCannotPublish(): void
@@ -366,6 +421,11 @@ final class TranscriptDesignTest extends TestCase
         $sample["copy"] = "unofficial";
         $html = $renderer->html($sample);
         self::assertStringContainsString("Total earned CEUs", $html);
+        self::assertStringNotContainsString('Current term label at preparation', $html);
+        $sample['credits'][0]['term_label_retained'] = false;
+        self::assertStringContainsString('Current term label at preparation', $renderer->html($sample));
+        $sample['credits'][0]['term_label_retained'] = true;
+        self::assertStringNotContainsString('Current term label at preparation', $renderer->html($sample));
         self::assertStringNotContainsString("Cumulative GPA", $html);
         self::assertStringNotContainsString("Total earned credits", $html);
         $t->sis->sql->update(

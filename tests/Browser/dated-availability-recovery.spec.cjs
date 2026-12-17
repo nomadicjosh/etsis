@@ -52,6 +52,17 @@ test('failed paging commits no cursor and older-window recovery returns to the e
     await page.evaluate(()=>{availabilityState.faults.list=409;});await save(page,'close').click();await expect(retry(page)).toBeEnabled();await page.evaluate(()=>{delete availabilityState.faults.list;});await retry(page).click();await expect(retry(page)).toBeHidden();
     expect(await page.evaluate(()=>availabilityState.calls.at(-1).body)).toEqual({finished:false,after:'older'});await expect(page.getByRole('button',{name:'Previous availability',exact:true})).toBeVisible();
     await page.evaluate(()=>{availabilityState.faults.list=503;});await page.getByRole('button',{name:'Previous availability',exact:true}).click();await expect(page.getByRole('button',{name:'Previous availability',exact:true})).toBeVisible();
+    await expect(page.locator('.advising-availability [role="alert"]')).toBeFocused();
+    await page.evaluate(()=>{delete availabilityState.faults.list;});await refresh(page).press('Enter');
+    await expect(page.getByRole('button',{name:'Previous availability',exact:true})).toBeHidden();
+    expect(await page.evaluate(()=>availabilityState.calls.slice(-2).map(call=>call.body))).toEqual([
+        {finished:false,after:null},{finished:false,after:null},
+    ]);
+});
+test('a substituted availability position clears private windows',async({page})=>{
+    await fixture(page,'close');await page.evaluate(()=>{availabilityState.mismatchedPage=true;});
+    await refresh(page).click();await expect(page.locator('.advising-availability')).toContainText('availability access is unavailable');
+    await expect(page.locator('.advising-availability [data-availability-form]')).toHaveCount(0);
 });
 test('malformed current window time clears private details',async({page})=>{await fixture(page,'close');await page.evaluate(()=>{availabilityState.malformed=true;});await refresh(page).click();await expect(wording(page,'close')).toHaveCount(0);await expect(page.locator('.advising-availability')).toContainText('availability access is unavailable');});
 test('discarded creation form cannot write into a later draft, and page exit clears recovery',async({page})=>{

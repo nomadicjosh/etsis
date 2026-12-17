@@ -54,10 +54,11 @@ final readonly class StudentRecordService
         });
     }
 
-    /** @return array{items: list<array<string, mixed>>, next_after: ?string} */
+    /** @return array{student_id: string, after: ?string, items: list<array<string, mixed>>, next_after: ?string} */
     public function programs(EntityId $id, ?EntityId $after = null): array
     {
-        return $this->transactions->run(function () use ($id, $after): array {
+        $actor = $this->access->authenticatedUserId();
+        return $this->transactions->run(function () use ($id, $after, $actor): array {
             $this->records->lock($id);
             $student = $this->read($id);
             $budget = new \Domain\Shared\EventSourcing\HistoryReadBudget();
@@ -78,8 +79,19 @@ final readonly class StudentRecordService
                 $row["is_primary"] = $assignment->id->value === $primary["assignment_id"];
             }
             unset($row);
+            if (
+                $this->read($id)->personId->value !== $student->personId->value
+                || $this->access->authenticatedUserId()->value !== $actor->value
+            ) {
+                throw new \Domain\Shared\Exception\AccessDeniedException();
+            }
 
-            return ["items" => $rows, "next_after" => $more ? (string) $rows[49]["id"] : null];
+            return [
+                'student_id' => $id->value,
+                'after' => $after?->value,
+                'items' => $rows,
+                'next_after' => $more ? (string) $rows[49]['id'] : null,
+            ];
         });
     }
 

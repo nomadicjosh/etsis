@@ -228,9 +228,11 @@ final readonly class SisRestrictionController
 
     public function findHandoff(ServerRequest $request, string $id): ResponseInterface
     {
+        $input = FormInput::from($request);
         return new JsonResponse($this->service->findHandoff(
             new EntityId($id),
-            new EntityId(FormInput::from($request)->bodyText('operation_id')),
+            $input->id('operation_id'),
+            $input->optionalBoolean('compare') ?? false,
         ));
     }
 

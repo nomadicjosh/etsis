@@ -16,8 +16,11 @@ use Domain\Admissions\ValueObject\AdmissionDecisionSchema;
 use Domain\Audit\Repository\AuditTrail;
 use Domain\Catalog\Repository\CatalogYearRepository;
 use Domain\Communications\Service\MessageCipher;
+use Domain\Shared\EventSourcing\CorruptHistoryException;
+use Domain\Shared\EventSourcing\HistoryReadBudget;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\Exception\ValidationException;
 use Domain\Shared\Persistence\UnitOfWork;
 use Domain\Shared\Security\StudentAccess;
@@ -50,19 +53,23 @@ final readonly class AdmissionWithdrawalService
         $route = $this->admissions->application($id);
         return $this->transactions->run(function () use ($route, $actor, $mine, $after): array {
             $a = $this->lock($route, $actor, $mine, false);
-            $rows = $this->requests->page($a->id, $after);
+            $rows = $this->requests->page($a->id, $mine ? $actor : null, $after);
+            foreach ($rows as $row) {
+                if ($row['application_id'] !== $a->id->value || ($mine && $row['owner_user_id'] !== $actor->value)) {
+                    throw new AccessDeniedException();
+                }
+                if ($this->requests->find(new EntityId($row['id'])) !== $row) {
+                    throw new CorruptHistoryException();
+                }
+            }
             $more = count($rows) > 10;
             $rows = array_slice($rows, 0, 10);
             $next = $more ? $rows[array_key_last($rows)]['id'] : null;
-            if ($mine) {
-                $rows = array_values(array_filter(
-                    $rows,
-                    static fn(array $r): bool => $r['owner_user_id'] === $actor->value
-                ));
-            }
             $pending = $this->requests->pending($a->id);
             $result = [
                 'application_id' => $a->id->value,
+                'channel' => $mine ? 'owner' : 'staff',
+                'after' => $after?->value,
                 'items' => array_map($this->display(...), $rows),
                 'next' => $next,
                 'policy' => $this->policy->withdrawals(),
@@ -78,11 +85,32 @@ final readonly class AdmissionWithdrawalService
     public function queue(?EntityId $after = null): array
     {
         $actor = $this->access->requirePermission('sis:admissions:manage');
-        $rows = $this->requests->queue($after);
-        $more = count($rows) > 20;
-        $rows = array_slice($rows, 0, 20);
-        $this->authorize(null, $actor, false, false);
-        return ['items' => $rows, 'next' => $more ? $rows[array_key_last($rows)]['id'] : null];
+        return $this->transactions->run(function () use ($actor, $after): array {
+            $rows = $this->requests->queue($after);
+            $budget = new HistoryReadBudget();
+            foreach ($rows as $row) {
+                $application = $this->admissions->application(new EntityId($row['application_id']));
+                $request = $this->requests->pending($application->id);
+                $person = $this->admissions->person($application->personId);
+                if (
+                    ($request['id'] ?? null) !== $row['id']
+                    || $application->status->value !== $row['application_status']
+                    || $person->givenName !== $row['given_name']
+                    || $person->familyName !== $row['family_name']
+                ) {
+                    throw new CorruptHistoryException();
+                }
+                $this->ledger->verify($application, $budget);
+            }
+            $more = count($rows) > 20;
+            $rows = array_slice($rows, 0, 20);
+            $this->authorize(null, $actor, false, false);
+            return [
+                'after' => $after?->value,
+                'items' => $rows,
+                'next' => $more ? $rows[array_key_last($rows)]['id'] : null,
+            ];
+        });
     }
     public function review(
         EntityId $id,
@@ -119,11 +147,62 @@ final readonly class AdmissionWithdrawalService
                 'expires' => $this->clock->now()->getTimestamp() + 1200,
             ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE));
             $this->authorize($a, $actor, $mine, true);
-            return ['action' => $action, 'reason' => trim($reason),
+            return ['application_id' => $a->id->value, 'channel' => $mine ? 'owner' : 'staff',
+                'request_id' => $requestId->value, 'operation_id' => $operation->value,
+                'action' => $action, 'reason' => trim($reason),
                 'request' => $r === null ? null : $this->display($r),
                 'application_status' => $a->status->value, 'review_token' => $token];
         });
     }
+    /** Read the original protected acknowledgement, even when a later action changed the request. */
+    public function receipt(
+        EntityId $id,
+        EntityId $request,
+        EntityId $operation,
+        bool $mine,
+        bool $compare = false,
+    ): array {
+        $actor = $this->access->authenticatedUserId();
+        $route = $this->admissions->application($id);
+        return $this->transactions->run(function () use ($route, $actor, $mine, $request, $operation, $compare): array {
+            if (!$mine) {
+                $this->permissions->lock();
+            }
+            $app = $this->lock($route, $actor, $mine, false);
+            $this->authorize($app, $actor, $mine, true);
+            $row = $this->requests->find($request);
+            $receipt = $row['receipts'][$operation->value] ?? null;
+            if (
+                $receipt === null || $row['application_id'] !== $app->id->value
+                || ($mine && $row['owner_user_id'] !== $actor->value)
+                || $receipt['mine'] !== $mine || $receipt['actor'] !== $actor->value
+            ) {
+                throw new RecordNotFoundException('Withdrawal confirmation not found.');
+            }
+            $this->audit->record($actor, 'admissions.withdrawal_receipt_read', $operation);
+            $verified = $this->lock($route, $actor, $mine, false);
+            $this->authorize($verified, $actor, $mine, true);
+            if ($row !== $this->requests->find($request)) {
+                throw new ConcurrentModificationException(
+                    \Codefy\Framework\Helpers\trans('The withdrawal request changed. Check it again.')
+                );
+            }
+            $result = [
+                'application_id' => $app->id->value,
+                'channel' => $mine ? 'owner' : 'staff',
+                'operation_id' => $operation->value,
+                'result' => $receipt['result'],
+            ];
+            if ($compare) {
+                $result['current'] = [
+                    'request_id' => $row['id'], 'status' => $row['status'], 'version' => $row['version'],
+                    'updated_at' => $row['resolution']['at'] ?? $row['requested_at'],
+                ];
+            }
+            return $result;
+        });
+    }
+
     public function commit(EntityId $id, #[\SensitiveParameter] string $token, bool $mine): array
     {
         $actor = $this->access->authenticatedUserId();
@@ -223,7 +302,15 @@ final readonly class AdmissionWithdrawalService
                     ->setTimezone(new \DateTimeZone('UTC'))->format('Y-m-d\TH:i:s.u\Z'));
             }
             $this->audit->record($actor, 'admissions.withdrawal_' . $action, $a->id);
-            $this->authorize($a, $actor, $mine, true);
+            $verified = $this->lock($route, $actor, $mine, false);
+            $this->authorize($verified, $actor, $mine, true);
+            if (
+                AdmissionDecisionSchema::facts($verified) !== AdmissionDecisionSchema::facts($a)
+                || $this->requests->revision($a->id) !== $revision + 1
+                || $this->requests->find($request) !== $r
+            ) {
+                throw new CorruptHistoryException();
+            }
             return $result;
         });
     }

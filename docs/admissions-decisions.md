@@ -34,6 +34,8 @@ The existing authority, checklist, document-integrity and concurrency checks sti
 
 ## Select document evidence
 
+Before showing an outcome review, the editor checks the application, person, proposed outcome and exact revisions of the selected files. Confirmation checks the original decision reference and verifies the person on the current application before reopening it.
+
 Acceptance, rejection and pre-matriculation correction share **Choose evidence** beside the reason. It opens an on-demand, labeled checklist of application files. Select up to ten available, unexpired files that informed this decision; use **Download** to read a file privately. Quarantined, rejected, expired and removal-pending files cannot support a new decision. A clean safety scan does not verify a credential's authenticity. Selection uses the existing admissions decision authority and grants no general retention or applicant-sharing powers. Files are optional here; no institution-specific completeness or approval policy is inferred.
 
 The confirmation displays the selected filenames before its final button. **Revise** preserves the reason and selection. Use **Refresh evidence choices** to check current file controls without dropping unchanged selections. If that read fails, **Retry evidence read** keeps the same draft. A changed file must be explicitly accepted at its current revision or removed. **Remove selections for missing files** drops only missing selections. The server checks current revisions, parent application/person, protected scan state and actual encrypted file integrity at both review and confirmation. Review changes no file, application, event or hold. Editing is disabled while the review request finishes; a detached form cannot reopen itself with a late response.
@@ -128,6 +130,8 @@ Reading setup requires `sis:admissions:manage`; changing it also requires the pr
 
 ### Applicant and staff flow
 
+Cancel, approve or close a request on the page showing the pending request. **Earlier requests** lets you inspect earlier reasons and replies. Use **Latest requests** or **Open withdrawal request** in Next steps to return to the current page. If the pending request belongs to an earlier account, contact admissions. Its reference and private correspondence stay with that account.
+
 Applicants open **Withdrawal** beside their portal application. Under the default policy, they choose **Request withdrawal**, enter a reason, review it and confirm. They may cancel a pending request through the same review/confirmation flow. A pending request pauses matriculation, new offers and offer responses until it is resolved; it does not itself change the admissions decision. Staff may still cancel an offer.
 
 Staff open **Admissions → Withdrawal requests**. This paged worklist shows applicant names and application status without loading private reasons or replaying event streams. **Review application** opens the application with its withdrawal panel expanded. Staff can **Approve withdrawal** or **Close request** after entering the response the applicant will see, reviewing the proposed action and confirming it. Approval records the formal application withdrawal. Closing the request leaves the application's current status unchanged. The latter is also available when another legitimate action has already closed or matriculated an older application.
@@ -148,6 +152,14 @@ Every mutation uses an expiring review bound to the current actor, route, owner/
 
 Apply migration `20261117000007_CreateSisAdmissionWithdrawalRequests`. Fictional checks cover both policies and owner/staff boundaries, unchanged person/student facts, cancellation cycles, stale/expired reviews, policy isolation, required-audit rollback, request encryption, existing offer behavior, original retries, and the real private/CSRF HTTP pipeline. Browser regression coverage is prepared separately; it is not run during workstation-safe checks.
 
+
+## Find an application withdrawal confirmation
+
+In **Withdrawal**, keep the reference displayed during review. After an interrupted save, **Check saved withdrawal confirmation** reads the original result and refreshes the current request list. If the result cannot be verified, the original retry remains available. After a reload, expand **Find a saved withdrawal confirmation** and enter the reference. Requests and direct withdrawals use one request ID. Cancellations, approvals and closures use the request and operation IDs separated by a slash.
+
+Only the original actor in the same applicant or staff view with current authority can recover that confirmation. An earlier receipt can show **Awaiting staff review** alongside **Current status of this withdrawal request** showing **Request cancelled**. The comparison checks the same request and excludes private reasons and responses. If the lookup returns a different request, the panel clears its private details.
+
+Applicants see only requests made by their current account. The system filters before paging and rejects another account's page reference. A pending review from an earlier account still pauses affected actions. **Next steps** directs the current applicant to admissions without showing the earlier reason or a cancellation shortcut.
 
 ## Recover a withdrawal or return confirmation
 

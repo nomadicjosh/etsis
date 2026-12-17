@@ -52,11 +52,12 @@ async function fixture(page) {
                     revision: 'a'.repeat(64), review_token: 'fictional-proof', ...state.reviewOverride };
             } else if (path.endsWith('/confirm/') || path.includes('/changes/')) {
                 failure = state.commitFailure;
-                result = { operation_id: id(40), award_id: id(10 + n), action: 'amend', version: 1,
+                result = { operation_id: id(40), award_id: id(10 + n), credit_id: record(n).credit.id, action: 'amend', version: 1,
                     ...state.receiptOverride };
             } else if (path.endsWith('/history/')) {
                 failure = state.historyFailure;
-                result = { items: [], next_after: null, earlier_history_unknown: false };
+                result = { student_id: id(n), award_id: id(10 + n), after: data.after, cursor: data.cursor,
+                    items: [], next_after: null, next_cursor: null, earlier_history_unknown: false };
             } else {
                 if (n === 1 && state.sourceGate) await state.sourceGate;
                 failure = state.sourceFailure;

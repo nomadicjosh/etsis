@@ -24,7 +24,8 @@ $revenue = $ledger->addAccount('HTTP.REV', 'Fictional conversion income', 'USD',
 $bank = $ledger->addAccount('HTTP.BANK', 'Fictional conversion bank', 'USD', 'asset');
 $equity = $ledger->addAccount('HTTP.OPEN', 'Fictional conversion clearing', 'USD', 'equity');
 $finance = $app->make(StudentAccountService::class);
-$account = $finance->open($sis->student()->id, $sis->term, 'USD');
+$student = $sis->student();
+$account = $finance->open($student->id, $sis->term, 'USD');
 $finance->post(
     $account->aggregateId(),
     EntityId::generate(),
@@ -60,7 +61,13 @@ $confirmOpening = static fn(array $review): array => $decodeOpening($teachingPos
 ));
 $start = $decodeOpening($teachingPost('/sis/accounting/opening/start/review/', $input));
 $started = $confirmOpening($start);
-if ($confirmOpening($start) !== $started) {
+if (
+    $start['action'] !== 'start' || $start['definition']['currency'] !== 'USD'
+    || $start['definition']['conversion']['expected_debits'] !== '12345'
+    || $started !== ['id' => $start['period']['book_id'], 'action' => 'start',
+        'position' => $start['position'] + 1, 'accounts' => 0]
+    || $confirmOpening($start) !== $started
+) {
     throw new RuntimeException('An original opening instruction did not keep its receipt.');
 }
 $page = $decodeOpening($teachingPost(
@@ -74,10 +81,47 @@ $confirmOpening($page);
 $positions = $decodeOpening($openingGet('/sis/accounting/opening/positions/'));
 if (
     count($positions['items']) !== 1 || $positions['items'][0]['balance_minor'] !== 12345
+    || $positions['items'][0]['student_id'] !== $student->id->value
+    || $positions['currency'] !== 'USD' || $positions['after'] !== null
     || isset($positions['items'][0]['source_event_id'])
 ) {
     throw new RuntimeException('The retained opening list exposed or lost source evidence.');
 }
+$officer = $sis->access->actor;
+$sis->access->actor = $sis->admissions->person($student->personId)->ownerUserId;
+$sis->access->staff = false;
+$ownerPath = '/portal/api/directory-privacy/';
+$ownerView = $decodeOpening($app->router->match($get->withUri(
+    new Uri('https://campus.example.invalid' . $ownerPath)
+)));
+$ownerCommand = array_intersect_key($ownerView, array_flip([
+    'person_id', 'student_id', 'operation_id', 'version', 'identity_version', 'legacy_revision',
+]));
+$decodeOpening($teachingPost($ownerPath, $ownerCommand + ['action' => 'requested', 'confirmed' => true]));
+$sis->access->actor = $officer;
+$sis->access->staff = true;
+$notice = $get->withUri(new Uri(
+    'https://campus.example.invalid/sis/accounts/' . (string) $account->aggregateId() . '/directory-privacy/'
+));
+$verifiedNotice = $decodeOpening($app->router->match(
+    $notice->withQueryParams(['student_id' => $positions['items'][0]['student_id']])
+));
+if (
+    $verifiedNotice['status'] !== 'restricted' || $verifiedNotice['student_id'] !== $student->id->value
+    || $verifiedNotice['account_id'] !== (string) $account->aggregateId()
+    || $app->router->match($notice->withQueryParams(['student_id' => EntityId::generate()->value]))
+        ->getStatusCode() !== 403
+) {
+    throw new RuntimeException('The opening-position privacy notice was not bound to the recorded student and account.');
+}
+$sis->access->staff = false;
+$sis->access->grants = ['sis:finance:ledger', 'sis:finance:read', 'sis:finance:close'];
+$decodeOpening($openingGet('/sis/accounting/opening/positions/'));
+if ($app->router->match($notice->withQueryParams(['student_id' => $student->id->value]))->getStatusCode() !== 403) {
+    throw new RuntimeException('Opening-position authority overrode the separate student-read duty.');
+}
+$sis->access->staff = true;
+$sis->access->grants = [];
 $period = $start['definition']['conversion']['period_id'];
 $scan = $decodeOpening($teachingPost('/sis/accounting/periods/' . $period . '/reconcile/', []));
 $active = $decodeOpening($teachingPost('/sis/accounting/opening/activate/review/', ['currency' => 'USD',

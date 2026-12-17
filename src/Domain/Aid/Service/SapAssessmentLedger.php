@@ -30,6 +30,13 @@ final readonly class SapAssessmentLedger
     {
         return DerivedIdentity::from($pursuit, 'sis.sap_assessment:' . $term->value);
     }
+
+    public function verifyOperation(EntityId $operation): void
+    {
+        if ($this->history->verifyOperation($operation) !== 1) {
+            throw new CorruptHistoryException();
+        }
+    }
     public function load(EntityId $id, ?HistoryReadBudget $budget = null): ?array
     {
         $row = $this->records->find($id);

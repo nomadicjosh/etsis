@@ -62,6 +62,11 @@ the decision number, recorded and effective dates, original subject and scope, a
 the approval remains on file. A revocation links to its original approval. For a minimum
 reduction, compare the published value with the approved value.
 
+The exception list, course routing, preview and receipt must match the selected student, pursuit
+and specialization. If a history page is unavailable, **Retry exception history** reads the same
+page. A different pursuit or page clears the private result. If an approval changes during
+receipt verification, check the same reference again for its current status.
+
 An approval may remain on file after a curriculum change makes it inapplicable. Use current
 progress to check what applies today. The receipt does not expose staff reasons, actor IDs,
 review tokens or raw academic events. Lookup checks the selected pursuit's protected history,

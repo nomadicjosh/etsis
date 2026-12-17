@@ -8,6 +8,7 @@ use Domain\Audit\Repository\AuditTrail;
 use Domain\Registration\Waitlist\WaitlistBypass;
 use Domain\Registration\Waitlist\WaitlistLedger;
 use Domain\Registration\Waitlist\WaitlistService;
+use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
 use Domain\Shared\Exception\ValidationException;
@@ -17,10 +18,10 @@ use SisFixture;
 
 final class WaitlistBypassTest extends TestCase
 {
-    private function fixture(bool $seat = true): array
+    private function fixture(bool $seat = true, ?SisFixture $sis = null): array
     {
         require_once dirname(__DIR__) . '/Support/SisFixture.php';
-        $f = new SisFixture();
+        $f = $sis ?? new SisFixture();
         $section = $f->section(capacity: 1);
         $filler = $f->student($f->user());
         $f->service->register($filler->id, $section->id, true);
@@ -87,6 +88,53 @@ final class WaitlistBypassTest extends TestCase
         return array_map($f->sql->rows(...), ['sis_history_events', 'sis_history_streams', 'sis_history_operations',
             'sis_waitlist_state', 'sis_waitlist_entries', 'sis_enrollments', 'sis_academic_credits',
             'sis_student_accounts', 'sis_account_entries', 'sis_audit', 'sis_sections', 'sis_courses', 'sis_students']);
+    }
+
+    public function testSavedBypassAndHistoryRefuseEvidenceDamagedDuringAudit(): void
+    {
+        require_once dirname(__DIR__) . '/Support/WorkflowRecoveryFixture.php';
+        $workflow = new \Tests\Support\WorkflowRecoveryFixture();
+        try {
+            [$f, $section, $students, $entries] = $this->fixture(sis: $workflow->sis);
+            $service = $f->waitlistBypasses();
+            $review = $service->review($students[1]->id, $section, new EntityId($entries[1]), 'Fictional exception.');
+            $bypass = $this->input($section, $review);
+            $service->confirm($bypass);
+            $stream = $f->sql->one('sis_history_streams', [
+                'aggregate_id' => $section->value, 'stream_type' => 'section_waitlist',
+            ]);
+            $event = $f->sql->rows('sis_history_events', ['stream_id' => $stream['id']], 1)[0];
+            $audit = $this->createMock(AuditTrail::class);
+            $audit->expects(self::exactly(2))->method('record')->willReturnCallback(static function (
+                EntityId $actor,
+                string $action,
+                EntityId $subject,
+            ) use (
+                $f,
+                $event,
+            ): void {
+                $f->audit->record($actor, $action, $subject);
+                $f->sql->update('sis_history_events', ['sealed_event' => 'damaged fictional waitlist event'], [
+                    'id' => $event['id'],
+                ]);
+            });
+            $guarded = $f->waitlistBypasses($audit);
+            $before = $this->facts($f);
+            $reads = [
+                static fn(): array => $guarded->history($section),
+                static fn(): array => $guarded->receipt($section, $bypass->operation),
+            ];
+            foreach ($reads as $read) {
+                try {
+                    $read();
+                    self::fail('The waitlist bypass reader returned damaged evidence.');
+                } catch (CorruptHistoryException) {
+                    self::assertSame($before, $this->facts($f));
+                }
+            }
+        } finally {
+            $workflow->close();
+        }
     }
 
     public function testReviewedLaterRequestRegistersAtomicallyWithoutRemovingEarlierPlacesAndRetrySurvivesDrop(): void

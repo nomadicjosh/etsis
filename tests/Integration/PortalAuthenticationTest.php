@@ -45,12 +45,20 @@ final class PortalAuthenticationTest extends TestCase
         $campus = new CampusFixture();
         $discovery = new \Tests\Support\ProgramDiscoveryFixture($campus->sis);
         $controller = new CampusPortalController($campus->service, $renderer, $gate, $discovery->service());
-        self::assertSame('/campus-sign-in/', $controller->student()->getHeaderLine('Location'));
+        self::assertSame('/campus-sign-in/', $controller->student(new ServerRequest())->getHeaderLine('Location'));
         self::assertSame('/campus-sign-in/', $controller->admissionsUpdates()->getHeaderLine('Location'));
         self::assertSame('/campus-sign-in/', $controller->landing(new ServerRequest())
             ->getHeaderLine('Location'));
         $target = new \Domain\Shared\ValueObject\EntityId('7ZZZZZZZZZZZZZZZZZZZZZZZZZ');
         for ($i = 0; $i < 101; ++$i) {
+            $year = 2028 + $i;
+            $campus->sis->sql->insert('sis_terms', [
+                'id' => \Domain\Shared\ValueObject\EntityId::generate()->value,
+                'code' => $year . 'FA',
+                'starts_on' => $year . '-08-01',
+                'ends_on' => $year . '-12-20',
+                'add_drop_ends_on' => $year . '-08-15',
+            ]);
             $campus->sis->sql->insert('sis_programs', [
                 'id' => \Domain\Shared\ValueObject\EntityId::generate()->value,
                 'code' => 'FICTIONAL.PAGE.' . $i, 'title' => 'Fictional catalog option ' . $i,
@@ -58,8 +66,15 @@ final class PortalAuthenticationTest extends TestCase
         }
         $campus->sis->sql->insert('sis_programs', ['id' => $target->value,
             'code' => 'FICTIONAL.TARGET', 'title' => 'Fictional selection beyond the initial program page']);
-        $request = new ServerRequest([], [], '/portal/apply/', 'GET')->withQueryParams(['program' => $target->value]);
+        $term = $campus->sis->term->value;
+        $request = new ServerRequest([], [], '/portal/apply/', 'GET')->withQueryParams([
+            'program' => $target->value,
+            'term' => $term,
+        ]);
+        self::assertStringNotContainsString($term, (string) $controller->catalog(new ServerRequest())->getBody());
+        self::assertStringContainsString($term, (string) $controller->catalog($request)->getBody());
         $application = $controller->apply($request);
+        self::assertStringContainsString($term, (string) $application->getBody());
         self::assertStringContainsString(
             'Fictional selection beyond the initial program page',
             (string) $application->getBody()

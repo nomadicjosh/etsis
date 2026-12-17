@@ -18,6 +18,14 @@ When no invoice refund assignment exists, term tuition requires manual adjustmen
 
 A new withdrawal uses the policy and assignment current when it is reviewed and accepted. It retains those publications and the term-start date used for the calculation. A later policy change does not reprice an already accepted pending credit. Backdated withdrawals use their explicit effective date against that captured term start; this is not a reconstruction of which policy was active on the earlier date.
 
+### Find a saved refund policy or assignment
+
+Keep the publication reference shown in review. If a confirmation reply is interrupted, choose **Check saved refund policy publication**. To check later, use **Find a refund policy publication** from the policy list or the original schedule or account assignment.
+
+The lookup verifies the original publisher, current setup authority and the protected operation after audit. It shows the original policy or assignment beside the current settings. An account assignment also verifies the same account, student, canonical person and term bill, and shows the current directory privacy notice. A lookup creates no withdrawal credit, payment refund or new policy.
+
+The policy list verifies the selected page after audit. A reply for a different position is refused, including when the reply contains no policies.
+
 ## How the amount is calculated
 
 The policy uses the actual invoiced amount, including any invoice discount, rather than today's rate or the original unadjusted estimate.
@@ -42,6 +50,10 @@ An early drop continues to reverse its actual course-linked charges under the ex
 
 If no issued charge qualifies or the period is over, the retained outcome is **No invoiced credit due** and no money is posted. It does not enter the pending queue. Unissued estimates still need deliberate invoice review; an invoice issued after an earlier withdrawal does not silently generate a retrospective refund. Existing-record conversion, retrospective reassessment and bulk/background billing remain separate work.
 
+Open a withdrawal credit to check each original invoice amount, eligible share and amount at the retained policy percentage. Half cents round up. An earlier credit counted toward this proposal reduces that amount. The amount available on the charge at proposal time also limits the result. A pending reservation can lower the available amount without posting a credit. The proposed and approved amounts remain separate, including an approved zero.
+
+Students and Finance use the same retained breakdown. Finance checks the reviewed case, action, original charge references and entered amounts before confirmation. A mismatch removes the review. Open the credit again to check its current details.
+
 ## Finance review
 
 1. Open **Tuition refund credits** and choose **View refund credit**. Check the student, section, term, effective withdrawal date, captured term start, policy percentage and each proposed amount.
@@ -53,6 +65,16 @@ Confirmation records the decision, linked account credits, balanced journals usi
 The original invoice remains the issued document. Its current account statement includes approved credits separately. Pending credits have no effect on balances or payment amounts. A pending policy credit prevents academic reinstatement; finance must decline it or finish the review first. Active approved policy credits must be resolved through the existing reviewed reversal process before reinstatement. Reinstatement itself never refunds cash, reverses credit or reprices tuition.
 
 Students see their own proposals and accepted amounts through **My campus → Student accounts → term bill → Withdrawal credits**. They have no approval controls. Ordinary owner responses omit staff reasons, account-source operation identifiers and internal publication references. Having a staff role does not bypass the owner boundary on a portal route.
+
+## Check a decision from the original withdrawal
+
+In **Find your saved course drop or withdrawal**, open your receipt and choose **Check tuition credit decision**. Compare the original proposal with the amount Finance approved, including partial approvals. A decline or a decision that no credit was due applies only to that withdrawal. Check your account for later adjustments and the current balance.
+
+If the lookup fails, choose **Retry tuition credit check**. This reads the same withdrawal again without submitting another request. A later withdrawal after reinstatement has its own decision.
+
+## Review withdrawal credits
+
+Students and staff can page through 20 summaries at a time. Opening a case checks access again before showing its charge details. Use Retry withdrawal credits after an interrupted list read. Returning from details restores focus to the selected case if it is still on that page. A notice explains when it has left the page.
 
 ## Trace a refund after a paid invoice
 

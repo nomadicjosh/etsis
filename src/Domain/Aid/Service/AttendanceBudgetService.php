@@ -449,16 +449,16 @@ final readonly class AttendanceBudgetService
                 if ($need) {
                     $this->actor('staff', IsirService::READ, $actor);
                 }
+                $this->audit->record($actor, 'attendance_budget.receipt', $id);
+                if ($record !== $this->authorizedRecord($id, 'staff', $actor, $budget)) {
+                    throw new ConcurrentModificationException();
+                }
                 $events = $this->evidence->operationEvents($operation);
                 if (
                     count($events ?? []) !== 1 || (string) $events[0]->event->eventId() !== $item['event_id'] ||
                     $events[0]->context->actor?->value !== $actor->value
                 ) {
                     throw new CorruptHistoryException();
-                }
-                $this->audit->record($actor, 'attendance_budget.receipt', $id);
-                if ($record !== $this->authorizedRecord($id, 'staff', $actor, $budget)) {
-                    throw new ConcurrentModificationException();
                 }
                 if ($need) {
                     $this->actor('staff', IsirService::READ, $actor);
@@ -515,7 +515,7 @@ final readonly class AttendanceBudgetService
             $next = count($rows) > 20 ? $rows[19]['id'] : null;
             $items = [];
             $budget = new HistoryReadBudget(maximumEvents: 2560, maximumBytes: 4194304, maximumMilliseconds: 2000);
-            foreach (array_slice($rows, 0, 20) as $row) {
+            foreach ($rows as $row) {
                 $r = $this->authorizedRecord(new EntityId($row['id']), $mode, $actor, $budget);
                 if (
                     $r['definition']['kind'] !== $kind ||
@@ -544,7 +544,8 @@ final readonly class AttendanceBudgetService
                 }
             }
             $this->actor($mode, expected: $actor);
-            return ['items' => $items, 'next_after' => $next,
+            return ['items' => array_slice($items, 0, 20), 'next_after' => $next,
+                'after' => $after?->value, 'choices' => $choices,
                 ...($mode === 'owner' ? ['account_id' => $account->value] : []),
                 ...($mode === 'staff' && $source !== null ? self::budgetContext($source) : [])];
         });

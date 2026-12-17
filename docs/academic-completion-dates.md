@@ -40,7 +40,8 @@ submitting staff account with current academic-amendment and student-record read
 retrieve it. Posting-term corrections additionally require the placement duty. Withdrawn records
 also require the closed-record duty, including when the correction was made during a withdrawal.
 
-The receipt shows only the recorded before-and-after changes and effective time. A combined
+The receipt shows the recorded before-and-after changes and effective time alongside the currently
+verified academic dates and posting term. A combined
 correction reads back as one decision. Unknown dates and older unknown term labels remain unknown.
 Later dates, term changes and transcript artifacts are separate facts. Reasons and review proofs
 stay protected. The lookup is audited and does not create a new correction. It does not extend

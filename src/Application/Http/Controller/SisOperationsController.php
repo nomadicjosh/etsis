@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Application\Http\Controller;
 
 use Application\Http\FormInput;
-use Domain\Shared\Exception\ConcurrentModificationException;
 use Domain\Shared\ValueObject\EntityId;
 use Domain\Workspace\Service\OperationsService;
 use Laminas\Diactoros\Response\JsonResponse;
@@ -37,16 +36,13 @@ final readonly class SisOperationsController
     public function rosterCsv(ServerRequest $request, string $id): ResponseInterface
     {
         $f = FormInput::from($request);
-        $page = $this->service->page(
-            "roster",
+        $page = $this->service->rosterExport(
             new EntityId($id),
+            $f->optionalText("export_revision", 64),
             $f->optionalId("after"),
             $f->search(maximum: 80),
             $f->optionalText("grade_status", 16) ?? "all",
         );
-        if (!hash_equals($page["export_revision"], $f->text("export_revision", 64))) {
-            throw new ConcurrentModificationException("The roster changed. Review the page before downloading.");
-        }
         $csv = Writer::fromString();
         $csv->setEscape("");
         $escape = new EscapeFormula("'", [" ", "\n"]);

@@ -1,6 +1,8 @@
 # Student directory privacy and FERPA notices
 
-Students can record an explicit online directory-information request and rescind that online request. Authorized staff can record requests and rescissions received outside the portal, or void an erroneous received record with a reason. Staff notices combine these protected sources with existing FERPA-coded restrictions. Independent transcript, grade-correction and posted-transfer processing select the actual record's student; initial transfer entry follows the deliberately selected recipient. Legacy reconciliation and coverage of every independent student worklist remain unfinished. The FERPA roadmap parent remains open.
+Students can record and rescind an online directory-information request. Authorized staff can record requests and rescissions received outside the portal or void an erroneous received record with a reason. Staff notices combine these protected sources with existing FERPA-coded restrictions. Staff can reconcile a legacy restriction against verified institutional evidence. Individual cases awaiting that evidence stay pending.
+
+Independent transcript, grade-correction and posted-transfer processing use the student on the selected record. Initial transfer entry follows the selected recipient. The current roster, simple report and Report Studio CSV paths have been verified. Additional worklists and institution-selected disclosure paths remain open.
 
 ## Meaning and scope
 
@@ -67,7 +69,7 @@ If the surviving external record changed, a correction draft cannot silently tar
 
 Denied owner/staff reads clear private choices, references and confirmation controls. Received-task denial also clears the named parent privacy notice. An unavailable initial read offers a local retry; detached or closed responses and controls cannot restore earlier context. Staff and owner authority, framework CSRF, private/no-store responses, mandatory audit and the existing protected source checks still govern every server request.
 
-The [connected recovery qualification](student-browser-qualification.md#privacy-choice-and-received-record-recovery) includes actual later online rescission, separate received restriction, received rescission followed by a reasoned void, a separately accepted correction and real revocation of person-management authority. Original receipts preserve later privacy, grade, enrollment/credit and account facts. This completes the selected confirmation/recovery workflow; broader FERPA disclosure coverage, legacy reconciliation, institutional policy/retention and independent acceptance remain open.
+The [connected recovery qualification](student-browser-qualification.md#privacy-choice-and-received-record-recovery) includes later online rescission, a separate received restriction, a received rescission followed by a reasoned void, a separately accepted correction and revocation of person-management authority. Original receipts preserve later privacy, grade, enrollment, credit and account facts. Staff can also use the [legacy restriction review](#reconcile-a-legacy-directory-restriction). Individual legacy records stay pending until staff verify the institutional evidence. Broader disclosure coverage, institutional policy and retention, and independent acceptance remain open.
 
 ### Find the original online privacy choice
 
@@ -106,13 +108,19 @@ Local drilldowns retain the same notice and its displayed status date without an
 
 Denied academic context clears private fields/comparisons and named privacy content, invalidates pending requests and uses the translated generic denial. An available explicit academic-read retry must verify its source again before restoring the notice; old pending replies cannot perform that recovery. New decisions still need their own fresh review and independent duties. Denied/unavailable privacy-status reads remain distinct from academic authorization, grant no disclosure permission and create no academic hold. Session expiry retains the normal sign-in redirect. A scoped role without `sis:student:read` sees an unavailable notice and makes no privacy-status request; no broader permission is inferred.
 
-The [connected substitution/privacy bundle](student-browser-qualification.md#substitutions-retained-evaluations-and-degree-privacy-bundle) verifies a real owner restriction during substitution approval, retained progress/eligibility and later revocation. This increment changes no privacy choice, academic/financial fact, schema or production grant. Temporary catalog trials, other private worklists/disclosure paths, legacy reconciliation and institutional acceptance retain their separate scope.
+The [connected substitution/privacy bundle](student-browser-qualification.md#substitutions-retained-evaluations-and-degree-privacy-bundle) verifies a fictional owner's restriction during substitution approval, retained progress and eligibility, and later revocation.
+
+### Temporary catalog degree audits
+
+In the degree or specialization builder, **Test with a student** shows a current directory privacy notice after you select a verified student pursuit. Search results carry no privacy notices. The selected student remains attached through the temporary result, combined components and course-group placement. The trial verifies the selected student, pursuit and audit source before displaying academic details. A substituted result or denied privacy refresh clears the private comparison and returns to test setup. Returning to the builder retires the notice and keeps the unsent curriculum draft. The trial saves no result, publication or student decision.
 
 ## Privacy during service-fee and payment review
 
 In **Application and transcript fees**, choose **Check directory privacy** for a transcript fee or for an application fee when the applicant already has a student record. Only the selected notice loads. **Close privacy notice** returns focus to that fee. An application quote keeps its original program and term. The current student link is checked separately for staff with student read access, including when matriculation happened after assessment.
 
 After [finding a recorded fee decision](service-fees.md#find-a-recorded-fee-decision-after-closing-the-tab) on a person record, staff with student read access can choose **Check directory privacy** on the receipt. This checks the current student linked to that person. Changing the reference or clearing the receipt closes the notice. The student's current privacy choice is separate from the original financial decision.
+
+When [opening a fee from a journal](service-fees.md#open-the-original-fee-from-reconciliation), staff with student read access see the notice for the student and person on the verified fee. Returning to the journal removes the notice. The journal link carries no student or person identity.
 
 Opening a fee, entering a payment, waiver or completed refund, and reviewing the decision each load the current notice for the associated student when authorized. Staff payment activity must match its source account or fee and the original student. Refreshing or changing the activity page clears the old notice and checks current privacy after the requested page is verified. The notice stays cleared if that read fails. Receipt resend review keeps the verified student in view. A conflicting payment target or revoked access clears the private results and return controls. A directory restriction does not authorize or prevent a financial decision.
 
@@ -138,7 +146,7 @@ The additional metadata/status requests use the existing authenticated private e
 
 A recorded observation of a pre-existing hold confirms what the system saw on that date. It cannot establish who placed that earlier restriction or why. An unrelated hold, office change or online rescission cannot supply missing evidence. A separately recorded active restriction still appears as restricted. The student profile and **Received directory requests** also flag unresolved earlier evidence alongside that active restriction.
 
-Check the institutional evidence before relying on an earlier date. Use the received-request process only for a separately verified request or rescission. The system leaves the original hold and its effects intact. If a scheduled restriction takes effect while a student is reviewing an online choice, refresh the current status before submitting again.
+Check the institutional evidence before relying on an earlier date. Use the received-request process for a verified request, rescission or hold decision. The original hold and its effects stay recorded. If a scheduled restriction takes effect while a student is reviewing an online choice, refresh the current status before submitting again.
 
 When the retained institutional record verifies an actual student request, open
 **Received directory requests**, choose **Record received request**, and use
@@ -152,6 +160,8 @@ restriction workflow.
 
 In the follow-up and withdrawal queues, choose **Check directory privacy** on a single application. The queue reads the notice only on request, with both admissions management and student read access. The check follows the application to its applicant and current student record. If no student record is linked, the notice says so. Close the notice to return focus to the selected button. Changing the filter, page or selection clears the earlier notice. Opening the application reads its current context again.
 
+The notice and its access audit are checked together. A changed application-to-Person link or a lost admissions duty during the read stops the notice and rolls back the read audit.
+
 During assisted intake, select a person to check their current notice. This read requires admissions management, person management and student read access together. A person without a linked student has no student notice. Changing applicants clears the earlier notice, receipt lookup and unfinished answers. Changing the program or term also clears unfinished answers. Returning to setup with the same selections keeps the draft while that form and fee reference remain current.
 
 Open **Admissions → Applications** and select the application. Staff with both admissions management and student read access see the current student directory notice when the applicant already has a student record. A person can have a student record before the selected application reaches matriculation. Staff without student read access receive no student reference in the review response.
@@ -162,6 +172,8 @@ The documents panel keeps that application context. Downloads follow the separat
 document access and safety checks and return the original scanned file bytes.
 
 ## Person workspace and contact details
+
+The staff contact editor checks the person identified by the current contact response before displaying contact fields or opening the directory notice. The same check applies when reloading contact information after a save.
 
 When you open a person with one linked student record and have student read access, the workspace checks the current directory notice. Opening contact information, educational background, profile corrections, history, photo, notifications, sign-in or institutional ID tasks from that person checks again. Refresh the notice after a change. Refreshing preserves your contact draft. A separate general directory setting can still restrict sharing after an online rescission.
 
@@ -183,9 +195,15 @@ In **Plan registration**, staff and student reviews verify the selected student 
 
 For saved course registration, schedule, section change and drop lookups, an unknown reference leaves the field available for correction. If the server returns a different student, a different decision, or a denial of current access, the drawer clears the reference, student notice and return controls. Reopen the student record after access is restored.
 
+### Archived marks and registration history
+
+The staff registration history drawer verifies the requested student and enrollment before loading the student’s current notice. The drawer clears the prior notice as it loads another page or exact enrollment. The verified notice stays visible when comparing an archived score or attendance mark, recording a decision or looking up a saved receipt. Loss of access or a response naming another student clears the private history and its controls. The related browser drill used a fictional student’s own restriction and verified that the archive and working marks remained intact.
+
 ## Academic standing and advisor assignments
 
 A standing review shows privacy for the selected student after the current record loads. A fresh read after access returns starts with the recorded periods and an empty reason. Staff can refresh the privacy notice during an advisor assignment edit without discarding dates or the draft reason.
+
+A staff history check opened from a waitlist row, a grade, a posted transfer award or a program decision checks the selected student’s current directory notice again. Returning to a section queue clears the individual notice. A support result does not include the student’s name or directory status.
 
 When access to standing, advisor assignments or a history check is denied, the drawer clears the student name, current privacy details and named navigation. Reopening a record requires a new authorized read.
 
@@ -220,7 +238,7 @@ A removal, priority bypass or single registration opens the selected student’s
 
 Staff with student read access can choose **Check directory privacy** on one selected student or reviewed registration, or on one graduation candidate before or after group review. The notice makes a fresh request for that student. Switching students clears the previous notice. **Close privacy notice** returns keyboard focus to the originating button. A failed read gives no assurance that disclosure is permitted.
 
-Checking privacy preserves the group selection, credit choices, charges and graduation reason. Neither the notice nor its result goes into a confirmation. When a registration receipt retains the reviewed names in the open task, the same control checks current privacy beside each saved registration. A batch reopened by reference keeps numbered history links. Open the individual history to check current privacy there.
+Checking privacy preserves the group selection, credit choices, charges and graduation reason. Neither the notice nor its result goes into a confirmation. When a registration receipt retains the reviewed names in the open task, the same control checks current privacy beside each saved registration. A batch reopened by reference numbers its history links and privacy controls in saved order. With student read access, check one numbered entry to see the current verified identity and notice. Closing the notice restores focus to that entry.
 
 If the selected students or section change while a registration review loads, review the new selection. If credits change during a review refresh or an unsuccessful receipt lookup, the latest input stays in the draft and confirmation requires a fresh review.
 
@@ -249,6 +267,8 @@ The [Moodle grade intake worklist](moodle-grade-intake.md#collect-and-review-cou
 ## Privacy during Moodle account review
 
 From the person record, **Create a Moodle account** shows a current directory notice for the linked student when staff also have student-read access. The account details must match the selected person before the notice loads. **Refresh request status** clears the old notice while checking the same person, and a failed read leaves it cleared. A mismatched or denied response removes the private account details and actions.
+
+**Moodle account link** checks the person before showing the linked student’s notice. The review and approval must match both the selected person and the Moodle user ID. A mismatch or loss of authority clears the identity, current notice and controls, leaving a generic privacy warning. If confirmation is interrupted, **Refresh saved link** reads the saved decision and refreshes privacy without repeating approval.
 
 ## Privacy during independent grade correction
 
@@ -312,6 +332,24 @@ The account, student and currency must agree. Budget choices, revisions and supp
 
 With student read access, use **Check directory privacy** on the relevant queue row. No individual notice loads until requested. A successful page or filter change clears the old notice. Opening the task identifies the student again for the outcome form, the account list, the statement and its entry history. Losing finance access removes the private notes, the named notice and the task controls. The registrar can still see the permitted handoff progress without the finance evidence.
 
+In [opening-position conversion](student-ledger-opening-positions.md#inspect-accepted-positions-and-later-corrections), staff with separate student-read access can check one account in the review or recorded positions list. The notice must match the protected opening position's student and the selected account. A changed account assignment prevents the recorded position from using another student's current labels.
+
+## Photo import matches
+
+Staff with photo import authority and student-read access can open **Check directory privacy** for one matched person before queuing an [institution photo import](profile-photos.md#import-institution-photos). Only a verified student link shows a named notice. Duplicate or unmatched rows have no check. Changing pages, revising the review or queuing the job clears the notice. The check is independent of the photo decision and stays out of the job.
+
+## Hold placement
+
+From **Holds & restrictions → Place a hold**, search for a person. The search returns the person reference, names and institutional ID. It omits sign-in and student identifiers. Selecting a person opens a separate notice for their linked student only when the officer has current hold placement scope and student read access. A person without a student record has no student notice. A refused placement clears the named notice and draft when office access is lost. Losing student read access alone clears the notice on refresh and leaves separately authorized office work available.
+
+## Private 1098-T requests
+
+The [office list](student-tax-form-requests.md#office-review) shows request details without names. Selecting an open request verifies the institutional ID and checks the student and person together. Returning to the queue, a competing cancellation or closing the request clears the selected notice. Use the separate authorized office process to verify an address or release a document.
+
+## Institutional identity links
+
+From **People**, [review provider links](institutional-sign-in.md#review-an-existing-persons-provider-identity) for one person. The notice loads after the provider context matches the person and requires separate student read access. Refresh clears the earlier notice and checks the link again. Losing account management access clears the provider details and named notice. The separate two-person ownership review does not inherit a single student’s notice.
+
 ## Office hold worklist
 
 Staff with both hold access and student read permission can request a directory notice for the selected student. The list itself loads no privacy notices. The hold detail must match the selected person and student before the notice is attached. Review history, staff notes, office follow-up, end dates and handoff keep the selected context. Returning restores the selected worklist row. Denial clears the private context. Hold delegates without student read permission can still work their authorized cases without receiving the student key or a directory notice.
@@ -361,8 +399,12 @@ directory restriction and contain no operational privacy notice.
 ## Staff CSV export coverage
 
 Section rosters, simple student reports, Report Studio pages and complete Report Studio
-exports use their existing staff authorization. The roster and page downloads verify
-the reviewed result revision. Complete exports recheck current authority at download.
+exports use their existing staff authorization. Roster and simple student report
+downloads recheck access and the reviewed page after the required export audit.
+Report Studio page downloads verify the current query and report rows, or the
+authorized retained capture, after the required export audit.
+Complete exports recheck current report access and the
+exact private export job after the download audit, before returning any CSV bytes.
 The CSV contains the authorized roster or report columns. Privacy notices, reasons and
 receipt references stay in their protected workflows. A verified restriction can coexist
 with internal access to the roster or report. Check the current notice and follow the
@@ -370,9 +412,11 @@ institution’s release procedure before sharing.
 
 The browser tests cover a recorded student election, a roster replaced by re-registration,
 a changed report page and a late download after paging or cancellation. The background
-worker test records an owner election after the job is queued and verifies the completed
-CSV column by column. Student timetable and advising calendar downloads use their
-separate owner-only read boundaries.
+worker test covers 513 fictional students on SQLite, PostgreSQL and MariaDB. It records an owner
+election and verifies a legacy restriction after queueing, leaves another restriction
+pending, and checks every exported student and column. The CSV keeps the private
+evidence and restriction references out. Student timetable and advising calendar
+downloads use their separate owner-only read boundaries.
 
 ## Verification boundary
 
@@ -413,8 +457,20 @@ In **Saved group conferral**, use the credential title and decision reference to
 the award. The privacy check reads the current student attached to that receipt.
 The original conferral and wording remain visible on the receipt after later decisions.
 
+## Reconcile a legacy directory restriction
+
+Open **Received directory requests** for the student. For evidence of an actual request or rescission, use its original receipt date and select the **Legacy restriction reference** identified by that evidence. The selector shows each restriction’s recorded date range and reference. Use **Verify legacy hold decision** when the evidence instead confirms a hold decision. Enter its actual decision date, the private evidence and policy references, and a reason for recording the verification.
+
+Check the exact reference before confirming. The receipt retains the source reference and remains available for private lookup. Staff see which exact versions have been verified and which still need evidence. A material change to the source requires a new verification. If evidence no longer supports an earlier verification, choose **Void legacy hold verification** for that source. It returns to staff review and the original verification remains available by receipt reference. Hold verification remains separate from the student's directory choice and preserves the original hold dates, severity and effects. Where the evidence is incomplete, keep the case pending for institutional review.
+
+A source change during confirmation rolls back the verification and requires a fresh review of that restriction.
+
+The confirmation, its retry and the private receipt lookup verify the protected decision after the required audit. A damaged receipt prevents the read or confirmation from reporting success.
+
+The connected fictional hold verification and retraction exercise keyboard confirmation in the staff drawer. The review screen passed the automated accessibility check for the selected WCAG 2.2 AA rules.
+
 ## Remaining work
 
 - Connect remaining independent student worklists and institution-selected disclosure paths to the correct current privacy context.
-- Complete reasoned reconciliation of legacy FERPA-coded records into the dedicated privacy workflow. New online choices are separate from registration/financial holds; existing hold severities and historical effects remain recorded. Review inappropriate blocking settings through a reasoned correction rather than silently rewriting facts.
+- Review remaining real legacy records against institutional evidence. Refer any needed correction of a blocking setting to the restriction workflow and preserve its historical effects.
 - Qualify the institution's notice, scope, retention, accessibility and actual disclosure practices. No public student-directory release is enabled here.

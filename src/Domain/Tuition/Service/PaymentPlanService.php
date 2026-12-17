@@ -25,7 +25,9 @@ use Domain\Shared\Security\StudentAccess;
 use Domain\Shared\Service\Clock;
 use Domain\Shared\ValueObject\EntityId;
 use Domain\Tuition\Event\AccountPaymentPlanWasRecorded;
+use Domain\Tuition\Event\PaymentPlanAssignmentWasRecorded;
 use Domain\Tuition\Event\PaymentPlanRequestWasRecorded;
+use Domain\Tuition\Event\PaymentPlanTemplateWasRecorded;
 use Domain\Tuition\ValueObject\InvoiceCharge;
 use Domain\Tuition\ValueObject\PaymentPlanSchema;
 
@@ -72,16 +74,23 @@ final readonly class PaymentPlanService
     public function templates(?EntityId $after = null): array
     {
         $actor = $this->staff();
-        $rows = $this->plans->records->templates($after);
-        $items = [];
-        foreach (array_slice($rows, 0, 20) as $r) {
-            $items[] = $this->template(new EntityId($r["id"]));
-        }
-        $this->same($actor);
-        return [
-            "items" => $items,
-            "next_after" => count($rows) > 20 ? $rows[19]["id"] : null,
-        ];
+        return $this->transactions->run(function () use ($after, $actor): array {
+            $rows = $this->plans->records->templates($after);
+            $this->audit->record($actor, 'tuition.payment_plan_templates_read', $actor);
+            $this->same($actor);
+            if ($this->plans->records->templates($after) !== $rows) {
+                throw new ConcurrentModificationException();
+            }
+            $items = [];
+            foreach ($rows as $row) {
+                $items[] = $this->template(new EntityId($row['id']));
+            }
+            return [
+                'after' => $after?->value,
+                'items' => array_slice($items, 0, 20),
+                'next_after' => count($rows) > 20 ? $rows[19]['id'] : null,
+            ];
+        });
     }
     public function template(EntityId $id): array
     {
@@ -108,6 +117,61 @@ final readonly class PaymentPlanService
             "label" => $r["definition"]["name"],
             "record" => $a,
         ];
+    }
+
+    public function settingReceipt(EntityId $operation, ?EntityId $schedule = null): ?array
+    {
+        $actor = $this->staff(true, true);
+        return $this->transactions->run(function () use ($operation, $schedule, $actor): ?array {
+            $this->control->records->lock();
+            $this->same($actor, true, true);
+            $events = $this->evidence->operationEvents($operation);
+            $stored = $events[0] ?? null;
+            if ($stored === null || $stored->context->actor?->value !== $actor->value) {
+                return null;
+            }
+            $kind = $schedule === null ? 'templates' : 'assignments';
+            $event = $stored->event;
+            if (
+                $schedule === null ? !$event instanceof PaymentPlanTemplateWasRecorded
+                    : !$event instanceof PaymentPlanAssignmentWasRecorded
+            ) {
+                return null;
+            }
+            $id = new EntityId((string) $event->aggregateId());
+            $payload = $event->payload();
+            $definition = $payload['definition'];
+            if (
+                $schedule !== null && ($definition['schedule_id'] !== $schedule->value ||
+                    PaymentPlanLedger::assignmentId($schedule)->value !== $id->value)
+            ) {
+                return null;
+            }
+            if (
+                count($events) !== 1 || $stored->operation?->value !== $operation->value ||
+                $payload['operation_id'] !== $operation->value ||
+                $stored->context->correlation?->value !== $operation->value || $stored->context->origin !== 'command' ||
+                $stored->context->reason === null ||
+                $payload['intent'] !== LedgerSchema::hash([$definition, $stored->context->reason])
+            ) {
+                throw new CorruptHistoryException();
+            }
+            $current = $this->plans->setting($kind, $id) ?? throw new CorruptHistoryException();
+            $this->audit->record($actor, 'tuition.payment_plan_setting_receipt_read', $id);
+            $this->same($actor, true, true);
+            $verified = $this->evidence->operationEvents($operation);
+            if (
+                count($verified ?? []) !== 1 ||
+                (string) $verified[0]->event->eventId() !== (string) $event->eventId() ||
+                $this->plans->setting($kind, $id) !== $current || $current['version'] < $event->playhead()
+            ) {
+                throw new CorruptHistoryException();
+            }
+            return ['kind' => $kind, 'id' => $id->value, 'schedule_id' => $schedule?->value,
+                'operation_id' => $operation->value, 'version' => $event->playhead(),
+                'recorded_at' => $stored->recordedAt->format(DATE_ATOM), 'definition' => $definition,
+                'current' => $current];
+        });
     }
     private function review(
         string $kind,
@@ -853,6 +917,18 @@ final readonly class PaymentPlanService
             $this->fresh($p);
             $this->same($actor, true, $setup);
             $this->verifySources($p, true);
+            if ($setup) {
+                $verified = $this->evidence->operationEvents($operation);
+                $setting = $this->plans->setting($kind, $id);
+                if (
+                    count($verified ?? []) !== 1 || $setting === null ||
+                    $setting['event_id'] !== (string) $verified[0]->event->eventId() ||
+                    $setting['version'] !== $p['version'] + 1 ||
+                    LedgerSchema::hash($setting['definition']) !== LedgerSchema::hash($d)
+                ) {
+                    throw new CorruptHistoryException();
+                }
+            }
             return [
                 "id" => $id->value,
                 "kind" => $p["kind"],
@@ -877,18 +953,36 @@ final readonly class PaymentPlanService
     public function requests(?EntityId $after = null): array
     {
         $actor = $this->staff();
-        $rows = $this->plans->records->requests($after);
+        return $this->transactions->run(function () use ($after, $actor): array {
+            $rows = $this->plans->records->requests($after);
+            $this->audit->record($actor, 'tuition.payment_plan_requests_read', $actor);
+            $this->same($actor);
+            if ($this->plans->records->requests($after) !== $rows) {
+                throw new ConcurrentModificationException();
+            }
+            $items = $this->requestItems($rows);
+            $this->same($actor);
+            return [
+                'after' => $after?->value,
+                'items' => array_slice($items, 0, 20),
+                'next_after' => count($rows) > 20 ? $rows[19]['id'] : null,
+            ];
+        });
+    }
+
+    private function requestItems(array $rows): array
+    {
         $items = [];
         $budget = new \Domain\Shared\EventSourcing\HistoryReadBudget(
             maximumEvents: 2000,
             maximumBytes: 8388608,
         );
-        foreach (array_slice($rows, 0, 20) as $row) {
+        foreach ($rows as $row) {
             $bill = new EntityId($row["bill_id"]);
             $scope = $this->scope($bill, "staff", $budget);
             if (
-                $scope["request"]["id"] !== $row["id"] ||
-                $scope["request"]["definition"]["status"] !== "pending"
+                ($scope["request"]["id"] ?? null) !== $row["id"] ||
+                ($scope["request"]["definition"]["status"] ?? null) !== "pending"
             ) {
                 throw new CorruptHistoryException();
             }
@@ -912,12 +1006,7 @@ final readonly class PaymentPlanService
                     $scope["request"]["definition"]["first_due_on"],
             ];
         }
-        $this->same($actor);
-        return [
-            "after" => $after?->value,
-            "items" => $items,
-            "next_after" => count($rows) > 20 ? $rows[19]["id"] : null,
-        ];
+        return $items;
     }
     public function submitRequest(
         EntityId $bill,
@@ -1132,6 +1221,7 @@ final readonly class PaymentPlanService
                     'installments' => $d['installments'],
                 ];
             }
+            $this->audit->record($actor, 'tuition.payment_plan_receipt_read', $bill);
             if ($owner) {
                 $student = $this->admissions->student($scope['student']->id);
                 if (
@@ -1144,6 +1234,26 @@ final readonly class PaymentPlanService
                 $this->same($actor, true);
                 $detail['student_id'] = $scope['student']->id->value;
                 $detail['term_id'] = $scope['row']['term_id'];
+            }
+            $current = $this->bills->records->find('bills', $bill);
+            $currentAccount = $this->bills->records->account(
+                $scope['student']->id,
+                new EntityId($scope['row']['term_id']),
+            );
+            if (
+                ($current['student_id'] ?? null) !== $scope['student']->id->value
+                || ($current['term_id'] ?? null) !== $scope['row']['term_id']
+                || ($current['currency'] ?? null) !== $scope['row']['currency']
+                || ($currentAccount['id'] ?? null) !== $account
+            ) {
+                throw new CorruptHistoryException();
+            }
+            $verified = $this->evidence->operationEvents($operation);
+            if (
+                $verified === null || count($verified) !== 1
+                || (string) $verified[0]->event->eventId() !== (string) $stored->event->eventId()
+            ) {
+                throw new CorruptHistoryException();
             }
             return [
                 'bill_id' => $bill->value,

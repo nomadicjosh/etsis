@@ -14,6 +14,7 @@ use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\EventSourcing\EventContext;
 use Domain\Shared\EventSourcing\HistoricalEventStore;
 use Domain\Shared\EventSourcing\HistoryReadBudget;
+use Domain\Shared\EventSourcing\StoredEvent;
 use Domain\Shared\EventSourcing\StreamReference;
 use Domain\Shared\Persistence\UnitOfWork;
 use Domain\Shared\Security\StudentAccess;
@@ -520,7 +521,7 @@ final readonly class TransferCreditLedger
      */
     public function details(EntityId $award, array $operations, ?HistoryReadBudget $budget = null): array
     {
-        if (count($operations) > 50) {
+        if (count($operations) > 52) {
             throw new \InvalidArgumentException("Use a bounded correction history page.");
         }
         $wanted = array_fill_keys($operations, true);
@@ -552,6 +553,27 @@ final readonly class TransferCreditLedger
         $this->verify($award, $root);
         return $items;
     }
+    /** Caller must authorize and verify the award under the student lock before reading a decision. */
+    public function decisionEvent(EntityId $award, EntityId $operation, HistoryReadBudget $budget): ?StoredEvent
+    {
+        $cursor = null;
+        do {
+            $page = $budget->page($this->history, $this->stream($award), $cursor);
+            foreach ($page->events as $event) {
+                if (($event->event->payload()["decision_id"] ?? null) === $operation->value) {
+                    return $event;
+                }
+            }
+            $cursor = $page->nextCursor;
+        } while ($cursor !== null);
+        return null;
+    }
+
+    public function verifyDecisionOperation(EntityId $operation): void
+    {
+        $this->history->verifyOperation($operation);
+    }
+
     /** Internal command/read context; caller must authorize and hold the student lock.
      * @return array{TransferCredit,array<string,mixed>}
      */

@@ -153,6 +153,70 @@ final class StudentProgramStatusHistoryTest extends TestCase
         self::assertSame($events, $f->sql->rows("sis_history_events"));
         self::assertSame($receipts, $f->sql->rows("sis_history_operations"));
     }
+    public function testClosureReceiptChecksTheProtectedDecisionAfterAudit(): void
+    {
+        $f = new SisFixture();
+        $p = $this->assignment($f);
+        $closed = $this->decide($f, $p, false);
+        $this->decide($f, $p, true);
+        $reference = new EntityId($closed['operation_id']);
+        $audit = $this->createMock(AuditTrail::class);
+        $audit->expects(self::once())->method('record')
+            ->with($f->access->actor, 'student.program_status_receipt_read', $p->studentId)
+            ->willReturnCallback(static function () use ($f, $reference): void {
+                $f->sql->update(
+                    'sis_history_operations',
+                    ['sealed_receipt' => 'fictional invalid saved closure'],
+                    ['id' => $reference->value],
+                );
+            });
+        try {
+            $f->programStatusService($audit)->receipt($p->studentId, $p->id, $reference);
+            self::fail('A damaged closure receipt was returned after the required audit.');
+        } catch (CorruptHistoryException) {
+            self::assertSame($closed, $f->programStatusService()->receipt($p->studentId, $p->id, $reference));
+            self::assertSame('active', $this->current($f, $p)->status);
+        }
+    }
+
+    public function testStatusConfirmationRefusesAnOperationDamagedDuringAudit(): void
+    {
+        require_once dirname(__DIR__) . '/Support/WorkflowRecoveryFixture.php';
+        $fixture = new \Tests\Support\WorkflowRecoveryFixture();
+        try {
+            $f = $fixture->sis;
+            $p = $this->assignment($f);
+            $review = $this->review($f, $p);
+            $audit = $this->createMock(AuditTrail::class);
+            $audit->expects(self::once())->method('record')
+                ->with($f->access->actor, 'student.program_closed', $p->studentId)
+                ->willReturnCallback(static function () use ($f, $review): void {
+                    $f->sql->update(
+                        'sis_history_operations',
+                        ['sealed_receipt' => 'fictional invalid closure'],
+                        ['id' => $review['operation_id']]
+                    );
+                });
+            try {
+                $f->programStatusService($audit)->commit($p->studentId, $p->id, $review['review_token']);
+                self::fail('A damaged status confirmation was returned.');
+            } catch (CorruptHistoryException) {
+                self::assertSame('active', $this->current($f, $p)->status);
+                self::assertNull($f->programStatusService()->receipt(
+                    $p->studentId,
+                    $p->id,
+                    new EntityId($review['operation_id'])
+                ));
+            }
+            $closed = $f->programStatusService()->commit($p->studentId, $p->id, $review['review_token']);
+            $this->decide($f, $p, true);
+            self::assertSame($closed, $f->programStatusService()->commit($p->studentId, $p->id, $review['review_token']));
+            self::assertSame('active', $this->current($f, $p)->status);
+        } finally {
+            $fixture->close();
+        }
+    }
+
     public function testAnActiveClosedActiveCycleInvalidatesAnOlderReview(): void
     {
         $f = new SisFixture();

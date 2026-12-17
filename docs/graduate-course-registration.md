@@ -39,6 +39,21 @@ For example, with a 3.000 course-grade minimum, an undergraduate who completes a
 
 No earlier graduate grade is required for the **first** graduate course. In-progress work, removed or voided work, and withdrawals are not completed courses for the additional grade rule. Non-GPA grades and incompatible or unknown grading publications cannot prove a numeric grade-point minimum; the registrar must resolve their interpretation rather than an approval silently waiving it. Numeric grade points come from retained grading definitions; letter codes are never compared alphabetically.
 
+## Return from approvals to registration
+
+Open **Review graduate-course approvals** in an individual registration review.
+Students editing credits first choose **Refresh review**. In a planned schedule,
+use the approval button bearing the section code. The student can check eligibility
+and approval status. Only authorized staff can make a decision.
+
+**Back to registration review** or **Back to schedule review** checks eligibility
+again. The selected credits stay with their sections. A schedule returns with all
+its original choices and keyboard focus on the review. Students and registrars
+must confirm registration separately before an enrollment or charge is created.
+An approval, decision review or confirmation for a different student, section or
+pursuit clears the private decision screen. A recovered decision uses the original
+action, effective time and position even after a subsequent revocation.
+
 ## Advisor and registrar workflow
 
 An assigned advisor opens **Portal → Advising → an advisee's program and degree progress → Review graduate-course approvals**. Search for the course section, inspect the academic eligibility status, choose **Approve as assigned advisor**, enter a reason, review and confirm. The advisor needs the independent graduate-advisor approval permission and an actual current dated advisor assignment. Having administrative permissions alone does not make someone the student's assigned advisor.
@@ -58,6 +73,8 @@ The selected student, section and pursuit stay fixed while the approval screen i
 **Review decision** freezes the action, reason, stream version and effective timestamp in an actor-bound proof. A definite refusal requires a fresh review. An unknown confirmation offers **Retry original request**, which sends that same command and proof; editing and ordinary exits remain locked while the outcome is unresolved. This applies separately to advisor approval/revocation and registrar override/revocation.
 
 A known acknowledgement identifies the original decision even when later decisions exist for the pursuit. If its following source read is unavailable, **Retry approval read** reads only current eligibility and creates no second decision. A successful retry of an earlier approval does not reinstate consent that was later revoked. Confirmation-authority loss clears the private reason/proof, and late replies or detached controls cannot restore them. Generic errors omit upstream payloads. Drafts and proofs stay outside browser storage.
+
+From an original decision found by reference, choose **Compare current graduate approvals**. The comparison verifies the same student, section, pursuit and history version. It lists the approvals currently on file and the current eligibility checks. If the read fails, use the same comparison again while the original approval or revocation remains visible.
 
 The [approval recovery completion bundle](student-browser-qualification.md#graduate-approval-and-revocation-recovery-completion-bundle) connects actual retained degree/calculation selection, posted undergraduate grades, assigned advising, both independent approvals and billed owner registration. New entry is refused while either approval is missing. Later revocation preserves an already accepted enrollment, credit, charge and original registration receipt. Institutional policy, larger/native histories/contention and independent manual acceptance remain separate gates.
 
@@ -114,6 +131,8 @@ The isolated PostgreSQL suite passed **15 tests with 134 assertions**. The new c
 Keep the reference shown before confirming. If a reply is interrupted, use **Check saved graduate decision** or **Check saved graduate policy**. The check reads the original result without submitting another decision. Refresh eligibility before relying on an earlier approval.
 
 - Assigned advisors and registrars can reopen the same student, pursuit and section and use **Find graduate decision receipt**. The original actor needs the corresponding current authority. The receipt shows the action and effective time. A later revocation continues to govern eligibility.
-- Policy publishers can use **Find graduate policy receipt** in the editor to inspect the original thresholds and level identifiers. **Back to policy draft** restores the work in progress. A later publication stays in force.
+- Policy publishers can use **Find graduate policy receipt** to compare the original thresholds and level identifiers with the current publication. Both protected operations are verified after the audit. **Back to policy draft** restores the work in progress. A later publication stays in force.
 
 If a check cannot confirm a receipt, verify the selected record, reference and current authority. A missing result does not establish that the original command failed.
+
+Academic-level search verifies the exact search and cursor before showing results. An empty page for a different search or position cannot replace the selected levels.

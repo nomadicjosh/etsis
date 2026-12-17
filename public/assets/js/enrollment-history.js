@@ -30,6 +30,29 @@ window.createEnrollmentHistory = function (ui) {
                 && (anchor === null || hasAge && date(anchor?.starts_on) && date(anchor.earliest_completion_on));
         });
     }
+    function validCoursework(p) {
+        const rows = p.coursework_requirements;
+        return ['verified', 'permission'].includes(p.status) && integer(p.requirement_group_count)
+            && p.requirement_group_count <= 100 && integer(p.required_course_count) && integer(p.supporting_record_count)
+            && Array.isArray(rows) && rows.length > 0 && rows.length <= 100 && rows.every((row, index) => {
+                const floor = row?.minimum_grade_points_milli;
+                return integer(row?.requirement) && row.requirement > (index ? rows[index - 1].requirement : 0)
+                    && row.requirement <= p.requirement_group_count
+                    && integer(row.required_count) && row.required_count > 0 && row.required_count <= p.required_course_count
+                    && integer(row.completed_count) && row.completed_count <= p.required_course_count
+                    && row.completed_count <= p.supporting_record_count
+                    && ['institutional', 'transfer', 'either'].includes(row.credit_origin)
+                    && (floor === null || integer(floor) && floor <= 10000);
+            });
+    }
+    function courseworkEvidence(row) {
+        return paragraph([
+            format('accepted_coursework', { number: row.requirement, completed: row.completed_count, required: row.required_count }),
+            t['accepted_origin_' + row.credit_origin],
+            row.minimum_grade_points_milli === null ? t.accepted_passing
+                : format('accepted_grade_floor', { points: row.minimum_grade_points_milli / 1000 }),
+        ].join(' '));
+    }
     function completionEvidence(requirement) {
         const { window, anchor } = requirement;
         const details = [format('accepted_completion_requirement', { number: requirement.requirement }),
@@ -48,7 +71,7 @@ window.createEnrollmentHistory = function (ui) {
         && value.minor <= 2000000000 && typeof value.currency === 'string' && /^[A-Z]{3}$/.test(value.currency);
     return function history(student, back, after = '', stack = [], focus = null, enrollment = null, inline = null, focusLookup = false) {
         if (!id(student) || after !== '' && !id(after) || stack.length > 49 || enrollment !== null && !id(enrollment)) return;
-        const s = start(t.history_title, t.history_eyebrow, inline); if (!s) return;
+        const s = start(t.history_title, t.history_eyebrow, inline, { skipPrivacy: true }); if (!s) return;
         const search = node('input', { id: 'enrollment-history-reference', type: 'text', class: 'form-control',
             maxlength: '26', required: true, autocomplete: 'off', spellcheck: 'false', value: enrollment || '' });
         const form = node('form', { class: 'record-section' },
@@ -86,6 +109,7 @@ window.createEnrollmentHistory = function (ui) {
                     || window.status === 'published' && !integer(window.version)
                     || window.courses_before !== undefined && (!integer(window.courses_before)
                         || window.courses_before < 0 || window.courses_before >= window.course_limit))) return false;
+                if (prerequisites?.coursework_requirements !== undefined && !validCoursework(prerequisites)) return false;
                 if (prerequisites?.completion_requirements !== undefined
                     && !validCompletionRequirements(prerequisites.completion_requirements)) return false;
                 if (prerequisites?.status === 'verified' && (!integer(prerequisites.supporting_record_count)
@@ -101,6 +125,7 @@ window.createEnrollmentHistory = function (ui) {
         }
         function retainedMarks(record, turn) {
             const withdrawn = record.status === 'W';
+            const archiveOnly = ['A', 'N'].includes(record.status);
             const sequence = withdrawn ? record.items.at(-1).section_sequence : undefined;
             const box = node('div', { class: 'my-3 text-break' });
             const panel = node('section', { class: 'mt-2', hidden: true });
@@ -114,7 +139,8 @@ window.createEnrollmentHistory = function (ui) {
             const valid = (page, kind, cursor, mark) => page?.student_id === student
                 && page.enrollment_id === (unassigned(kind) ? null : record.enrollment_id)
                 && page.review_enrollment_id === record.enrollment_id && page.section_id === record.section_id
-                && page.withdrawal_sequence === sequence
+                && page.after === (cursor || null)
+                && page.withdrawal_sequence === (unassigned(kind) ? undefined : sequence)
                 && page.kind === kind && Array.isArray(page.items) && page.items.length <= 25
                 && (mark ? page.mark_id === mark && page.next_after === null
                     && (page.items.length === 0 || page.items.length === 1 && page.items[0]?.id === mark)
@@ -150,7 +176,157 @@ window.createEnrollmentHistory = function (ui) {
                 const submit = node('button', { type: 'submit', class: 'btn btn-outline-primary mt-2' }, t.marks_compare);
                 const result = node('div', { id: 'compare-result-' + record.enrollment_id, class: 'mt-2' });
                 const earlier = unassigned(kind);
-                const form = node('form', {}, paragraph(earlier ? t.marks_compare_scope : t.marks_retained_scope),
+                const attribution = node('div', { class: 'mt-3' });
+                const markPath = `/sis/students/${student}/registration-history/${record.enrollment_id}/marks/${kind}/`;
+                const matchesAttribution = data => data?.student_id === student && data.section_id === record.section_id
+                    && data.mark_id === item.id && data.kind === kind && /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(data.enrollment_id);
+                const attributionReference = reference => paragraph(format('marks_attribution_reference', { id: reference }));
+                function attributionFinder() {
+                    const input = node('input', { class: 'form-control', maxlength: '26', required: true,
+                        autocomplete: 'off', spellcheck: 'false' });
+                    const check = node('button', { type: 'submit', class: 'btn btn-outline-primary mt-2' }, t.marks_attribution_check);
+                    const output = node('div');
+                    const form = node('form', {}, node('label', { class: 'd-block' }, t.marks_attribution_receipt_reference, input), check, output);
+                    form.addEventListener('submit', async event => {
+                        event.preventDefault();
+                        if (!current() || !attribution.contains(form) || check.disabled || !form.reportValidity()) return;
+                        const reference = input.value.trim().toUpperCase();
+                        const status = node('p', { role: 'status', tabindex: '-1' });
+                        output.replaceChildren(status);
+                        if (!/^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(reference)) {
+                            status.textContent = t.marks_attribution_receipt_failed;
+                            status.focus();
+                            return;
+                        }
+                        check.disabled = input.readOnly = true;
+                        try {
+                            const receipt = await request(markPath + 'attribute/receipt/', 'POST', {
+                                section_id: record.section_id, mark_id: item.id, operation_id: reference,
+                            });
+                            if (!current() || !attribution.contains(form)) return;
+                            if (!matchesAttribution(receipt) || receipt.enrollment_id !== record.enrollment_id
+                                || receipt.operation_id !== reference || !['attributed', 'voided'].includes(receipt.status)
+                                || !Number.isSafeInteger(receipt.version) || receipt.version < 1
+                                || !Number.isSafeInteger(receipt.current_version) || receipt.current_version < receipt.version
+                                || typeof receipt.recorded_at !== 'string' || !Number.isFinite(Date.parse(receipt.recorded_at))) return s.deny();
+                            status.textContent = receipt.status === 'attributed' ? t.marks_original_attributed : t.marks_original_voided;
+                            output.append(attributionReference(reference), paragraph(new Date(receipt.recorded_at).toLocaleString()));
+                            if (receipt.current_version > receipt.version) output.append(paragraph(t.marks_later_attribution));
+                        } catch (error) {
+                            if (!current() || !attribution.contains(form)) return;
+                            if ([401, 403].includes(error.status)) return s.deny();
+                            status.textContent = t.marks_attribution_receipt_failed;
+                            status.setAttribute('role', 'alert');
+                        } finally {
+                            check.disabled = input.readOnly = false;
+                            if (current() && output.contains(status) && attribution.contains(form)) status.focus();
+                        }
+                    });
+                    return node('details', { class: 'mb-3' }, node('summary', {}, t.marks_attribution_find), form);
+                }
+                function showAttribution(data) {
+                    const previous = data.attribution;
+                    const recorded = previous ? paragraph(format('marks_attributed', { id: previous.enrollment_id })) : null;
+                    if (previous && (!matchesAttribution(previous)
+                        || !/^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(previous.operation_id))) return s.deny();
+                    if (previous && previous.enrollment_id !== record.enrollment_id) {
+                        attribution.replaceChildren(recorded, attributionFinder());
+                        return;
+                    }
+                    const operation = data.attribution_operation_id;
+                    if (operation === undefined) return;
+                    if (!/^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(operation)
+                        || !Number.isSafeInteger(data.attribution_version) || data.attribution_version < 0
+                        || !/^[a-f0-9]{64}$/.test(data.source_hash)) return s.deny();
+                    const evidence = node('input', { class: 'form-control', maxlength: '200', required: true, autocomplete: 'off' });
+                    const reason = node('input', { class: 'form-control', maxlength: '1000', required: true, autocomplete: 'off' });
+                    const verified = node('input', { type: 'checkbox', class: 'form-check-input me-2', required: true });
+                    const fieldset = node('fieldset', {},
+                        node('legend', { class: 'h6' }, previous ? t.marks_void_attribution : t.marks_attribute),
+                        paragraph(format('marks_attribute_target', { id: record.enrollment_id })),
+                        node('label', { class: 'd-block mb-2' }, t.marks_attribute_evidence, evidence),
+                        node('label', { class: 'd-block mb-2' }, previous ? t.marks_void_reason : t.marks_attribute_reason, reason),
+                        node('label', { class: 'd-block mb-2' }, verified, previous ? t.marks_void_verified : t.marks_attribute_verified));
+                    const save = node('button', { type: 'submit', class: 'btn btn-outline-primary' }, previous ? t.marks_void_attribution : t.marks_attribute_save);
+                    const checkSaved = node('button', { type: 'button', class: 'btn btn-outline-primary', hidden: true },
+                        t.marks_attribute_check_saved);
+                    const notice = node('p', { tabindex: '-1', role: 'status' });
+                    const editor = node('form', {}, attributionReference(operation), fieldset,
+                        node('div', { class: 'd-flex flex-wrap gap-2' }, save, checkSaved), notice);
+                    let command = null;
+                    const activeEditor = () => current() && attribution.contains(editor);
+                    function complete(receipt, fromLookup = false) {
+                        if (!matchesAttribution(receipt) || receipt.operation_id !== operation
+                            || receipt.enrollment_id !== record.enrollment_id
+                            || receipt.status !== (previous ? 'voided' : 'attributed')
+                            || receipt.version !== data.attribution_version + 1
+                            || !Number.isSafeInteger(receipt.current_version)
+                            || receipt.current_version < receipt.version
+                            || fromLookup && (typeof receipt.recorded_at !== 'string' || !Number.isFinite(Date.parse(receipt.recorded_at)))) {
+                            s.deny(); return;
+                        }
+                        notice.textContent = receipt.current_version !== receipt.version ? t.marks_later_attribution
+                            : previous ? t.marks_void_recorded
+                            : format('marks_attributed', { id: receipt.enrollment_id });
+                        result.querySelector('[role="status"]').textContent = t.marks_compare_attributed;
+                        attribution.replaceChildren(notice, attributionReference(operation), attributionFinder());
+                        notice.focus();
+                    }
+                    checkSaved.addEventListener('click', async () => {
+                        if (!activeEditor() || !command || checkSaved.disabled) return;
+                        save.disabled = checkSaved.disabled = submit.disabled = true;
+                        try {
+                            const receipt = await request(markPath + 'attribute/receipt/', 'POST', {
+                                section_id: record.section_id, mark_id: item.id, operation_id: operation,
+                            });
+                            if (activeEditor()) complete(receipt, true);
+                        } catch (error) {
+                            if (!activeEditor()) return;
+                            if ([401, 403].includes(error.status)) return s.deny();
+                            notice.textContent = t.marks_attribution_receipt_failed;
+                            notice.focus();
+                        } finally {
+                            if (current() && attribution.contains(notice)) {
+                                save.disabled = checkSaved.disabled = submit.disabled = false;
+                            }
+                        }
+                    });
+                    attribution.replaceChildren(...(recorded ? [recorded] : []), attributionFinder(), editor);
+                    editor.addEventListener('submit', async event => {
+                        event.preventDefault();
+                        if (!current() || !attribution.contains(editor) || save.disabled || !editor.reportValidity()) return;
+                        command ??= { section_id: record.section_id, mark_id: item.id, version: item.version,
+                            operation_id: operation, source_hash: data.source_hash, verified: verified.checked,
+                            attribution_version: data.attribution_version,
+                            ...(previous ? { target_operation_id: previous.operation_id } : {}),
+                            evidence_reference: evidence.value.trim(), reason: reason.value.trim() };
+                        fieldset.disabled = true;
+                        save.disabled = checkSaved.disabled = submit.disabled = true;
+                        try {
+                            const receipt = await request(markPath + 'attribute/', 'POST', command);
+                            if (!current() || !attribution.contains(editor)) return;
+                            complete(receipt);
+                        } catch (error) {
+                            if (!current() || !attribution.contains(editor)) return;
+                            if ([401, 403, 404].includes(error.status)) return s.deny();
+                            if ([400, 409, 422].includes(error.status)) {
+                                command = null;
+                                checkSaved.hidden = true;
+                                fieldset.disabled = false;
+                                notice.textContent = error.status === 409 ? t.marks_compare_changed : t.marks_attribute_invalid;
+                            } else {
+                                notice.textContent = t.marks_attribute_retry;
+                                checkSaved.hidden = false;
+                            }
+                        } finally {
+                            if (current() && attribution.contains(notice)) {
+                                save.disabled = checkSaved.disabled = submit.disabled = false;
+                                notice.focus();
+                            }
+                        }
+                    });
+                }
+                const form = node('form', {}, paragraph(earlier ? (archiveOnly || withdrawn ? t.marks_compare_active_scope : t.marks_compare_scope) : t.marks_retained_scope),
                     node('label', { for: other.id, class: 'form-label' }, t.marks_compare_other), other,
                     node('label', { for: field.id, class: 'form-label mt-2' }, t.marks_compare_active), field,
                     node('label', { for: order.id, class: 'form-label mt-2' }, t.marks_compare_order), order, submit, result);
@@ -166,6 +342,7 @@ window.createEnrollmentHistory = function (ui) {
                 const fields = [other, field, order];
                 function clearResult() {
                     result.replaceChildren();
+                    attribution.replaceChildren();
                     for (const input of fields) {
                         input.removeAttribute('aria-invalid');
                         input.removeAttribute('aria-describedby');
@@ -213,7 +390,7 @@ window.createEnrollmentHistory = function (ui) {
                     status.focus();
                     try {
                         const data = await request(
-                            `/sis/students/${student}/registration-history/${record.enrollment_id}/marks/${kind}/compare/`,
+                            markPath + 'compare/',
                             'POST', { section_id: record.section_id, mark_id: item.id, version: item.version,
                                 ...(archived ? { other_removed_enrollment_id: archived } : {}),
                                 ...(sequence ? { withdrawal_sequence: sequence } : {}),
@@ -229,11 +406,15 @@ window.createEnrollmentHistory = function (ui) {
                             || !retained(data.current, active)) return s.deny();
                         const marks = [data.removed, data.other_removed, data.current].filter(Boolean);
                         if (new Set(marks.map(mark => mark.id)).size !== marks.length) return s.deny();
-                        status.textContent = earlier ? t.marks_compare_done : t.marks_retained_done;
-                        show(format('marks_compare_removed', { id: record.enrollment_id }), data.removed);
+                        status.textContent = earlier
+                            ? (data.attribution ? t.marks_compare_attributed : t.marks_compare_done)
+                            : t.marks_retained_done;
+                        show(format(archiveOnly || withdrawn ? 'marks_compare_selected' : 'marks_compare_removed',
+                            { id: record.enrollment_id }), data.removed);
                         if (archived) show(format('marks_compare_removed', { id: archived }), data.other_removed);
                         if (active) show(format(sequence ? 'marks_compare_withdrawn' : 'marks_compare_current',
                             { id: active, order: sequence }), data.current);
+                        if (earlier) showAttribution(data);
                     } catch (error) {
                         if (!current()) return;
                         if ([401, 403, 404].includes(error.status)) return s.deny();
@@ -247,7 +428,7 @@ window.createEnrollmentHistory = function (ui) {
                         status.textContent = t.marks_compare_failed;
                     } finally { other.disabled = field.disabled = order.disabled = submit.disabled = false; }
                 });
-                return form;
+                return node('div', {}, form, attribution);
             }
             async function load(kind, cursor = '', stack = [], mark = null) {
                 const serial = ++generation;
@@ -256,12 +437,12 @@ window.createEnrollmentHistory = function (ui) {
                 const notice = node('p', { role: 'status', tabindex: '-1' }, t.marks_loading);
                 panel.hidden = false;
                 panel.setAttribute('aria-label', t['marks_' + kind]);
-                panel.replaceChildren(paragraph(withdrawn ? t.marks_withdrawn_note : unassigned(kind) ? t.marks_unassigned_help : t.marks_note),
+                panel.replaceChildren(paragraph(unassigned(kind) ? t.marks_unassigned_help : withdrawn ? t.marks_withdrawn_note : t.marks_note),
                     notice, control(unassigned(kind) ? t.marks_unassigned_close : t.marks_close, close));
                 notice.focus();
                 try {
                     const page = await request(`/sis/students/${student}/registration-history/${record.enrollment_id}/marks/${kind}/`,
-                        'POST', { section_id: record.section_id, ...(withdrawn ? { withdrawal_sequence: sequence } : {}),
+                        'POST', { section_id: record.section_id, ...(withdrawn && !unassigned(kind) ? { withdrawal_sequence: sequence } : {}),
                             ...(cursor ? { after: cursor } : {}), ...(mark ? { mark_id: mark } : {}) });
                     if (!current()) return;
                     if (!valid(page, kind, cursor, mark)) return s.deny();
@@ -270,7 +451,7 @@ window.createEnrollmentHistory = function (ui) {
                         ? format('marks_page', { page: stack.length + 1, count: page.items.length }) : unassigned(kind) ? t.marks_unassigned_empty : t.marks_empty;
                     if (scores(kind)) panel.append(paragraph(t.marks_score_help));
                     if (page.items.length) panel.append(node('ul', {}, ...page.items.map(item => line(item, kind))));
-                    if (!withdrawn && mark && page.items.length) panel.append(comparison(kind, page.items[0], current));
+                    if ((!withdrawn || unassigned(kind)) && mark && page.items.length) panel.append(comparison(kind, page.items[0], current));
                     if (stack.length) panel.append(control(t.marks_previous, () => load(kind, stack.at(-1), stack.slice(0, -1))));
                     if (page.next_after) panel.append(control(t.marks_next, () => load(kind, page.next_after, [...stack, cursor])));
                 } catch (error) {
@@ -284,8 +465,8 @@ window.createEnrollmentHistory = function (ui) {
             const earlier = node('fieldset', { class: 'mt-3' },
                 node('legend', { class: 'h6' }, t.marks_unassigned_title),
                 paragraph(t.marks_unassigned_scope));
-            const kinds = ['scores', 'attendance'];
-            if (!withdrawn) kinds.push('unassigned_scores', 'unassigned_attendance');
+            const kinds = archiveOnly ? [] : ['scores', 'attendance'];
+            kinds.push('unassigned_scores', 'unassigned_attendance');
             const source = node('select', { id: 'mark-kind-' + record.enrollment_id, class: 'form-select' },
                 ...kinds.map(kind => node('option', { value: kind }, t['marks_' + kind])));
             const reference = node('input', { id: 'mark-reference-' + record.enrollment_id, type: 'text', class: 'form-control', maxlength: '26',
@@ -334,7 +515,7 @@ window.createEnrollmentHistory = function (ui) {
                 open.setAttribute('aria-expanded', 'false');
                 (unassigned(kind) ? earlier : box).append(open);
             }
-            if (!withdrawn) box.append(earlier);
+            box.append(earlier);
             box.append(lookup, panel);
             return box;
         }
@@ -476,6 +657,7 @@ window.createEnrollmentHistory = function (ui) {
         }
         async function page(cursor, previous, selected = null, exact = null, focusPage = false) {
             const turn = s.next(); if (turn === null || !s.live()) return;
+            if (!inline?.host) ui.clearPrivacy(s.root);
             position = { cursor, previous };
             const restoreFocus = focusPage || s.root.contains(document.activeElement);
             const retry = controls(turn, t.history_retry, () => page(cursor, previous, selected, exact, true)); retry.hidden = true;
@@ -493,6 +675,9 @@ window.createEnrollmentHistory = function (ui) {
                     || result.enrollment_id !== exact || !validPage(result, exact ? '' : cursor, exact ? [] : previous)
                     || exact && (result.next_after !== null || result.items.length > 1
                         || result.items.some(record => record.enrollment_id !== exact))) { s.deny(); return; }
+                if (!inline?.host) ui.bindPrivacy(s.root, student, null, () => {
+                    if (s.current(turn)) s.deny();
+                });
                 let findCorrection = null;
                 if (!inline && !exact && ui.findArchivedCorrection && ['sis:student:read', 'sis:registration:manage',
                     'sis:registration:credits:amend', 'sis:gradebook:closed'].every(duty => ui.can(duty))) {
@@ -528,7 +713,8 @@ window.createEnrollmentHistory = function (ui) {
                                 courses: p.required_course_count === 1 ? t.one_course : t.many_courses,
                                 record: p.supporting_record_count === 1 ? t.one_record : t.many_records })
                         : p?.status === 'permission' ? t.prerequisite_permission : p?.status === 'not_required' ? t.no_prerequisites : t.unknown_prerequisites;
-                    panel.append(paragraph(explanation), ...(p?.completion_requirements ?? []).map(completionEvidence), timeline(record, turn));
+                    panel.append(paragraph(explanation), ...(p?.coursework_requirements ?? []).map(courseworkEvidence),
+                        ...(p?.completion_requirements ?? []).map(completionEvidence), timeline(record, turn));
                     if (!inline && record.items.some(item => item.action === 'late_drop')
                         && ui.can('sis:registration:manage') && ui.can('sis:registration:reinstate') && ui.can('sis:gradebook:closed')) {
                         const find = controls(turn, t.find_receipt, () => ui.lookup(student, record,
@@ -538,7 +724,9 @@ window.createEnrollmentHistory = function (ui) {
                     }
                     const last = record.items.at(-1);
                     const withdrawal = record.status === 'W' && last.action === 'late_drop' && last.section_sequence > 0;
-                    if (!inline && exact && (record.current_records_removed || withdrawal) && !record.earlier_history_unknown
+                    const archiveEligible = ['A', 'N'].includes(record.status);
+                    if (!inline && exact && (record.current_records_removed || withdrawal || archiveEligible)
+                        && !record.earlier_history_unknown
                         && ['sis:student:read', 'sis:registration:manage', 'sis:gradebook:manage', 'sis:gradebook:closed']
                             .every(duty => ui.can(duty))) panel.append(retainedMarks(record, turn));
                     if (!inline && record.current_records_removed && !record.earlier_history_unknown && ui.archivedCreditLookup

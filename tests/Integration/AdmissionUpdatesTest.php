@@ -46,6 +46,11 @@ final class AdmissionUpdatesTest extends TestCase
         $page = $f->updates->page();
         self::assertCount(1, $page['items']);
         self::assertSame(2, $page['items'][0]['revision']);
+        $notice = $page['items'][0];
+        self::assertSame($notice, $f->updates->detail(new EntityId($notice['id'])));
+        $guidance = $f->service->applicant($f->application);
+        self::assertSame($guidance['program_id'], $notice['program_id']);
+        self::assertSame($guidance['entry_term_id'], $notice['entry_term_id']);
         self::assertSame(1, $page['unread_count']);
         $stored = json_encode($s->sql->rows('sis_admission_updates'), JSON_THROW_ON_ERROR);
         foreach (['transcript', 'Private', 'instructions', 'Internal'] as $private) {
@@ -58,17 +63,28 @@ final class AdmissionUpdatesTest extends TestCase
         $f = new AdmissionCaseworkFixture();
         $f->service->save($f->application, $this->values(), 0, 'keep');
         $notice = new EntityId($f->updates->page()['items'][0]['id']);
-        self::assertFalse($f->updates->read($notice, 1)['unread']);
+        try {
+            $f->updates->read($notice, EntityId::generate(), 1);
+            self::fail('A different application acknowledged this update.');
+        } catch (AccessDeniedException) {
+            self::assertSame(1, $f->updates->page()['unread_count']);
+        }
+        self::assertSame([
+            'id' => $notice->value,
+            'application_id' => $f->application->value,
+            'revision' => 1,
+            'unread' => false,
+        ], $f->updates->read($notice, $f->application, 1));
         self::assertSame(0, $f->updates->page()['unread_count']);
         $f->service->save($f->application, $this->values('Updated next step.'), 1, 'keep');
-        self::assertTrue($f->updates->read($notice, 1)['unread']);
+        self::assertTrue($f->updates->read($notice, $f->application, 1)['unread']);
         self::assertSame(1, $f->updates->page()['unread_count']);
-        self::assertFalse($f->updates->read($notice, 2)['unread']);
+        self::assertFalse($f->updates->read($notice, $f->application, 2)['unread']);
         $audit = $f->campus->sis->sql->rows('sis_audit');
-        self::assertFalse($f->updates->read($notice, 1)['unread']);
+        self::assertFalse($f->updates->read($notice, $f->application, 1)['unread']);
         self::assertSame($audit, $f->campus->sis->sql->rows('sis_audit'));
         $this->expectException(ConcurrentModificationException::class);
-        $f->updates->read($notice, 3);
+        $f->updates->read($notice, $f->application, 3);
     }
     public function testCurrentPersonOwnershipRemainsMandatoryEvenForStaffAndAfterOwnershipChanges(): void
     {
@@ -81,7 +97,7 @@ final class AdmissionUpdatesTest extends TestCase
         $newOwner = $s->user();
         $s->sql->update('sis_persons', ['owner_user_id' => $newOwner->value], ['id' => $person->value]);
         try {
-            $f->updates->read($notice, 1);
+            $f->updates->read($notice, $f->application, 1);
             self::fail('A former owner used staff authority to acknowledge an admission update.');
         } catch (AccessDeniedException) {
             self::assertTrue(true);
@@ -92,7 +108,7 @@ final class AdmissionUpdatesTest extends TestCase
         self::assertCount(1, $f->updates->page()['items']);
         $s->access->actor = $oldOwner;
         $this->expectException(AccessDeniedException::class);
-        $f->updates->read($notice, 1);
+        $f->updates->read($notice, $f->application, 1);
     }
     public function testNotificationAndCaseworkRollBackTogetherIfTheirAuditFails(): void
     {
@@ -122,6 +138,10 @@ final class AdmissionUpdatesTest extends TestCase
         $first = $f->updates->page();
         $next = $first['next'];
         $second = $f->updates->page(afterAt: $next['at'], after: new EntityId($next['id']));
+        self::assertNull($first['after']);
+        self::assertSame($next, $second['after']);
+        self::assertFalse($second['include_read']);
+        self::assertTrue($f->updates->page(false)['include_read']);
         self::assertCount(20, $first['items']);
         self::assertCount(4, $second['items']);
         self::assertSame(24, $first['unread_count']);

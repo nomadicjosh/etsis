@@ -150,6 +150,8 @@ final class AwardedCourseCorrectionTest extends TestCase
         self::assertSame('corrected', $saved['kind']);
         self::assertSame($original->value, $saved['before']['course_version_id']);
         self::assertSame($version->value, $saved['after']['course_version_id']);
+        self::assertSame($original->value, $saved['current']['course_version_id']);
+        self::assertGreaterThan($saved['first_version'], $saved['current']['version']);
         self::assertArrayNotHasKey('reason', $saved);
         self::assertSame(array_diff_key($before, ['sis_audit' => true]), array_diff_key(
             $this->snapshot($f),

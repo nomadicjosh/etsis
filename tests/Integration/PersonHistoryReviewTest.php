@@ -82,8 +82,10 @@ final class PersonHistoryReviewTest extends TestCase
         $s = $f->sis;
         $review = $this->review($f);
         $events = $s->sql->rows('sis_history_events');
-        self::assertSame(['items' => [], 'through_version' => 0, 'next_after' => null,
-            'earlier_history_unknown' => true], $review->page($p->id));
+        self::assertSame([
+            'person_id' => $p->id->value, 'after' => 0, 'items' => [], 'through_version' => 0,
+            'next_after' => null, 'earlier_history_unknown' => true,
+        ], $review->page($p->id));
         self::assertSame($events, $s->sql->rows('sis_history_events'));
         $f->profiles->save(
             $p->id,
@@ -126,7 +128,7 @@ final class PersonHistoryReviewTest extends TestCase
         self::assertSame('Existing details first recorded', $page['items'][4]['action']);
         self::assertSame([], $page['items'][4]['fields']);
         self::assertTrue($page['earlier_history_unknown']);
-        $json = json_encode($page, JSON_THROW_ON_ERROR);
+        $json = json_encode($page['items'], JSON_THROW_ON_ERROR);
         $account = $s->sql->one('users', ['user_id' => $p->ownerUserId->value]);
         foreach (
             ['PrivateGiven', 'PrivateFamily', 'Private preferred', 'Private mailing address',
@@ -154,6 +156,8 @@ final class PersonHistoryReviewTest extends TestCase
         self::assertSame(20, $first['next_after']);
         $contacts->staffSave($p->id, '', 'fictional-later', '', 24);
         $last = $reader->page($p->id, $first['next_after'], $first['through_version']);
+        self::assertSame($p->id->value, $last['person_id']);
+        self::assertSame(20, $last['after']);
         self::assertSame(range(5, 1), array_column($last['items'], 'sequence'));
         self::assertNull($last['next_after']);
         self::assertSame(25, $last['through_version']);

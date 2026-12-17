@@ -43,14 +43,21 @@ return [
     'revision' => trans_html('Policy revision'),
     'saved' => trans_html('Your policy change was accepted. Current rules are shown below.'),
     'retry' => trans_html('Retry original request'),
+    'find_receipt' => trans_html('Find a saved booking policy change'),
+    'reference' => trans_html('Booking policy reference'),
+    'check_receipt' => trans_html('Check saved booking policy change'),
+    'loading_receipt' => trans_html('Checking the saved booking policy change…'),
+    'saved_receipt' => trans_html('Saved booking policy change'),
+    'original_rules' => trans_html('Original rules'),
+    'receipt_failed' => trans_html('The saved policy change could not be verified. Check the reference and retry.'),
     'loading' => trans_html('Loading current appointment booking policy…'),
     'reviewing' => trans_html('Reviewing the current booking-policy draft…'),
     'saving' => trans_html('Saving the original reviewed booking-policy change…'),
     'pending' => trans_html('Recover the original booking-policy change before leaving or changing this workflow.'),
     'uncertain' => trans_html('The policy result is uncertain. Your original reviewed confirmation is locked. '
-        . 'Retry the original request before making changes.'),
+        . 'Check the saved change or retry the original request before making changes.'),
     'current_failed' => trans_html('The policy change was accepted, but current rules could not be loaded. '
-        . 'Retry the original request to recover its result and read the current policy.'),
+        . 'Check the saved change or retry the original request to read the current policy.'),
     'refused' => trans_html('This policy change was refused or its source changed. Your draft is retained. '
         . 'Use Keep editing to load current rules, then review again before confirming.'),
     'load_failed' => trans_html('Current booking policy could not be loaded. Your previous view and draft '

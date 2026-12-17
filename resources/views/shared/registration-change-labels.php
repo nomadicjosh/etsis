@@ -5,6 +5,7 @@ declare(strict_types=1);
 use function Codefy\Framework\Helpers\trans_html;
 
 return [
+    'registered_quantity' => trans_html('Credits at registration: {credits}'),
     'pending' => trans_html('Resolve the original registration change before changing or leaving this workflow.'),
     'refresh' => trans_html('Refresh review'),
     'loading' => trans_html('Checking the current registration, academic and charge details…'),
@@ -48,6 +49,11 @@ return [
     ),
     'choice' => trans_html('{section} · Capacity {capacity} · Section fee {fee}'),
     'review_section' => trans_html('Review {section}'),
+    'change_credits' => trans_html('Current registration carries {from} academic credits. Proposed replacement carries {to}.'),
+    'change_credits_unknown' => trans_html('Current registered credits unavailable. Proposed replacement carries {to}.'),
+    'saved_credits' => trans_html('Original registration carried {from} academic credits. Replacement carried {to}.'),
+    'saved_original_unknown' => trans_html('Original quantity unavailable. The replacement registered {to} academic credits.'),
+    'saved_credits_unknown' => trans_html('This receipt does not record the academic credit quantities.'),
     'change_summary' => trans_html('From {from} to {to}. Effective {effective}.'),
     'credit' => trans_html('Original course-charge credit: {amount}'),
     'charge' => trans_html('Replacement charges: {amount}'),
@@ -167,11 +173,23 @@ return [
     'staff_drop_back_receipt' => trans_html('Back to saved course drop'),
     'staff_drop_history' => trans_html('View this enrollment in registration history'),
     'staff_drop_back' => trans_html('Back to student'),
+    'audit_withdrawn' => trans_html('Audit withdrawn. The transcript designation is AU/W.'),
     'staff_withdrawn' => trans_html('Course withdrawn with grade {grade}.'),
     'drop_charge_reversed' => trans_html('The original course charge was reversed.'),
     'drop_charge_none' => trans_html('There was no course charge to reverse.'),
     'drop_charge_kept' => trans_html('The withdrawal did not reverse a course charge.'),
     'drop_charge_credit' => trans_html('Registration-charge account credit recorded: {amount}.'),
+    'drop_proposal' => trans_html('Tuition credit proposed at withdrawal: {amount}. Finance decides the amount separately.'),
+    'drop_no_proposal' => trans_html('No tuition credit was due under the original invoice policy.'),
+    'drop_credit_check' => trans_html('Check tuition credit decision'),
+    'drop_credit_loading' => trans_html('Checking the tuition credit decision…'),
+    'drop_credit_retry' => trans_html('Retry tuition credit check'),
+    'drop_credit_failed' => trans_html('The decision could not be checked. The original withdrawal is unchanged.'),
+    'drop_credit_pending' => trans_html('Finance has not yet decided this tuition credit.'),
+    'drop_credit_approved' => trans_html(
+        'Finance approved {amount} in account credit. Check your student account for later adjustments or refunds.'
+    ),
+    'drop_credit_declined' => trans_html('Finance declined this tuition credit.'),
     'drop_no_cash_refund' => trans_html('This decision did not issue a cash refund.'),
     'change_effects' => trans_html(
         'One confirmation removes the original current registration and academic credit, reverses its course charges, '

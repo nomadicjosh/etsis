@@ -13,14 +13,14 @@ test('finance queue supports claiming and completing a task with private reasons
         let result = {};
         if (path === '/sis/ui/metrics/') result = { cards: [], intake: [], pipeline: [], queue: [] };
         else if (path === '/sis/ui/operation-id/') result = { id: id(operation++) };
-        else if (path === '/sis/finance-reviews/') result = { items: [{ id: id(1), student_id: id(2), given_name: 'Alex', family_name: 'Example', institutional_id: 'S-FICTIONAL', status, created_at: '2026-11-07T12:00:00Z' }], next_after: null };
+        else if (path === '/sis/finance-reviews/') result = { status: data.status || null, after: data.after || null, items: [{ id: id(1), student_id: id(2), given_name: 'Alex', family_name: 'Example', institutional_id: 'S-FICTIONAL', status, created_at: '2026-11-07T12:00:00Z' }], next_after: null };
         else if (path === `/sis/finance-reviews/${id(1)}/`) result = { id: id(1), status, version, assigned, assigned_to_me: assigned,
             student: { id: id(2), given_name: 'Alex', family_name: 'Example', institutional_id: 'S-FICTIONAL' }, source: { id: id(3), starts_on: '2026-11-01', ends_on: null, voided: false } };
         else if (path.endsWith('/change/')) {
             const previous = status; status = data.action === 'claim' ? 'in_review' : 'completed'; assigned = true; version++;
             actions.unshift({ id: data.operation_id, note: data.note, action: data.action, previous_status: previous, status, actor_name: 'Taylor Example', created_at: '2026-11-07T13:00:00Z' });
             result = { id: id(1), operation_id: data.operation_id, status };
-        } else if (path.endsWith('/history/')) result = { review_id: id(1), student_id: id(2), items: actions, next_after: null };
+        } else if (path.endsWith('/history/')) result = { review_id: id(1), student_id: id(2), after: data.after || null, items: actions, next_after: null };
         await route.fulfill({ json: result, headers: { 'Cache-Control': 'private, no-store' } });
     });
     await page.goto('/admin/');
@@ -59,7 +59,7 @@ async function linkedFixture(page, canRead = true) {
         let result = {};
         if (path === '/sis/ui/metrics/') result = { cards: [], intake: [], pipeline: [], queue: [] };
         else if (path === '/sis/ui/operation-id/') result = { id: id(10) };
-        else if (path === '/sis/finance-reviews/') result = { items: [{ id: id(1), student_id: id(2), given_name: 'Alex',
+        else if (path === '/sis/finance-reviews/') result = { status: data.status || null, after: data.after || null, items: [{ id: id(1), student_id: id(2), given_name: 'Alex',
             family_name: 'Example', institutional_id: 'S-FICTIONAL', status: state.status,
             created_at: '2026-11-16T12:00:00Z' }], next_after: null };
         else if (path === `/sis/finance-reviews/${id(1)}/`) result = { id: id(1), status: state.status,
@@ -67,13 +67,13 @@ async function linkedFixture(page, canRead = true) {
             student: { id: id(2), given_name: 'Alex', family_name: 'Example', institutional_id: 'S-FICTIONAL' },
             source: { id: id(3), starts_on: '2026-11-01', ends_on: null, voided: false } };
         else if (path === `/sis/finance-reviews/${id(1)}/accounts/`) result = {
-            review_id: id(1), student_id: id(2), items: [{ id: id(4), term_id: id(5), term_code: '26/FA', currency: 'USD' }], next_after: null,
+            review_id: id(1), student_id: id(2), after: data.after || null, items: [{ id: id(4), term_id: id(5), term_code: '26/FA', currency: 'USD' }], next_after: null,
         };
         else if (path === `/sis/accounts/${id(4)}/`) result = { id: id(4), student_id: id(2), term_id: id(5),
             institutional_id: 'S-FICTIONAL', balance_minor: -500, currency: 'USD', position: state.position,
             entries: Array.from({ length: 27 }, (_, i) => ({ operation_id: id(30 + i), type: i ? 'payment' : 'charge',
                 minor: 100 + i, currency: 'USD', reversed: i === 0 && state.reversed })) };
-        else if (path === `/sis/finance-reviews/${id(1)}/history/`) result = { review_id: id(1), student_id: id(2), items: state.history, next_after: null };
+        else if (path === `/sis/finance-reviews/${id(1)}/history/`) result = { review_id: id(1), student_id: id(2), after: data.after || null, items: state.history, next_after: null };
         else if (path === `/sis/finance-reviews/${id(1)}/change/`) {
             if ((data.postings || []).some(p => p.position !== state.position)) {
                 return route.fulfill({ status: 409, json: { error: 'This record changed. Refresh linked entries.' } });
@@ -156,12 +156,13 @@ test('linked-entry choices remain bounded and task-only authority offers no acco
     expect(limited.errors).toEqual([]);
 });
 
-test('a mismatched history page clears finance notes and student context', async ({ page }) => {
+for (const mismatch of ['student', 'cursor']) test(`a mismatched history ${mismatch} clears finance notes and student context`, async ({ page }) => {
     await linkedFixture(page);
     const drawer = page.locator('#record-drawer');
     await expect(drawer).toContainText('No finance decisions have been recorded yet.');
     await page.route('**/finance-reviews/*/history/', route => route.fulfill({ json: {
-        review_id: id(1), student_id: id(22), items: [{ note: 'Unrelated note' }], next_after: null,
+        review_id: id(1), student_id: mismatch === 'student' ? id(22) : id(2),
+        after: mismatch === 'cursor' ? id(18) : null, items: [{ note: 'Unrelated note' }], next_after: null,
     } }));
     await drawer.getByRole('button', { name: 'Refresh finance history page' }).click();
     await expect(drawer).toContainText('no longer available with your current access');

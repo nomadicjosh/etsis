@@ -91,7 +91,7 @@ test('public discovery distinguishes offered quantities, zero, no CEUs and earli
     page.on('pageerror', error => errors.push(error.message));
     await page.route('**/portal/api/courses/**', route => route.fulfill({ json: { items:
         [undefined, { ceu_milli: null }, { ceu_milli: 0 }, { ceu_milli: 1234 }].map((value, index) => ({
-            id: id(index + 1), course_code: `CE.${index}`, section_code: `CE.${index}.A`, title: `Fictional workshop ${index}`,
+            id: id(index + 1), term_id: id(8), web_registration: 0, course_code: `CE.${index}`, section_code: `CE.${index}.A`, title: `Fictional workshop ${index}`,
             term_code: '26/FA', credits_milli: 0, fee_minor: 0, currency: 'USD', capacity: 20, enrolled: 0,
             ...(value === undefined ? {} : { continuing_education: value }),
         })), next_after: null } }));

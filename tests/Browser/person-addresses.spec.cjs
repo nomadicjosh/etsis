@@ -11,7 +11,7 @@ for (const [portal, conflict] of [[false, false], [true, false], [true, true]]) 
         let contact = { preferred_name: 'Fictional', phone: '001234', address: 'Earlier saved mailing text', version: 4, mailing_managed: false };
         let book = { addresses: [], version: 0, mailing_managed: false };
         const endpoint = portal ? '/portal/api/addresses/' : `/sis/ui/people/${person}/addresses/`;
-        const metadata = () => ({ ...book, new_ids: Array.from({ length: 10 }, (_, i) => id(100 + i + book.version * 10)),
+        const metadata = () => ({ ...book, person_id: person, new_ids: Array.from({ length: 10 }, (_, i) => id(100 + i + book.version * 10)),
             contact_revision: { preferred_name: contact.preferred_name, phone: contact.phone, version: contact.version },
             today: '2026-08-10', purposes: { mailing: 'Mailing', home: 'Home', billing: 'Billing', campus: 'Campus', other: 'Other' },
             countries: { US: 'United States', DO: 'Dominican Republic' }, earlier_mailing_address: book.mailing_managed ? '' : contact.address,
@@ -40,7 +40,7 @@ for (const [portal, conflict] of [[false, false], [true, false], [true, true]]) 
                     if (data.version !== contact.version) return route.fulfill({ status: 409, json: { error: 'This contact record changed. Reload before saving.' } });
                     contact = { ...contact, ...data, version: contact.version + 1 };
                 }
-                result = data ? { status: 'saved' } : contact;
+                result = data ? { status: 'saved' } : { person_id: person, ...contact };
             } else if (path === endpoint) {
                 if (data) {
                     expect(req.headers()['x-csrf-token']).toBe('fictional-test-token');

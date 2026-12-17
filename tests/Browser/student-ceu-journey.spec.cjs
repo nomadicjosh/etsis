@@ -336,9 +336,18 @@ test('earned CEU receipt recovery after tab closure finds the original decision 
     await check.press('Enter');
     await expect(current).toContainText('Check the same reference again');
     await expect(field).toHaveValue(operation);
+    const compared = fresh.waitForResponse(response => response.url().endsWith(path + '?compare=1'));
     await check.press('Enter');
+    const comparison = await compared;
+    expect(comparison.status()).toBe(200);
+    expect(comparison.headers()['cache-control']).toContain('no-store');
+    expect(await comparison.json()).toMatchObject({ student_id: state.ids.student,
+        enrollment_id: state.registered.enrollment_id, removed: true,
+        original_award: { earned_milli: 1000 }, current_award: { earned_milli: null } });
     await expect(current).toContainText('The original CEU decision is confirmed');
     await expect(current).toContainText(operation);
+    await expect(current.getByText('CEUs on the original decision', { exact: true }).locator('..')).toContainText('1 CEUs');
+    await expect(current.getByText('Current earned CEUs', { exact: true }).locator('..')).toContainText('No earned CEUs');
     await expect(current).not.toContainText('Fictional confidential independent CEU evidence.');
     expect(await json(fresh, path, undefined)).toEqual(receipt);
     await current.getByRole('button', { name: 'Return to CEU evidence', exact: true }).press('Enter');

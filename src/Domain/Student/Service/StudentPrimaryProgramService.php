@@ -140,12 +140,13 @@ final readonly class StudentPrimaryProgramService
             $p,
         ): array {
             $s = $this->lock($student, $actor);
-            $receipt = $this->ledger->receipt($s, $operation, $actor);
+            $receipt = $this->ledger->selectionReceipt($s, $operation, $actor);
             if ($receipt !== null) {
                 return $receipt + ["student_id" => $student->value, "person_id" => $s->personId->value];
             }
             $version = $this->ledger->verify($s);
             $target = $this->target($s, $assignment);
+            $statusVersion = $this->statuses->verify($target);
             $selection = $this->ledger->selection($target);
             if (
                 $p["expires"] < $this->clock->now()->getTimestamp() ||
@@ -157,6 +158,16 @@ final readonly class StudentPrimaryProgramService
             }
             $result = $this->ledger->select($s, $target, $selection, $operation, $actor, $p["reason"]);
             $this->audit->record($actor, "student.primary_program_changed", $student);
+            $current = $this->checkReceipt($s, $actor, $operation, $result);
+            $pursuit = $this->students->assignment($assignment);
+            if (
+                $p["expires"] < $this->clock->now()->getTimestamp() ||
+                $this->ledger->verify($current) !== $result['version'] ||
+                $pursuit->studentId->value !== $student->value || $pursuit->status !== 'active' ||
+                $this->statuses->verify($pursuit) !== $statusVersion
+            ) {
+                throw new ConcurrentModificationException("The primary-program decision changed. Review it again.");
+            }
             return $result + ["student_id" => $student->value, "person_id" => $s->personId->value];
         });
     }
@@ -174,15 +185,24 @@ final readonly class StudentPrimaryProgramService
                 return null;
             }
             $this->audit->record($actor, 'student.program_primary_receipt_read', $student);
-            if (
-                $this->access->requirePermission('sis:registration:manage')->value !== $actor->value
-                || $this->access->requirePermission('sis:student:read')->value !== $actor->value
-                || $this->admissions->student($student)->personId->value !== $s->personId->value
-            ) {
+            if ($this->access->requirePermission('sis:student:read')->value !== $actor->value) {
                 throw new AccessDeniedException();
             }
+            $this->checkReceipt($s, $actor, $operation, $saved);
             return $saved + ['student_id' => $student->value, 'person_id' => $s->personId->value];
         });
+    }
+
+    private function checkReceipt(Student $student, EntityId $actor, EntityId $operation, array $expected): Student
+    {
+        $current = $this->lock($student->id, $actor);
+        if ($current->personId->value !== $student->personId->value) {
+            throw new AccessDeniedException();
+        }
+        if ($this->ledger->selectionReceipt($current, $operation, $actor) !== $expected) {
+            throw new ConcurrentModificationException("The recorded primary selection changed.");
+        }
+        return $current;
     }
 
     /** @return array<string,mixed> */
@@ -191,16 +211,20 @@ final readonly class StudentPrimaryProgramService
         $actor = $this->access->requirePermission("sis:registration:manage");
         return $this->transactions->run(function () use ($student, $cursor, $actor): array {
             $s = $this->lock($student, $actor);
-            $page = $this->ledger->timeline($s, $cursor);
             $this->audit->record($actor, "student.primary_program_history_read", $student);
+            $current = $this->lock($student, $actor);
+            if ($current->personId->value !== $s->personId->value) {
+                throw new AccessDeniedException();
+            }
+            $page = $this->ledger->timeline($current, $cursor);
             if ($this->access->requirePermission("sis:registration:manage")->value !== $actor->value) {
                 throw new AccessDeniedException("The primary selection actor changed.");
             }
             return $page + [
                 "student_id" => $student->value,
-                "person_id" => $s->personId->value,
+                "person_id" => $current->personId->value,
                 "today" => $this->clock->now()->format("Y-m-d"),
-                "record_revision" => $this->revision($s),
+                "record_revision" => $this->revision($current),
             ];
         });
     }

@@ -5,6 +5,8 @@ declare(strict_types=1);
 use function Codefy\Framework\Helpers\trans;
 
 return [
+    'enrollment_history' => trans('Review this bypass in enrollment history'),
+    'back_receipt' => trans('Back to saved waitlist bypass'),
     'receipt_find' => trans('Find a saved waitlist bypass'),
     'receipt_reference' => trans('Waitlist bypass reference'),
     'receipt_check' => trans('Check saved waitlist bypass'),

@@ -9,6 +9,9 @@ use Domain\AcademicRecord\RemovedAttemptArchive;
 use Domain\AcademicRecord\Service\RemovedAttemptCorrectionService;
 use Domain\Audit\Repository\AuditTrail;
 use Domain\Finance\ValueObject\AccountId;
+use Domain\Gradebook\Event\ArchivedMarkAttributionWasVoided;
+use Domain\Gradebook\Service\ClosedAttemptMarks;
+use Domain\Gradebook\ValueObject\ArchivedMarkAttributionId;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
 use Domain\Shared\Exception\RecordNotFoundException;
@@ -24,6 +27,7 @@ use Domain\Shared\Operations\MaintenanceState;
 use Domain\Shared\ValueObject\EntityId;
 use EventStoreFixture;
 use Infrastructure\Persistence\Repository\SqlSectionVersionRepository;
+use Infrastructure\Persistence\Repository\SqlGradebookRepository;
 use Infrastructure\Projection\SqlRegistrationRoutingRecovery;
 use PHPUnit\Framework\TestCase;
 use SisFixture;
@@ -139,6 +143,7 @@ final class RemovedAttemptArchiveTest extends TestCase
             $next['review_token'],
         );
         $comparison = $corrections->compare($student, $section, $enrollment, $replacement->id);
+        self::assertTrue($comparison['same_registration_pursuit']);
         self::assertSame(3000, $comparison['registered_milli_at_removal']);
         self::assertSame(4200, $comparison['archived_registered_milli']);
         self::assertSame(3000, $comparison['later_original_milli']);
@@ -231,6 +236,51 @@ final class RemovedAttemptArchiveTest extends TestCase
             }
         }
         self::assertSame($saved, $corrections->receipt($student, $section, $enrollment, $operation));
+        $audit = $this->createMock(AuditTrail::class);
+        $audit->expects(self::once())->method('record')->with(
+            $sis->access->actor,
+            'registration.archived_credits_receipt_read',
+            $enrollment,
+        )->willReturnCallback(static function () use ($sis, $operation): void {
+            $sis->sql->update(
+                'sis_history_operations',
+                ['sealed_receipt' => 'fictional invalid archived registration credit receipt'],
+                ['id' => $operation->value],
+            );
+        });
+        try {
+            $this->corrections($sis, $audit)->receipt($student, $section, $enrollment, $operation);
+            self::fail('Lookup returned changed protected archived registration credit evidence.');
+        } catch (CorruptHistoryException) {
+            self::assertSame($saved, $corrections->receipt($student, $section, $enrollment, $operation));
+        }
+    }
+
+    public function testCompareOriginalPursuitsAcrossASeparateRegistrationAndItsEarlyRemoval(): void
+    {
+        $sis = $this->fixture();
+        $student = $sis->student()->id;
+        $section = $sis->section()->id;
+        $first = $sis->service->register($student, $section)->id;
+        $sis->service->drop($student, $section);
+        $program = EntityId::generate();
+        $sis->sql->insert('sis_programs', [
+            'id' => $program->value, 'code' => 'SECOND', 'title' => 'Fictional second program',
+        ]);
+        $pursuit = $sis->assignProgram($student, $program, $sis->term);
+        $second = $sis->service->register($student, $section, assignment: $pursuit)->id;
+        $service = $this->corrections($sis);
+        foreach ([false, true] as $removed) {
+            if ($removed) {
+                $sis->service->drop($student, $section);
+            }
+            $before = EventStoreFixture::historyDigest($sis->sql);
+            $comparison = $service->compare($student, $section, $first, $second, $removed);
+            self::assertFalse($comparison['same_registration_pursuit']);
+            self::assertSame($removed ? 'dropped' : 'registered', $comparison['later_status']);
+            self::assertStringNotContainsString($pursuit->value, json_encode($comparison, JSON_THROW_ON_ERROR));
+            self::assertSame($before, EventStoreFixture::historyDigest($sis->sql));
+        }
     }
 
     public function testComparisonsRequireMatchingStudentSectionAndRecordType(): void
@@ -291,6 +341,7 @@ final class RemovedAttemptArchiveTest extends TestCase
         $before = $sis->sql->rows('sis_history_events');
         $comparison = $service->compare($student, $section, $first, $second, true);
         self::assertSame(4200, $comparison['archived_registered_milli']);
+        self::assertTrue($comparison['same_registration_pursuit']);
         self::assertSame(2500, $comparison['later_archive']['archived_registered_milli']);
         self::assertSame(3000, $comparison['later_archive']['registered_milli_at_removal']);
         self::assertSame($second->value, $comparison['later_archive']['enrollment_id']);
@@ -543,6 +594,240 @@ final class RemovedAttemptArchiveTest extends TestCase
             ]),
             ['__aggregate_type' => RemovedAttemptArchive::STREAM],
         )->withPlayhead(2));
+    }
+
+    public function testArchivedAttributionFromTheLastPagePreservesEnrollmentAndFinancialFacts(): void
+    {
+        $sis = $this->fixture();
+        $student = $sis->student()->id;
+        $peer = $sis->student()->id;
+        $section = $sis->section()->id;
+        $enrollment = $sis->service->register($student, $section)->id;
+        $sis->service->register($peer, $section);
+        if (!$sis->sql->tableExists('sis_attendance_unassigned')) {
+            $sis->sql->execute(
+                'CREATE TABLE sis_attendance_unassigned AS SELECT id, section_id, student_id, held_on, status, version '
+                . 'FROM sis_attendance WHERE 1=0'
+            );
+        }
+        $ids = [];
+        $date = $sis->clock->now();
+        for ($index = 0; $index < 52; $index++) {
+            $mark = EntityId::generate();
+            $sis->sql->insert('sis_attendance_unassigned', [
+                'id' => $mark->value,
+                'section_id' => $section->value,
+                'student_id' => $index === 0 ? $peer->value : $student->value,
+                'held_on' => $date->modify("+{$index} days")->format('Y-m-d'),
+                'status' => 'late',
+                'version' => 1,
+            ]);
+            $ids[] = $mark->value;
+        }
+        $peerMark = new EntityId(array_shift($ids));
+        sort($ids, SORT_STRING);
+        $archive = $this->markArchive($sis);
+        $kind = 'unassigned_attendance';
+        $after = null;
+        foreach (array_chunk($ids, 25) as $offset => $expected) {
+            $page = $archive->page($student, $section, $enrollment, $kind, $after);
+            self::assertSame($enrollment->value, $page['review_enrollment_id']);
+            self::assertSame($after?->value, $page['after']);
+            self::assertSame($expected, array_column($page['items'], 'id'));
+            self::assertSame($offset < 2 ? end($expected) : null, $page['next_after']);
+            $after = new EntityId(end($expected));
+        }
+        self::assertSame([], $archive->page($student, $section, $enrollment, $kind, $after)['items']);
+        try {
+            $archive->page($student, $section, $enrollment, $kind, $peerMark);
+            self::fail('A cursor belonging to another student opened the archive.');
+        } catch (RecordNotFoundException) {
+            self::assertSame([], $archive->page($student, $section, $enrollment, $kind, mark: $peerMark)['items']);
+        }
+
+        $tables = ['sis_enrollments', 'sis_academic_credits', 'sis_student_accounts', 'sis_attendance_unassigned'];
+        $before = array_map($sis->sql->rows(...), $tables);
+        $comparison = $archive->compare($student, $section, $enrollment, $kind, $after, 1);
+        $operation = new EntityId($comparison['attribution_operation_id']);
+        $archive->attribute(
+            $student,
+            $section,
+            $enrollment,
+            $kind,
+            $after,
+            1,
+            $operation,
+            $comparison['source_hash'],
+            'Fictional paginated attendance register',
+            'The fictional register identifies the exact enrollment for this mark.',
+            true,
+        );
+        $receipt = $archive->attributionReceipt($student, $section, $enrollment, $kind, $after, $operation);
+        self::assertSame('attributed', $receipt['status']);
+        self::assertSame(1, EventStoreFixture::history($sis->connection->queryBuilder())->verifyOperation($operation));
+        self::assertSame($before, array_map($sis->sql->rows(...), $tables));
+    }
+
+    public function testArchivedAttributionAndVoidKeepTheNativeActiveEnrollmentAndFinancialFacts(): void
+    {
+        $sis = $this->fixture();
+        $student = $sis->student()->id;
+        $section = $sis->section()->id;
+        $enrollment = $sis->service->register($student, $section)->id;
+        if (!$sis->sql->tableExists('sis_attendance_unassigned')) {
+            $sis->sql->execute(
+                'CREATE TABLE sis_attendance_unassigned AS SELECT id, section_id, student_id, held_on, status, version '
+                . 'FROM sis_attendance WHERE 1=0'
+            );
+        }
+        $mark = EntityId::generate();
+        $sis->sql->insert('sis_attendance_unassigned', [
+            'id' => $mark->value, 'section_id' => $section->value, 'student_id' => $student->value,
+            'held_on' => $sis->clock->now()->format('Y-m-d'), 'status' => 'late', 'version' => 1,
+        ]);
+        $history = EventStoreFixture::history($sis->connection->queryBuilder());
+        $archive = $this->markArchive($sis);
+        $tables = ['sis_enrollments', 'sis_academic_credits', 'sis_student_accounts', 'sis_attendance_unassigned'];
+        $before = array_map($sis->sql->rows(...), $tables);
+        $comparison = $archive->compare($student, $section, $enrollment, 'unassigned_attendance', $mark, 1);
+        $operation = new EntityId($comparison['attribution_operation_id']);
+        $audit = $this->createMock(AuditTrail::class);
+        $audit->expects(self::once())->method('record')->with(
+            $sis->access->actor,
+            'gradebook.archived_mark_attributed',
+            $enrollment,
+        )->willReturnCallback(static function () use ($sis, $mark): void {
+            $sis->sql->update('sis_attendance_unassigned', ['status' => 'absent', 'version' => 2], ['id' => $mark->value]);
+        });
+        $digest = EventStoreFixture::historyDigest($sis->sql);
+        try {
+            $this->markArchive($sis, $audit)->attribute(
+                $student,
+                $section,
+                $enrollment,
+                'unassigned_attendance',
+                $mark,
+                1,
+                $operation,
+                $comparison['source_hash'],
+                'Fictional qualified attendance register',
+                'The fictional register names this exact enrollment.',
+                true,
+            );
+            self::fail('A changed archive source escaped the final check.');
+        } catch (ConcurrentModificationException) {
+            self::assertNull($history->operationEvents($operation));
+            self::assertSame($digest, EventStoreFixture::historyDigest($sis->sql));
+            self::assertSame($before, array_map($sis->sql->rows(...), $tables));
+        }
+        $receipt = $archive->attribute(
+            $student,
+            $section,
+            $enrollment,
+            'unassigned_attendance',
+            $mark,
+            1,
+            $operation,
+            $comparison['source_hash'],
+            'Fictional qualified attendance register',
+            'The fictional register names this exact enrollment.',
+            true,
+        );
+        $void = EntityId::generate();
+        $voided = $archive->attribute(
+            $student,
+            $section,
+            $enrollment,
+            'unassigned_attendance',
+            $mark,
+            1,
+            $void,
+            $comparison['source_hash'],
+            'Fictional corrected attendance register',
+            'The fictional original evidence was withdrawn.',
+            true,
+            $receipt['version'],
+            $operation,
+        );
+        self::assertSame('voided', $voided['status']);
+        self::assertSame(1, $history->verifyOperation($operation));
+        self::assertSame(1, $history->verifyOperation($void));
+        $original = $archive->attributionReceipt($student, $section, $enrollment, 'unassigned_attendance', $mark, $operation);
+        self::assertSame('attributed', $original['status']);
+        self::assertSame(2, $original['current_version']);
+        $audit = $this->createMock(AuditTrail::class);
+        $audit->expects(self::once())->method('record')->with(
+            $sis->access->actor,
+            'gradebook.archived_attribution_receipt_read',
+            $enrollment,
+        )->willReturnCallback(static function () use ($sis, $operation): void {
+            $sis->sql->update(
+                'sis_history_operations',
+                ['sealed_receipt' => 'fictional invalid archived mark receipt'],
+                ['id' => $operation->value],
+            );
+        });
+        try {
+            $this->markArchive($sis, $audit)->attributionReceipt(
+                $student,
+                $section,
+                $enrollment,
+                'unassigned_attendance',
+                $mark,
+                $operation,
+            );
+            self::fail('The archive returned a receipt whose protected evidence changed during audit.');
+        } catch (CorruptHistoryException) {
+            self::assertSame(
+                $original,
+                $archive->attributionReceipt($student, $section, $enrollment, 'unassigned_attendance', $mark, $operation),
+            );
+        }
+        $originalActor = $sis->access->actor;
+        $sis->access->actor = $sis->user();
+        try {
+            $archive->attributionReceipt($student, $section, $enrollment, 'unassigned_attendance', $mark, $operation);
+            self::fail('A different staff actor reopened the original receipt.');
+        } catch (RecordNotFoundException) {
+            self::assertSame($before, array_map($sis->sql->rows(...), $tables));
+        } finally {
+            $sis->access->actor = $originalActor;
+        }
+
+        $invalid = EntityId::generate();
+        $stream = new StreamReference(new ArchivedMarkAttributionId($mark->value), 'archived_mark_attribution');
+        $reason = 'Fictional repeated void for verification testing.';
+        $event = ArchivedMarkAttributionWasVoided::occur($stream->aggregateId, [
+            'mark_id' => $mark->value, 'student_id' => $student->value, 'section_id' => $section->value,
+            'enrollment_id' => $enrollment->value, 'kind' => 'unassigned_attendance',
+            'source_hash' => $comparison['source_hash'], 'evidence_reference' => 'Fictional register',
+            'reason' => $reason, 'target_operation_id' => $operation->value,
+        ], ['__aggregate_type' => $stream->type])->withPlayhead(3);
+        $history->append($stream, $invalid, 2, new EventContext(
+            $originalActor,
+            $sis->clock->now(),
+            $invalid,
+            reason: $reason
+        ), [$event]);
+        $this->expectException(CorruptHistoryException::class);
+        $archive->attributionReceipt($student, $section, $enrollment, 'unassigned_attendance', $mark, $operation);
+    }
+
+    private function markArchive(SisFixture $sis, ?AuditTrail $audit = null): ClosedAttemptMarks
+    {
+        $history = EventStoreFixture::history($sis->connection->queryBuilder());
+        return new ClosedAttemptMarks(
+            new SqlGradebookRepository($sis->sql),
+            $sis->registration,
+            $sis->enrollmentLedger(),
+            $sis->academicCredits(),
+            $sis->access,
+            $sis->transactions,
+            $audit ?? $sis->audit,
+            $history,
+            $history,
+            $sis->clock,
+        );
     }
 
     private function corrections(SisFixture $sis, ?AuditTrail $audit = null): RemovedAttemptCorrectionService

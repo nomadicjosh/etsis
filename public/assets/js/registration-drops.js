@@ -10,7 +10,7 @@ window.createRegistrationDrops = function (ui) {
     const credit = value => value && Number.isSafeInteger(value.minor) && value.minor >= 0 && value.minor <= 2000000000
         && (value.minor === 0 || typeof value.currency === 'string' && /^[A-Z]{3}$/.test(value.currency));
     let session = null;
-    async function start(student, back, seed = [], recover = false) {
+    async function start(student, back, seed = [], recover = false, saved = null) {
         if (!id(student) || seed.length > 10 || seed.some(row => !id(row.id) || !id(row.enrollment_id))) {
             throw new Error(t.limit);
         }
@@ -81,12 +81,16 @@ window.createRegistrationDrops = function (ui) {
             if (!page.length && ready) results.append(node('p', {}, t.empty));
         }
         function validChoices(data, source) {
-            const next = data?.next_after ?? null;
-            return data && Array.isArray(data.items) && data.items.length <= 20
-                && (next === null || id(next) && next !== source.after && !source.stack.includes(next) && data.items.length > 0)
+            const next = data?.next_after;
+            return data?.student_id === student && data.search === source.search && data.after === source.after
+                && Array.isArray(data.items) && data.items.length <= 20
+                && (next === null || data.items.length === 20 && next === data.items.at(-1)?.enrollment_id)
                 && new Set(data.items.map(row => row?.id)).size === data.items.length
                 && new Set(data.items.map(row => row?.enrollment_id)).size === data.items.length
-                && data.items.every(row => row && id(row.id) && id(row.enrollment_id) && ['code', 'course_code', 'course_title', 'term_code'].every(key => text(row[key])));
+                && data.items.every((row, index) => row && id(row.id) && id(row.enrollment_id)
+                    && (index ? row.enrollment_id < data.items[index - 1].enrollment_id
+                        : !source.after || row.enrollment_id < source.after)
+                    && ['code', 'course_code', 'course_title', 'term_code'].every(key => text(row[key])));
         }
         async function readChoices(source, turn) {
             if (!current(turn) || phase !== 'choices' || reading || pending()) return;
@@ -140,7 +144,9 @@ window.createRegistrationDrops = function (ui) {
                 && typeof data.review_token === 'string' && data.review_token.length > 0 && data.review_token.length <= 20000
                 && data.student && ['given_name', 'family_name', 'institutional_id'].every(key => text(data.student[key]))
                 && Array.isArray(data.courses) && data.courses.length === selected.size && data.courses.length <= 10
-                && data.courses.every(row => row && id(row.section_id) && text(row.section_code) && selected.has(row.section_id) && date(row.effective_on)
+                && data.courses.every(row => row && id(row.section_id) && text(row.section_code) && selected.has(row.section_id)
+                    && row.enrollment_id === selected.get(row.section_id).enrollment_id && date(row.effective_on)
+                    && ['standard', 'audit'].includes(row.basis ?? 'standard')
                     && row.outcome && typeof row.outcome.delete_records === 'boolean' && text(row.outcome.term_code) && date(row.outcome.grace_ends_on)
                     && (row.outcome.grade_code === null || text(row.outcome.grade_code)) && typeof row.outcome.counts_gpa === 'boolean'
                     && (row.outcome.delete_records || text(row.outcome.grade_code) && row.outcome.grade_code.length > 0)
@@ -220,7 +226,7 @@ window.createRegistrationDrops = function (ui) {
                 }) : [];
                 root.replaceChildren(node('h3', { class: 'h5' }, t.done), status,
                     node('p', {}, t.reference, node('code', {}, data.drop_plan_id)),
-                    ...(rows.length ? [node('ul', {}, ...rows)] : []), button(t.return, leave, 'btn-primary'));
+                    ...(rows.length ? [node('ul', {}, ...rows)] : []), button(saved?.returnLabel ?? t.return, leave, 'btn-primary'));
                 announce(t.result.replace('{removed}', data.removed).replace('{withdrawn}', data.withdrawn));
                 restore.focus({ preventScroll: true });
             }
@@ -318,7 +324,7 @@ window.createRegistrationDrops = function (ui) {
                     if ([401, 403].includes(error.status)) deny();
                     else if (error.status === 404) {
                         try { const access = await request(prefix + 'choices/', 'POST', { student_id: student, search: '', after: null });
-                            if (current(turn)) { if (!validChoices(access, { after: null, stack: [] })) deny(); else announce(t.check_failed, true); }
+                            if (current(turn)) { if (!validChoices(access, { search: '', after: null })) deny(); else announce(t.check_failed, true); }
                         } catch (failure) { if (current(turn)) { if ([401, 403, 404].includes(failure.status)) deny(); else announce(t.check_failed, true); } }
                     } else announce(t.check_failed, true);
                 } finally { if (current(turn)) { busy = false; sync(); } }
@@ -331,8 +337,7 @@ window.createRegistrationDrops = function (ui) {
             for (const row of data.courses) root.append(node('section', { class: 'border rounded p-3 mb-3', 'aria-label': row.section_code },
                 node('h3', { class: 'h5' }, `${row.section_code} · ${row.outcome.term_code}`),
                 node('p', {}, t.dates.replace('{effective}', row.effective_on).replace('{deadline}', row.outcome.grace_ends_on)),
-                node('p', {}, row.outcome.delete_records ? t.early : t.late.replace('{grade}', row.outcome.grade_code)
-                    .replace('{gpa}', row.outcome.counts_gpa ? t.included : t.excluded)),
+                node('p', {}, window.describeRegistrationDropReview(row, t)),
                 ...(row.tuition_refund ? [window.tuitionRefundNotice(node, row.tuition_refund, ui.refundLabels, ui.money)] : []),
                 ...(row.withdrawal_credit ? [creditNotice(row.withdrawal_credit)] : []),
                 ...(row.has_earned_ceus ? [node('p', { class: 'alert alert-info' }, ui.ceuLabels?.withdrawal_preserves || t.ceu_preserved)] : [])));
@@ -382,7 +387,15 @@ window.createRegistrationDrops = function (ui) {
         }
         const exited = () => dispose();
         const observer = new MutationObserver(() => { if (started && !live()) dispose(); });
-        function begin() { if (started || !live()) return; started = true; if (recover) findReceipt(); else choose(); }
+        function begin() {
+            if (started || !live()) return;
+            started = true;
+            if (saved) {
+                if (!validReceipt(saved.data, saved.data.drop_plan_id)) return deny();
+                receipt(saved.data);
+            } else if (recover) findReceipt();
+            else choose();
+        }
         session = { beforeLeave, dispose };
         surface?.addEventListener('hide.bs.modal', leaving); surface?.addEventListener('hide.bs.offcanvas', leaving);
         surface?.addEventListener('shown.bs.modal', begin); surface?.addEventListener('shown.bs.offcanvas', begin);
@@ -390,7 +403,11 @@ window.createRegistrationDrops = function (ui) {
         observer.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['class', 'hidden', 'inert', 'open'] });
         if (!surface || surface.tagName === 'DIALOG' || surface.classList.contains('show') && !surface.classList.contains('showing')) requestAnimationFrame(begin);
     }
-    return { start, recover: (student, back) => start(student, back, [], true) };
+    return {
+        start,
+        recover: (student, back) => start(student, back, [], true),
+        showSaved: (data, back, returnLabel) => start(data.student_id, back, [], true, { data, returnLabel }),
+    };
 };
 
 window.validRegistrationDropPlanReceipt = function (data, student, operation, sectionIds = null) {

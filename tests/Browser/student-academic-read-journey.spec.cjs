@@ -599,6 +599,9 @@ test('different course publication needs a reviewed student exception and return
             await page.getByText('Course-group details', { exact: true }).click();
             await expect(page.getByText(/^Reviewed publication accepted for /)).toBeVisible();
             await expect(page.getByText(/Approved alternative for /)).toHaveCount(0);
+            await page.locator('summary').filter({ hasText: 'Named-course review' }).first().click();
+            await page.locator('summary').filter({ hasText: '1 matching attempt' }).first().click();
+            await expect(page.getByText('The registrar accepted this publication of the same course.')).toBeVisible();
         }
         await b(page, 'Open degree progress guide').click();
         await b(page, 'What should I review next?').click();
@@ -707,6 +710,13 @@ for (const sincePursuitStart of [false, true]) {
         await expect(page.getByRole('complementary', { name: 'Degree progress guide', exact: true }))
             .toContainText('Review actual completion dates');
 
+        await page.getByRole('button', { name: 'Close progress guide' }).click();
+        await page.locator('summary').filter({ hasText: 'Course-group details' }).click();
+        await page.locator('summary').filter({ hasText: 'Named-course review' }).click();
+        const pending = page.getByRole('region', { name: 'Named-course review table' });
+        await pending.locator('summary').filter({ hasText: '1 matching attempt' }).click();
+        await expect(pending).toContainText('Actual completion date unavailable');
+
         const earlier = await recordCompletion(state, '2026-08-07');
         const outside = await json(page, progress, {}, {});
         expect(outside.allocation.outcome).toBe('infeasible');
@@ -717,6 +727,10 @@ for (const sincePursuitStart of [false, true]) {
         await page.locator('summary').filter({ hasText: 'Named-course review' }).click();
         const namedCourses = page.getByRole('region', { name: 'Named-course review table' });
         await namedCourses.locator('summary').filter({ hasText: '1 matching attempt' }).click();
+        await expect(namedCourses).toContainText('Actual completion on 2026-08-07');
+        await expect(namedCourses).toContainText(sincePursuitStart
+            ? 'Pursuit starts on 2026-08-08' : 'Window starts on 2026-08-08 · Window ends on 2026-08-10');
+        await expect(namedCourses).toContainText('Boundary dates are included.');
         await expect(namedCourses)
             .toContainText(sincePursuitStart ? 'Completed before the recorded pursuit start required by this group.'
                 : "Completed before this group's permitted window.");
@@ -791,6 +805,8 @@ test('coursework expires in a fresh degree review while the accepted boundary-da
     await page.locator('summary').filter({ hasText: 'Named-course review' }).click();
     const namedCourses = page.getByRole('region', { name: 'Named-course review table' });
     await namedCourses.locator('summary').filter({ hasText: '1 matching attempt' }).click();
+    await expect(namedCourses).toContainText('Actual completion on 2026-08-08');
+    await expect(namedCourses).toContainText('Earliest completion for the review on 2027-08-09 is 2026-08-09');
     await expect(namedCourses).toContainText('Completed too early for this group at the retained review date.');
     expect(await facts(page)).toEqual(before);
     expect(state.errors).toEqual([]);
@@ -964,11 +980,21 @@ test('the student can inspect saved rule checks for the exact retained academic 
     const toggle = page.getByText('Saved course rule checks', { exact: true });
     const checks = toggle.locator('..');
     await toggle.press('Enter');
+    await expect(checks).toContainText('Actual completion date unavailable');
     await expect(checks.getByText('Matches the saved course conditions.', { exact: true }).first()).toBeVisible();
     await expect(checks.getByText('Does not match the saved course conditions.', { exact: true }).first()).toBeVisible();
     await expect(checks.getByText('Ask the registrar to verify the missing course information.', { exact: true }).first())
         .toBeVisible();
     await expect(checks).toContainText(scoped.records[retained.record_index].course_code);
+    await checks.getByRole('combobox', { name: 'Filter checks by requirement' }).selectOption('4');
+    await checks.getByRole('combobox', { name: 'Filter checks by course match' }).selectOption('unknown');
+    await expect(checks.getByRole('listitem')).toHaveCount(group.course_rule_checks.filter(check =>
+        check.requirement === 4 && check.outcome === 'unknown').length);
+    await expect(checks).toContainText(scoped.records[retained.record_index].course_code);
+    await expect(checks).toContainText('Recorded grade points 4');
+    await expect(checks).toContainText('Recorded credit origin is institutional');
+    await expect(checks).not.toContainText('DA.LEVEL');
+    await expect(checks).not.toContainText('Matches the saved course conditions.');
     expect(await facts(page)).toEqual(before);
     expect(state.errors).toEqual([]);
 });

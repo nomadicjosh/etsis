@@ -147,6 +147,13 @@ final readonly class StudentPrimaryProgramLedger
         return $this->load($student, $operation, $actor, allowClosed: true, standalone: true)['receipt'];
     }
 
+    public function verifyReceiptOperation(EntityId $operation): void
+    {
+        if ($this->history->verifyOperation($operation) !== 1) {
+            throw new CorruptHistoryException();
+        }
+    }
+
     /**
      * @param array<string,mixed> $selection
      * @return array<string,mixed>
@@ -299,10 +306,12 @@ final readonly class StudentPrimaryProgramLedger
                         $standalone && (
                             $receipt !== null || $stored->operation?->value !== $operation?->value
                             || $stored->context->origin !== 'command' || $stored->context->reason === null
-                            || $this->history->verifyOperation($operation) !== 1
                         )
                     ) {
                         throw new CorruptHistoryException();
+                    }
+                    if ($standalone) {
+                        $this->verifyReceiptOperation($operation ?? throw new CorruptHistoryException());
                     }
                     $receipt = $this->result(
                         $root,

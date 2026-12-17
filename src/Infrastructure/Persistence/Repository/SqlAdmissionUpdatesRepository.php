@@ -56,6 +56,19 @@ final readonly class SqlAdmissionUpdatesRepository implements AdmissionUpdatesRe
         . ' = a.' . $q('program_id') . ' JOIN ' . $q('sis_terms') . ' t ON t.' . $q('id')
         . ' = a.' . $q('entry_term_id');
     }
+    private function noticeQuery(): string
+    {
+        $q = $this->sql->quote(...);
+        $fields = array_map(
+            static fn (string $field): string => 'n.' . $q($field),
+            ['id', 'application_id', 'revision', 'read_revision', 'updated_at']
+        );
+        return 'SELECT ' . implode(', ', $fields) . ', a.' . $q('person_id') . ', a.' . $q('program_id')
+        . ', a.' . $q('entry_term_id') . ', g.' . $q('code') . ' AS ' . $q('program_code')
+        . ', g.' . $q('title') . ' AS ' . $q('program_title') . ', t.' . $q('code') . ' AS ' . $q('term_code')
+        . $this->from();
+    }
+
     private function ownerWhere(): string
     {
         $q = $this->sql->quote(...);
@@ -74,14 +87,7 @@ final readonly class SqlAdmissionUpdatesRepository implements AdmissionUpdatesRe
             . ' = ? AND n.' . $q('id') . ' < ?))';
             array_push($args, $afterAt, $afterAt, $after->value);
         }
-        $columns = array_map(
-            static fn (string $field): string => 'n.' . $q($field),
-            ['id', 'application_id', 'revision', 'read_revision', 'updated_at']
-        );
-        return $this->sql->fetch('SELECT ' . implode(', ', $columns) . ', a.' . $q('person_id') . ', g.'
-            . $q('code') . ' AS ' . $q('program_code')
-            . ', g.' . $q('title') . ' AS ' . $q('program_title') . ', t.' . $q('code') . ' AS ' . $q('term_code')
-            . $this->from() . ' WHERE ' . implode(' AND ', $where) . ' ORDER BY n.' . $q('updated_at')
+        return $this->sql->fetch($this->noticeQuery() . ' WHERE ' . implode(' AND ', $where) . ' ORDER BY n.' . $q('updated_at')
             . ' DESC, n.' . $q('id') . ' DESC', $args, 21);
     }
     public function unreadCount(EntityId $owner): int
@@ -94,14 +100,8 @@ final readonly class SqlAdmissionUpdatesRepository implements AdmissionUpdatesRe
     public function owned(EntityId $owner, EntityId $notice): ?array
     {
         $q = $this->sql->quote(...);
-        $fields = array_map(
-            static fn (string $field): string => 'n.' . $q($field),
-            ['id', 'application_id', 'revision', 'read_revision', 'updated_at']
-        );
         return $this->sql->fetch(
-            'SELECT ' . implode(', ', $fields) . ', a.' . $q('person_id') . ', g.' . $q('code')
-            . ' AS ' . $q('program_code') . ', g.' . $q('title') . ' AS ' . $q('program_title')
-            . ', t.' . $q('code') . ' AS ' . $q('term_code') . $this->from()
+            $this->noticeQuery()
             . ' WHERE ' . $this->ownerWhere() . ' AND n.' . $q('id') . ' = ?',
             [$owner->value, $owner->value, $notice->value],
             1

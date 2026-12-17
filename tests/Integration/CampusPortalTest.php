@@ -2,8 +2,12 @@
 
 declare(strict_types=1);
 
-require_once dirname(__DIR__) . '/Support/CampusFixture.php';
+namespace Tests\Integration;
 
+use CampusFixture;
+use DomainException;
+use InvalidArgumentException;
+use Tests\Support\StudentRegistrationJourneySetup;
 use Domain\Finance\ValueObject\AccountId;
 use Domain\Gradebook\GradeDefinition;
 use Domain\Shared\Exception\AccessDeniedException;
@@ -14,6 +18,37 @@ use PHPUnit\Framework\TestCase;
 
 final class CampusPortalTest extends TestCase
 {
+    public static function setUpBeforeClass(): void
+    {
+        require_once dirname(__DIR__) . '/Support/CampusFixture.php';
+    }
+
+    public function testTermSearchIncludesOnlyMatchingPublicChoicesAcrossBoundedPages(): void
+    {
+        $campus = new CampusFixture();
+        for ($year = 2000; $year < 2021; ++$year) {
+            $campus->sis->sql->insert('sis_terms', [
+                'id' => EntityId::generate()->value,
+                'code' => $year . '_SP',
+                'starts_on' => $year . '-01-01',
+                'ends_on' => $year . '-05-30',
+                'add_drop_ends_on' => $year . '-01-15',
+            ]);
+        }
+        $first = $campus->service->searchTerms(' sp ');
+        self::assertCount(20, $first['items']);
+        self::assertSame(['id', 'code'], array_keys($first['items'][0]));
+        self::assertSame($first['items'][19]['id'], $first['next_after']);
+        $last = $campus->service->searchTerms('SP', new EntityId($first['next_after']));
+        self::assertCount(1, $last['items']);
+        self::assertNull($last['next_after']);
+        self::assertNotContains($last['items'][0]['id'], array_column($first['items'], 'id'));
+        self::assertSame([], $campus->service->searchTerms('%')['items']);
+        self::assertSame([], $campus->service->searchTerms('_FA')['items']);
+        $this->expectException(InvalidArgumentException::class);
+        $campus->service->searchTerms(' ');
+    }
+
     public function testProgramsAndPublishedNewsCanBeReadBeyondTheirFirstBoundedPage(): void
     {
         $c = new CampusFixture();
@@ -170,7 +205,7 @@ final class CampusPortalTest extends TestCase
         $student = $f->student();
         $other = $f->student($f->user());
         $foreign = $f->service->register($other->id, $f->section(20, 0)->id, true)->id;
-        $first = Tests\Support\StudentRegistrationJourneySetup::pagedRegistrations(
+        $first = StudentRegistrationJourneySetup::pagedRegistrations(
             $f,
             $student->id,
             $f->section(20, 0)->id,
@@ -212,7 +247,7 @@ final class CampusPortalTest extends TestCase
         $student = $f->student();
         $other = $f->student($f->user());
         $foreign = $f->service->register($other->id, $f->section(20, 0)->id, true)->id;
-        $first = Tests\Support\StudentRegistrationJourneySetup::pagedRegistrations(
+        $first = StudentRegistrationJourneySetup::pagedRegistrations(
             $f,
             $student->id,
             $f->section(20, 0)->id,
@@ -427,6 +462,35 @@ final class CampusPortalTest extends TestCase
         $c->sis->access->staff = false;
         $c->service->transitionTranscript($id, 'cancelled', 0);
         self::assertSame('cancelled', $c->service->transcriptRequest($id)['status']);
+    }
+
+    public function testOwnerTranscriptCancellationRollsBackIfItsOriginalRecipientChangesDuringAudit(): void
+    {
+        $c = new CampusFixture();
+        $f = $c->sis;
+        $student = $f->student();
+        $id = EntityId::generate();
+        $recipient = 'records@example.invalid';
+        $c->service->requestTranscript($id, $student->id, 'electronic', $recipient);
+        $before = $c->repository->transcriptRequest($id);
+        $f->connection->pdo->exec(
+            "CREATE TRIGGER transcript_cancel_changes_recipient AFTER INSERT ON sis_audit "
+                . "WHEN NEW.action='transcript.cancelled' BEGIN "
+                . "UPDATE sis_transcript_requests SET encrypted_recipient='Fictional changed evidence' "
+                . "WHERE status='cancelled'; END"
+        );
+        try {
+            $c->service->transitionTranscript($id, 'cancelled', 0);
+            self::fail('Cancellation succeeded after the original recipient changed.');
+        } catch (ConcurrentModificationException) {
+            self::assertSame($before, $c->repository->transcriptRequest($id));
+        }
+        $f->connection->pdo->exec('DROP TRIGGER transcript_cancel_changes_recipient');
+        $c->service->transitionTranscript($id, 'cancelled', 0);
+        self::assertSame('cancelled', $c->service->transcriptRequest($id)['status']);
+        self::assertSame([
+            'request_id' => $id->value, 'student_id' => $student->id->value, 'delivery' => 'electronic',
+        ], $c->service->transcriptReceipt($id, $student->id, 'electronic', $recipient));
     }
     public function testPortalDropReceiptAlwaysRequiresOwnershipEvenWithRegistrarPermission(): void
     {

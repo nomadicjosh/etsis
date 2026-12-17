@@ -141,6 +141,24 @@ final class InstitutionalSsoHttpTest extends TestCase
         self::assertSame(1, $this->f->attempt->exchanges);
     }
 
+    #[DataProvider('providers')]
+    public function testSignInRestoresOnlyThePublicRegistrationSelection(string $provider): void
+    {
+        $this->fixture($provider);
+        $selection = [
+            'continue' => 'registration',
+            'section' => \Domain\Shared\ValueObject\EntityId::generate()->value,
+            'term' => $this->f->attempt->bindings->people->sis->term->value,
+        ];
+        [, $cookies, $state] = $this->begin(body: $selection + [
+            'return_url' => 'https://example.invalid',
+            'student_id' => \Domain\Shared\ValueObject\EntityId::generate()->value,
+        ]);
+        $finish = $this->finish($cookies, $state);
+        self::assertSame(303, $finish->getStatusCode());
+        self::assertSame('/portal/sign-in/?' . http_build_query($selection), $finish->getHeaderLine('Location'));
+    }
+
     public static function unrelated(): iterable
     {
         yield 'wrong state' => ['state'];

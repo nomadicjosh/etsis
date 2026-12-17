@@ -27,6 +27,9 @@ async function fixture(page, options = {}) {
         for (const kind of options.paused || []) s.pause(kind);
         const row = n => ({ student_id: id(n), pursuit_id: id(n + 10), name: `Fictional Learner ${n}`, institutional_id: `S-FICTIONAL-${n}`,
             program: { code: `ARTS-${n}`, title: `Fictional Arts ${n}` }, entry_term: { code: '26/FA' } });
+        const stamp = '2026-08-10T17:00:00Z';
+        const appointmentTime = (start = '2026-08-11T13:00', end = '2026-08-11T13:30', timezone = 'UTC') =>
+            ({ start, end, timezone, starts_at: start + ':00Z', ends_at: end + ':00Z' });
         const request = async (url, method, body) => {
             const stage = url.endsWith('/context/') ? 'capability' : url === '/portal/api/advising/' ? 'list' : url.includes('/checkins/') ? url.endsWith('/list/') ? 'checkinList' : 'checkinWrite'
                 : url.includes('/appointments/') ? url.endsWith('/list/') ? 'appointmentList' : 'appointmentWrite' : url.endsWith('/progress/') ? 'progress' : 'standing';
@@ -42,9 +45,11 @@ async function fixture(page, options = {}) {
             } else if (stage === 'capability') data = s.damage === 'capability' ? {} : { can_manage: true };
             else if (stage === 'progress') data = s.damage === 'progress' ? {} : { status: 'needs_selection', marker: `Fictional progress ${Number(url.match(/students\/([0-9]+)\//)[1])}` };
             else if (stage === 'standing') data = s.damage === 'standing' ? {} : { items: [{ code: 'GOOD', title: 'Fictional good standing', starts_on: '2026-08-01', ends_on: null }], as_of: '2026-08-10' };
-            else if (stage === 'checkinList') data = { items: structuredClone(s.checkins), can_record: true, today: '2026-08-10', new_id: id(s.sequence++), next_after: null };
-            else if (stage === 'appointmentList') data = { items: [{ id: id(200), version: s.appointmentVersion || 0, status: 'scheduled', time: { start: '2026-08-11T13:00', end: '2026-08-11T13:30', timezone: 'UTC' },
-                host_name: 'Fictional Advisor', message: 'Fictional original appointment.', can_act: true, can_reschedule: true, can_correct: false, cancel_only: false, new_operation: id(201), changes: [] }],
+            else if (stage === 'checkinList') data = { finished: false, after: null, selected_id: null, items: structuredClone(s.checkins), can_record: true, today: '2026-08-10', new_id: id(s.sequence++), next_after: null };
+            else if (stage === 'appointmentList') data = { finished: false, after: null, selected_id: null, items: [{ id: id(200), version: s.appointmentVersion || 0, status: 'scheduled', time: appointmentTime(), created_at: stamp, updated_at: stamp,
+                host_name: 'Fictional Advisor', message: 'Fictional original appointment.', can_act: true, can_reschedule: true, can_correct: false, cancel_only: false, new_operation: id(201), changes: [{ action: 'schedule', time: appointmentTime(), at: stamp,
+                    message: 'Fictional original appointment.' }, ...(s.appointmentVersion ? [{ action: 'reschedule',
+                    time: appointmentTime(), at: stamp, message: 'Fictional scheduled appointment.' }] : [])] }],
                 hosts: [{ advisor_person_id: id(20), name: 'Fictional Advisor', starts_on: '2026-08-01', ends_on: null }], timezone: 'UTC', new_id: id(s.sequence++), next_after: null, can_schedule: false, can_book: false };
             if (['appointmentList', 'checkinList', 'progress', 'standing'].includes(stage)) {
                 const [, student, pursuit] = url.match(/students\/([0-9]+)\/programs\/([0-9]+)\//);

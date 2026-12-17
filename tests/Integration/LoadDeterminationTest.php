@@ -24,6 +24,13 @@ use SisFixture;
 
 final class LoadDeterminationTest extends TestCase
 {
+    private ?\Tests\Support\WorkflowRecoveryFixture $native = null;
+
+    protected function tearDown(): void
+    {
+        $this->native?->close();
+    }
+
     public static function setUpBeforeClass(): void
     {
         require_once dirname(__DIR__) . "/Support/SisFixture.php";
@@ -814,8 +821,13 @@ final class LoadDeterminationTest extends TestCase
     }
     public function testRecordedHistoryPagesAndAcceptedRetriesRemainAvailableAfterPursuitClosure(): void
     {
-        $s = new SisFixture();
+        if (getenv('ETSIS_WORKFLOW_NATIVE_QUALIFICATION') === '1') {
+            require_once dirname(__DIR__) . '/Support/WorkflowRecoveryFixture.php';
+            $this->native = new \Tests\Support\WorkflowRecoveryFixture();
+        }
+        $s = $this->native?->sis ?? new SisFixture();
         [$student, $pursuit] = $this->setupStudent($s);
+        $ids = [];
         for ($i = 0; $i < 11; $i++) {
             $r = $this->service($s)->review(
                 $student,
@@ -824,7 +836,12 @@ final class LoadDeterminationTest extends TestCase
                 "Fictional separate decision.",
             );
             $receipt = $this->confirm($s, $student, $pursuit, $r);
+            $ids[] = $r['operation_id'];
         }
+        $working = $s->enrollmentLoad()->terms($student, $pursuit, 'owner', ' FA ', $s->term);
+        self::assertFalse($working['for_records']);
+        self::assertSame('FA', $working['search']);
+        self::assertSame($s->term->value, $working['after']);
         // Fictional changed projection tests read scope; it does not invent a historical lifecycle event.
         $s->sql->update("sis_student_programs", ["status" => "closed"], ["id" => $pursuit->value]);
         self::assertSame($receipt, $this->confirm($s, $student, $pursuit, $r));
@@ -841,7 +858,11 @@ final class LoadDeterminationTest extends TestCase
                 new EntityId($page["next_after"]),
             )["items"],
         );
-        self::assertNotEmpty($this->service($s)->terms($student, $pursuit, "owner")["items"]);
+        $recorded = $this->service($s)->terms($student, $pursuit, "owner");
+        self::assertNotEmpty($recorded["items"]);
+        self::assertTrue($recorded['for_records']);
+        self::assertSame($student->value, $recorded['student_id']);
+        self::assertSame($pursuit->value, $recorded['pursuit_id']);
         $this->reject(
             fn() => $this->service($s)->review(
                 $student,
@@ -850,6 +871,12 @@ final class LoadDeterminationTest extends TestCase
                 "Fictional new decision.",
             ),
             ValidationException::class,
+        );
+        sort($ids, SORT_STRING);
+        $s->sql->update('sis_load_determinations', ['registered_credits_milli' => 99999], ['id' => $ids[0]]);
+        $this->reject(
+            fn() => $this->service($s)->listing($student, $pursuit, $s->term, 'owner'),
+            CorruptHistoryException::class,
         );
     }
 

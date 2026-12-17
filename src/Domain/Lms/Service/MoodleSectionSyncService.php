@@ -228,9 +228,10 @@ final readonly class MoodleSectionSyncService
                 }
             } else {
                 $policy = $this->remote->rosterPolicy($binding);
-                $this->workerAuthority();
                 if (
+                    $this->workerAuthority()->value !== $actor->value ||
                     $this->bindings->current()?->describe() !== $binding->describe() ||
+                    $this->people->forPerson($binding->id, $person)?->describe() !== $link->describe() ||
                     $this->sections->desired($section, $id, $person)["hash"] !== $desired["hash"]
                 ) {
                     throw new ConcurrentModificationException("The desired membership changed.");
@@ -257,11 +258,14 @@ final readonly class MoodleSectionSyncService
                 $person,
                 $desired,
                 $issue,
+                $link,
             ): string {
                 $this->roles->lock();
                 if (
                     $this->workerAuthority()->value !== $actor->value ||
                     $this->bindings->current()?->describe() !== $binding->describe() ||
+                    ($link !== null && $this->people->forPerson($binding->id, $person)?->describe() !==
+                        $link->describe()) ||
                     $this->sections->desired($section, $id, $person)["hash"] !== $desired["hash"]
                 ) {
                     throw new ConcurrentModificationException("Membership changed during synchronization.");

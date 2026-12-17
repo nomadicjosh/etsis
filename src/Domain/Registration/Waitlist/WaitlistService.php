@@ -150,7 +150,7 @@ final readonly class WaitlistService
             if ($accepted !== null) {
                 $this->sameReceipt($accepted, $actor, $intent);
                 $this->policyAuthority($actor);
-                return $this->result($operation, $accepted);
+                return $this->verifiedResult($operation, $accepted);
             }
             if ($root->playhead() !== $version || $version >= 1900) {
                 throw new ConcurrentModificationException(
@@ -190,7 +190,7 @@ final readonly class WaitlistService
                 $operation,
                 $revision,
             );
-            return $this->result($operation, $root->receipt($operation));
+            return $this->verifiedResult($operation, $root->receipt($operation));
         });
     }
     public function policyReceipt(EntityId $section, EntityId $operation): array
@@ -211,7 +211,10 @@ final readonly class WaitlistService
             }
             $this->audit->record($actor, "waitlist.policy_receipt_read", $section);
             $this->policyAuthority($actor);
-            return $this->result($operation, $receipt) + [
+            if ($this->ledger->load($section, WaitlistLedger::budget())->receipt($operation) !== $receipt) {
+                throw new CorruptHistoryException();
+            }
+            return $this->verifiedResult($operation, $receipt) + [
                 "section_id" => $section->value,
                 "policy" => $receipt["policy"],
                 "recorded_at" => $receipt["recorded_at"],
@@ -314,6 +317,17 @@ final readonly class WaitlistService
                 ["field" => "after", "message" => "Use a valid queue position."],
             ]);
         }
+        return $this->transactions->run(function () use ($section, $after, $actor): array {
+            $this->audit->record($actor, "waitlist.queue_read", $section);
+            $this->staff($actor);
+            $page = $this->queuePage($section, $after);
+            $this->staff($actor);
+            return $page;
+        });
+    }
+
+    private function queuePage(EntityId $section, int $after): array
+    {
         $s = $this->registration->section($section);
         $root = $this->ledger->load($section, WaitlistLedger::budget());
         $active = $root->active();
@@ -321,11 +335,15 @@ final readonly class WaitlistService
             array_filter($active, static fn(array $e): bool => $e["position"] > $after),
         );
         $items = [];
-        foreach (array_slice($rows, 0, 20) as $entry) {
+        $entryIds = array_column($active, "id");
+        foreach (array_slice($rows, 0, 21) as $index => $entry) {
             $person = $this->admissions->person(new EntityId($entry["person_id"]));
             $student = $this->admissions->student(new EntityId($entry["student_id"]));
             if ($student->personId->value !== $person->id->value) {
                 throw new CorruptHistoryException();
+            }
+            if ($index === 20) {
+                break;
             }
             $items[] = [
                 "entry_id" => $entry["id"],
@@ -336,11 +354,9 @@ final readonly class WaitlistService
                 ...(isset($entry["student_credit_choice"]) ? [
                     "credits_milli" => $entry["student_credit_choice"]["credits_milli"],
                 ] : []),
-                "rank" => array_search($entry["id"], array_column($active, "id"), true) + 1,
+                "rank" => array_search($entry["id"], $entryIds, true) + 1,
             ];
         }
-        $this->audit->record($actor, "waitlist.queue_read", $section);
-        $this->staff($actor);
         return [
             "section_id" => $section->value,
             "section_code" => $s->code,
@@ -361,14 +377,14 @@ final readonly class WaitlistService
         $budget = WaitlistLedger::budget();
         $sections = [];
         $items = [];
-        foreach (array_slice($rows, 0, 10) as $row) {
+        foreach ($rows as $row) {
             $section = new EntityId($row["section_id"]);
             $root = $sections[$section->value] ??= $this->ledger->load($section, $budget);
             $items[] = $this->ownerEntry($row, $student, $person, $section, $root);
         }
         $this->recheckOwner($student, $person, $actor);
         return ["student_id" => $student->value, "after" => $after?->value,
-            "items" => $items, "next_after" => count($rows) > 10 ? $rows[9]["id"] : null];
+            "items" => array_slice($items, 0, 10), "next_after" => count($rows) > 10 ? $rows[9]["id"] : null];
     }
 
     public function ownerRequest(EntityId $student, EntityId $id): array
@@ -392,9 +408,13 @@ final readonly class WaitlistService
     }
 
     /** @return array<string,mixed> */
-    public function ownerReceipt(EntityId $student, EntityId $section, EntityId $operation): array
-    {
-        $actor = $this->authorize($student, false);
+    public function requestReceipt(
+        EntityId $student,
+        EntityId $section,
+        EntityId $operation,
+        bool $staff
+    ): array {
+        $actor = $this->receiptActor($student, $staff);
         $person = $this->admissions->student($student)->personId;
         $root = $this->ledger->load($section, WaitlistLedger::budget());
         $saved = $root->receipt($operation);
@@ -408,14 +428,14 @@ final readonly class WaitlistService
         if ($entry["student_id"] !== $student->value || $entry["person_id"] !== $person->value) {
             throw new RecordNotFoundException();
         }
-        $this->recheckOwner($student, $person, $actor);
-        return $this->result($operation, $saved);
+        $this->receiptActor($student, $staff, $actor, $person);
+        return $this->verifiedResult($operation, $saved);
     }
 
     /** @return array<string,mixed> */
-    public function ownerReceiptByReference(EntityId $student, EntityId $operation): array
+    public function requestReceiptByReference(EntityId $student, EntityId $operation, bool $staff): array
     {
-        $actor = $this->authorize($student, false);
+        $actor = $this->receiptActor($student, $staff);
         $person = $this->admissions->student($student)->personId;
         $events = $this->evidence->operationEvents($operation);
         $stored = count($events ?? []) === 1 ? $events[0] : null;
@@ -434,9 +454,9 @@ final readonly class WaitlistService
             throw new RecordNotFoundException();
         }
         $section = new EntityId((string) $stored->event->aggregateId());
-        $saved = $this->ownerReceipt($student, $section, $operation);
-        $this->recheckOwner($student, $person, $actor);
-        return $saved + ["section_id" => $section->value];
+        $saved = $this->requestReceipt($student, $section, $operation, $staff);
+        $this->receiptActor($student, $staff, $actor, $person);
+        return $saved + ["section_id" => $section->value, "student_id" => $student->value];
     }
 
     /** @return array<string,mixed> */
@@ -448,7 +468,23 @@ final readonly class WaitlistService
             throw new RecordNotFoundException();
         }
         $this->staff($actor);
-        return $this->result($operation, $saved);
+        return $this->verifiedResult($operation, $saved);
+    }
+
+    private function receiptActor(
+        EntityId $student,
+        bool $staff,
+        ?EntityId $expected = null,
+        ?EntityId $person = null
+    ): EntityId {
+        $actor = $this->authorize($student, $staff, $expected);
+        if (
+            ($staff && $this->access->requirePermission('sis:student:read')->value !== $actor->value)
+            || ($person !== null && $this->admissions->student($student)->personId->value !== $person->value)
+        ) {
+            throw new AccessDeniedException();
+        }
+        return $actor;
     }
 
     private function recheckOwner(EntityId $student, EntityId $person, EntityId $actor): void
@@ -623,7 +659,7 @@ final readonly class WaitlistService
                 }
                 $this->sameReceipt($accepted, $actor, SectionWaitlist::intent($payload, $reason));
                 $this->authorize($student, $staff, $actor);
-                return $this->result($operation, $accepted);
+                return $this->verifiedResult($operation, $accepted);
             }
             [$payload, $current] = $this->change(
                 $student,
@@ -686,7 +722,7 @@ final readonly class WaitlistService
                 $operation,
                 $revision,
             );
-            return $this->result($operation, $fresh->receipt($operation));
+            return $this->verifiedResult($operation, $fresh->receipt($operation));
         });
     }
     private function change(
@@ -870,8 +906,9 @@ final readonly class WaitlistService
             throw new AccessDeniedException();
         }
     }
-    private function result(EntityId $operation, array $accepted): array
+    private function verifiedResult(EntityId $operation, array $accepted): array
     {
+        $this->ledger->verifyOperation($operation);
         return [
             "status" => "recorded",
             "operation_id" => $operation->value,

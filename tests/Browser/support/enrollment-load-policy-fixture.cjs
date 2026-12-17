@@ -18,9 +18,13 @@ async function fixture(page) {
             state.heads.set(command.program_id, { position: next, operation_id: command.operation_id, definition: command.definition });
             state.history.set(command.program_id, [...(state.history.get(command.program_id) || []), { version: next, definition: command.definition,
                 published_at: '2026-08-10T10:00:00Z', reason: command.reason }]);
-            receipts.set(command.operation_id, { status: 'published', operation_id: command.operation_id, version: next }); state.accepted++;
+            receipts.set(command.operation_id, {
+                program_id: command.program_id, operation_id: command.operation_id, version: next,
+                definition: command.definition, published_at: '2026-08-10T10:00:00Z',
+            }); state.accepted++;
         }
-        return receipts.get(command.operation_id);
+        const saved = receipts.get(command.operation_id);
+        return { status: 'published', operation_id: saved.operation_id, version: saved.version };
     };
     page.on('pageerror', error => errors.push(error.message));
     await page.route('**/sis/**', async route => {
@@ -43,6 +47,10 @@ async function fixture(page) {
             else if (stage === 'publish') {
                 data = state.publish(body);
                 if (state.lost) { state.lost = false; return route.abort('failed'); }
+            } else if (stage === 'receipt') {
+                const saved = receipts.get(body.operation_id);
+                if (!saved || saved.program_id !== body.program_id) return route.fulfill({ status: 404, json: {} });
+                data = { ...saved, current: head(body.program_id) };
             } else if (stage === 'history') data = { items: state.empty ? [] : state.history.get(body.program_id) || [],
                 next_cursor: state.many === stage ? `opaque+${++state.sequence}/policy==` : body.cursor ? null : 'opaque+frozen/policy==' };
         }

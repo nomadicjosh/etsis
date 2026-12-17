@@ -220,7 +220,7 @@ async function portal({ result = conflict(true), gate = null } = {}) {
         renderService: async () => {},
         request: async (path, method, data) => {
             sent.push({ path, method, data });
-            if (path.endsWith('/degree-programs/')) return { items: [{ id: '00000000000000000000000001', status: 'active',
+            if (path.endsWith('/degree-programs/')) return { student_id: studentId, after: data.after, items: [{ id: '00000000000000000000000001', status: 'active',
                 program_code: 'TEST', program_title: 'Fictional program', term_code: '26/FA' }], next_after: null };
             if (gate) await gate;
             if (path.endsWith('/review/')) {

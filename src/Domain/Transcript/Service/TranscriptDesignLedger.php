@@ -60,6 +60,7 @@ final readonly class TranscriptDesignLedger
                     $c->actor === null ||
                     $c->reason === null ||
                     $c->origin !== "command" ||
+                    $stored->operation?->value !== $p["operation_id"] ||
                     $c->correlation?->value !== $p["operation_id"] ||
                     $p["intent"] !==
                         LedgerSchema::hash([
@@ -107,6 +108,13 @@ final readonly class TranscriptDesignLedger
             throw new CorruptHistoryException();
         }
         return ["id" => $id->value] + $last + ["history" => $items];
+    }
+
+    public function assertOperation(EntityId $operation): void
+    {
+        if ($this->history->verifyOperation($operation) !== 1) {
+            throw new CorruptHistoryException();
+        }
     }
 
     public function record(

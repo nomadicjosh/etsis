@@ -22,13 +22,20 @@ use PHPUnit\Framework\TestCase;
 
 final class TransferCreditHistoryTest extends TestCase
 {
+    private ?\Tests\Support\WorkflowRecoveryFixture $native = null;
+
+    protected function tearDown(): void
+    {
+        $this->native?->close();
+    }
+
     public static function setUpBeforeClass(): void
     {
         require_once dirname(__DIR__) . "/Support/TransferAwardFixture.php";
     }
     private function fixture(bool $legacy = false): TransferAwardFixture
     {
-        $h = new HiatusFixture();
+        $h = new HiatusFixture($this->native?->sis);
         return new TransferAwardFixture($h->sis, $h->cipher, legacy: $legacy);
     }
     private function replay(TransferAwardFixture $t): TransferCredit
@@ -399,6 +406,36 @@ final class TransferCreditHistoryTest extends TestCase
         $ledger->verified($t->repository->get($t->student, $t->award), $budget);
         $this->expectException(\Domain\Shared\EventSourcing\HistoryReadLimitException::class);
         $ledger->details($t->award, [EntityId::generate()->value], $budget);
+    }
+
+    public function testCorrectionHistoryValidatesItsNextReceiptAndContinuation(): void
+    {
+        if (getenv('ETSIS_WORKFLOW_NATIVE_QUALIFICATION') === '1') {
+            require_once dirname(__DIR__) . '/Support/WorkflowRecoveryFixture.php';
+            $this->native = new \Tests\Support\WorkflowRecoveryFixture();
+        }
+        $t = $this->fixture();
+        for ($index = 0; $index < 51; $index++) {
+            $this->post($t, new AwardChange(
+                'amend',
+                $index % 2 === 0 ? 3125 : 3000,
+                'B',
+                'Fictional reviewed correction ' . $index,
+                effectiveOn: '2026-08-01',
+            ));
+        }
+        $service = $t->service();
+        $first = $service->history($t->student, $t->award);
+        self::assertCount(50, $first['items']);
+        $cursor = new EntityId($first['next_after']);
+        $next = $service->history($t->student, $t->award, $cursor);
+        self::assertCount(1, $next['items']);
+        self::assertSame($cursor->value, $next['after']);
+        $t->sis->sql->update('sis_transfer_award_changes', ['kind' => 'void'], [
+            'id' => $next['items'][0]['operation_id'],
+        ]);
+        $this->expectException(\Domain\Shared\EventSourcing\CorruptHistoryException::class);
+        $service->history($t->student, $t->award);
     }
 
     public function testDefaultTransferReplayAndReceiptHistoryCannotFollowAnUnboundedContinuation(): void

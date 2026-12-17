@@ -69,7 +69,25 @@ test('a policy-credited withdrawal keeps its original charge and requires separa
     await outcome.close();
     await ownerStatement(s, page, -5001);
     const reinstatement = `/sis/students/${ids.student}/sections/${ids.section}/enrollments/${s.before.enrollment_id}/reinstatement/`;
-    await json(office, reinstatement + 'review/', { reason }, staff, 422);
+    expect(await json(office, reinstatement + 'review/', { reason }, staff, 422)).toMatchObject({
+        errors: [{ field: 'enrollment_id', code: 'withdrawal_credit_requires_finance' }],
+    });
+    async function openReinstatement() {
+        await office.goto('/admin/workspace/students/');
+        await office.locator('#directory-search').fill('Fictional');
+        await office.locator('#directory-search').press('Enter');
+        await office.getByRole('button', { name: 'Fictional Browser Student', exact: true }).click();
+        await recordAction(office, 'Registration history');
+        await button(office, 'Reinstate this withdrawal').click();
+        await body(office).getByLabel('Reason for reinstating this withdrawal', { exact: false }).fill(reason);
+    }
+    await openReinstatement();
+    await button(office, 'Review reinstatement').press('Enter');
+    await expect(body(office).getByRole('alert')).toContainText('Finance must resolve the active withdrawal-policy credit');
+    await expect(button(office, 'Confirm reinstatement')).toHaveCount(0);
+    await button(office, 'Revise reason').press('Enter');
+    await expect(body(office).getByLabel('Reason for reinstating this withdrawal', { exact: false })).toHaveValue(reason);
+    expect(await facts(page)).toEqual(withdrawn);
     const current = await json(office, account);
     const policyCredit = current.entries.find(e => e.type === 'charge_credit' && !e.reversed && Math.abs(e.minor) === 3001);
     expect(policyCredit.source_operation_id).toBe(s.charge);
@@ -79,11 +97,7 @@ test('a policy-credited withdrawal keeps its original charge and requires separa
     await action(s, 'reversal', policyCredit.operation_id);
     const reversal = await recover(s, account + `entries/${policyCredit.operation_id}/reverse/commit/`, 'Confirm entry reversal', true);
     const resolved = await facts(page); expect(resolved.balance_minor).toBe(3001);
-    await office.goto('/admin/workspace/students/');
-    await office.locator('#directory-search').fill('Fictional'); await office.locator('#directory-search').press('Enter');
-    await office.getByRole('button', { name: 'Fictional Browser Student', exact: true }).click();
-    await recordAction(office, 'Registration history'); await button(office, 'Reinstate this withdrawal').click();
-    await body(office).getByLabel('Reason for reinstating this withdrawal', { exact: false }).fill(reason);
+    await openReinstatement();
     const reviewed = office.waitForResponse(r => r.url().endsWith('/reinstatement/review/'));
     await button(office, 'Review reinstatement').click(); const reinstate = await (await reviewed).json();
     await button(office, 'Confirm reinstatement').click(); await expect(body(office)).toContainText('Enrollment reinstated.');

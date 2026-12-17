@@ -5,6 +5,8 @@ declare(strict_types=1);
 use function Codefy\Framework\Helpers\trans;
 
 return [
+    'history_failed' => trans('Exception history could not be read. Try the same page again.'),
+    'history_retry' => trans('Retry exception history'),
     'approve' => trans('Approve reviewed exception'),
     'revoke' => trans('Revoke reviewed exception'),
     'change' => trans('Change review'),

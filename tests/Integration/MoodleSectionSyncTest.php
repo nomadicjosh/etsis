@@ -189,6 +189,7 @@ final class MoodleSectionSyncTest extends TestCase
         $remote = new class ($f) implements \Domain\Lms\Service\MoodleSectionGateway {
             public array $members = [];
             public ?Closure $duringCall = null;
+            public ?Closure $duringPolicy = null;
             public bool $fail = false;
             public function __construct(private SisFixture $f)
             {
@@ -236,6 +237,9 @@ final class MoodleSectionSyncTest extends TestCase
             public function rosterPolicy(\Domain\Lms\ValueObject\MoodleBinding $binding): array
             {
                 TestCase::assertFalse($this->f->connection->pdo->inTransaction());
+                if ($this->duringPolicy !== null) {
+                    ($this->duringPolicy)();
+                }
                 return ["policy_hash" => str_repeat("c", 64)];
             }
             public function syncMember(
@@ -527,6 +531,40 @@ final class MoodleSectionSyncTest extends TestCase
         self::assertSame("synchronized", $c[0]->runOne());
         self::assertSame(0, $c[0]->directory($this->section->code)["items"][0]["members_needing_setup"]);
     }
+    public function testStudentLinkDriftFencesRosterRequestAndRetainsCursor(): void
+    {
+        $c = $this->context();
+        $student = $this->studentLink($c);
+        $history = $this->f->sql->rows("sis_history_events");
+        $c[0]->link(
+            $this->section->id,
+            new \Domain\Lms\ValueObject\MoodleExternalId("81"),
+            "Verified course.",
+            true,
+        );
+        $criteria = ["person_id" => $student->personId->value];
+        $change = function (string $user) use ($criteria): void {
+            $this->f->sql->update("sis_moodle_person_links", ["moodle_user_id" => $user], $criteria);
+        };
+        $c[2]->duringPolicy = fn() => $change("502");
+        self::assertSame("source_changed", $c[0]->runOne());
+        self::assertSame([], $c[2]->members);
+        self::assertNull($this->f->sql->rows("sis_moodle_section_links")[0]["after_person"]);
+
+        $change("501");
+        $c[2]->duringPolicy = null;
+        $c[2]->duringCall = fn() => $change("502");
+        self::assertSame("source_changed", $c[0]->runOne());
+        self::assertNull($this->f->sql->rows("sis_moodle_section_links")[0]["after_person"]);
+
+        $change("501");
+        $c[2]->duringCall = null;
+        self::assertSame("synchronized", $c[0]->runOne());
+        self::assertSame(["501", "501"], array_column($c[2]->members, "user"));
+        self::assertGreaterThan($c[2]->members[0]["version"], $c[2]->members[1]["version"]);
+        self::assertSame($history, $this->f->sql->rows("sis_history_events"));
+    }
+
     public function testRoleLossDuringEffectKeepsCursorForImmediateConvergence(): void
     {
         $c = $this->context();

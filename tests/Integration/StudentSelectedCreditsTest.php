@@ -293,10 +293,13 @@ final class StudentSelectedCreditsTest extends TestCase
         $service = $s->sectionChanges();
         $review = $service->review($selection, true);
         self::assertTrue($review['can_confirm']);
+        self::assertSame(1500, $review['from']['registered_milli']);
+        self::assertSame(4500, $review['target']['students'][0]['credits_milli']);
         self::assertSame(15000, $review['financial']['credit_minor']);
         self::assertSame(45000, $review['financial']['new_charge_minor']);
         $operation = new \Domain\Shared\ValueObject\EntityId($review['operation_id']);
         $result = $service->commit($operation, $selection, $review['revision'], $review['review_token'], true);
+        self::assertSame(['from_milli' => 1500, 'to_milli' => 4500], $result['registered_credits']);
         self::assertSame(4500, (int) $s->sql->rows('sis_academic_credits')[0]['attempted_milli']);
         self::assertSame(
             $result,

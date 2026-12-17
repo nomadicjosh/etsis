@@ -7,6 +7,15 @@ window.createFinalGradeReceipts = function ({ node, button, request, recordSumma
         && value.previous_attempted_milli >= 0 && value.previous_attempted_milli <= 2147483646
         && Number.isInteger(value.attempted_milli) && value.attempted_milli >= 0 && value.attempted_milli <= 999999
         && value.previous_attempted_milli !== value.attempted_milli;
+    const gradeCode = value => typeof value === 'string' && value.trim() !== '' && value.length <= 64;
+    const currentValid = data => data.current && Number.isSafeInteger(data.current.version)
+        && data.current.version >= data.version && (data.current.grade_code === null || gradeCode(data.current.grade_code))
+        && Number.isInteger(data.current.attempted_milli) && data.current.attempted_milli >= 0
+        && data.current.attempted_milli <= 2147483646
+        && (data.action === 'requested'
+            ? ['pending', 'approved', 'rejected', 'cancelled'].includes(data.current.request_status)
+                && (data.current.request_status === 'pending' || data.current.version > data.version)
+            : data.current.request_status === null);
     const matches = (data, review) => data.action === (review.requires_approval ? 'requested'
         : review.amendment ? 'corrected' : 'posted') && data.grade_code === review.grade.code
         && data.version === review.expected_version + (review.baseline ? 2 : 1)
@@ -27,7 +36,7 @@ window.createFinalGradeReceipts = function ({ node, button, request, recordSumma
             || data.enrollment_id !== enrollment || !id(credit) || data.credit_id !== credit
             || !['posted', 'corrected', 'requested'].includes(data.action)
             || !Number.isSafeInteger(data.version) || data.version < 1
-            || typeof data.grade_code !== 'string' || !data.grade_code.trim() || data.grade_code.length > 64
+            || !gradeCode(data.grade_code) || !currentValid(data)
             || typeof data.effective_at !== 'string' || !Number.isFinite(Date.parse(data.effective_at))
             || !validUnits(data.credit_unit_correction) || data.action === 'posted' && data.credit_unit_correction !== null
             || review && !matches(data, review)) throw Object.assign(new Error(), { status: 403 });
@@ -36,10 +45,17 @@ window.createFinalGradeReceipts = function ({ node, button, request, recordSumma
     function show(target, data, done, label) {
         const title = node('h3', { class: 'h5', tabindex: '-1' }, t['posting_' + data.action]);
         const units = data.credit_unit_correction;
+        const current = data.current;
         target.replaceChildren(title, node('p', {}, data.action === 'requested' ? t.posting_request_help : t.resolution_help),
             recordSummary([[t.posting_reference, data.operation_id], [t.posting_grade, data.grade_code],
                 [t.posting_effective, data.effective_at],
                 ...(units ? [[t.posting_units, units.previous_attempted_milli / 1000 + ' → ' + units.attempted_milli / 1000]] : [])]),
+            node('section', { class: 'record-section', 'aria-label': t.posting_current },
+                node('h4', { class: 'h6' }, t.posting_current),
+                recordSummary([[t.posting_current_grade, current.grade_code ?? t.posting_no_current_grade],
+                    [t.posting_current_units, current.attempted_milli / 1000],
+                    ...(current.request_status ? [[t.posting_current_request, current.request_status === 'pending'
+                        ? t.posting_pending : t['resolution_' + current.request_status]]] : [])])),
             button(label, done));
         title.focus();
     }

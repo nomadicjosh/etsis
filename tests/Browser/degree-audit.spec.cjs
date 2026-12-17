@@ -382,7 +382,12 @@ async function fixture(page, options = {}) {
                     return value;
                 }) } };
         }
-        else if (path === `/sis/students/${id(90)}/programs/`) response = {items:[{id:id(91),program_id:options.crossProgram ? id(95) : program,program_title:options.crossProgram ? "Fictional History" : "Computing",term_code:"27/FA",status:"active"}],next_after:null};
+        else if (path === `/sis/students/${id(90)}/programs/`) response = {student_id:id(90),after:body.after ?? null,
+            items:[{id:id(91),program_id:options.crossProgram ? id(95) : program,program_title:options.crossProgram ? "Fictional History" : "Computing",term_code:"27/FA",status:"active"}],next_after:null};
+        else if (path === `/sis/students/${id(90)}/directory-privacy/`) response = {
+            student_id: id(90), name: "Fictional Learner <b>example</b>", institutional_id: "S-EXAMPLE",
+            directory_sharing_restricted: true, status: "restricted", as_of: "2026-08-10", timezone: "UTC",
+        };
         else if (options.combinedTrials && path === `/sis/degree-audits/${id(210)}/versions/`)
             response = {items:[{version_id:id(211),version:2}],next_cursor:null};
         else if (path === `/sis/degree-audits/${template}/test/`) {
@@ -451,6 +456,9 @@ async function fixture(page, options = {}) {
                     for (const component of response.components) component.progress.context.exceptions_applied = true;
                 } else if (response.context) response.context.exceptions_applied = true;
             }
+            response.trial_scope = { template_id: template, student_id: body.student_id,
+                assignment_id: options.foreignTrial ? id(92) : body.assignment_id, source: body.source,
+                version_id: body.version_id ?? null, include_exceptions: !!body.include_exceptions };
 
         }
         else if (path === `/sis/degree-audits/${template}/save/`) {
@@ -1509,7 +1517,9 @@ test("temporary audit workspace tests unsaved degree settings and working groups
     await page.getByLabel("Find a student by name or assigned ID",{exact:true}).fill("Example");
     await page.getByLabel("Find a student by name or assigned ID",{exact:true}).press("Enter");
     await page.getByRole("button",{name:"Fictional Learner <b>example</b> · S-EXAMPLE",exact:true}).click();
+    expect(f.calls.some(c=>c.path.endsWith("/directory-privacy/"))).toBe(false);
     await page.getByRole("button",{name:"Computing · 27/FA · active",exact:true}).click();
+    await expect(page.getByRole("region", {name:"Student directory privacy",exact:true})).toContainText("S-EXAMPLE");
     await page.getByRole("checkbox",{name:"Use current working drafts for all course groups",exact:true}).check();
     await page.getByRole("button",{name:"Run temporary audit",exact:true}).click();
     await expect(page.getByRole("heading",{name:"Temporary degree audit result",exact:true})).toBeVisible();
@@ -1521,6 +1531,7 @@ test("temporary audit workspace tests unsaved degree settings and working groups
     await expect(dialog.getByRole("heading",{name:"Overall GPA: Calculation policy not retained"})).toBeVisible();
     await expect(dialog).toContainText("no individual coursework is identified here");
     await expect(dialog).toContainText("Fictional Learner <b>example</b>");
+    await expect(dialog.getByRole("region", {name:"Student directory privacy",exact:true})).toContainText("S-EXAMPLE");
     await expect(dialog.locator("b")).toHaveCount(0);
     const trial=f.calls.find(c=>c.path.endsWith("/test/"));
     expect(trial).toMatchObject({csrf:"fictional-test-token",body:{student_id:id(90),assignment_id:id(91),use_group_drafts:true,definition:{name:"Unpublished trial <b>fictional</b>",min_credits_milli:6000,groups:[{group_id:f.group,version_id:null}]}}});
@@ -1529,15 +1540,33 @@ test("temporary audit workspace tests unsaved degree settings and working groups
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
     await page.getByRole("button",{name:"Inspect course-group placement",exact:true}).click();
     await expect(dialog).toContainText("TEMPORARY AUDIT TEST");
+    await expect(dialog.getByRole("region", {name:"Student directory privacy",exact:true})).toContainText("S-EXAMPLE");
     await expect(page.getByRole("button",{name:"Refresh course placement",exact:true})).toHaveCount(0);
     await page.getByRole("button",{name:"Back to degree progress",exact:true}).click();
     await page.getByRole("button",{name:"Back to test setup",exact:true}).click();
     await page.getByRole("button",{name:"Return to degree builder",exact:true}).click();
+    await expect(dialog.getByRole("region", {name:"Student directory privacy",exact:true})).toHaveCount(0);
     await expect(page.getByLabel("Requirement title",{exact:true})).toHaveValue("Unpublished trial <b>fictional</b>");
     await expect(page.getByLabel("Total earned credits required",{exact:true})).toHaveValue("6");
     expect(f.calls.some(c=>/\/(save|publish|review|assign)\/$/.test(c.path))).toBe(false);
     expect(await page.evaluate(()=>localStorage.length+sessionStorage.length)).toBe(0);
     expect(f.errors).toEqual([]);
+});
+
+test("a temporary audit for a different pursuit clears the selected student's directory notice", async ({ page }) => {
+    const f = await fixture(page, { existing: true, foreignTrial: true });
+    await openDegree(page, true);
+    await page.getByRole("button", { name: "Test with a student", exact: true }).click();
+    const lookup = page.getByLabel("Find a student by name or assigned ID", { exact: true });
+    await lookup.fill("Example");
+    await lookup.press("Enter");
+    await page.getByRole("button", { name: "Fictional Learner <b>example</b> · S-EXAMPLE", exact: true }).click();
+    await page.getByRole("button", { name: "Computing · 27/FA · active", exact: true }).click();
+    await expect(page.getByRole("region", { name: "Student directory privacy", exact: true })).toContainText("S-EXAMPLE");
+    await page.getByRole("button", { name: "Run temporary audit", exact: true }).click();
+    await expect(page.getByRole("alert").filter({ hasText: "Private workflow details have been cleared" })).toBeFocused();
+    await expect(page.getByRole("region", { name: "Student directory privacy", exact: true })).toHaveCount(0);
+    expect(f.calls.some(call => /\/(save|publish|assign)\/$/.test(call.path))).toBe(false);
 });
 
 test("failed temporary audit keeps draft settings available for return", async ({page}) => {

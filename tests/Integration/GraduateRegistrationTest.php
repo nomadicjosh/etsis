@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Tests\Integration;
 
+use Domain\Audit\Repository\AuditTrail;
+use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\Exception\ValidationException;
 use Domain\Shared\ValueObject\EntityId;
 use PHPUnit\Framework\TestCase;
@@ -35,6 +37,47 @@ final class GraduateRegistrationTest extends TestCase
         $f->decide("registrar_override");
         $accepted = $s->service->register($f->student, $f->target->section->id, true);
         self::assertTrue($accepted->status->isEnrolled());
+    }
+
+    public function testGraduateApprovalReceiptIsVerifiedAfterAuditAndOnAcceptedRetry(): void
+    {
+        $fixture = $this->fixture();
+        $sis = $fixture->sis;
+        $review = $fixture->decide('advisor_approve');
+        $section = $fixture->target->section->id;
+        $operation = new EntityId($review['operation_id']);
+        $sis->access->actor = $fixture->advisorUser;
+        $scope = [$fixture->student, $section, $fixture->pursuit, $operation];
+        $service = $sis->graduateApprovals();
+        $receipt = $service->receipt(...$scope);
+        self::assertNotNull($receipt);
+        $damageReceipt = static function () use ($sis, $operation): void {
+            $sis->sql->update(
+                'sis_history_operations',
+                ['sealed_receipt' => 'fictional invalid graduate approval receipt'],
+                ['id' => $operation->value],
+            );
+        };
+        $audit = $this->createMock(AuditTrail::class);
+        $audit->expects(self::once())->method('record')->with(
+            $fixture->advisorUser,
+            'registration.graduate_receipt_read',
+            $fixture->student,
+        )->willReturnCallback($damageReceipt);
+        try {
+            $sis->graduateApprovals($audit)->receipt(...$scope);
+            self::fail('Lookup returned the graduate receipt after its protected evidence changed.');
+        } catch (CorruptHistoryException) {
+            self::assertSame($receipt, $service->receipt(...$scope));
+        }
+        $arguments = [
+            ...$scope, $review['action'], $review['version'], $review['reason'],
+            $review['revision'], $review['effective_at'], $review['review_token'],
+        ];
+        self::assertSame($receipt, $service->confirm(...$arguments));
+        $damageReceipt();
+        $this->expectException(CorruptHistoryException::class);
+        $service->confirm(...$arguments);
     }
     public function testAboveExactGpaFloorCannotBeWaivedAndDoesNotWriteDecisions(): void
     {

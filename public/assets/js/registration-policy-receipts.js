@@ -20,10 +20,38 @@ window.createRegistrationPolicyReceipts = function (ui, body, base, valid, summa
             || !valid(receipt)) throw new Error(L.publication_missing);
         return receipt;
     }
-    const read = async id => verify(await request(base + "receipt/", "POST", { publication_id: id }), id);
-    function show(target, receipt, exit) {
+    function verifyHistory(page, scope, cursor, through, shown) {
+        const limit = page?.through_version, items = page?.items, next = page?.next_cursor;
+        if (page?.cursor !== cursor || Object.entries(scope).some(([key, value]) => page?.[key] !== value)
+            || !Number.isSafeInteger(limit) || limit < shown || (through !== null && limit !== through)
+            || !Array.isArray(items) || items.length > 20
+            || items.some((item, index) => item?.position !== shown + index + 1
+                || !reference.test(item.publication_id) || !Number.isSafeInteger(item.version) || !valid(item))
+            || (shown + items.length < limit
+                ? typeof next !== "string" || !next || next === cursor || items.length === 0
+                : next !== null || shown + items.length !== limit)) {
+            throw Object.assign(new Error(L.publication_missing), { status: 403 });
+        }
+        return page;
+    }
+    async function read(id, compare = false) {
+        const receipt = verify(await request(base + "receipt/", "POST",
+            { publication_id: id, ...(compare ? { compare: true } : {}) }), id);
+        if (compare) {
+            const latest = verify(receipt.current, receipt.current?.publication_id);
+            if (latest.version < receipt.version || (latest.version === receipt.version) !== (latest.publication_id === id)
+                || latest.version === receipt.version && !options.sameDefinition(latest.definition, receipt.definition)) {
+                throw new Error(L.publication_missing);
+            }
+        }
+        return receipt;
+    }
+    function show(target, receipt, exit, compare = false) {
         const title = node("h3", { class: "h5", tabindex: "-1" }, L.publication_saved);
-        target.replaceChildren(title, identity(receipt), summary(receipt), node("p", {}, L.publication_original), exit);
+        target.replaceChildren(title, identity(receipt), summary(receipt), node("p", {}, L.publication_original),
+            ...(compare ? [node("h4", { class: "h6" }, L.publication_current),
+                identity(receipt.current), summary(receipt.current)] : []),
+            exit);
         title.focus();
     }
     function finder() {
@@ -41,11 +69,12 @@ window.createRegistrationPolicyReceipts = function (ui, body, base, valid, summa
             task(() => controls.guard(async () => {
                 try {
                     if (!reference.test(id)) throw new Error(L.publication_missing);
-                    const receipt = await read(id);
+                    const compare = Boolean(options.sameDefinition);
+                    const receipt = await read(id, compare);
                     if (!active() || current !== revision || !form.isConnected) return;
                     show(result, receipt, action(L.publication_clear, () => {
                         result.replaceChildren(); input.value = ""; input.focus();
-                    }));
+                    }), compare);
                 } catch (error) {
                     if ([401, 403].includes(error.status)) throw error;
                     if (active() && form.isConnected && current === revision)
@@ -84,5 +113,6 @@ window.createRegistrationPolicyReceipts = function (ui, body, base, valid, summa
             return false;
         }
     }
-    return { finder, confirm, active, reviewable, guard: controls.guard, missing: L.publication_missing };
+    return { finder, confirm, active, reviewable, verifyHistory, guard: controls.guard, missing: L.publication_missing,
+        historyLabels: { retry: L.window_history_retry, unavailable: L.window_history_unavailable } };
 };

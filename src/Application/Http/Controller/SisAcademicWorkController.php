@@ -73,7 +73,9 @@ final readonly class SisAcademicWorkController
                 'status' => 'inconsistent',
             ], 409);
         }
-        return new JsonResponse($result);
+        return new JsonResponse([
+            'review_scope' => hash('sha256', "degree-progress:{$student}:{$assignment}"),
+        ] + $result);
     }
     public function allocation(ServerRequest $request, string $student, string $assignment): ResponseInterface
     {

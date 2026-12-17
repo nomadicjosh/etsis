@@ -327,6 +327,9 @@ final readonly class DropPolicyService
                     'The reviewed policy changed before completion. Review again.',
                 );
             }
+            if ($this->history->verifyOperation($op) !== 1) {
+                throw new CorruptHistoryException();
+            }
             return [
                 "publication_id" => $op->value,
                 "version" => $data["version"] + 1,
@@ -340,12 +343,28 @@ final readonly class DropPolicyService
     {
         $actor = $this->access->requirePermission("sis:catalog:manage");
         $this->policies->calendar($term, $section);
+        $current = $this->current($term, $section);
         $page = $this->history->page($this->stream($term, $section), $cursor, 20);
+        if ($page->throughVersion > $current['head']) {
+            throw new CorruptHistoryException();
+        }
         $items = [];
+        $eventClass = $section === null ? DropPolicyWasPublished::class :
+            \Domain\Registration\Event\SectionDropPolicyWasPublished::class;
         foreach ($page->events as $stored) {
             $p = $stored->event->payload();
+            if (
+                !$stored->event instanceof $eventClass
+                || ($p['definition']['term_id'] ?? null) !== $term->value
+                || ($p['definition']['section_id'] ?? null) !== $section?->value
+                || $stored->operation?->value !== ($p['publication_id'] ?? null)
+                || $this->history->verifyOperation(new EntityId($p['publication_id'])) !== 1
+            ) {
+                throw new CorruptHistoryException();
+            }
             $items[] = [
                 "publication_id" => $p["publication_id"],
+                "position" => $stored->event->playhead(),
                 "version" => $p["version"],
                 "definition" => $p["definition"],
                 "recorded_at" => $stored->recordedAt->format(DATE_ATOM),
@@ -353,7 +372,14 @@ final readonly class DropPolicyService
             ];
         }
         $this->authorize($actor);
-        return ["items" => $items, "next_cursor" => $page->nextCursor];
+        return [
+            "term_id" => $term->value,
+            "section_id" => $section?->value,
+            "cursor" => $cursor,
+            "through_version" => $page->throughVersion,
+            "items" => $items,
+            "next_cursor" => $page->nextCursor,
+        ];
     }
 
     /** Calling workflows separately authorize and lock the affected student/section/term.
@@ -585,6 +611,9 @@ final readonly class DropPolicyService
             $this->authorize($actor, $financial);
             $this->audit->record($actor, 'registration.drop_policy_receipt_read', $section ?? $term);
             $this->authorize($actor, $financial);
+            if ($this->history->verifyOperation($publication) !== 1) {
+                throw new CorruptHistoryException();
+            }
             return array_intersect_key($accepted, array_flip(['publication_id', 'version', 'definition']));
         });
     }

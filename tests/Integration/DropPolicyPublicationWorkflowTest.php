@@ -24,10 +24,10 @@ use PHPUnit\Framework\TestCase;
 
 final class DropPolicyPublicationWorkflowTest extends TestCase
 {
-    private function fixture(): SisFixture
+    private function fixture(?SisFixture $sis = null): SisFixture
     {
         require_once dirname(__DIR__) . "/Support/SisFixture.php";
-        $f = new SisFixture();
+        $f = $sis ?? new SisFixture();
         $f->legacyGrade(
             new GradeDefinition(EntityId::generate(), "W", 0, false, false),
         );
@@ -138,6 +138,36 @@ final class DropPolicyPublicationWorkflowTest extends TestCase
         } finally {
             self::assertCount(1, $this->page($f)->events);
             self::assertSame(0, $f->dropPolicies->show($f->term)["version"]);
+        }
+    }
+
+    public function testSavedDropPolicyReceiptIsVerifiedAfterAudit(): void
+    {
+        $fixture = $this->fixture();
+        $first = $this->review($fixture);
+        $original = $fixture->dropPolicies->commit($fixture->term, $first['review_token']);
+        $publication = new EntityId($original['publication_id']);
+        $second = $this->review($fixture);
+        $fixture->dropPolicies->commit($fixture->term, $second['review_token']);
+        $receipt = $fixture->dropPolicies->receipt($fixture->term, $publication);
+        $audit = $this->createMock(AuditTrail::class);
+        $audit->expects(self::once())->method('record')->with(
+            $fixture->access->actor,
+            'registration.drop_policy_receipt_read',
+            $fixture->term,
+        )->willReturnCallback(static function () use ($fixture, $publication): void {
+            $fixture->sql->update(
+                'sis_history_operations',
+                ['sealed_receipt' => 'fictional invalid drop policy receipt'],
+                ['id' => $publication->value],
+            );
+        });
+        try {
+            $this->service($fixture, $audit)->receipt($fixture->term, $publication);
+            self::fail('Lookup returned the drop policy receipt after its evidence changed.');
+        } catch (CorruptHistoryException) {
+            self::assertSame($receipt, $fixture->dropPolicies->receipt($fixture->term, $publication));
+            self::assertSame(1, $fixture->dropPolicies->show($fixture->term)['version']);
         }
     }
 
@@ -253,6 +283,12 @@ final class DropPolicyPublicationWorkflowTest extends TestCase
         );
         self::assertSame(8, $p["version"]);
         self::assertNull($p["previous_publication_id"]);
+        $history = $f->dropPolicies->history($f->term);
+        self::assertSame($f->term->value, $history['term_id']);
+        self::assertNull($history['section_id']);
+        self::assertSame(1, $history['through_version']);
+        self::assertSame(1, $history['items'][0]['position']);
+        self::assertSame(8, $history['items'][0]['version']);
     }
 
     public function testPublishedDeadlineSurvivesTermEditsAndEarlyDropUsesTheSameRetainedPolicy(): void
@@ -414,7 +450,17 @@ final class DropPolicyPublicationWorkflowTest extends TestCase
 
     public function testHistoryPagesFreezeTheirHeadAndDoNotIncludeLaterPublications(): void
     {
-        $f = $this->fixture();
+        require_once dirname(__DIR__) . '/Support/WorkflowRecoveryFixture.php';
+        $workflow = new \Tests\Support\WorkflowRecoveryFixture();
+        try {
+            $this->assertFrozenHistory($this->fixture($workflow->sis));
+        } finally {
+            $workflow->close();
+        }
+    }
+
+    private function assertFrozenHistory(SisFixture $f): void
+    {
         for ($i = 0; $i < 21; $i++) {
             $f->dropPolicies->commit(
                 $f->term,
@@ -428,7 +474,15 @@ final class DropPolicyPublicationWorkflowTest extends TestCase
         $last = $f->dropPolicies->history($f->term, $first["next_cursor"]);
         self::assertCount(1, $last["items"]);
         self::assertSame(20, $last["items"][0]["version"]);
+        self::assertSame(21, $last["items"][0]["position"]);
+        self::assertSame(21, $last['through_version']);
+        self::assertSame($first['next_cursor'], $last['cursor']);
         self::assertNull($last["next_cursor"]);
+        $f->sql->update('sis_history_operations', ['sealed_receipt' => 'damaged fictional publication'], [
+            'id' => $last['items'][0]['publication_id'],
+        ]);
+        $this->expectException(CorruptHistoryException::class);
+        $f->dropPolicies->history($f->term, $first['next_cursor']);
     }
 
     public function testProjectionDriftBlocksReadsAndCommandsWithoutRepairOrAppend(): void

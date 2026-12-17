@@ -29,6 +29,15 @@ return [
     ),
     'catalog_title' => trans_html('Find your next course'),
     'term' => trans_html('Academic term'),
+    'search_terms' => trans_html('Search all academic terms'),
+    'term_code' => trans_html('Full or partial term code'),
+    'find_terms' => trans_html('Find terms'),
+    'more_terms' => trans_html('Next matching terms'),
+    'loading_terms' => trans_html('Looking for matching terms…'),
+    'failed_terms' => trans_html('Could not load matching terms. Your selection is unchanged. Try again.'),
+    'empty_terms' => trans_html('No matching terms. Try another code.'),
+    'choose_term' => trans_html('Choose a matching term to update the selection below.'),
+    'use_term' => trans_html('Choose {code}'),
     'all_terms' => trans_html('All terms'),
     'query' => trans_html('Course code or title'),
     'placeholder' => trans_html('Find a course'),
@@ -39,6 +48,13 @@ return [
     'focused_course' => trans_html(
         'Showing only the selected course. Choose a program pursuit separately before reviewing registration.',
     ),
+    'invalid_term_filter' => trans_html(
+        'The linked term is unavailable. Choose a term or All terms, then select Find sections.'
+    ),
+    'invalid_catalog_term_filter' => trans_html(
+        'The linked term is unavailable. Choose a term or All terms, then select Find courses.'
+    ),
+    'invalid_section_filter' => trans_html('This section link is invalid. Clear it to search all sections.'),
     'invalid_course_filter' => trans_html('This course link is invalid. Clear it to search all courses.'),
     'focused_empty_help' => trans_html('Try another term or clear the course selection to see other courses.'),
     'more' => trans_html('Show more sections'),

@@ -28,6 +28,8 @@ The drawer uses the shared white inset panels, Bootstrap controls/icons, keyboar
 
 **Retry CEU evidence read** repeats the failed attempt discovery, current-evidence or history-page request locally. It keeps the selected cursor; an empty filtered page can still have another page. Returning from a CEU attempt restores its original discovery page and action focus. Returning from history reads current academic evidence before restoring the decision draft. Opening history again retains the selected history page. Discovery and history each allow at most fifty manual pages per opening and reject repeated or overlapping cursors instead of silently cycling.
 
+Current and removed attempt lists check the continuation against the selected student and verify the next candidate against retained evidence before offering another page. Current lists can advance through a page with few or no CEU records. A damaged next candidate stops the page without restoring enrollment or changing a CEU decision.
+
 The quantity or revocation choice, independently verified completion date, effective date, raw reason and explicit acknowledgement survive current reads and history returns. Deliberately cleared fields and an unchecked acknowledgement remain empty or unchecked. **Retry earned CEU review** repeats the same failed instruction; **Change CEU decision** reads actual current evidence before another review. A failed refresh offers a local retry while retaining the draft in page memory. Required fields and acknowledgement still need deliberate completion before review.
 
 The browser checks complete quantities/dates, current authority flags, accepted offering ceilings, prior awards, exact reviewed instructions, bounded history rows and original receipt positions/events before displaying success or starting a dependent current read. Malformed or denied private results clear drafts, comparisons, proofs and named directory-privacy context. Losing CEU-management authority on a permitted minimized current read also clears an unfinished private draft. Ordinary student-read access can still open a fresh minimized view. Closed, replaced or superseded replies and reattached obsolete controls cannot restore private work.
@@ -62,13 +64,14 @@ whether a different student owns the reference. A failed lookup retries the same
 Returning from the evidence restores the exact result and focuses the attempt. **Return to CEU
 records page** resumes the original page.
 
-Choose **Find saved CEU decision** on the attempt and enter the decision reference. A failed or missing
-read leaves the reference available to check again. **Return to CEU evidence** reloads the selected
-attempt, including current revocation or removal, and returns focus to the lookup.
+Choose **Find saved CEU decision** on the attempt and enter the decision reference. The receipt shows
+the original award and completion date alongside the current award for that same attempt. A failed or
+missing read leaves the reference available to check again. **Return to CEU evidence** reloads the
+selected attempt, including current revocation or removal, and returns focus to the lookup.
 
-The receipt confirms only the original acceptance. It does not re-award units, reverse removal,
-or change academic or financial facts. The lookup uses the original decision-maker’s current duties
-and does not store the reference, reason, or proof in the browser.
+The read verifies the original decision and the latest retained state with the original
+decision-maker’s current duties. Award and revocation decisions remain separate. The reference stays
+in page memory and the result omits the private reason and proof.
 
 ## Correct or revoke an award
 
@@ -165,7 +168,9 @@ A CEU transcript includes only explicit current earned institutional CEU awards,
 
 The student portal shows accepted offered and earned CEUs separately in registered-section records. Under **Transcripts**, **View unofficial record** remains academic, while **View CEU record** opens a separate personal continuing education record. The latter is explicitly unofficial and directs official CEU requests to the records office. Both owner APIs recheck the signed-in owner and keep responses private/no-store.
 
-The personal CEU record uses the shared academic/registration history verifier under the student lock, checks the source again before returning it and rechecks current account ownership. Its response contains only retained course labels, a term label, the explicit earned quantity and CEU completion date. A current-calendar term label is a fallback where no earlier label was retained. Changed/tampered projections, inconsistent enrollment evidence, changed ownership or a replay limit withhold the result without a partial record, repair or historical backfill. The bounded reader permits at most 2,000 replayed events, 400 pages, 8 MiB of protected input and five seconds across both reads; larger histories need a separate records-office workflow.
+The personal record shows each term, verified completion date and earned amount. **Current term label** identifies a calendar lookup where the original label was unavailable. Newly prepared CEU copies identify the same fallback at preparation. The personal total includes explicit zero awards, omits revoked awards and stays absent when there are no awards. The portal checks the count and total before offering a copy.
+
+The personal CEU record uses the shared academic/registration history verifier under the student lock, checks the source again before returning it and rechecks current account ownership. Its response contains only retained course labels, a term label with its source, the explicit earned quantity and CEU completion date, plus an award count and total. A current-calendar term label is a fallback where no earlier label was retained. Changed/tampered projections, inconsistent enrollment evidence, changed ownership or a replay limit withhold the result without a partial record, repair or historical backfill. The bounded reader permits at most 2,000 replayed events, 400 pages, 8 MiB of protected input and five seconds across both reads; larger histories need a separate records-office workflow.
 
 Prepared documents retain their actual snapshot and artifact bytes. A later CEU correction or revocation leaves earlier prepared/issued documents intact; a fresh CEU preparation uses the current recorded award. The existing source/release verification determines when another review is required. Custom academic document hooks remain separate from the dedicated `ceu_transcript` hook; custom CEU formats must preserve the same scope and escaping rules.
 

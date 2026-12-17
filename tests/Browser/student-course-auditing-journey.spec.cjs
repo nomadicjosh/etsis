@@ -41,11 +41,19 @@ async function ownerAudit(page, state, code = 'AU') {
     const record = await json(page, `/portal/api/students/${state.ids.student}/transcript/`, undefined, {});
     expect(record.items).toHaveLength(1); expect(record.items[0]).toMatchObject({ grade_code: code, attempted_milli: 0, completed_milli: 0, counts_gpa: false });
     const ceus = await json(page, `/portal/api/students/${state.ids.student}/transcript/?purpose=continuing_education`, undefined, {}); expect(ceus.items).toEqual([]);
+    await page.goto('/portal/student/transcripts/');
+    await page.getByRole('button', { name: /^View unofficial record ·/ }).click();
+    const row = page.locator('#campus-dialog tbody tr');
+    await expect(row).toContainText('Audit');
+    await expect(row).toContainText(code);
     await page.goto('/portal/student/grades/'); await expect(page.getByRole('table', { name: 'Your unofficial academic record', exact: true })).toContainText(code);
     await expect(page.getByRole('link', { name: /View current grade details/ })).toHaveCount(0);
 }
-async function drop(page) {
+async function drop(page, late = false) {
     await page.goto('/portal/student/registration/'); await page.getByRole('button', { name: 'Drop / withdraw', exact: true }).click();
+    await expect(page.getByRole('dialog')).toContainText(late
+        ? 'The transcript will show AU/W for this withdrawn audit.'
+        : 'Remove this audit from current enrollment');
     const response = page.waitForResponse(r => new URL(r.url()).pathname === '/portal/api/drop/' && r.request().method() === 'POST');
     await page.getByRole('dialog').getByRole('button', { name: 'Confirm drop / withdrawal', exact: true }).click();
     expect((await response).status()).toBe(200); await expect(page.getByRole('dialog')).toBeHidden();
@@ -122,7 +130,16 @@ test('a withdrawn audit retains AU/W, charge and zero-credit exclusions while cu
     const ceuBase = `/sis/students/${ids.student}/sections/${ids.section}/enrollments/${before.enrollment_id}/earned-ceus/`;
     const ceus = await json(office, ceuBase + 'view/', {}); expect(ceus.can_record).toBe(false);
     const certification = await json(office, `/sis/sections/${ids.section}/grade-certification/`, undefined); expect(certification).toMatchObject({ ready: false, rows: [] });
-    expect(await facts(page)).toEqual(before); await page.request.post('/fixture/advance/?phase=withdrawal'); await drop(page);
+    expect(await facts(page)).toEqual(before); await page.request.post('/fixture/advance/?phase=withdrawal');
+    await page.goto('/portal/student/registration/');
+    await page.getByRole('button', { name: 'Drop selected courses', exact: true }).click();
+    await page.locator('.registration-drops').getByRole('checkbox').check();
+    await page.getByRole('button', { name: 'Review selected drops', exact: true }).click();
+    await expect(page.getByRole('dialog')).toContainText('The transcript will show AU/W for this withdrawn audit.');
+    await expect(page.getByRole('dialog')).not.toContainText('with grade W');
+    page.once('dialog', dialog => dialog.accept());
+    await drop(page, true);
+    await expect(page.locator('[data-enrollment-receipt]')).toContainText('The transcript designation is AU/W.');
     const withdrawn = await facts(page); expect(withdrawn).toMatchObject({ enrollment_status: 'W', balance_minor: 2500 }); await ownerAudit(page, state, 'AU/W');
     await openRules(state); await office.getByLabel('Allow auditing for this section', { exact: true }).uncheck(); await office.getByRole('button', { name: 'Save audit rules', exact: true }).click();
     await expect(office.locator('#drawer-body')).toContainText('Audit rules saved.'); expect(await facts(page)).toEqual(withdrawn);

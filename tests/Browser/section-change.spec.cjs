@@ -6,7 +6,7 @@ const student = id(1),
     to = id(3);
 function review(blocked = false) {
     return {
-        from: { section_id: from, enrollment_id: id(7), code: "MATH.101.A", effective_on: "2026-08-10", grace_ends_on: "2026-08-15" },
+        from: { registered_milli: 3000, section_id: from, enrollment_id: id(7), code: "MATH.101.A", effective_on: "2026-08-10", grace_ends_on: "2026-08-15" },
         target: {
             section: {
                 id: to,
@@ -99,12 +99,16 @@ async function mock(page, options = {}) {
                 restrictions: [],
                 transcript_requests: [],
             };
+        else if (path.endsWith('/degree-programs/')) result = { student_id: student, after: data.after,
+            next_after: null, items: [{ id: id(8), program_code: 'BA', program_title: 'Fictional program',
+                term_code: '26/FA', status: 'active' }] };
         else if (path === "/sis/ui/metrics/") result = { cards: [], intake: [], pipeline: [], queue: [] };
         else if (path === "/sis/ui/data/students/") result = { items: [person], next_after: null };
         else if (path.endsWith("/record/")) result = person;
         else if (path.includes("/context/enrollments/")) result = { items: [enrollment], next_after: null };
         else if (path.includes("/section-changes/choices/"))
             result = {
+                student_id: student, from_section_id: data.from_section_id, search: data.search, after: data.after,
                 from_enrollment_id: id(7),
                 from_code: "MATH.101.A",
                 grace_ends_on: "2026-08-15",
@@ -118,6 +122,8 @@ async function mock(page, options = {}) {
             if (options.stale)
                 return route.fulfill({ status: 409, json: { error: "The section changed. Review again." } });
             result = review(options.blocked);
+            if (options.unknown) result.from.registered_milli = null;
+            if (options.variable) result.target.students[0].credits_milli = options.mismatch ? 3000 : data.credits_milli;
         } else if (path.includes("/section-changes/commit/")) {
             if (options.uncertain && !attempted) {
                 attempted = true;
@@ -128,6 +134,7 @@ async function mock(page, options = {}) {
             }
             attempted = true;
             result = { change_id: id(9), student_id: student, from_section_id: from, to_section_id: to,
+                registered_credits: { from_milli: 3000, to_milli: data.credits_milli ?? 3000 },
                 removed_enrollment_id: id(7), enrollment_id: id(8), effective_on: '2026-08-10', cash_refund_issued: false,
                 financial: { currency: 'USD', credit_minor: 1000, new_charge_minor: 1500, net_change_minor: 500, problems: [] } };
         }
@@ -218,13 +225,14 @@ test("closing a student review ignores its late response", async ({ page }) => {
 
 test('replacement section carries its explicitly selected academic credits to review and confirmation', async ({ page }) => {
     const f = await start(page, true, { variable: true });
+    await expect(page.locator('.registration-change')).toContainText('Current registration carries 3 academic credits. Proposed replacement carries 2.5.');
     await page.getByRole('button', { name: 'Confirm section change', exact: true }).click();
     const calls = f.calls.filter(call => call.path.endsWith('/section-changes/review/') || call.path.endsWith('/section-changes/commit/'));
     expect(calls.map(call => call.data.credits_milli)).toEqual([2500, 2500]);
     expect(f.errors).toEqual([]);
 });
 
-for (const outcome of ["wrong attempt", "access revoked"]) {
+for (const outcome of ["wrong attempt", "wrong credits", "access revoked"]) {
     test(`section-change receipt check clears private details when ${outcome}`, async ({ page }) => {
         const f = await start(page, false, { uncertain: true });
         await page.route(`**/portal/api/students/${student}/section-change-receipts/${id(9)}/`, route => {
@@ -234,7 +242,8 @@ for (const outcome of ["wrong attempt", "access revoked"]) {
             if (outcome === "access revoked") return route.fulfill({ status: 403, json: {} });
             return route.fulfill({ json: {
                 change_id: id(9), student_id: student, from_section_id: from, to_section_id: to,
-                removed_enrollment_id: id(6), enrollment_id: id(8), effective_on: "2026-08-10",
+                registered_credits: { from_milli: 3000, to_milli: outcome === "wrong credits" ? 2500 : 3000 },
+                removed_enrollment_id: outcome === "wrong attempt" ? id(6) : id(7), enrollment_id: id(8), effective_on: "2026-08-10",
                 cash_refund_issued: false,
                 financial: { currency: "USD", credit_minor: 1000, new_charge_minor: 1500, net_change_minor: 500, problems: [] },
             } });
@@ -249,3 +258,32 @@ for (const outcome of ["wrong attempt", "access revoked"]) {
         expect(f.errors).toEqual([]);
     });
 }
+
+test('missing original credits stay unknown while comparing the proposed section', async ({ page }) => {
+    await start(page, false, { unknown: true, variable: true });
+    await expect(page.locator('.registration-change')).toContainText(
+        'Current registered credits unavailable. Proposed replacement carries 2.5.');
+});
+
+test('a different returned quantity retires the replacement review', async ({ page }) => {
+    const f = await start(page, true, { variable: true, mismatch: true });
+    await expect(page.locator('#drawer-title')).toHaveText('Registration record unavailable');
+    await expect(page.getByRole('button', { name: 'Confirm section change', exact: true })).toHaveCount(0);
+    expect(f.calls.filter(call => call.path.endsWith('/section-changes/commit/'))).toHaveLength(0);
+});
+
+test('earlier section change receipts keep charges without inventing academic quantities', async ({ page }) => {
+    await mock(page);
+    await page.route(`**/portal/api/students/${student}/section-change-receipts/${id(9)}/`, route => route.fulfill({ json: {
+        change_id: id(9), student_id: student, from_section_id: from, to_section_id: to,
+        removed_enrollment_id: id(7), enrollment_id: id(8), effective_on: '2026-08-10', cash_refund_issued: false,
+        financial: { currency: 'USD', credit_minor: 1000, new_charge_minor: 1500, net_change_minor: 500, problems: [] },
+    } }));
+    await page.goto('/portal/student/registration/');
+    await page.getByText('Find your saved section change', { exact: true }).press('Enter');
+    await page.getByLabel('Section change reference', { exact: true }).fill(id(9));
+    await page.getByRole('button', { name: 'Check saved section change', exact: true }).click();
+    const receipt = page.locator('[data-enrollment-receipt]');
+    await expect(receipt).toContainText('This receipt does not record the academic credit quantities.');
+    await expect(receipt).toContainText('Account change: $5.00');
+});

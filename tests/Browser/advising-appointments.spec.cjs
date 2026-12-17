@@ -7,6 +7,7 @@ const id = n => String(n).padStart(26, '0');
 const student = id(1), person = id(2), pursuit = id(3), program = id(4), term = id(5), host = id(6);
 const time = (start = '2026-08-11T10:00', end = '2026-08-11T10:30') => ({ start, end, timezone: 'America/Los_Angeles', starts_at: start + ':00Z', ends_at: end + ':00Z' });
 const original = () => ({ id: id(10), status: 'scheduled', version: 0, time: time(), message: 'Fictional <b>meeting</b> instructions.',
+    created_at: '2026-08-10T17:00:00Z', updated_at: '2026-08-10T17:00:00Z',
     host_name: 'Fictional Advisor', can_act: true, can_reschedule: true, cancel_only: false, new_operation: id(20),
     changes: [{ action: 'schedule', time: time(), message: 'Fictional <b>meeting</b> instructions.', at: '2026-08-10T17:00:00Z' }] });
 const availabilityWindow = () => ({ id: id(90), status: 'open', version: 0,
@@ -40,7 +41,7 @@ async function fixture(page, channel = 'staff', options = {}) {
         if (path === '/sis/ui/metrics/') result = { cards: [], intake: [], pipeline: [], queue: [] };
         else if (path === '/sis/ui/data/students/') result = { items: [{ id: student, person_id: person, given_name: 'Alex', family_name: 'Example', institutional_id: 'S-FICTIONAL', active: true }], next_after: null };
         else if ((path === `/sis/students/${student}/` || path === `/sis/students/${student}/record/`)) result = { id: student, person_id: person, given_name: 'Alex', family_name: 'Example', institutional_id: 'S-FICTIONAL', active: true, primary_program: { id: program, code: 'BS.CS', title: 'Computing' }, entry_term: { id: term, code: '26/FA' }, revision: 'student' };
-        else if (path.endsWith('/programs/') || path.endsWith('/degree-programs/')) result = { items: [{ id: pursuit, program_id: program, program_code: 'BS.CS', program_title: 'Computing', term_code: '26/FA', status: 'active', is_primary: true }], next_after: null };
+        else if (path.endsWith('/programs/') || path.endsWith('/degree-programs/')) result = { student_id: path.split('/')[4], after: null, items: [{ id: pursuit, program_id: program, program_code: 'BS.CS', program_title: 'Computing', term_code: '26/FA', status: 'active', is_primary: true }], next_after: null };
         else if (['/portal/api/me/', '/portal/api/student-links/'].includes(path)) result = { students: channel === 'owner' ? [{ id: student, primary_program_id: program }] : [] };
         else if (path === '/portal/api/advising/') result = { items: [{ student_id: student, pursuit_id: pursuit, name: 'Alex Example', institutional_id: 'S-FICTIONAL', program: { code: 'BS.CS', title: 'Computing' }, entry_term: { code: '26/FA' } }], next_after: null };
         else if (path === '/portal/api/advising-availability/context/') result = { can_manage: channel === 'advisor' };
@@ -64,7 +65,8 @@ async function fixture(page, channel = 'staff', options = {}) {
         }
         else if (path.includes('/advising-availability/')) {
             if (deny) return route.fulfill({ status: 403, json: { error: 'Fictional availability access ended.' } });
-            if (path.endsWith('/series-list/')) result = { items: [...series.values()].map(s => ({ id: s.id, from: s.pattern.from, through: s.pattern.through, count: s.windows.length, status: s.status })), next_after: null, can_create: true };
+            if (path.endsWith('/series-list/')) result = { items: [...series.values()].map(s => ({ id: s.id, from: s.pattern.from, through: s.pattern.through, count: s.windows.length, status: s.status })), next_after: null, can_create: true,
+                host_person_id: host, after: data.after };
             else if (path.endsWith('/review-series/')) {
                 const pattern = Object.fromEntries(['from', 'through', 'start_time', 'end_time', 'weekdays', 'interval_weeks', 'excluded_dates', 'timezone'].map(key => [key, data[key]]));
                 const slots = ['2026-08-11', '2026-08-18', '2026-08-25'].filter(date => !data.excluded_dates.includes(date))
@@ -95,7 +97,8 @@ async function fixture(page, channel = 'staff', options = {}) {
                 for (const w of s.windows.filter(w => data.window_ids.includes(w.id))) { w.status = 'closed'; w.version = 1; w.close_reason = data.message; }
                 s.status = 'closed'; s.version = 1; result = { id: s.id, version: 1, status: 'closed', window_ids: data.window_ids };
             } else if (path.endsWith('/list/')) result = { items: windows.filter(w => data.finished ? w.status === 'closed' : w.status === 'open'),
-                next_after: null, host_name: 'Fictional Advisor', can_create: true, new_id: id(sequence++), timezone: 'America/Los_Angeles' };
+                next_after: null, host_name: 'Fictional Advisor', can_create: true, new_id: id(sequence++), timezone: 'America/Los_Angeles',
+                host_person_id: host, finished: data.finished, after: data.after };
             else if (path.endsWith('/create/')) {
                 const w = { ...availabilityWindow(), id: data.window_id, time: time(data.start, data.end), slot_minutes: data.slot_minutes, message: data.message };
                 windows.push(w); result = { id: w.id, version: 0, status: 'open' };
@@ -107,12 +110,20 @@ async function fixture(page, channel = 'staff', options = {}) {
         }
         else if (path.endsWith('/appointments/available-times/')) {
             if (deny) return route.fulfill({ status: 403, json: { error: 'Fictional booking access ended.' } });
-            result = { hosts: [{ id: host, name: 'Fictional Advisor' }], today: '2026-08-10', timezone: 'America/Los_Angeles', new_id: id(sequence++), windows: [], slots: [] };
+            result = { student_id: student, pursuit_id: pursuit, host_person_id: data.window_id ? host : data.host_person_id ?? null,
+                date: data.window_id ? '2026-08-11' : data.date ?? null, hosts: [{ id: host, name: 'Fictional Advisor' }], today: '2026-08-10', timezone: 'America/Los_Angeles', new_id: id(sequence++), windows: [], slots: [] };
+            if (options.invalidHistory && result.items.length) {
+                const packet = structuredClone(result.items[0]);
+                if (options.invalidHistory === 'version') packet.version++;
+                else packet.changes[0].time = time('2026-08-11T10:15', '2026-08-11T10:45');
+                result.items[0] = packet;
+            }
             if (options.policy) { result.booking_policy = policy(); result.capacity_reached = Boolean(options.capacity); }
             if (data.window_id) {
                 result.window = windows.find(w => w.id === data.window_id);
                 result.slots = ['13:00', '13:30', '14:00', '14:30'].map((hour, i) => time('2026-08-11T' + hour, '2026-08-11T' + ['13:30','14:00','14:30','15:00'][i]));
                 result.slots = result.slots.filter(slot => !blockedClassStarts.has(slot.start));
+                if (options.damageGrid) options.damageGrid(result);
             } else if (data.date) result.windows = windows.filter(w => w.status === 'open');
         }
         else if (path.endsWith('/appointments/book/')) {
@@ -125,12 +136,13 @@ async function fixture(page, channel = 'staff', options = {}) {
                 const w = windows.find(w => w.id === data.window_id);
                 const end = new Date(Date.parse(data.start + 'Z') + 30 * 60000).toISOString().slice(0, 16);
                 const item = { ...original(), id: data.appointment_id, time: time(data.start, end), message: w.message };
-                item.changes[0] = { ...item.changes[0], time: item.time, message: item.message }; items.push(item);
+                item.changes[0] = { ...item.changes[0], time: item.time, message: item.message }; items.unshift(item);
                 result = { id: item.id, status: 'scheduled', version: 0 }; booked.set(item.id, result);
+                if (options.badBookingReply) result = { ...result, id: id(999) };
             }
         }
-        else if (path.endsWith('/advisors/')) result = { items: [], as_of: '2026-08-10', pursuit_status: 'active' };
-        else if (path.endsWith('/standing/')) result = { student_id: student, pursuit_id: pursuit, items: [], as_of: '2026-08-10' };
+        else if (path.endsWith('/advisors/')) result = { student_id: student, pursuit_id: pursuit, items: [], as_of: '2026-08-10', pursuit_status: 'active' };
+        else if (path.endsWith('/standing/')) result = { pursuit_status: 'active', student_id: student, pursuit_id: pursuit, items: [], as_of: '2026-08-10' };
         else if (path.endsWith('/progress/') || path.endsWith('/degree-progress/')) return route.fulfill({ status: 409, json: { error: 'Fictional degree review unavailable.' } });
         else if (path === '/portal/api/timetable/context/') {
             if (options.classFailure) return route.fulfill({ status: 409, json: { error: 'Fictional class timetable failure.' } });
@@ -162,13 +174,16 @@ async function fixture(page, channel = 'staff', options = {}) {
                 failAppointmentPage = false;
                 return route.fulfill({ status: 503, json: { error: 'Fictional private continuation diagnostic.' } });
             }
-            result = { student_id: student, pursuit_id: pursuit, items: items.filter(i => data.appointment_id ? i.id === data.appointment_id : data.finished ? i.status !== 'scheduled' : i.status === 'scheduled').map(i => ({ ...i,
+            result = { finished: data.finished ?? false, after: data.after ?? null, selected_id: data.appointment_id ?? null, student_id: student, pursuit_id: pursuit, items: items.filter(i => data.appointment_id ? i.id === data.appointment_id : data.finished ? i.status !== 'scheduled' : i.status === 'scheduled').map(i => ({ ...i,
                 can_reschedule: i.status === 'scheduled' && channel !== 'owner', can_act: i.status === 'scheduled', can_correct: channel === 'staff' && ['held', 'no_show'].includes(i.status), cancel_only: channel === 'owner', new_operation: id(sequence++) })),
                 next_after: null, new_id: id(sequence++), can_schedule: !data.appointment_id && channel !== 'owner', can_book: !data.appointment_id && channel === 'owner',
                 hosts: channel === 'owner' ? [] : [{ advisor_person_id: host, name: 'Fictional Advisor', starts_on: '2026-01-01', ends_on: null }], timezone: 'America/Los_Angeles' };
             if (options.pagedAppointments && !data.finished) {
-                if (data.after) result.items = result.items.map(item => ({ ...item, id: id(11), message: 'Fictional next appointment.' }));
-                else result.next_after = id(10);
+                if (data.after) result.items = result.items.map(item => ({ ...item, id: id(9), message: 'Fictional next appointment.' }));
+                else {
+                    result.items = Array.from({ length: 10 }, (_, index) => ({ ...result.items[0], id: id(19 - index) }));
+                    result.next_after = id(10);
+                }
             }
             if (options.policy) { result.booking_policy = policy(); result.capacity_reached = Boolean(options.capacity); if (options.capacity) { result.can_schedule = false; result.can_book = false; } }
         } else if (path.endsWith('/appointments/schedule/')) {
@@ -177,7 +192,7 @@ async function fixture(page, channel = 'staff', options = {}) {
                     message: 'This advising time overlaps a published class for a participant. Choose another time.' }] } }); }
             if (options.invalid) { options.invalid = false; return route.fulfill({ status: 422, json: { error: 'Please correct the highlighted fields.', errors: [{ field: 'message', message: 'Fictional details need clarification.' }] } }); }
             const item = { ...original(), id: data.appointment_id, time: time(data.start, data.end), message: data.message };
-            item.changes[0] = { ...item.changes[0], time: item.time, message: item.message }; items.push(item);
+            item.changes[0] = { ...item.changes[0], time: item.time, message: item.message }; items.unshift(item);
             if (options.policy) item.changes[0].booking_policy = policy();
             result = { id: item.id, version: 0, status: 'scheduled' };
         } else if (path.endsWith('/appointments/act/') && acceptedActions.has(data.operation_id)) {
@@ -190,7 +205,9 @@ async function fixture(page, channel = 'staff', options = {}) {
             item.version++; item.message = data.message;
             if (data.action === 'reschedule') item.time = time(data.start, data.end);
             else item.status = data.action === 'cancel' ? 'cancelled' : data.action.replace(/^correct_/, '');
-            item.changes.push({ action: data.action, time: data.action === 'reschedule' ? item.time : null, message: data.message, at: '2026-08-10T18:00:00Z' });
+            item.updated_at = ['held', 'no_show', 'correct_held', 'correct_no_show'].includes(data.action)
+                ? item.time.ends_at : '2026-08-10T18:00:00Z';
+            item.changes.push({ action: data.action, time: data.action === 'reschedule' ? item.time : null, message: data.message, at: item.updated_at });
             result = { id: item.id, version: item.version, status: item.status };
             acceptedActions.set(data.operation_id, { data, result });
         }
@@ -965,6 +982,47 @@ test('an unverified appointment reference leaves the original request guarded an
     expect(f.errors).toEqual([]);
 });
 
+for (const issue of ['pursuit', 'appointment', 'changed original', 'earlier date', 'changed same version', 'denied']) {
+    test('appointment comparison clears private details for ' + issue, async ({ page }) => {
+        const f = await fixture(page, 'staff', { seed: true });
+        await openStaff(page);
+        const panel = page.locator('.advising-appointments');
+        const receipt = {
+            id: id(10), operation_id: id(10), version: 0, action: 'schedule', status: 'scheduled',
+            student_id: student, pursuit_id: pursuit, time: time(), recorded_at: '2026-08-10T17:00:00Z',
+        };
+        await page.route('**/appointments/*/receipts/*/', route => route.fulfill({ json: receipt }));
+        let comparisons = 0;
+        await page.route('**/appointments/*/receipts/*/?compare=1', route => {
+            if (++comparisons === 1) return route.abort('failed');
+            if (issue === 'denied') return route.fulfill({ status: 403, json: {} });
+            const current = {
+                id: id(10), student_id: student, pursuit_id: pursuit, version: 1, status: 'scheduled',
+                time: time('2026-08-12T15:00', '2026-08-12T15:30'), updated_at: '2026-08-10T17:01:00Z',
+            };
+            if (issue === 'pursuit') current.pursuit_id = id(23);
+            if (issue === 'appointment') current.id = id(15);
+            if (issue === 'earlier date') current.updated_at = '2026-08-10T16:59:00Z';
+            if (issue === 'changed same version') Object.assign(current, { version: 0, updated_at: receipt.recorded_at });
+            return route.fulfill({ json: { ...receipt, current,
+                operation_id: issue === 'changed original' ? id(16) : receipt.operation_id } });
+        });
+        await panel.getByText('Find a saved appointment action', { exact: true }).press('Enter');
+        await panel.getByLabel('Appointment identifier', { exact: true }).fill(id(10));
+        await panel.getByLabel('Appointment action reference', { exact: true }).fill(id(10));
+        await panel.getByRole('button', { name: 'Check saved appointment action' }).press('Enter');
+        const compare = panel.getByRole('button', { name: 'Check current appointment' });
+        await compare.press('Enter');
+        await expect(panel.getByText(/saved appointment action could not be checked/)).toBeFocused();
+        await expect(panel.getByRole('region', { name: 'Original appointment action' })).toContainText('Scheduled');
+        await compare.press('Enter');
+        await expect(page.locator('#drawer-body')).toContainText('Appointment access is unavailable');
+        await expect(panel).not.toContainText('2026-08-12');
+        await expect(compare).toHaveCount(0);
+        expect(f.errors).toEqual([]);
+    });
+}
+
 test('the appointment finder is accessible and clears private context on a mismatched receipt', async ({ page }) => {
     const f = await fixture(page, 'staff', { seed: true });
     await openStaff(page);
@@ -985,7 +1043,7 @@ test('the appointment finder is accessible and clears private context on a misma
     expect(f.errors).toEqual([]);
 });
 
-for (const outcome of ['conflict', 'changed pursuit', 'changed time', 'wrong status']) {
+for (const outcome of ['conflict', 'changed pursuit', 'changed time', 'wrong status', 'invalid instant']) {
     test('appointment comparison refuses ' + outcome + ' without resubmitting the schedule', async ({ page }) => {
         const f = await fixture(page);
         const commands = await interruptWorkingAction(page, '**/appointments/schedule/');
@@ -1004,7 +1062,7 @@ for (const outcome of ['conflict', 'changed pursuit', 'changed time', 'wrong sta
                 id: reference, operation_id: reference, action: 'schedule', version: 0,
                 student_id: student, pursuit_id: outcome === 'changed pursuit' ? id(99) : pursuit,
                 time: outcome === 'changed time' ? time('2026-08-11T09:00') : time(),
-                status: outcome === 'wrong status' ? 'held' : 'scheduled', recorded_at: '2026-08-10T17:00:00Z',
+                status: outcome === 'wrong status' ? 'held' : 'scheduled', recorded_at: outcome === 'invalid instant' ? '2026-02-30T17:00:00Z' : '2026-08-10T17:00:00Z',
             } });
         });
         const panel = page.locator('.advising-appointments');
@@ -1023,5 +1081,52 @@ for (const outcome of ['conflict', 'changed pursuit', 'changed time', 'wrong sta
         expect(commands).toHaveLength(1);
         expect(compared).toEqual({ method: 'POST', csrf: 'fictional-test-token', data: commands[0] });
         expect(f.errors).toEqual([]);
+    });
+}
+
+for (const [reason, damageGrid] of [
+    ['another program', data => { data.pursuit_id = id(999); }],
+    ['another host', data => { data.host_person_id = id(999); }],
+    ['another date', data => { data.date = '2026-08-12'; }],
+    ['a non-calendar time', data => { data.slots[0].start = '2026-08-11T13:61'; }],
+    ['a misaligned slot', data => { data.slots = [time('2026-08-11T13:05', '2026-08-11T13:35')]; }],
+    ['a time outside the window', data => { data.slots = [time()]; }],
+]) {
+    test('student booking discards a grid with ' + reason, async ({ page }) => {
+        const f = await fixture(page, 'owner', { availabilitySeed: true, damageGrid });
+        await openPortal(page, 'owner');
+        await page.getByRole('button', { name: 'Book an available time', exact: true }).click();
+        await page.getByLabel('Availability date', { exact: true }).fill('2026-08-11');
+        await page.getByRole('button', { name: 'Find availability', exact: true }).click();
+        await page.getByRole('button', { name: 'View available times', exact: true }).click();
+        await expect(page.locator('#campus-service-content')).toContainText('Advising availability access is unavailable');
+        await expect(page.getByRole('button', { name: /Choose this time/ })).toHaveCount(0);
+        expect(f.calls.some(call => call.path.endsWith('/book/'))).toBe(false);
+        expect(f.errors).toEqual([]);
+    });
+}
+
+test('a mismatched booking reply retains the exact request through recovery', async ({ page }) => {
+    const f = await fixture(page, 'owner', { availabilitySeed: true, badBookingReply: true });
+    await openPortal(page, 'owner');
+    await chooseOfferedTime(page);
+    await page.getByRole('button', { name: 'Confirm booking', exact: true }).click();
+    await expect(page.locator('#campus-service-content')).toContainText('The booking result is uncertain');
+    await page.getByRole('button', { name: 'Retry original request', exact: true }).press('Enter');
+    await expect(page.locator('#campus-service-content')).toContainText('Your appointment is booked.');
+    const commands = f.calls.filter(call => call.path.endsWith('/book/')).map(call => call.data);
+    expect(commands).toHaveLength(2);
+    expect(commands[1]).toEqual(commands[0]);
+    expect(f.errors).toEqual([]);
+});
+
+for (const invalidHistory of ['version', 'time']) {
+    test(`an inconsistent appointment ${invalidHistory} clears private meeting details`, async ({ page }) => {
+        const state = await fixture(page, 'owner', { invalidHistory });
+        await openPortal(page, 'owner');
+        const panel = page.getByRole('region', { name: 'Advising appointments', exact: true });
+        await expect(panel).not.toContainText('Fictional <b>meeting</b> instructions.');
+        await expect(panel.getByRole('button', { name: 'Cancel appointment', exact: true })).toHaveCount(0);
+        expect(state.errors).toEqual([]);
     });
 }

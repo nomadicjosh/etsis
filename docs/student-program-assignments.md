@@ -22,6 +22,8 @@ Revision opens a fresh private record read before restoring the supported progra
 
 The [connected transition bundle](student-browser-qualification.md#program-change-coursework-reuse-and-registration-bundle) follows actual program replacement into a separate grouped earlier-work approval and owner registration. Changing the primary pursuit never grants reuse, moves original work or changes an existing charge. Earlier-work approvals and their later revocations remain separate protected decisions; a revoked prerequisite approval invalidates an unaccepted registration review. Curriculum selection, backdated corrections and completed-degree receiving transfers retain their separate workflows.
 
+Assignment confirmation rechecks the retained program, entry term, cohort binding and original receipt after audit. Program replacement also verifies the new assignment, primary selection and original pursuit closure together. If the confirmed context or protected proof changes, the new operation rolls back. An exact retry preserves later changes.
+
 ## Staff workflow
 
 Open **Students → a student → Assign an additional program**. Select the academic program and its entry term, enter a reason, then choose **Review program assignment**. The review shows the program, entry term and cohort derived from the academic year linked to that term. There is no separate catalog-year field to enter.
@@ -59,6 +61,8 @@ Selected degree requirements and specialization choices/bindings stay retained a
 ### Recover a cohort decision and its evidence
 
 Completed December 7, 2026 for the selected [cohort recovery bundle](student-browser-qualification.md#matriculation-cohort-decision-and-evidence-recovery-completion-bundle). **Retry cohort source** repeats an unavailable current read locally. Published-curriculum pages retain the accepted position and the exact selected publication/reason across failed reads, paging, history visits and **Revise change**. Revision or a definite review/confirmation refusal requires **Refresh cohort** before another review. A failed refresh keeps the draft available through **Resume cohort draft**. Refreshing never chooses a different publication automatically; an already-current selection receives an explanation, and a closed pursuit keeps its draft/history without requesting active-only choices.
+
+The picker checks the requested page and verifies the cursor and next published curriculum for the same program. A changed publication label stops the read. Earlier curricula without a recorded publication continue to use their retained catalog records.
 
 Unknown confirmation results freeze the original catalog, binding version, raw reason, operation identity and protected proof. **Retry original request** repeats that exact command while editing, revision and exits remain locked. After acceptance, **Accepted cohort decision** stays separate from **Current matriculation cohort**. A failed current-source read preserves the acknowledgement and retries only that read. Returning from history rereads current source, so an earlier accepted cohort can remain visible beside a later genuine cohort without restoring the earlier selection. An honestly absent opening cohort remains absent until a genuine reviewed decision is accepted.
 
@@ -141,6 +145,8 @@ Completed December 7, 2026 for the selected [requirements/progress recovery bund
 
 Assignment, page, review and receipt responses are bound to the same student, canonical person, pursuit and specialization; current version/revision and exact publication metadata prevent presenting a changed target as the reviewed one. Progress checks its student/pursuit/specialization and retained-review mode. Denied or mismatched work clears private details and directory privacy context. Closed, replaced or denied surfaces retire late replies and captured controls. Reasons and proofs remain in memory with no browser persistence. The existing framework CSRF, private/no-store responses, current independent duties, protected writers, events and sole journal remain in force.
 
+The requirements chooser and specialization history verify the requested position, including a page with no results. Both reads recheck the selected pursuit and current authority at audit. A mismatched page clears private controls and any draft in that review.
+
 ### Find selections through Report Studio
 
 [Selected student curriculum](curriculum-reporting.md#selected-student-curriculum) reports show each currently recorded component with its retained program/owner/required-major labels. They distinguish changed cohorts and current pursuit status. Save a live detail report containing student and pursuit references to open this exact selection workflow and return to refreshed results. Reporting does not assign components or requirements, and editing retains its independent authority and reviewed confirmation.
@@ -162,6 +168,8 @@ The original reviewer must still have student-read and degree-assignment permiss
 A closed pursuit allows verification without reopening the pursuit or enabling edits.
 The receipt omits the actor and protected reason. Refresh the pursuit to check what
 applies now.
+
+The original receipt verifies its protected operation and retained publication after audit. A new choice or requirements assignment rolls back if its protected receipt is damaged. A later empty selection remains current when staff verifies an earlier assignment.
 
 ## Recover a pursuit status and cohort
 

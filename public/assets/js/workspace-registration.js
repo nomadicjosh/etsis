@@ -70,6 +70,7 @@ window.createWorkspaceRegistration = function (ui) {
         const status = node("p", { role: "status", tabindex: "-1" }, labels.staff_change_together);
         body.append(
             status,
+            node('p', {}, window.describeSavedSectionChangeCredits(result, labels)),
             node('section', { 'aria-label': labels.saved_change_charges },
                 node('h3', { class: 'h6' }, labels.saved_change_charges),
                 node('ul', {}, ...window.describeSavedSectionChangeCharges(result.financial, labels, money)
@@ -104,7 +105,8 @@ window.createWorkspaceRegistration = function (ui) {
                 matches: (result, id) => result?.change_id === id && result.student_id === student
                     && receiptId(result.removed_enrollment_id) && receiptId(result.enrollment_id)
                     && result.removed_enrollment_id !== result.enrollment_id
-                    && result.cash_refund_issued === false && window.validSavedSectionChangeCharges(result.financial),
+                    && result.cash_refund_issued === false && window.validSavedSectionChangeCredits(result)
+                    && window.validSavedSectionChangeCharges(result.financial),
                 show: result => savedSectionChange(result, back, null, true),
             },
         };
@@ -125,25 +127,27 @@ window.createWorkspaceRegistration = function (ui) {
             return history(row.student_id, () => savedSingleRegistration(result, back, true, returnLabel),
                 '', [], row.enrollment_id, row.enrollment_id, { backLabel: labels.staff_registration_back });
         });
-        body.append(status, node('p', { class: 'text-break' }, labels.registration_reference + ' ',
+        body.append(status, row.registered_milli === undefined ? null : node('p', {}, window.registeredQuantityText(row, labels)),
+            node('p', { class: 'text-break' }, labels.registration_reference + ' ',
             node('code', {}, result.batch_id)), node('div', { class: 'd-flex flex-wrap gap-2' },
             action, button(returnLabel || labels.staff_drop_back, back)));
         (focusHistory ? action : status).focus({ preventScroll: true });
     }
-    function savedSchedule(result, back, sectionLabels = null, again = null, selected = null) {
+    function savedSchedule(result, back, sectionLabels = null, again = null, selected = null, returnLabel = null) {
         const labels = sectionChangeLabels();
-        const body = receipt(result, again || back, again ? labels.staff_schedule_another : labels.staff_drop_back);
+        const body = receipt(result, again || back, again ? labels.staff_schedule_another : returnLabel ?? labels.staff_drop_back);
         const actions = result.registrations.map((row, index) => {
             const section = sectionLabels?.get(row.section_id) ?? labels.staff_schedule_number.replace('{number}', index + 1);
             return button(labels.staff_schedule_history.replace('{section}', section), () => {
                 if (!window.privateWorkflowActive(body)) return;
-                return history(result.student_id, () => savedSchedule(result, back, sectionLabels, again, index),
+                return history(result.student_id, () => savedSchedule(result, back, sectionLabels, again, index, returnLabel),
                     '', [], row.enrollment_id, row.enrollment_id, { backLabel: labels.staff_schedule_back });
             });
         });
         const summary = node('p', { role: 'status', tabindex: '-1' }, labels.schedule_receipt_ready);
         body.prepend(summary);
-        body.append(node('ul', {}, ...actions.map(action => node('li', { class: 'mb-2' }, action))),
+        body.append(node('ul', {}, ...actions.map((action, index) => node('li', { class: 'mb-2' },
+            action, ' ', window.registeredQuantityText(result.registrations[index], labels)))),
             again ? button(labels.staff_drop_back, back, 'btn-link') : null);
         (selected === null ? summary : actions[selected]).focus({ preventScroll: true });
         return body;
@@ -204,12 +208,17 @@ window.createWorkspaceRegistration = function (ui) {
                 ["Course limit", definition.course_limit],
                 ["Publication timezone", definition.timezone],
             ]);
-        const instant = value => Date.parse(value.replace(" ", "T") + "Z");
+        const instant = value => typeof value === "string" && /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(value)
+            ? Date.parse(value.replace(" ", "T") + "Z") : NaN;
         const receipts = window.createRegistrationPolicyReceipts(ui, body, base,
-            ({ definition: d, version }) => version > 0 && d?.term_id === term && d.term_code && d.timezone
+            ({ definition: d, version }) => version > 0 && d?.term_id === term
+                && typeof d.term_code === "string" && d.term_code.trim() && typeof d.timezone === "string" && d.timezone.trim()
                 && Number.isInteger(d.course_limit) && d.course_limit > 0 && d.course_limit <= 1000
-                && instant(d.opens_at) < instant(d.closes_at),
-            receipt => summary(receipt.definition), () => windowPolicy(term, back));
+                && instant(d.opens_at) <= instant(d.closes_at),
+            receipt => summary(receipt.definition), () => windowPolicy(term, back), {
+                sameDefinition: (first, second) => ["term_id", "term_code", "timezone", "opens_at", "closes_at", "course_limit"]
+                    .every(field => first[field] === second[field]),
+            });
         function edit() {
             view++;
             body.replaceChildren(
@@ -241,11 +250,10 @@ window.createWorkspaceRegistration = function (ui) {
                 ),
             );
         }
-        async function history() {
+        function history() {
             const version = ++view;
-            const page = await receipts.guard(() => request(base + "page/", "POST", {}));
-            if (!receipts.active() || view !== version) return;
             const entries = node("div");
+            const notice = node("p", { role: "status", tabindex: "-1", class: "form-text" });
             const add = (data) => {
                 for (const item of data.items)
                     entries.append(
@@ -265,22 +273,44 @@ window.createWorkspaceRegistration = function (ui) {
                         ),
                     );
             };
-            let cursor = page.next_cursor;
-            const more = button("More history", async () => {
-                const next = await receipts.guard(() => request(base + "page/", "POST", { cursor }));
-                if (!receipts.active() || view !== version) return;
-                add(next);
-                cursor = next.next_cursor;
-                more.hidden = !cursor;
-            });
-            more.hidden = !cursor;
-            add(page);
+            let cursor = null, through = null, last = 0;
+            const more = button("More history", load);
+            const retry = button(notificationLabels.window_history_retry, load);
+            more.hidden = retry.hidden = true;
+            async function load() {
+                more.disabled = retry.disabled = true;
+                try {
+                    const page = await receipts.guard(async () => receipts.verifyHistory(
+                        await request(base + "page/", "POST", cursor === null ? {} : { cursor }),
+                        { term_id: term }, cursor, through, last,
+                    ));
+                    if (!receipts.active() || view !== version) return;
+                    add(page);
+                    through = page.through_version;
+                    last += page.items.length;
+                    cursor = page.next_cursor;
+                    notice.textContent = last === 0 ? "No published policy history." : "";
+                    more.hidden = cursor === null;
+                    retry.hidden = true;
+                } catch (error) {
+                    if (!receipts.active() || view !== version) return;
+                    notice.textContent = notificationLabels.window_history_unavailable;
+                    more.hidden = true;
+                    retry.hidden = false;
+                    notice.focus();
+                } finally {
+                    more.disabled = retry.disabled = false;
+                }
+            }
             body.replaceChildren(
                 node("h3", {}, "Registration policy history"),
-                page.items.length ? entries : node("p", {}, "No published policy history."),
+                notice,
+                entries,
                 more,
+                retry,
                 button("Back to policy", edit),
             );
+            return load();
         }
         const review = node(
             "button",
@@ -407,6 +437,7 @@ window.createWorkspaceRegistration = function (ui) {
         );
     }
     async function plan(student, back, identity = null) {
+        let creditDraft = null;
         const selected = new Map();
         let body = openRegistration(
             "Plan registration",
@@ -440,6 +471,8 @@ window.createWorkspaceRegistration = function (ui) {
                             label,
                             button("Remove section", () => {
                                 selected.delete(id);
+                                delete creditDraft?.creditChoices[id];
+                                delete creditDraft?.unfinished[id];
                                 draw();
                             }),
                         ]),
@@ -478,6 +511,11 @@ window.createWorkspaceRegistration = function (ui) {
             request, task,
             money,
             open: (title) => openRegistration(title, "REVIEWED REGISTRATION", student),
+            approvals: ui.graduate && {
+                label: ui.graduateLabels.plan_approvals,
+                open: (row, resume) => ui.graduate.open(student, row.section.id, resume,
+                    row.student.assignment_id, null, ui.graduateLabels.back_schedule),
+            },
             button: (label, action, primary) =>
                 button(label, action, primary ? "btn-primary" : "btn-outline-primary"),
         });
@@ -485,7 +523,13 @@ window.createWorkspaceRegistration = function (ui) {
             "Review schedule",
             () =>
                 reviewSchedule({
+                    ...creditDraft,
                     student,
+                    waitlist: ui.can('sis:registration:waitlist') && {
+                        label: waitlistLabels.plan_options,
+                        open: (row, credits, resume) => window.createSectionWaitlist(ui).place(student, row.section,
+                            resume, false, credits, row.student.waitlist?.entry_id ?? null, waitlistLabels.back_schedule),
+                    },
                     sections: [...selected.keys()],
                     reviewUrl: "/sis/registration-plans/review/",
                     commitUrl: "/sis/registration-plans/commit/",
@@ -493,7 +537,7 @@ window.createWorkspaceRegistration = function (ui) {
                         labels: sectionChangeLabels(),
                         path: id => `/sis/students/${student}/schedule-receipts/${id}/`,
                     },
-                    onRevise: () => edit(),
+                    onRevise: draft => { creditDraft = draft; edit(); },
                     onDenied: root => {
                         selected.clear();
                         ui.onDenied?.(root);
@@ -549,7 +593,7 @@ window.createWorkspaceRegistration = function (ui) {
             node('p', { class: 'form-text' }, auditLabels.change_help));
         const labels = sectionChangeLabels();
         let creditControl = null, creditChoices = {};
-        function reviewSelection(section) {
+        function reviewSelection(section, expectedPursuit = null) {
             body = openRegistration("Review registration", "SECTION → ELIGIBILITY & FEES → CONFIRM", student);
             const session = window.createRegistrationChangeSession({ node, request, task, open: () => body, onDenied: ui.onDenied }, 'Review registration');
             function round() {
@@ -563,6 +607,9 @@ window.createWorkspaceRegistration = function (ui) {
                     read: () => request('/sis/registrations/review/', 'POST', selection),
                     valid: data => data?.section?.id === section && Array.isArray(data.students)
                         && data.students.length === 1 && data.students[0].id === student
+                        && (data.basis ?? 'standard') === selection.basis
+                        && window.matchesRegistrationCredits(data.section, data.students[0], selection.credit_choices[student])
+                        && (!expectedPursuit || data.students[0].assignment_id === expectedPursuit)
                         && receiptId(data.operation_id) && typeof data.review_token === 'string'
                         && /^[a-f0-9]{64}$/.test(data.revision),
                     blocked: data => !schedule.canConfirm(data) || Boolean(pinned && data.students[0].enrollment_id)
@@ -574,14 +621,21 @@ window.createWorkspaceRegistration = function (ui) {
                     checkLabel: labels.registration_check,
                     checkingLabel: labels.registration_lookup_loading,
                     checkFailed: labels.registration_check_uncertain,
-                    validReceipt: (saved, proof) => window.validSingleRegistrationReceipt(saved, student, proof.operation_id)
+                    validReceipt: (saved, proof) => window.validSingleRegistrationReceipt(saved, student, proof.operation_id, selection.credit_choices[student])
                         && saved.section_id === section && (saved.registrations[0].basis ?? 'standard') === selection.basis,
                     onRefused: removeReference,
-                    present: (reviewed, { invalidate }) => {
+                    present: (reviewed, { current, invalidate }) => {
                         if (requestChanged(reviewed)) return [node('p', { role: 'alert' }, waitlistLabels.request_changed)];
+                        const candidate = reviewed.students[0];
+                        const continueFrom = open => {
+                            if (!current() || !session.beforeLeave()) return;
+                            if (creditControl) creditChoices = { [student]: creditControl.read() };
+                            creditControl = null;
+                            return open(() => reviewSelection(section, candidate.assignment_id));
+                        };
                         creditControl = reviewed.students[0].enrollment_id ? null : window.createRegistrationCreditInput(ui,
                             reviewed.section, creditChoices[student] ?? reviewed.students[0].credits_milli,
-                            () => { invalidate(); removeReference(); });
+                            () => { invalidate(); removeReference(); }, '', candidate.waitlist);
                         return [
                             creditControl?.card || null,
                             schedule.registration(reviewed, money),
@@ -595,14 +649,17 @@ window.createWorkspaceRegistration = function (ui) {
                             }, node('h3', { class: 'h6' }, labels.registration_reference),
                             node('p', { class: 'text-break' }, node('code', {}, reviewed.operation_id)),
                             node('p', {}, labels.receipt_reference_help))] : []),
-                            ui.graduate && reviewed.students[0].readiness?.some(check => check.code.startsWith('graduate_'))
-                                ? button(ui.graduateLabels.open_approvals, () => ui.graduate.open(student, section,
-                                    () => single(student, back, { ...draft, section_id: section, basis: basis.value }),
-                                    reviewed.students[0].assignment_id)) : null,
+                            ui.graduate && receiptId(candidate.assignment_id)
+                                && candidate.readiness?.some(check => check.code.startsWith('graduate_'))
+                                ? button(ui.graduateLabels.open_approvals, () => continueFrom(resume =>
+                                    ui.graduate.open(student, section, resume, candidate.assignment_id, null,
+                                        ui.graduateLabels.back_registration))) : null,
                             basis.value !== 'audit' && (reviewed.students[0].waitlist?.enabled || reviewed.students[0].waitlist?.entry_id)
                                 && ui.can('sis:registration:waitlist')
-                                ? button('Waitlist options', () => window.createSectionWaitlist(ui).place(student, { id: section },
-                                    () => single(student, back, { ...draft, section_id: section, basis: basis.value }))) : null,
+                                ? button(waitlistLabels.options, () => continueFrom(resume =>
+                                    window.createSectionWaitlist(ui).place(student, { id: section }, resume, false,
+                                        creditChoices[student] ?? candidate.credits_milli ?? null,
+                                        candidate.waitlist.entry_id ?? null, waitlistLabels.back_registration))) : null,
                         ].filter(Boolean);
                     },
                     returns: [[fixedSection ? historyLabels.new_registration_edit : 'Change section',
@@ -631,20 +688,6 @@ window.createWorkspaceRegistration = function (ui) {
         body.append(form, button(backLabel, back, "btn-link"));
     }
     function receipt(result, again, againLabel = "Start another group") {
-        if (result.drop_plan_id) {
-            const body = openRegistration("Course drops completed", "REGISTRATION RECEIPT", result.student_id);
-            body.append(
-                node(
-                    "p",
-                    { role: "status" },
-                    `${result.removed} courses removed; ${result.withdrawn} withdrawn.`,
-                ),
-                node("p", {}, "Reference: ", node("code", {}, result.drop_plan_id)),
-                button(againLabel, again, "btn-primary"),
-            );
-            return body;
-        }
-
         const planned = !!result.plan_id;
         const body = openRegistration(
             planned ? "Schedule registered" : "Batch completed",
@@ -679,6 +722,7 @@ window.createWorkspaceRegistration = function (ui) {
             && new Set(rows.map(row => row?.enrollment_id)).size === rows.length
             && rows.every(row => row && receiptId(row.student_id) && receiptId(row.enrollment_id)
                 && typeof row.created === 'boolean' && ['A', 'N'].includes(row.status)
+                && window.validRegisteredQuantity(row, expected?.credit_choices?.[row.student_id])
                 && (expected === null || expected.student_ids.includes(row.student_id)))
             && result.created === rows.filter(row => row.created).length && result.existing === rows.length - result.created;
     }
@@ -688,9 +732,11 @@ window.createWorkspaceRegistration = function (ui) {
     function savedBatch(result, again, againLabel, back = null, studentLabels = null, selected = null) {
         const labels = sectionChangeLabels(), body = receipt(result, again, againLabel);
         const status = node('p', { role: 'status', tabindex: '-1' }, labels.staff_batch_saved);
-        const privacy = studentLabels && groupPrivacy(body);
+        const privacy = groupPrivacy(body);
+        const studentLabel = (row, index) => studentLabels?.get(row.student_id)
+            ?? labels.staff_batch_number.replace('{number}', index + 1);
         const actions = result.registrations.map((row, index) => {
-            const student = studentLabels?.get(row.student_id) ?? labels.staff_batch_number.replace('{number}', index + 1);
+            const student = studentLabel(row, index);
             return button(labels.staff_batch_history.replace('{student}', student), () => {
                 if (!window.privateWorkflowActive(body)) return;
                 return history(row.student_id, () => savedBatch(result, again, againLabel, back, studentLabels, index),
@@ -699,8 +745,9 @@ window.createWorkspaceRegistration = function (ui) {
         });
         body.prepend(status);
         body.append(node('ul', {}, ...actions.map((action, index) => {
-            const student = result.registrations[index].student_id;
-            return node('li', { class: 'mb-2' }, action, privacy?.button(student, studentLabels.get(student)));
+            const row = result.registrations[index];
+            return node('li', { class: 'mb-2' }, action, ' ', window.registeredQuantityText(row, labels),
+                privacy?.button(row.student_id, studentLabel(row, index)));
         })), privacy?.panel,
             back ? button("Back to registration", back) : null);
         (selected === null ? status : actions[selected]).focus({ preventScroll: true });
@@ -730,8 +777,8 @@ window.createWorkspaceRegistration = function (ui) {
             },
             show(result) {
                 if (result.batch_id) return savedBatch(result, () => start(), undefined, back);
-                const saved = receipt(result, () => start());
-                saved.append(button(labels.staff_batch_return, back));
+                if (result.plan_id) return savedSchedule(result, back, null, null, null, labels.staff_batch_return);
+                return ui.showSavedDrops(result, back, labels.staff_batch_return);
             },
         }, back);
     }
@@ -896,6 +943,7 @@ window.createWorkspaceRegistration = function (ui) {
                 || reviewed.students.length !== payload.student_ids.length
                 || new Set(reviewed.students.map(row => row?.id)).size !== payload.student_ids.length
                 || reviewed.students.some(row => !receiptId(row?.id) || !payload.student_ids.includes(row.id)
+                    || !window.matchesRegistrationCredits(reviewed.section, row, payload.credit_choices?.[row.id])
                     || typeof row.given_name !== "string" || typeof row.family_name !== "string")) {
                 throw new Error(sectionChangeLabels().staff_batch_review_invalid);
             }
@@ -1174,7 +1222,7 @@ window.createWorkspaceRegistration = function (ui) {
                         creditRevision++;
                         submit.disabled = true;
                         body.querySelector('.registration-reference')?.remove();
-                    }, `${student.given_name} ${student.family_name}`);
+                    }, `${student.given_name} ${student.family_name}`, student.waitlist);
                 if (credit) { creditControls.set(student.id, credit); body.append(credit.card); }
             }
             if (reviewed.students.some((student) => student.schedule?.blocked)) {

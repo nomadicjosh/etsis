@@ -23,8 +23,19 @@ final readonly class SisTranscriptFulfillmentController
 
     public function unofficialChoices(ServerRequest $request, string $id): ResponseInterface
     {
+        return $this->readUnofficialChoices($request, $id, staff: true);
+    }
+
+    public function ownerUnofficialChoices(ServerRequest $request, string $id): ResponseInterface
+    {
+        return $this->readUnofficialChoices($request, $id, staff: false);
+    }
+
+    private function readUnofficialChoices(ServerRequest $request, string $id, bool $staff): ResponseInterface
+    {
         return new JsonResponse($this->service->unofficialChoices(
             new EntityId($id),
+            $staff,
             $this->ceu($request),
             $this->assignments($request, true)
         ));
@@ -43,6 +54,16 @@ final readonly class SisTranscriptFulfillmentController
 
     public function unofficial(ServerRequest $request, string $id): ResponseInterface
     {
+        return $this->readUnofficial($request, $id, staff: true);
+    }
+
+    public function ownerUnofficial(ServerRequest $request, string $id): ResponseInterface
+    {
+        return $this->readUnofficial($request, $id, staff: false);
+    }
+
+    private function readUnofficial(ServerRequest $request, string $id, bool $staff): ResponseInterface
+    {
         $f = new FormInput($request->getQueryParams());
         $format = $f->optionalText('format', 4) ?? 'html';
         if (!in_array($format, ['html', 'pdf'], true)) {
@@ -50,6 +71,7 @@ final readonly class SisTranscriptFulfillmentController
         }
         $bytes = $this->service->unofficial(
             new EntityId($id),
+            $staff,
             $this->ceu($request),
             $f->optionalText('layout_code', 40),
             $format === 'pdf',

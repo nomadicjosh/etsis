@@ -56,13 +56,14 @@ final class AdmissionEvidence
         }
     }
 
-    /** @param list<array<string,mixed>>|null $items @return list<array{name:string}>|null */
-    public static function display(?array $items): ?array
+    /** @param list<array<string,mixed>>|null $items @return list<array{name:string,id?:string,version?:int}>|null */
+    public static function display(?array $items, bool $includeSelection = false): ?array
     {
         if ($items === null) {
             return null;
         }
         self::validate($items);
-        return array_map(static fn(array $item): array => ['name' => $item['name']], $items);
+        return array_map(static fn(array $item): array => ['name' => $item['name']]
+            + ($includeSelection ? ['id' => $item['id'], 'version' => $item['version']] : []), $items);
     }
 }

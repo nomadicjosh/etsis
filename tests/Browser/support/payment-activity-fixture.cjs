@@ -29,7 +29,8 @@ async function fixture(page, portal = false, options = {}) {
                 if (proof.version !== state.receiptVersion) return route.fulfill({ status: 409, json: { error: 'Fictional changed receipt.' } });
                 state.accepted.add(data.review_token); state.receiptStatus = 'queued'; state.receiptVersion++;
             }
-            result = { status: state.receiptStatus };
+            result = { receipt_id: id(16), payment_id: state.next ? id(14) : payment, role: 'student', status: state.receiptStatus,
+                attempt_id: state.wrongConfirmation ? id(900) : id(100 + state.proofs.size), version: state.receiptVersion };
         } else if (path === '/sis/ui/metrics/') result = { cards: [], intake: [], pipeline: [], queue: [] };
         else if (path === '/sis/ui/data/accounts/') result = { items: [row], next_after: null };
         else if (path === `/sis/accounts/${account}/` || path === `/portal/api/accounts/${account}/`) result = { ...row, entries: [], position: 4 };

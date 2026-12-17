@@ -101,6 +101,18 @@ final readonly class SisDegreeAuditController
         ? \Domain\Catalog\ValueObject\ComponentCourseSharing::tryFrom($input->text("sharing", 30)) ??
         throw new \InvalidArgumentException("Choose a supported test sharing policy.")
         : null;
+        $template = new EntityId($id);
+        $student = $input->id('student_id');
+        $assignment = $input->id('assignment_id');
+        $version = $source === 'publication' ? $input->id('version_id') : null;
+        $scope = ['trial_scope' => [
+            'template_id' => $template->value,
+            'student_id' => $student->value,
+            'assignment_id' => $assignment->value,
+            'source' => $source,
+            'version_id' => $version?->value,
+            'include_exceptions' => $includeExceptions,
+        ]];
 
         if ($source === "publication") {
             if (array_key_exists("definition", $body) || array_key_exists("use_group_drafts", $body)) {
@@ -108,14 +120,14 @@ final readonly class SisDegreeAuditController
             }
             return new JsonResponse(
                 $this->trials->testPublication(
-                    new EntityId($id),
-                    $input->id("version_id"),
-                    $input->id("student_id"),
-                    $input->id("assignment_id"),
+                    $template,
+                    $version,
+                    $student,
+                    $assignment,
                     companions: $companions,
                     sharing: $sharing,
                     includeExceptions: $includeExceptions,
-                ),
+                ) + $scope,
             );
         }
         if ($source !== "draft" || !is_array($body["definition"] ?? null) || array_key_exists("version_id", $body)) {
@@ -123,14 +135,14 @@ final readonly class SisDegreeAuditController
         }
         return new JsonResponse(
             $this->trials->test(
-                new EntityId($id),
-                $input->id("student_id"),
-                $input->id("assignment_id"),
+                $template,
+                $student,
+                $assignment,
                 new AuditRequirementsV3($body["definition"]),
                 $input->boolean("use_group_drafts"),
                 companions: $companions,
                 sharing: $sharing,
-            ),
+            ) + $scope,
         );
     }
     public function clone(ServerRequest $request, string $id): ResponseInterface

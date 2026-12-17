@@ -50,6 +50,11 @@ final readonly class StandingProposalPolicyController
         ));
     }
 
+    public function receipt(ServerRequest $request): ResponseInterface
+    {
+        return new JsonResponse($this->service->publicationReceipt(FormInput::from($request)->id('publication_id')));
+    }
+
     private function rules(#[\SensitiveParameter] ServerRequest $request): array
     {
         $data = $request->getParsedBody();

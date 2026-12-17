@@ -388,4 +388,44 @@ final class StandingUpdatesTest extends TestCase
             }
         }
     }
+
+    public function testStandingNoticeRefusesAChangedOutcomeAndRollsBackAnUnverifiedAcknowledgment(): void
+    {
+        require_once dirname(__DIR__) . '/Support/WorkflowRecoveryFixture.php';
+        $workflow = new \Tests\Support\WorkflowRecoveryFixture();
+        try {
+            $f = new StandingUpdatesFixture($workflow->sis);
+            $f->commit($f->review());
+            $row = $f->sis->sql->rows('sis_standing_updates')[0];
+            $notice = new EntityId($row['id']);
+            $f->owner();
+            $f->sis->sql->update('sis_standing_updates', ['status' => 'corrected'], ['id' => $row['id']]);
+            try {
+                $f->updates()->detail($notice);
+                self::fail('The reader showed a standing correction that was never accepted.');
+            } catch (ConcurrentModificationException) {
+                self::assertNull($f->sis->sql->rows('sis_standing_updates')[0]['read_at']);
+            }
+            $f->sis->sql->update('sis_standing_updates', ['status' => 'recorded'], ['id' => $row['id']]);
+            $before = $f->snapshot();
+            $audit = $this->createMock(AuditTrail::class);
+            $audit->expects(self::once())->method('record')->willReturnCallback(static function () use (
+                $f,
+                $row,
+            ): void {
+                $f->sis->sql->update('sis_history_operations', ['sealed_receipt' => 'damaged fictional standing'], [
+                    'id' => $row['operation_id'],
+                ]);
+            });
+            try {
+                $f->updates($audit)->read($notice, (int) $row['revision']);
+                self::fail('A standing notification was acknowledged with damaged evidence.');
+            } catch (CorruptHistoryException) {
+                self::assertSame($before, $f->snapshot());
+            }
+            self::assertSame('recorded', $f->updates()->detail($notice)['status']);
+        } finally {
+            $workflow->close();
+        }
+    }
 }

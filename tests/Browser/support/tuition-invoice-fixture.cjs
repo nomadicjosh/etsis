@@ -5,6 +5,8 @@ async function fixture(page) {
     const income = { id: id(1), code: 'REV', title: 'Fictional income', kind: 'income', currency: 'USD' };
     const bill = { id: id(2), student_id: id(71), term_id: id(72), student_label: 'Fictional Alex', term_label: 'Fictional August', schedule_name: 'Fictional tuition',
         currency: 'USD', version: 2, credits_milli: 3000, pending_minor: 31000, adjustment_minor: 0, can_reprice: true,
+        tuition_calculation: { bracket: { from_milli: 0, through_milli: 999999, flat_minor: 0, rate_from_milli: 0, rate_minor: 10000 },
+            rated_milli: 3000, variable_minor: 30000, quote_minor: 30000, covered_minor: 0, increases_minor: 0, reductions_minor: 0, invoiced_minor: 0 },
         default_due_on: '2026-08-31', invoices: [], next_invoice_after: null, lines: [
             { key: 'tuition', name: 'Fictional tuition <script>', quoted_minor: 30000, minor: 30000 },
             { key: 'section:fictional', name: 'Section fee', quoted_minor: 1000, minor: 1000 }] };
@@ -67,6 +69,8 @@ async function ownerFixture(page, state = {}) {
     page.on('pageerror', e => errors.push(e.message));
     const issued = { id: id(3), reference: `INV-${id(3)}`, issued_at: '2026-08-10T12:00:00Z', total_minor: 30000 };
     const bill = { id: id(2), student_label: 'Fictional Alex', term_label: 'Fictional August', currency: 'USD', pending_minor: 1000,
+        schedule_name: 'Fictional estimate', credits_milli: 0, adjustment_minor: 0,
+        tuition_calculation: { bracket: null, rated_milli: 0, variable_minor: 0, quote_minor: 0, covered_minor: 0, increases_minor: 0, reductions_minor: 0, invoiced_minor: 0 },
         lines: [{ key: 'section', name: 'Fictional course', minor: 1000 }], invoices: [issued], next_invoice_after: null };
     await page.route('**/portal/api/**', async route => {
         const path = new URL(route.request().url()).pathname;

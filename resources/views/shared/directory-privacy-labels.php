@@ -14,6 +14,7 @@ return [
         'The CSV contains the report results. Check current student directory privacy separately and follow your institution’s release procedure before sharing.'
     ),
     'privacy_check' => trans('Check directory privacy for {name}'),
+    'unlinked_photo' => trans('No student record is linked to this photo match.'),
     'unlinked' => trans('No student record is linked to this applicant.'),
     'privacy_close' => trans('Close privacy notice'),
     'check' => trans('Check directory privacy'),
@@ -135,6 +136,17 @@ return [
     'staff_rescinded' => trans('Received directory restriction is recorded as rescinded.'),
     'staff_online' => trans('Online student choice'),
     'staff_legacy' => trans('Existing FERPA-coded record'),
+    'staff_void_hold' => trans('Void legacy hold verification'),
+    'staff_void_hold_help' => trans('This returns the evidence to review and preserves the underlying restriction.'),
+    'staff_receipt_hold_voided' => trans('Legacy hold verification voided'),
+    'staff_verify_hold' => trans('Verify legacy hold decision'),
+    'staff_hold_date' => trans('Actual hold decision date'),
+    'staff_hold_verified' => trans('Legacy hold decision verified'),
+    'staff_receipt_hold_verified' => trans('Legacy hold verification recorded'),
+    'staff_legacy_range' => trans('{start} through {end} · {id}'),
+    'staff_legacy_open_range' => trans('From {start} · {id}'),
+    'staff_legacy_reference' => trans('Legacy restriction reference'),
+    'staff_legacy_none' => trans('No legacy restriction linked'),
     'staff_legacy_evidence' => trans(
         'Check the retained institutional record for the student’s actual request or rescission. '
         . 'If verified, record it using the original receipt date and the private evidence reference. '

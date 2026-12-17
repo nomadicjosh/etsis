@@ -23,6 +23,8 @@ final class GraduationCase extends EventSourcedAggregate
     private array $awardedWork = [];
     private bool $everAwarded = false;
     private array $receipts = [];
+    /** Rebuilt during replay. A correction or revocation belongs to one specific conferral. */
+    private array $conferrals = [];
     private int|string|null $decisionSelector = null;
     private ?array $selectedDecision = null;
 
@@ -102,6 +104,9 @@ final class GraduationCase extends EventSourcedAggregate
                 'version' => $event->playhead(), 'action' => $p['action'], 'operation_id' => $p['decision_id'],
                 'recorded_at' => $stored->recordedAt->format(DATE_ATOM), 'details' => $p['details'],
             ];
+        }
+        if ($p['action'] === 'correct' || $p['action'] === 'revoke') {
+            $this->conferrals[$p['decision_id']] = $details['credential']['id'] ?? $details['credential_id'];
         }
         $this->receipts[$p["decision_id"]] = [
             "intent" => $p["intent"],
@@ -201,6 +206,12 @@ final class GraduationCase extends EventSourcedAggregate
             "awarded_work" => array_keys($this->awardedWork),
             "version" => $this->playhead(),
         ];
+    }
+
+    public function credentialEvaluationVersion(string $decision): int
+    {
+        $conferral = $this->conferrals[$decision] ?? $decision;
+        return $this->receipts[$conferral]['evaluation_version'] ?? throw new CorruptHistoryException();
     }
 
     public function receipt(string $id): ?array

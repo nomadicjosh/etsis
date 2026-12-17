@@ -22,7 +22,7 @@ for (const [mode, status] of [['policy-closed', 403], ['policy-domain', 422], ['
         const response = await page.goto('/fixture/registration-policy/');
         expect(response.status()).toBe(status);
         expect(response.headers()['cache-control']).toContain('private, no-store');
-        const login = page.getByRole('link', { name: 'Sign in to your account', exact: true });
+        const login = page.getByRole('link', { name: 'Login', exact: true });
         const loginUrl = new URL(await login.getAttribute('href'), page.url());
         expect(loginUrl.pathname).toBe('/staff-access/');
         expect(Object.fromEntries(loginUrl.searchParams)).toEqual({ continue: 'apply', program, term });
@@ -30,10 +30,10 @@ for (const [mode, status] of [['policy-closed', 403], ['policy-domain', 422], ['
         await expect(page.getByRole('link', { name: 'Skip to account information' })).toBeFocused();
         await page.keyboard.press('Tab'); await expect(login).toBeFocused();
         if (mode === 'policy-closed') {
-            await expect(page.getByRole('link', { name: 'Return to account creation', exact: true })).toHaveCount(0);
-            await expect(page.getByText(/Public account creation is closed/)).toBeVisible();
+            await expect(page.getByRole('link', { name: 'Return to Apply', exact: true })).toHaveCount(0);
+            await expect(page.getByText(/To apply, log in with your existing campus account/)).toBeVisible();
         } else {
-            const back = page.getByRole('link', { name: 'Return to account creation', exact: true });
+            const back = page.getByRole('link', { name: 'Return to Apply', exact: true });
             const backUrl = new URL(await back.getAttribute('href'), page.url());
             expect(backUrl.pathname).toBe('/register/');
             expect(Object.fromEntries(backUrl.searchParams)).toEqual({ program, term });
@@ -60,7 +60,7 @@ for (const theme of ['campus-harbor', 'campus-quad', 'campus-horizon']) {
         await expect(page.locator('input[name="program"]')).toHaveValue(program);
         await expect(page.locator('input[name="term"]')).toHaveValue(term);
         await page.getByLabel('Email address', { exact: true }).fill('fictional@institution.example');
-        const login = page.getByRole('link', { name: 'Sign in to apply', exact: true });
+        const login = page.locator('main').getByRole('link', { name: 'Login', exact: true });
         const target = new URL(await login.getAttribute('href'), page.url());
         expect(Object.fromEntries(target.searchParams)).toEqual({ continue: 'apply', program, term });
         await page.setViewportSize({ width: 320, height: 812 }); await accessible(page);
@@ -82,9 +82,9 @@ for (const theme of ['campus-harbor', 'campus-quad', 'campus-horizon']) {
     });
     test(`${theme} sign-in stays usable when self-signup is closed`, async ({ page }) => {
         await page.goto(`/login/?guest=1&registration=closed&theme=${theme}&continue=apply&program=${program}`);
-        await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
+        await expect(page.getByRole('button', { name: 'Login', exact: true })).toBeVisible();
         await expect(page.getByLabel('Email address', { exact: true })).toBeVisible();
-        await expect(page.getByRole('link', { name: 'Create your campus account', exact: true })).toHaveCount(0);
+        await expect(page.getByRole('link', { name: 'Apply', exact: true })).toHaveCount(0);
         await expect(page.locator('input[name="program"]')).toHaveValue(program);
         await page.setViewportSize({ width: 320, height: 812 }); await accessible(page);
     });

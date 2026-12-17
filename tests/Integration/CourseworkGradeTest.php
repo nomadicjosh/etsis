@@ -423,6 +423,15 @@ final class CourseworkGradeTest extends TestCase
 
     private function archive(SisFixture $f, ?AuditTrail $audit = null): ClosedAttemptMarks
     {
+        $history = new \Infrastructure\EventSourcing\SqlHistoricalEventStore(
+            $f->sql,
+            $f->transactions,
+            $f->clock,
+            new \Infrastructure\EventSourcing\ProtectedEventCodec(
+                \EventStoreFixture::config($f->connection->queryBuilder())
+            ),
+            new \Infrastructure\EventSourcing\HistoricalSchemaRegistry(),
+        );
         return new ClosedAttemptMarks(
             new SqlGradebookRepository($f->sql),
             $f->registration,
@@ -431,6 +440,9 @@ final class CourseworkGradeTest extends TestCase
             $f->access,
             $f->transactions,
             $audit ?? $f->audit,
+            $history,
+            $history,
+            $f->clock,
         );
     }
 
@@ -589,6 +601,8 @@ final class CourseworkGradeTest extends TestCase
         $first = $review('attendance');
         self::assertCount(25, $first['items']);
         $last = $review('attendance', new EntityId($first['next_after']));
+        self::assertNull($first['after']);
+        self::assertSame($first['next_after'], $last['after']);
         self::assertCount(1, $last['items']);
         self::assertNull($last['next_after']);
         $retained = $archive->page($student->id, $section->id, $id, 'scores');
@@ -611,17 +625,154 @@ final class CourseworkGradeTest extends TestCase
         $current = $f->registration->enrollment($student->id, $section->id)->id;
         $pair = $compare('unassigned_scores', $score['id']);
         self::assertSame($result['items'][0], $pair['unassigned']);
+        $operation = new EntityId($pair['attribution_operation_id']);
+        $attribute = fn(EntityId $reference, bool $verified, string $hash): array => $archive->attribute(
+            $student->id,
+            $section->id,
+            $id,
+            'unassigned_scores',
+            new EntityId($score['id']),
+            2,
+            $reference,
+            $hash,
+            'Fictional registrar register 42',
+            'Fictional register verifies the exact removed enrollment.',
+            $verified
+        );
+        foreach ([[false, $pair['source_hash']], [true, str_repeat('0', 64)]] as [$verified, $hash]) {
+            try {
+                $attribute($operation, $verified, $hash);
+                self::fail('Unverified attribution was accepted.');
+            } catch (\Domain\Shared\Exception\ValidationException | ConcurrentModificationException) {
+                self::assertNull($compare('unassigned_scores', $score['id'])['attribution']);
+            }
+        }
+        $source = $f->sql->rows('sis_scores_unassigned');
+        $working = $f->sql->rows('sis_scores');
+        $attribution = $attribute($operation, true, $pair['source_hash']);
+        self::assertSame($id->value, $attribution['enrollment_id']);
+        self::assertSame($attribution, $attribute($operation, true, $pair['source_hash']));
+        self::assertSame($id->value, $compare('unassigned_scores', $score['id'])['attribution']['enrollment_id']);
+        self::assertSame($source, $f->sql->rows('sis_scores_unassigned'));
+        self::assertSame($working, $f->sql->rows('sis_scores'));
+        $recordedEvents = $f->sql->rows('sis_history_events');
+        self::assertCount(count($events) + 1, $recordedEvents);
+        $events = $recordedEvents;
+        try {
+            $attribute(EntityId::generate(), true, $pair['source_hash']);
+            self::fail('A second operation attributed the same mark.');
+        } catch (ConcurrentModificationException) {
+            self::assertSame($id->value, $compare('unassigned_scores', $score['id'])['attribution']['enrollment_id']);
+        }
         self::assertSame(['enrollment_id' => $id->value] + $retained['items'][0], $pair['removed']);
         self::assertNull($pair['other_removed']);
         self::assertNull($pair['other_removed_enrollment_id']);
         self::assertNull($pair['current']);
         self::assertNull($pair['current_enrollment_id']);
+        $previous = $compare('unassigned_scores', $score['id']);
+        $voidOperation = EntityId::generate();
+        $void = fn(EntityId $target): array => $archive->attribute(
+            $student->id,
+            $section->id,
+            $id,
+            'unassigned_scores',
+            new EntityId($score['id']),
+            2,
+            $voidOperation,
+            $pair['source_hash'],
+            'Fictional register correction 43',
+            'The fictional registrar confirmed the evidence was superseded.',
+            true,
+            $previous['attribution_version'],
+            $target,
+        );
+        try {
+            $void(EntityId::generate());
+            self::fail('A void used a different attribution reference.');
+        } catch (ConcurrentModificationException) {
+            self::assertNotNull($compare('unassigned_scores', $score['id'])['attribution']);
+        }
+        $voidReceipt = $void($operation);
+        self::assertSame('voided', $voidReceipt['status']);
+        self::assertSame($voidReceipt, $void($operation));
+        self::assertSame(
+            array_replace($attribution, ['current_version' => $voidReceipt['version']]),
+            $attribute($operation, true, $pair['source_hash'])
+        );
+        self::assertNull($compare('unassigned_scores', $score['id'])['attribution']);
+        $afterVoid = $f->sql->rows('sis_history_events');
+        self::assertCount(count($events) + 1, $afterVoid);
+        $events = $afterVoid;
         $all = $compare('unassigned_scores', $score['id'], $current);
         self::assertSame($current->value, $all['current_enrollment_id']);
         self::assertSame(7500, $all['current']['earned_hundredths']);
         self::assertSame($assignment->id->value, $all['current']['assignment_id']);
+        $newTarget = $archive->compare(
+            $student->id,
+            $section->id,
+            $current,
+            'unassigned_scores',
+            new EntityId($score['id']),
+            2
+        );
+        $corrected = $archive->attribute(
+            $student->id,
+            $section->id,
+            $current,
+            'unassigned_scores',
+            new EntityId($score['id']),
+            2,
+            new EntityId($newTarget['attribution_operation_id']),
+            $newTarget['source_hash'],
+            'Fictional register with verified enrollment 44',
+            'The corrected register identifies the second enrollment.',
+            true,
+            $newTarget['attribution_version']
+        );
+        self::assertSame($current->value, $corrected['enrollment_id']);
+        self::assertSame(3, $corrected['version']);
+        self::assertSame($current->value, $compare('unassigned_scores', $score['id'])['attribution']['enrollment_id']);
+        self::assertSame(array_replace($attribution, ['current_version' => 3]), $attribute(
+            $operation,
+            true,
+            $pair['source_hash']
+        ));
+        self::assertSame(array_replace($voidReceipt, ['current_version' => 3]), $void($operation));
+        self::assertSame($source, $f->sql->rows('sis_scores_unassigned'));
+        self::assertSame($working, $f->sql->rows('sis_scores'));
+        $afterCorrection = $f->sql->rows('sis_history_events');
+        self::assertCount(count($events) + 1, $afterCorrection);
+        $events = $afterCorrection;
         $attendance = $compare('unassigned_attendance', $selected['mark_id'], $current);
         self::assertSame($selected['items'][0], $attendance['unassigned']);
+        $attendanceBefore = $f->sql->rows('sis_attendance');
+        $attendanceMark = new EntityId($selected['mark_id']);
+        $activeArchive = $archive->compare(
+            $student->id,
+            $section->id,
+            $current,
+            'unassigned_attendance',
+            $attendanceMark,
+            $selected['items'][0]['version']
+        );
+        $attendanceReceipt = $archive->attribute(
+            $student->id,
+            $section->id,
+            $current,
+            'unassigned_attendance',
+            $attendanceMark,
+            $selected['items'][0]['version'],
+            new EntityId($activeArchive['attribution_operation_id']),
+            $activeArchive['source_hash'],
+            'Fictional attendance register 24',
+            'The fictional attendance register names this enrollment.',
+            true
+        );
+        self::assertSame($current->value, $attendanceReceipt['enrollment_id']);
+        self::assertSame($attendanceBefore, $f->sql->rows('sis_attendance'));
+        $expectedEvents = $f->sql->rows('sis_history_events');
+        self::assertCount(count($events) + 1, $expectedEvents);
+        $events = $expectedEvents;
         self::assertNull($attendance['removed']);
         self::assertNull($attendance['current']);
         $invalid = [

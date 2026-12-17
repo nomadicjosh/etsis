@@ -880,6 +880,13 @@ test('staff bypass recovery retains an original billed registration after the ow
     expect((await reread).status()).toBe(200);
     await expect(record).toBeFocused();
     await expect(privacy).toHaveCount(0);
+    await record.getByRole('button', { name: 'Review this bypass in enrollment history' }).press('Enter');
+    await expect(office.locator('[data-enrollment-history="' + receipt.enrollment_id + '"]')).toBeFocused();
+    await expect(office.locator('#drawer-body')).not.toContainText('confidential reviewed priority');
+    const reloaded = office.waitForResponse(r => r.url().endsWith(base + 'bypass/history/?through=' + history.through));
+    await office.getByRole('button', { name: 'Back to bypass history', exact: true }).press('Enter');
+    expect((await reloaded).status()).toBe(200);
+    await expect(record).toBeFocused();
     await office.getByRole('button', { name: 'Back to queue', exact: true }).press('Enter');
     const finder = office.getByRole('button', { name: 'Find a saved waitlist bypass', exact: true });
     await finder.press('Enter');
@@ -888,6 +895,21 @@ test('staff bypass recovery retains an original billed registration after the ow
     await expect(privacy).toContainText('Fictional Browser Student');
     await expect(office.locator('#drawer-body')).toContainText(receipt.enrollment_id);
     await expect(office.locator('#drawer-body')).not.toContainText('Fictional confidential reviewed priority exception.');
+    const trace = office.getByRole('button', { name: 'Review this bypass in enrollment history', exact: true });
+    await trace.press('Enter');
+    const attempt = office.locator('[data-enrollment-history="' + receipt.enrollment_id + '"]');
+    await expect(attempt).toBeFocused();
+    await expect(attempt.locator('..')).toContainText('Current records removed during add/drop');
+    const originalPath = base + 'bypass/receipts/' + original.operation_id + '/';
+    await office.route('**' + originalPath, route => route.fulfill({ status: 503, json: {} }), { times: 1 });
+    await office.getByRole('button', { name: 'Back to saved waitlist bypass' }).press('Enter');
+    const reference = office.getByLabel('Waitlist bypass reference', { exact: true });
+    await expect(reference).toHaveValue(original.operation_id);
+    await expect(reference).toHaveJSProperty('readOnly', true);
+    await expect(trace).toHaveCount(0);
+    await office.getByRole('button', { name: 'Check saved waitlist bypass', exact: true }).press('Enter');
+    await expect(trace).toBeFocused();
+    await expect(privacy).toContainText('Fictional Browser Student');
     await office.getByRole('button', { name: 'Back to queue', exact: true }).click();
     await expect(finder).toBeFocused();
     expect((await page.request.get(base + 'bypass/receipts/' + original.operation_id + '/', {
@@ -1498,7 +1520,7 @@ test('owner reopens a waitlist change after tab loss and still reads the origina
     const later = await facts(page);
     await json(page, path, undefined, { 'X-Fictional-Outsider': '1' }, 403);
     expect(await json(page, `/portal/api/waitlists/${ids.student}/receipts/${cancelled.operation_id}/`))
-        .toEqual({ ...cancelled, section_id: ids.section });
+        .toEqual({ ...cancelled, section_id: ids.section, student_id: ids.student });
     await page.reload();
     await page.getByRole('button', { name: 'Find your saved waitlist change', exact: true }).click();
     const dialog = page.getByRole('dialog');
@@ -1517,8 +1539,18 @@ test('owner reopens a waitlist change after tab loss and still reads the origina
     expect(receipt.request().method()).toBe('GET');
     expect(receipt.headers()['cache-control']).toContain('no-store');
     expect(receipt.headers()['phpdebugbar-id']).toBeUndefined();
-    expect(await receipt.json()).toEqual({ ...saved, section_id: ids.section });
+    expect(await receipt.json()).toEqual({ ...saved, section_id: ids.section, student_id: ids.student });
     await expect(dialog.getByRole('heading', { name: 'Waitlist change recorded.', exact: true })).toBeFocused();
+    const compare = dialog.getByRole('button', { name: 'Check current status of this request', exact: true });
+    const exactRequest = `/portal/api/waitlists/${ids.student}/requests/${saved.entry_id}/`;
+    await page.route('**' + exactRequest, route => route.fulfill({ status: 409, json: {} }), { times: 1 });
+    await compare.press('Enter');
+    await expect(dialog.getByRole('alert')).toBeFocused();
+    await expect(dialog.getByRole('heading', { name: 'Waitlist change recorded.', exact: true })).toBeVisible();
+    await compare.press('Enter');
+    const current = dialog.getByRole('region', { name: 'Current status of this waitlist request', exact: true });
+    await expect(current).toContainText('Withdrawn from waitlist');
+    await expect(current).not.toContainText('position 1');
     const action = dialog.getByRole('button', { name: 'View the request from this confirmation', exact: true });
     const requestRead = page.waitForResponse(reply => new URL(reply.url()).pathname
         === `/portal/api/waitlists/${ids.student}/requests/${saved.entry_id}/`);
@@ -1530,6 +1562,13 @@ test('owner reopens a waitlist change after tab loss and still reads the origina
     expect(reads).toBe(2);
     expect(confirmations).toBe(1);
     expect(await json(page, base)).toMatchObject({ entry_id: rejoined.entry_id, rank: 1 });
+    await page.route('**' + exactRequest, async route => {
+        const real = await route.fetch();
+        await route.fulfill({ response: real, json: { ...await real.json(), entry_id: rejoined.entry_id } });
+    }, { times: 1 });
+    await compare.press('Enter');
+    await expect(dialog.getByRole('heading', { name: 'Waitlist change recorded.', exact: true })).toHaveCount(0);
+    await expect(current).toHaveCount(0);
     expect(await facts(page)).toEqual(later);
     expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0);
 });
@@ -1642,7 +1681,9 @@ test('staff reopen a protected archived registered-credit correction after a lat
     expect(response.headers()['cache-control']).toContain('no-store');
     expect(response.headers()['phpdebugbar-id']).toBeUndefined();
     expect(await response.json()).toMatchObject({ ...later, enrollment_id: original.enrollment_id,
-        archived_registered_milli: 4500, later_registered_milli: 3000 });
+        archived_registered_milli: 4500, later_registered_milli: 3000, same_registration_pursuit: true });
+    await expect(reopened).toContainText('Program pursuit at registration — same pursuit');
+    await expect(reopened).toContainText('Later enrollment registered');
     await expect(reopened.getByRole('heading', { name: 'Later enrollment credits' })).toBeFocused();
     await expect(reopened).toContainText('Current quantity is 3.');
     await expect(reopened).toContainText('4.5');
@@ -1934,9 +1975,83 @@ test('retained working marks stay with the exact removed enrollment through a la
         .toEqual({ ...comparisonBody, current_enrollment_id: replacement.enrollment_id, other_removed_enrollment_id: second.enrollment_id });
     for (const points of ['67.50', '92.50', '0.00', '80.00']) await expect(drawer).toContainText('Recorded points: ' + points);
     await expect(drawer).toContainText('The earlier mark remains unassigned.');
+    const attribute = button('Record verified attribution');
+    await expect(attribute).toBeVisible();
+    await drawer.getByLabel('Private evidence reference', { exact: true }).fill('Fictional register 42');
+    await drawer.getByLabel('Reason for attribution', { exact: true }).fill('The fictional register names the removed enrollment.');
+    await drawer.getByLabel('I verified evidence that identifies this exact enrollment.', { exact: true }).check();
+    const attributionPath = path + 'unassigned_scores/attribute/';
+    await office.route('**' + attributionPath, async route => {
+        expect((await route.fetch()).status()).toBe(200);
+        await route.fulfill({ status: 503, json: {} });
+    }, { times: 1 });
+    await attribute.press('Enter');
+    await expect(drawer).toContainText('Check the saved decision or retry the same submission.');
+    const attributionRead = office.waitForResponse('**' + attributionPath);
+    await attribute.press('Enter');
+    const originalAttribution = await attributionRead;
+    expect(originalAttribution.headers()['cache-control']).toContain('no-store');
+    const attributionReference = (await originalAttribution.json()).operation_id;
+    await expect(drawer).toContainText('Archived mark attributed to enrollment ' + first.enrollment_id);
+    await compare.press('Enter');
+    await expect(drawer).toContainText('Archived mark attributed to enrollment ' + first.enrollment_id);
+    await expect(attribute).toHaveCount(0);
+    const voidAttribution = button('Void archived mark attribution');
+    await drawer.getByLabel('Private evidence reference', { exact: true }).fill('Fictional archive correction 43');
+    await drawer.getByLabel('Reason for voiding this attribution', { exact: true }).fill('The fictional register was superseded.');
+    await drawer.getByLabel('I verified the evidence for voiding this attribution.', { exact: true }).check();
+    const voided = office.waitForResponse('**' + attributionPath);
+    await voidAttribution.press('Enter');
+    expect(await (await voided).json()).toMatchObject({ status: 'voided', enrollment_id: first.enrollment_id });
+    await expect(drawer).toContainText('Attribution voided.');
+    await compare.press('Enter');
+    await expect(attribute).toBeEnabled();
+    await drawer.getByText('Find an archived attribution decision', { exact: true }).press('Enter');
+    const attributionLookup = drawer.getByLabel('Attribution decision reference', { exact: true });
+    await attributionLookup.fill('00000000000000000000000003');
+    await button('Check archived attribution decision').press('Enter');
+    await expect(drawer).toContainText('The archived attribution decision could not be verified.');
+    await attributionLookup.fill(attributionReference.toLowerCase());
+    const originalRead = office.waitForResponse('**' + attributionPath + 'receipt/');
+    await button('Check archived attribution decision').press('Enter');
+    const originalDecision = await originalRead;
+    expect(originalDecision.headers()['cache-control']).toContain('no-store');
+    expect(await originalDecision.json()).toMatchObject({ status: 'attributed', version: 1, current_version: 2 });
+    await expect(drawer.getByText('Original attribution verified', { exact: true })).toBeFocused();
+    await expect(drawer).toContainText('Compare the mark again to see the later decision.');
     expect((await new AxeBuilder({ page: office }).include('#record-drawer')
         .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations.map(v => v.id)).toEqual([]);
     expect(await office.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    const correctedOffice = await office.context().newPage();
+    await correctedOffice.setExtraHTTPHeaders(staff);
+    await openHistoryOnly(correctedOffice);
+    const correctedDrawer = correctedOffice.locator('#drawer-body');
+    const correctedButton = name => correctedDrawer.getByRole('button', { name, exact: true });
+    await correctedDrawer.getByLabel('Enrollment reference', { exact: true }).fill(second.enrollment_id);
+    await correctedButton('Find enrollment in history').press('Enter');
+    await correctedDrawer.getByLabel('Which records should be checked?', { exact: true }).selectOption('unassigned_scores');
+    await correctedDrawer.getByLabel('Mark reference', { exact: true }).fill(reference);
+    await correctedButton('Find a mark by reference').press('Enter');
+    await correctedButton('Compare working marks').press('Enter');
+    await correctedDrawer.getByLabel('Private evidence reference', { exact: true }).fill('Fictional corrected register 44');
+    await correctedDrawer.getByLabel('Reason for attribution', { exact: true }).fill('The corrected register names the second attempt.');
+    await correctedDrawer.getByLabel('I verified evidence that identifies this exact enrollment.', { exact: true }).check();
+    const correctedRead = correctedOffice.waitForResponse('**/marks/unassigned_scores/attribute/');
+    await correctedButton('Record verified attribution').press('Enter');
+    const correctedReceipt = await correctedRead;
+    expect(correctedReceipt.status()).toBe(200);
+    expect(await correctedReceipt.json()).toMatchObject({ enrollment_id: second.enrollment_id, status: 'attributed', version: 3 });
+    await expect(correctedDrawer).toContainText('Archived mark attributed to enrollment ' + second.enrollment_id);
+    await correctedOffice.close();
+    await compare.press('Enter');
+    await expect(drawer).toContainText('Archived mark attributed to enrollment ' + second.enrollment_id);
+    await expect(button('Void archived mark attribution')).toHaveCount(0);
+    await drawer.getByText('Find an archived attribution decision', { exact: true }).press('Enter');
+    await attributionLookup.fill(attributionReference);
+    const preservedRead = office.waitForResponse('**' + attributionPath + 'receipt/');
+    await button('Check archived attribution decision').press('Enter');
+    expect(await (await preservedRead).json()).toMatchObject({ enrollment_id: first.enrollment_id,
+        status: 'attributed', version: 1, current_version: 3 });
     await source.selectOption('unassigned_attendance');
     await markInput.fill(attendanceId);
     await find.click();
@@ -1976,7 +2091,9 @@ test('retained working marks stay with the exact removed enrollment through a la
     await compare.press('Enter');
     for (const status of ['Late', 'Excused', 'Present']) await expect(drawer).toContainText('2026-08-11 · ' + status);
     await expect(drawer).not.toContainText('2026-08-11 · Absent');
-    expect(await facts(page)).toEqual(before);
+    const afterAttribution = await facts(page);
+    expect(afterAttribution.history_digest).not.toBe(before.history_digest);
+    expect(afterAttribution).toEqual({ ...before, events: before.events + 3, history_digest: afterAttribution.history_digest });
     await page.request.post('/fixture/advance/?phase=withdrawal');
     await drop(page);
     const withdrawn = await facts(page);
@@ -2065,7 +2182,7 @@ test('staff recover a registration window publication after response loss and la
     };
     await open();
     await office.getByLabel('Registration opens').fill('2026-01-01T08:00');
-    await office.getByLabel('Registration closes').fill('2026-12-31T17:00');
+    await office.getByLabel('Registration closes').fill('2026-01-01T08:00');
     await office.getByLabel('Maximum registered courses').fill('7');
     await office.getByLabel('Reason for publication').fill('Fictional term calendar approval.');
     const review = office.waitForResponse('**/registration-window/review/');
@@ -2102,8 +2219,12 @@ test('staff recover a registration window publication after response loss and la
     await field.fill(publication_id.toLowerCase());
     const lookup = office.waitForResponse('**/registration-window/receipt/');
     await office.getByRole('button', { name: 'Find saved publication' }).click();
-    expect(await (await lookup).json()).toEqual({ publication_id, version, definition });
+    expect(await (await lookup).json()).toEqual({ publication_id, version, definition, current: {
+        publication_id: later.publication_id, version: later.version, definition: later.definition,
+    } });
     await expect(saved).toBeFocused();
+    await expect(drawer.getByRole('heading', { name: 'Current registration window publication', exact: true })).toBeVisible();
+    await expect(drawer).toContainText(later.publication_id);
     await expect(drawer).not.toContainText('Fictional term calendar approval.');
     expect(await drawer.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
     expect((await new AxeBuilder({ page: office }).include('#record-drawer')
@@ -2111,6 +2232,25 @@ test('staff recover a registration window publication after response loss and la
     await office.getByRole('button', { name: 'Clear publication receipt' }).click();
     await expect(saved).toHaveCount(0);
     await expect(field).toHaveValue('');
+    await office.route('**/registration-window/page/', route => route.fulfill({ status: 503, json: {} }), { times: 1 });
+    await office.getByRole('button', { name: 'Policy history', exact: true }).click();
+    await expect(drawer).toContainText('The registration policy history page could not be loaded.');
+    const historyResponse = office.waitForResponse('**/registration-window/page/');
+    await office.getByRole('button', { name: 'Retry policy history page' }).press('Enter');
+    expect(await (await historyResponse).json()).toMatchObject({ term_id: ids.term, cursor: null, through_version: 2 });
+    await expect(drawer.getByRole('heading', { name: 'Revision 1', exact: true })).toBeVisible();
+    await expect(drawer.getByRole('heading', { name: 'Revision 2', exact: true })).toBeVisible();
+    await office.getByRole('button', { name: 'Back to policy' }).click();
+    await expect(office.getByLabel('Maximum registered courses')).toHaveValue('4');
+    await field.fill(publication_id);
+    await office.route('**/registration-window/receipt/', route => route.fulfill({
+        json: { publication_id, version, definition, current: {
+            publication_id: later.publication_id, version: later.version, definition: { ...later.definition, term_id: ids.student },
+        } },
+    }), { times: 1 });
+    await office.getByRole('button', { name: 'Find saved publication' }).click();
+    await expect(drawer).toContainText('Could not verify this publication');
+    await expect(saved).toHaveCount(0);
     await field.fill(publication_id);
     await office.route('**/registration-window/receipt/', route => route.fulfill({
         json: { publication_id, version, definition: { ...definition, term_id: ids.student } },
@@ -2144,6 +2284,39 @@ test('staff recover a registration window publication after response loss and la
     await expect(drawer).not.toContainText(publication_id);
     await expect(office.getByRole('button', { name: 'Publish policy', exact: true })).toHaveCount(0);
     expect(await facts(page)).toEqual(before);
+});
+
+test('a registration opening reaches the selected term beyond the first hundred and keeps the actual charge', async ({ page }) => {
+    const ids = await start(page, '?registration=early-return&later_terms=1');
+    await page.goto('/portal/apply/?term=' + ids.term);
+    await expect(page.getByLabel('When would you like to begin?')).toHaveValue(ids.term);
+    await page.goto('/portal/courses/?term=' + ids.term);
+    await expect(page.locator('#campus-term')).toHaveValue(ids.term);
+    await expect(page.locator('#campus-course-results')).toContainText(ids.course_code);
+    await page.goto('/portal/student/registration/');
+    const picker = page.getByRole('combobox', { name: 'Academic term', exact: true });
+    await expect(picker.locator('option')).toHaveCount(101);
+    await expect(picker.locator('option[value="' + ids.term + '"]')).toHaveCount(0);
+    const base = `/sis/terms/${ids.term}/registration-window/`;
+    const source = await json(page, base, undefined, staff);
+    const review = await json(page, base + 'review/', {
+        version: source.version, opens_at: '2026-01-01T08:00:00+00:00', closes_at: '2026-12-31T17:00:00+00:00',
+        course_limit: 7, reason: 'Fictional registration opening outside the current term list.',
+    }, staff);
+    await json(page, base + 'publish/', { review_token: review.review_token }, staff);
+    await page.reload();
+    await expect(page.getByRole("button", { name: "Review & register", exact: true })).toBeVisible();
+    await page.locator('#campus-notifications-open').click();
+    const link = page.locator('[data-update-id="' + ids.term + '"]').getByRole('link', { name: 'Find sections for this term' });
+    const courses = page.waitForRequest(req => new URL(req.url()).pathname === '/portal/api/courses/');
+    await link.press('Enter');
+    expect(new URL((await courses).url()).searchParams.get('term')).toBe(ids.term);
+    await expect(picker).toHaveValue(ids.term);
+    await expect(picker.locator('option')).toHaveCount(102);
+    await page.getByRole('button', { name: 'Review & register', exact: true }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Confirm registration', exact: true }).click();
+    await expect(page.getByRole('dialog')).toBeHidden();
+    expect(await facts(page)).toMatchObject({ student_credits: 1, balance_minor: 10000 });
 });
 
 test('closing and reopening a published registration window preserves the original billed enrollment and gates its replacement', async ({ page }) => {
@@ -2250,6 +2423,7 @@ test('a published course limit blocks an extra registration while permitting a r
 
     await page.getByRole('button', { name: 'Change section', exact: true }).click();
     await page.getByRole('button', { name: 'Review ' + ids.replacement_section_code, exact: true }).click();
+    await expect(page.locator('.registration-change')).toContainText('Current registration carries 3 academic credits. Proposed replacement carries 3.');
     const confirm = page.getByRole('button', { name: 'Confirm section change', exact: true });
     await expect(confirm).toBeEnabled();
     const committed = page.waitForResponse(response => response.url().endsWith('/portal/api/section-changes/commit/'));
@@ -2343,6 +2517,20 @@ test('term and section drop policy receipts stay distinct through restored inher
             .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations.map(v => v.id)).toEqual([]);
         await input.fill(ids.term);
         await expect(saved).toHaveCount(0);
+        if (base === section) {
+            await office.route('**/drop-policy/history/', route => route.fulfill({ status: 503, json: {} }), { times: 1 });
+            await button('Policy history').click();
+            await expect(office.locator('#record-drawer')).toContainText('The registration policy history page could not be loaded.');
+            const result = office.waitForResponse('**/drop-policy/history/');
+            await button('Retry policy history page').press('Enter');
+            expect(await (await result).json()).toMatchObject({
+                term_id: ids.term, section_id: ids.section, cursor: null, through_version: 2,
+                items: [{ position: 1 }, { position: 2 }],
+            });
+            await expect(office.locator('#record-drawer')).toContainText('2 retained publications.');
+            await button('Back to policy').click();
+            await expect(office.getByLabel('Policy source', { exact: true })).toHaveValue('inherit');
+        }
     }
     expect(await facts(page)).toEqual(before);
     expect(await drop(page)).toMatchObject({ academic_records_removed: true, cash_refund_issued: false });
@@ -2397,7 +2585,9 @@ test('a registrar compares two early removals without changing either archive or
     expect(compared.headers()['cache-control']).toContain('no-store');
     expect(compared.headers()['phpdebugbar-id']).toBeUndefined();
     const evidence = await compared.json();
-    expect(evidence).toMatchObject({ archived_registered_milli: 4250, later_archive: {
+    await expect(drawer).toContainText('Program pursuit at registration — same pursuit');
+    await expect(drawer).toContainText('Later enrollment removed by early drop');
+    expect(evidence).toMatchObject({ archived_registered_milli: 4250, same_registration_pursuit: true, later_archive: {
         enrollment_id: second.enrollment_id, archived_registered_milli: 2500, expected_version: 1 } });
     const heading = drawer.getByRole('heading', { name: 'Later removed enrollment credits' });
     await expect(heading).toBeFocused();
@@ -2521,7 +2711,7 @@ test('withdrawn marks retire on reinstatement and require the latest withdrawal 
         await expect(button('View retained assignment scores')).toBeVisible();
     };
     await find();
-    await expect(button('Review unassigned scores')).toHaveCount(0);
+    await expect(button('Review unassigned scores')).toBeVisible();
     const path = '/sis/students/' + ids.student + '/registration-history/' + first.enrollment_id + '/marks/';
     const read = office.waitForResponse('**' + path + 'scores/');
     await button('View retained assignment scores').press('Enter');
@@ -2555,7 +2745,7 @@ test('withdrawn marks retire on reinstatement and require the latest withdrawal 
     await gradeTab.getByRole('button', { name: 'Refresh grades and coursework' }).press('Enter');
     await scoreButton.press('Enter');
     await expect(gradeTab.getByRole('dialog')).toContainText('Fictional archived work');
-    await expect(gradeTab.getByRole('cell', { name: '0', exact: true })).toBeVisible();
+    await expect(gradeTab.getByRole('dialog').getByRole('row', { name: /Fictional archived work/ }).getByRole('cell', { name: '0', exact: true })).toBeVisible();
     await gradeTab.close();
     await json(office, path + 'attendance/', query, staff, 404);
     const update = page.getByRole('button', { name: 'Refresh registered sections', exact: true });
@@ -2684,4 +2874,394 @@ test('older coursework opens scores for the selected active enrollment beyond on
     await button('Return to latest coursework').press('Enter');
     await expect(choices).toHaveCount(100);
     expect(await facts(page)).toEqual(before);
+});
+
+test('an older term can be found without a link across applications, public courses and registration', async ({ page }) => {
+    const ids = await start(page, '?registration=early-return&later_terms=1');
+    const original = await facts(page);
+    await page.setViewportSize({ width: 375, height: 812 });
+    for (const path of ['apply', 'courses', 'student/registration']) {
+        await page.goto('/portal/' + path + '/');
+        const picker = page.getByRole('combobox', { name: path === 'apply' ? /When would you like to begin/ : 'Academic term' });
+        await expect(picker.locator('option[value="' + ids.term + '"]')).toHaveCount(0);
+        await page.getByText('Search all academic terms', { exact: true }).click();
+        const code = page.getByLabel('Full or partial term code');
+        if (path === 'courses') {
+            await code.fill('fa');
+            await code.press('Enter');
+            const more = page.getByRole('button', { name: 'Next matching terms' });
+            await expect(more).toBeVisible();
+            const first = await page.getByRole('button', { name: /^Choose \d+FA$/ }).first().innerText();
+            await page.route('**/portal/api/terms/**', route => route.fulfill({ status: 429, json: {} }), { times: 1 });
+            await more.press('Enter');
+            await expect(page.getByText(/Could not load matching terms/)).toBeVisible();
+            await more.press('Enter');
+            await expect(page.getByRole('button', { name: /^Choose \d+FA$/ })).toHaveCount(20);
+            await expect(page.getByRole('button', { name: first, exact: true })).toHaveCount(0);
+            await expect(picker).toHaveValue('');
+        }
+        await code.fill('2026fa');
+        await code.press('Enter');
+        const choice = page.getByRole('button', { name: 'Choose 2026FA', exact: true });
+        await expect(choice).toBeFocused();
+        await choice.press('Enter');
+        await expect(picker).toHaveValue(ids.term);
+        await expect(picker).toBeFocused();
+        if (path === 'apply') continue;
+        const request = page.waitForRequest(r => new URL(r.url()).pathname === '/portal/api/courses/'
+            && new URL(r.url()).searchParams.get('term') === ids.term);
+        await page.getByRole('button', { name: path === 'courses' ? 'Find courses' : 'Find sections', exact: true }).click();
+        await request;
+        await expect(page.locator('.campus-course-card').first()).toContainText(ids.course_code);
+    }
+    expect(await facts(page)).toEqual(original);
+});
+
+test('staff recover a lost waitlist join and reopen the original after a later withdrawal', async ({ page }) => {
+    const { recordAction } = require('./support/workspace-actions.cjs');
+    const ids = await ownerWaitlist(page, '&selectable=1');
+    const office = await page.context().newPage();
+    office.on('pageerror', error => diagnostics.get(page).push(error.message));
+    await office.setExtraHTTPHeaders(staff);
+    async function student() {
+        await office.goto('/admin/workspace/students/');
+        await office.locator('#directory-search').fill('Browser Student');
+        await office.locator('#directory-search').press('Enter');
+        await office.getByRole('button', { name: 'Fictional Browser Student', exact: true }).click();
+    }
+    await student();
+    await recordAction(office, 'Register for a section');
+    const drawer = office.locator('#drawer-body');
+    const button = name => drawer.getByRole('button', { name, exact: true });
+    await drawer.getByRole('combobox', { name: 'Course section', exact: true }).selectOption(ids.section);
+    await button('Review registration').click();
+    const credit = drawer.getByRole('spinbutton');
+    await credit.fill('4.5');
+    await button('Waitlist options').click();
+    await expect(credit).toHaveValue('4.5');
+    await button('Join section waitlist').press('Enter');
+    const panel = drawer.getByRole('region', { name: 'Waitlist change reference' });
+    const reference = await panel.locator('code').textContent();
+    const path = `/sis/students/${ids.student}/waitlist/receipts/${reference}/`;
+    await json(office, path, undefined, staff, 404);
+    const base = `/sis/sections/${ids.section}/waitlist/`;
+    let saved, writes = 0;
+    await office.route('**' + base + 'confirm/', async route => {
+        writes++;
+        const response = await route.fetch();
+        expect(response.status()).toBe(200);
+        saved = await response.json();
+        await route.abort('failed');
+    });
+    await button('Confirm waitlist change').click();
+    await expect(button('Check saved waitlist change')).toBeEnabled();
+    await button('Check saved waitlist change').press('Enter');
+    await expect(drawer).toContainText('Waitlist request accepted');
+    await expect(drawer).toContainText(reference);
+    expect(writes).toBe(1);
+    await button('Back to registration review').click();
+    await expect(credit).toHaveValue('4.5');
+    await credit.fill('3');
+    await button('Use waitlist credits (4.5)').press('Enter');
+    await expect(credit).toHaveValue('4.5');
+    await expect(button('Confirm registration')).toBeDisabled();
+    await office.unroute('**' + base + 'confirm/');
+    const withdrawal = await json(office, base + 'review/', {
+        action: 'cancelled', entry_id: saved.entry_id, student_id: ids.student,
+    }, staff);
+    const cancelled = await json(office, base + 'confirm/', { ...withdrawal, student_id: ids.student }, staff);
+    const after = await facts(page);
+    await json(page, path, undefined, {}, 403);
+    await json(page, `/portal/api/waitlists/${ids.student}/receipts/${reference}/`, undefined, {}, 404);
+    expect(await json(office, path, undefined, staff)).toEqual({ ...saved, section_id: ids.section, student_id: ids.student });
+    await student();
+    await recordAction(office, 'Find a saved waitlist change');
+    await expect(drawer.getByRole('region', { name: 'Student directory privacy' })).toContainText('Fictional Browser Student');
+    const field = drawer.getByLabel('Waitlist change reference', { exact: true });
+    await field.fill(reference.toLowerCase());
+    const check = button('Check saved waitlist change');
+    await check.press('Enter');
+    await expect(drawer).toContainText('Waitlist request accepted');
+    await button('Back to waitlist receipt lookup').click();
+    await expect(field).toHaveValue(reference);
+    await field.fill(cancelled.operation_id);
+    await check.press('Enter');
+    await expect(drawer).toContainText('Withdrawn from waitlist');
+    await button('Back to waitlist receipt lookup').click();
+    await page.request.post('/fixture/waitlist-authority/');
+    await check.press('Enter');
+    await expect(drawer).toContainText('Private workflow details have been cleared');
+    await expect(field).toHaveCount(0);
+    expect(await facts(page)).toEqual(after);
+});
+
+for (const byStaff of [false, true]) test(`${byStaff ? 'registrar' : 'student'} keeps credit choices after waitlisting one planned section`, async ({ page }) => {
+    const ids = await ownerWaitlist(page, '&plan_waitlist=1&selectable=1');
+    const work = byStaff ? await page.context().newPage() : page;
+    const code = ids.course_code + '-01';
+    const button = name => work.getByRole('button', { name, exact: true });
+    if (byStaff) {
+        await work.setExtraHTTPHeaders(staff);
+        await work.goto('/admin/workspace/students/');
+        await work.locator('#directory-search').fill('Browser Student');
+        await work.locator('#directory-search').press('Enter');
+        await button('Fictional Browser Student').click();
+        await require('./support/workspace-actions.cjs').recordAction(work, 'Plan registration');
+        for (const id of [ids.section, ids.planning_section]) {
+            await work.getByRole('combobox', { name: 'Add a course section' }).selectOption(id);
+            await button('Add section').click();
+        }
+    } else {
+        const base = `/sis/sections/${ids.section}/waitlist/`;
+        const earlier = await json(page, base + 'review/', {
+            student_id: ids.later_student, action: 'requested', entry_id: null, credits_milli: 3000,
+        }, staff);
+        await json(page, base + 'confirm/', {
+            ...earlier, student_id: ids.later_student, credits_milli: 3000,
+        }, staff);
+        const drop = await staffDropReview(page, ids.occupant_student, ids.section);
+        await json(page, '/sis/registrations/drop/', {
+            ...drop, student_id: ids.occupant_student, section_id: ids.section,
+        }, staff);
+        await work.reload();
+        for (const label of [code, ids.replacement_section_code]) {
+            await work.locator('.campus-course-card').filter({ hasText: label })
+                .getByRole('button', { name: 'Add to schedule', exact: true }).click();
+        }
+    }
+    const task = work.locator(byStaff ? '#drawer-body' : '#campus-dialog-body');
+    await button('Review schedule').click();
+    const credits = label => task.getByRole('spinbutton', { name: label, exact: true });
+    await credits(code).fill('2.5');
+    await credits(ids.replacement_section_code).fill('4.5');
+    await button('Waitlist options for ' + code).press('Enter');
+    await expect(task.getByRole('spinbutton')).toHaveValue('2.5');
+    await button('Join section waitlist').click();
+    await button('Confirm waitlist change').click();
+    await expect(task).toContainText('Waitlist change recorded.');
+    await button('Back to schedule review').press('Enter');
+    await expect(credits(code)).toHaveValue('2.5');
+    await credits(code).fill('3.5');
+    const restore = button('Use waitlist credits (2.5)');
+    await restore.press('Enter');
+    await expect(credits(code)).toBeFocused();
+    await expect(credits(code)).toHaveValue('2.5');
+    await expect(button('Confirm schedule')).toBeDisabled();
+    const refreshed = work.waitForRequest(r => r.url().endsWith(byStaff
+        ? '/sis/registration-plans/review/' : '/portal/api/registration-plan/review/'));
+    await button('Refresh schedule review').click();
+    expect(JSON.parse(new URLSearchParams((await refreshed).postData()).get('_workspace_json')).credit_choices)
+        .toEqual({ [ids.section]: 2500, [ids.planning_section]: 4500 });
+    await expect(credits(ids.replacement_section_code)).toHaveValue('4.5');
+    await button('Revise selection').click();
+    const cart = byStaff ? task : page.getByRole('region', { name: 'Your planned schedule' });
+    await cart.getByRole('row').filter({ hasText: code }).getByRole('button', { name: 'Remove section' }).click();
+    const base = byStaff ? '/sis/registration-plans/' : '/portal/api/registration-plan/';
+    const command = action => work.waitForRequest(r => new URL(r.url()).pathname === base + action + '/')
+        .then(r => JSON.parse(new URLSearchParams(r.postData()).get('_workspace_json')));
+    const review = command('review');
+    await button('Review schedule').click();
+    const retained = { [ids.planning_section]: 4500 };
+    expect((await review).credit_choices).toEqual(retained);
+    await expect(credits(ids.replacement_section_code)).toHaveValue('4.5');
+    const commit = command('commit');
+    await button('Confirm schedule').click();
+    expect((await commit).credit_choices).toEqual(retained);
+    await expect.poll(async () => (await facts(page)).balance_minor).toBe(10000);
+    const context = await json(page, `/portal/api/waitlists/${ids.student}/sections/${ids.section}/`);
+    expect(context).toMatchObject({ rank: byStaff ? 1 : 2, credits_milli: 2500 });
+});
+
+test('archive comparison distinguishes a later withdrawal and reinstatement on the same pursuit', async ({ page }) => {
+    await start(page, '?registration=early-return&allow_withdrawal=1');
+    await register(page);
+    const original = await facts(page);
+    await drop(page);
+    await register(page);
+    const later = await facts(page);
+    await page.request.post('/fixture/advance/?phase=withdrawal');
+    await page.reload();
+    await drop(page);
+    const withdrawn = await facts(page);
+    expect(withdrawn.enrollment_status).toBe('W');
+    await page.request.post('/fixture/registered-credit-authority/?restore=1');
+    const office = await page.context().newPage();
+    await office.setExtraHTTPHeaders(staff);
+    await openHistoryOnly(office);
+    await office.getByLabel('Enrollment reference', { exact: true }).fill(original.enrollment_id);
+    await office.getByRole('button', { name: 'Find enrollment in history', exact: true }).click();
+    await office.getByRole('button', { name: 'Correct archived registered credits', exact: true }).click();
+    const drawer = office.locator('#drawer-body');
+    const field = drawer.getByLabel('Later enrollment reference', { exact: true });
+    await field.fill(later.enrollment_id);
+    await field.press('Enter');
+    await expect(drawer).toContainText('Later enrollment withdrawn');
+    await expect(drawer).toContainText('Program pursuit at registration — same pursuit');
+    await expect(drawer.locator('time[datetime="2026-08-20T07:00:00Z"]')).toHaveText('2026-08-20 07:00:00');
+    expect(await facts(page)).toEqual(withdrawn);
+    const registrar = await page.context().newPage();
+    await registrar.setExtraHTTPHeaders(staff);
+    await openReinstatement(registrar);
+    await registrar.getByRole('button', { name: 'Confirm reinstatement', exact: true }).click();
+    await expect(registrar.locator('#drawer-body')).toContainText('Enrollment reinstated.');
+    const restored = await facts(page);
+    expect(restored).toMatchObject({ enrollment_id: later.enrollment_id, financial_digest: later.financial_digest });
+    await field.press('Enter');
+    await expect(drawer).toContainText('Later enrollment reinstated');
+    await expect(drawer).not.toContainText('Later enrollment withdrawn');
+    await expect(drawer).toContainText('Program pursuit at registration — same pursuit');
+    expect(await facts(page)).toEqual(restored);
+});
+
+test('a student restores waitlist credits and reviews the fee before taking the open seat', async ({ page }) => {
+    const ids = await ownerWaitlist(page, '&selectable=1');
+    const base = `/sis/sections/${ids.section}/waitlist/`;
+    const request = { student_id: ids.student, action: 'requested', entry_id: null, credits_milli: 4500 };
+    const review = await json(page, base + 'review/', request, staff);
+    await json(page, base + 'confirm/', { ...request, ...review }, staff);
+    const seat = await staffDropReview(page, ids.occupant_student, ids.section);
+    await json(page, '/sis/registrations/drop/', { ...seat, student_id: ids.occupant_student, section_id: ids.section }, staff);
+    await page.goto(`/portal/student/registration/?section=${ids.section}`);
+    await page.getByRole('button', { name: 'Review & register', exact: true }).click();
+    const dialog = page.getByRole('dialog');
+    const button = name => dialog.getByRole('button', { name, exact: true });
+    const credits = dialog.getByRole('spinbutton');
+    const confirm = button('Confirm registration');
+    await expect(credits).toHaveValue('4.5');
+    await expect(confirm).toBeEnabled();
+    const before = await facts(page);
+    await credits.fill('3');
+    await button('Refresh review').click();
+    await expect(dialog).toContainText('Keep the requested waitlist credits');
+    await button('Use waitlist credits (4.5)').press('Enter');
+    await expect(credits).toHaveValue('4.5');
+    await expect(confirm).toBeDisabled();
+    expect(await facts(page)).toEqual(before);
+    await button('Refresh review').click();
+    await expect(confirm).toBeEnabled();
+    await expect(dialog).toContainText('$100.00');
+    await confirm.click();
+    await expect(dialog).toBeHidden();
+    expect(await facts(page)).toMatchObject({ student_credits: 1, balance_minor: 10000 });
+    const history = await json(page, `/portal/api/waitlists/${ids.student}/`);
+    expect(history.items).toMatchObject([{ status: 'registered', credits_milli: 4500 }]);
+});
+
+test('staff can attribute an archived mark to a verified current enrollment without an early removal', async ({ page }) => {
+    const ids = await start(page, '?registration=early-return&allow_withdrawal=1');
+    await register(page);
+    const registration = page.url();
+    await page.goto('/portal/student/profile/');
+    const choice = page.getByRole('region', { name: 'Your directory-information choice', exact: true });
+    await choice.getByRole('button', { name: 'Request directory restriction', exact: true }).click();
+    await choice.getByRole('checkbox').check();
+    await choice.getByRole('button', { name: 'Confirm directory restriction', exact: true }).click();
+    await expect(choice).toContainText('Your online directory-information restriction is recorded.');
+    await page.goto(registration);
+    const before = await facts(page);
+    const base = '/sis/sections/' + ids.section + '/';
+    const assignment = await json(page, base + 'assignments/', {
+        title: 'Fictional archived comparison', possible_hundredths: 10000, due_on: '2026-09-01',
+    }, staff, 201);
+    const task = '/sis/assignments/' + assignment.id + '/';
+    const { revision } = await json(page, task, undefined, staff);
+    await json(page, task + 'scores/', {
+        student_id: ids.student, enrollment_id: before.enrollment_id,
+        assignment_revision: revision, version: 0, earned_hundredths: 8200,
+    }, staff);
+    const seeded = await page.request.post('/fixture/unassigned-marks/');
+    expect(seeded.status()).toBe(200);
+    const { reference } = await seeded.json();
+    const office = await page.context().newPage();
+    await office.setExtraHTTPHeaders(staff);
+    await openHistoryOnly(office);
+    const drawer = office.locator('#drawer-body');
+    const privacy = drawer.getByRole('region', { name: 'Student directory privacy', exact: true });
+    const button = name => drawer.getByRole('button', { name, exact: true });
+    await drawer.getByLabel('Enrollment reference', { exact: true }).fill(before.enrollment_id);
+    await button('Find enrollment in history').press('Enter');
+    await expect(button('Review unassigned scores')).toBeEnabled();
+    await expect(button('View retained assignment scores')).toHaveCount(0);
+    await drawer.getByLabel('Which records should be checked?', { exact: true }).selectOption('unassigned_scores');
+    await drawer.getByLabel('Mark reference', { exact: true }).fill(reference);
+    await button('Find a mark by reference').press('Enter');
+    await button('Compare working marks').press('Enter');
+    await expect(drawer).toContainText('Selected enrollment ' + before.enrollment_id);
+    await expect(drawer).toContainText('Recorded points: 82.00');
+    await expect(privacy).toContainText('FERPA directory restriction recorded');
+    await drawer.getByLabel('Private evidence reference', { exact: true }).fill('Fictional grade register for the active attempt');
+    await drawer.getByLabel('Reason for attribution', { exact: true }).fill('The fictional records identify this exact enrollment.');
+    await drawer.getByLabel('I verified evidence that identifies this exact enrollment.', { exact: true }).check();
+    const reviewAccessibility = await new AxeBuilder({ page: office }).include('#record-drawer')
+        .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze();
+    expect(reviewAccessibility.violations).toEqual([]);
+    let saves = 0, checks = 0, operation;
+    await office.route('**/marks/unassigned_scores/attribute/', async route => {
+        saves++;
+        operation = JSON.parse(new URLSearchParams(route.request().postData()).get('_workspace_json')).operation_id;
+        const response = await route.fetch();
+        expect(response.status()).toBe(200);
+        await route.abort('failed');
+    });
+    await office.route('**/marks/unassigned_scores/attribute/receipt/', async route => {
+        checks++;
+        const body = JSON.parse(new URLSearchParams(route.request().postData()).get('_workspace_json'));
+        expect(body).toEqual({ section_id: ids.section, mark_id: reference, operation_id: operation });
+        if (checks === 1) return route.fulfill({ status: 503, json: { error: 'Fictional interrupted receipt read.' } });
+        await route.continue();
+    });
+    await button('Record verified attribution').press('Enter');
+    await expect(button('Check saved archived attribution')).toBeEnabled();
+    await expect(drawer.getByLabel('Reason for attribution', { exact: true })).toBeDisabled();
+    await button('Check saved archived attribution').press('Enter');
+    await expect(drawer).toContainText('The archived attribution decision could not be verified');
+    await button('Check saved archived attribution').press('Enter');
+    await expect(drawer).toContainText('Archived mark attributed to enrollment ' + before.enrollment_id);
+    const receiptAccessibility = await new AxeBuilder({ page: office }).include('#record-drawer')
+        .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze();
+    expect(receiptAccessibility.violations).toEqual([]);
+    expect(saves).toBe(1);
+    expect(checks).toBe(2);
+    const current = await json(page, `/portal/api/students/${ids.student}/sections/${ids.section}/scores/`, {
+        enrollment_id: before.enrollment_id,
+    });
+    expect(current.items[0].earned_hundredths).toBe(8200);
+    expect((await facts(page)).financial_digest).toBe(before.financial_digest);
+    await page.request.post('/fixture/advance/?phase=withdrawal');
+    await drop(page);
+    const withdrawn = await facts(page);
+    expect(withdrawn.enrollment_status).toBe('W');
+    await openHistoryOnly(office);
+    await drawer.getByLabel('Enrollment reference', { exact: true }).fill(before.enrollment_id);
+    await button('Find enrollment in history').press('Enter');
+    await expect(button('View retained assignment scores')).toBeEnabled();
+    const attendance = office.waitForResponse('**/marks/unassigned_attendance/');
+    await button('Review unassigned attendance').press('Enter');
+    const { items } = await (await attendance).json();
+    expect(items).toHaveLength(1);
+    await button('Close unassigned marks').press('Enter');
+    await drawer.getByLabel('Which records should be checked?', { exact: true }).selectOption('unassigned_attendance');
+    await drawer.getByLabel('Mark reference', { exact: true }).fill(items[0].id);
+    await button('Find a mark by reference').press('Enter');
+    await button('Compare working marks').press('Enter');
+    await drawer.getByLabel('Private evidence reference', { exact: true }).fill('Fictional archived attendance register');
+    await drawer.getByLabel('Reason for attribution', { exact: true }).fill('The register confirms this exact enrollment.');
+    await drawer.getByLabel('I verified evidence that identifies this exact enrollment.', { exact: true }).check();
+    await button('Record verified attribution').press('Enter');
+    await expect(drawer).toContainText('Archived mark attributed to enrollment ' + before.enrollment_id);
+    const after = await facts(page);
+    expect(after.history_digest).not.toBe(withdrawn.history_digest);
+    expect(after).toEqual({ ...withdrawn, history_digest: after.history_digest, events: withdrawn.events + 1 });
+    await expect(privacy).toContainText('FERPA directory restriction recorded');
+    await office.route(`**/sis/students/${ids.student}/directory-privacy/`, async route => {
+        const response = await route.fetch();
+        expect(response.status()).toBe(200);
+        await route.fulfill({ response, json: { ...await response.json(), student_id: '00000000000000000000000001' } });
+    });
+    await privacy.getByRole('button', { name: 'Refresh privacy status', exact: true }).press('Enter');
+    await expect(drawer).toContainText('Private workflow details have been cleared because access is unavailable.');
+    await expect(drawer).not.toContainText('Fictional Browser Student');
+    await expect(drawer).not.toContainText(before.enrollment_id);
+    await expect(button('Record verified attribution')).toHaveCount(0);
+    expect(await facts(page)).toEqual(after);
 });

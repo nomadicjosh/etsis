@@ -89,6 +89,22 @@ window.createWorkspaceTransferAwards = function (ui) {
         if (!ui.studentPrivacy.bind(body, student)) invalidContext(body);
         return { body, value };
     }
+    const referenceId = value => typeof value === 'string' && /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(value);
+    const correctionPath = (student, award, operation) => endpoint(student, award) + `corrections/${operation}/`;
+    function correctionReview(review, student, award, data) {
+        return review.student_id === student && review.award_id === award
+            && referenceId(review.operation_id)
+            && typeof review.review_token === 'string' && review.review_token.length > 0
+            && review.reason === data.reason.trim();
+    }
+    function correctionLookup(student, award, review, matches) {
+        return {
+            operation: review.operation_id, checkOnly: true,
+            check: () => request(correctionPath(student, award, review.operation_id)),
+            matches: row => row.student_id === student && row.award_id === award
+                && Number.isFinite(Date.parse(row.recorded_at)) && matches(row),
+        };
+    }
     function confirmationControls(body, student, award, options) {
         const status = node('p', { role: 'status', 'aria-live': 'polite', tabindex: '-1' });
         const controls = node('div', { class: 'inline-actions' });
@@ -113,9 +129,11 @@ window.createWorkspaceTransferAwards = function (ui) {
             currentAward.disabled = busy || uncertain;
             if (check) check.disabled = busy || !attempted || rejected;
         };
-        const finish = async receipt => {
+        const finish = async (receipt, lookup = false) => {
             if (!active(body)) return;
-            if (receipt?.award_id && receipt.award_id !== award) {
+            if (!receipt || receipt.operation_id !== options.operation
+                || (receipt.award_id !== undefined && receipt.award_id !== award)
+                || (options.matches && (lookup || !options.checkOnly) && !options.matches(receipt))) {
                 denied();
                 return;
             }
@@ -200,7 +218,7 @@ window.createWorkspaceTransferAwards = function (ui) {
             try {
                 const receipt = await options.check();
                 received = true;
-                await finish(receipt);
+                await finish(receipt, true);
             } catch (error) {
                 if (!active(body)) return;
                 if ([401, 403].includes(error.status) || (received && error.status === 404)) denied();
@@ -253,9 +271,10 @@ window.createWorkspaceTransferAwards = function (ui) {
             ),
         );
     }
-    function comparison(before, after) {
+    function comparison(before, after, historical = false) {
         return grid(
-            ["Academic record", "Current", "After confirmation"],
+            historical ? ["Academic record", recoveryLabels.before_decision, recoveryLabels.after_decision]
+                : ["Academic record", "Current", "After confirmation"],
             [
                 ["Status", state(before), state(after)],
                 ["Attempted credits", before.attempted_milli / 1000, after.attempted_milli / 1000],
@@ -270,6 +289,109 @@ window.createWorkspaceTransferAwards = function (ui) {
             ],
             "Transfer correction comparison",
         );
+    }
+    const date = value => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)
+        && Number.isFinite(Date.parse(value)) && new Date(value).toISOString().startsWith(value);
+    function originalFacts(row) {
+        const l = recoveryLabels;
+        switch (row.action) {
+            case 'void':
+                return row.credits_milli === null && row.grade_code === null ? [] : null;
+            case 'amend':
+            case 'reinstate':
+                if (!Number.isSafeInteger(row.credits_milli) || row.credits_milli <= 0 || typeof row.grade_code !== 'string') return null;
+                return [[l.credits, row.credits_milli / 1000], [l.grade, row.grade_code]];
+            case 'course_replaced':
+            case 'course_accepted':
+                if (!referenceId(row.course_id) || !referenceId(row.course_version_id)
+                    || typeof row.course_code !== 'string' || typeof row.course_title !== 'string') return null;
+                return [[l.publication, row.course_code + ' · ' + row.course_title + ' · ' + row.course_version_id]];
+            case 'dates_recorded':
+            case 'posting_term_changed': {
+                const moved = row.action === 'posting_term_changed';
+                if (!date(row.completed_on) || (row.academic_on !== null
+                    && (!date(row.academic_on) || row.academic_on > row.completed_on))
+                    || (moved && (!referenceId(row.term_id) || typeof row.term_code !== 'string'))) return null;
+                return [[l.start, row.academic_on ?? l.unknown], [l.completed, row.completed_on],
+                    ...(moved ? [[l.term, row.term_code]] : [])];
+            }
+            default: return null;
+        }
+    }
+    function currentCorrectionFacts(value, action) {
+        const l = recoveryLabels;
+        switch (action) {
+            case 'void':
+            case 'amend':
+            case 'reinstate': {
+                const { completed_milli: credits, status } = value.credit;
+                if (!Number.isSafeInteger(credits) || credits < 0 || !['A', 'N', 'V'].includes(status)
+                    || (status === 'V' && credits !== 0)
+                    || (value.grade_code !== null && typeof value.grade_code !== 'string')) return null;
+                return [[l.award_status, status === 'V' ? l.void : l.current_awarded],
+                    [l.credits, credits / 1000], ...(status === 'V' ? [] : [[l.grade, value.grade_code ?? l.unknown]])];
+            }
+            case 'course_replaced':
+            case 'course_accepted':
+                if (!referenceId(value.course_version_id) || typeof value.credit.course_code !== 'string'
+                    || typeof value.credit.course_title !== 'string') return null;
+                return [[l.publication, value.credit.course_code + ' · ' + value.credit.course_title + ' · ' + value.course_version_id]];
+            case 'dates_recorded':
+            case 'posting_term_changed':
+                if (!date(value.completed_on) || (value.academic_on !== null
+                    && (!date(value.academic_on) || value.academic_on > value.completed_on))
+                    || typeof value.term_code !== 'string') return null;
+                return [[l.start, value.academic_on ?? l.unknown], [l.completed, value.completed_on], [l.term, value.term_code]];
+            default:
+                return null;
+        }
+    }
+    function compareCorrection(body, student, award, credit, action) {
+        const l = recoveryLabels;
+        const comparison = node('section', { class: 'record-section mt-3', 'aria-label': l.compare_title });
+        comparison.hidden = true;
+        const compare = button(l.compare, async () => {
+            const selected = () => active(body) && comparison.isConnected && comparison.closest('details')?.open;
+            if (!selected()) return;
+            comparison.hidden = false;
+            comparison.replaceChildren(node('p', { role: 'status' }, l.loading));
+            let current;
+            try {
+                current = await request(endpoint(student, award));
+            } catch (error) {
+                if (!selected()) return;
+                if ([401, 403, 404].includes(error.status)) return invalidContext(body, error.status);
+                comparison.replaceChildren(node('p', { role: 'alert' }, l.compare_failed));
+                return;
+            }
+            if (!selected()) return;
+            const facts = current?.id === award && current.student_id === student && current.credit?.id === credit
+                && current.source_kind !== 'same_institution' && currentCorrectionFacts(current, action);
+            if (!facts) return invalidContext(body, 403);
+            const heading = node('h4', { class: 'h6', tabindex: '-1' }, l.compare_title);
+            comparison.replaceChildren(heading, recordSummary(facts));
+            heading.focus();
+        });
+        return node('div', {}, compare, comparison);
+    }
+    function correctionFinder(body, student, award, credit) {
+        const l = recoveryLabels;
+        body.append(window.privateReceiptFinder({
+            node, task, body, available: () => active(body),
+            labels: { receipt_find: l.find, receipt_reference: l.reference, receipt_submit: l.check,
+                receipt_reading: l.loading, receipt_missing: l.missing },
+            read: async operation => {
+                const row = await request(correctionPath(student, award, operation));
+                const facts = row && originalFacts(row);
+                if (!facts || row.student_id !== student || row.award_id !== award || row.operation_id !== operation
+                    || !Number.isFinite(Date.parse(row.recorded_at))) throw Object.assign(new Error(), { status: 403 });
+                return { row, facts };
+            },
+            denied: error => invalidContext(body, error.status),
+            render: ({ row, facts }) => [node('h3', {}, l.original), node('p', {}, l[row.action]),
+                recordSummary([[l.reference, row.operation_id], [l.recorded, new Date(row.recorded_at).toLocaleString()], ...facts]),
+                node('p', {}, l.prior_help), compareCorrection(body, student, award, credit, row.action)],
+        }));
     }
     async function record(student, award, observed = null) {
         const context = await panel(student, award, "Posted transfer credit", "REGISTRAR REVIEW", {
@@ -315,6 +437,7 @@ window.createWorkspaceTransferAwards = function (ui) {
                     : "Source details and grading policy are retained with the award’s recorded history.",
             ),
         );
+        correctionFinder(body, student, award, value.credit.id);
         const action = value.credit.status === "V" ? "reinstate" : "amend";
         actions.append(button(title(action), () => edit(student, award, value, action), "btn-primary"));
         actions.append(
@@ -337,7 +460,7 @@ window.createWorkspaceTransferAwards = function (ui) {
         if (ui.historyChecks && ["sis:history:verify", "sis:audit:read", "sis:student:read"].every(ui.can)) {
             more.push(
                 button(ui.historyCheckLabels.check_credit, () =>
-                    ui.historyChecks().open("credit", value.credit.id, () => record(student, award)),
+                    ui.historyChecks().open("credit", value.credit.id, () => record(student, award), { studentId: student }),
                 ),
             );
         }
@@ -555,6 +678,12 @@ window.createWorkspaceTransferAwards = function (ui) {
                     version: value.credit.version,
                 }));
                 if (!review || !form.isConnected || !active(body)) return;
+                if (!correctionReview(review, student, award, data) || review.course_id !== selected.id
+                    || review.course_version_id !== data.course_version_id || review.effective_on !== data.effective_on
+                    || review.before?.course_code !== value.credit.course_code
+                    || review.replacement !== (selected.id !== value.credit.course_id)
+                    || typeof review.after?.course_code !== 'string' || typeof review.after.course_title !== 'string')
+                    return invalidContext(body);
                 const context = await panel(student, award, "Confirm accepted course", "PRESERVE ORIGINAL ACCEPTANCE");
                 if (!context) return;
                 const confirm = context.body;
@@ -600,6 +729,10 @@ window.createWorkspaceTransferAwards = function (ui) {
                 );
                 const draft = draftValues();
                 confirmationControls(confirm, student, award, {
+                    ...correctionLookup(student, award, review, row =>
+                        row.action === (review.replacement ? 'course_replaced' : 'course_accepted')
+                        && row.course_id === review.course_id && row.course_version_id === review.course_version_id
+                        && row.course_code === review.after.course_code && row.course_title === review.after.course_title),
                     confirmLabel: 'Confirm course acceptance', reviseLabel: 'Revise accepted course',
                     revise: current => editCourse(student, award, current, selected, draft, current),
                     commit: () => request(base + 'commit/', 'POST', { review_token: review.review_token }),
@@ -608,12 +741,58 @@ window.createWorkspaceTransferAwards = function (ui) {
             }, submit);
         });
     }
+    function validRevision(item, award, credit) {
+        return item?.award_id === award && item.credit_id === credit && referenceId(item.operation_id)
+            && referenceId(item.actor_id) && ['amend', 'void', 'reinstate'].includes(item.action)
+            && Number.isSafeInteger(item.version) && item.version > 0 && typeof item.reason === 'string'
+            && [item.before, item.after].every(row => row && row.id === credit && row.source_id === award
+                && ['A', 'V'].includes(row.status) && [row.attempted_milli, row.completed_milli, row.grade_points_milli]
+                    .every(amount => Number.isSafeInteger(amount) && amount >= 0));
+    }
+    async function historyPage(context, student, award, path, position, stack, open) {
+        const { body, value } = context;
+        const corrections = path === 'history/';
+        const key = corrections ? 'after' : 'cursor';
+        let page;
+        try {
+            page = await guarded(body, () => request(endpoint(student, award) + path, 'POST', { [key]: position }));
+        } catch (error) {
+            if (!active(body)) return null;
+            if ([401, 403, 404].includes(error.status)) throw error;
+            const status = node('p', { role: 'alert', tabindex: '-1' }, recoveryLabels.history_failed);
+            body.append(status, button(recoveryLabels.retry_history, () => open(student, award, position, stack)),
+                button("Back to award", () => record(student, award)));
+            status.focus();
+            return null;
+        }
+        if (!active(body)) return null;
+        const next = page?.['next_' + key];
+        if (page?.student_id !== student || page.award_id !== award || page[key] !== position
+            || !Array.isArray(page.items) || page.items.length > (corrections ? 50 : 20)
+            || (next !== null && (next === position || stack.includes(next)
+                || (corrections ? !referenceId(next) || page.items.at(-1)?.operation_id !== next
+                    : typeof next !== 'string' || !next.trim() || next.length > 16384)))) invalidContext(body);
+        if (corrections) {
+            if (page.items.some((row, index) => !validRevision(row, award, value.credit.id)
+                || row.operation_id === position || (index && row.version >= page.items[index - 1].version))
+                || new Set(page.items.map(row => row.operation_id)).size !== page.items.length) invalidContext(body);
+        } else {
+            const actions = ['award', 'observed_existing', 'course_accepted', 'course_replaced'];
+            if (path === 'source-period/history/') actions.push('period_recorded', 'dates_recorded',
+                'posting_term_changed', 'amend', 'void', 'reinstate');
+            if (typeof page.earlier_history_unknown !== 'boolean'
+                || page.items.some(row => !actions.includes(row?.action) || !Number.isFinite(Date.parse(row.recorded_at))
+                    || (path === 'accepted-course/history/' && (typeof row.course_code !== 'string'
+                        || typeof row.course_title !== 'string')))) invalidContext(body);
+        }
+        return page;
+    }
     async function courseHistory(student, award, cursor = null, stack = []) {
         const context = await panel(student, award, "Accepted course history", "RETAINED TRANSFER DECISIONS");
         if (!context) return;
         const { body } = context;
-        const data = await guarded(body, () => request(endpoint(student, award) + "accepted-course/history/", "POST", { cursor }));
-        if (!active(body)) return;
+        const data = await historyPage(context, student, award, 'accepted-course/history/', cursor, stack, courseHistory);
+        if (!data || !active(body)) return;
         body.append(button("Back to award", () => record(student, award)));
         if (data.earlier_history_unknown)
             body.append(
@@ -732,6 +911,11 @@ window.createWorkspaceTransferAwards = function (ui) {
                     version: value.credit.version,
                 }));
                 if (!review || !form.isConnected || !active(body)) return;
+                if (!correctionReview(review, student, award, data) || review.term_id !== data.term_id
+                    || review.previous_term_id !== value.term_id || review.academic_on !== (data.academic_on || null)
+                    || review.completed_on !== data.completed_on || review.effective_at?.slice(0, 10) !== data.effective_on)
+                    return invalidContext(body);
+                const moved = review.previous_term_id !== review.term_id;
                 const context = await panel(student, award, "Confirm academic details", "PRESERVE EARLIER SOURCE EVIDENCE");
                 if (!context) return;
                 const confirm = context.body;
@@ -764,6 +948,11 @@ window.createWorkspaceTransferAwards = function (ui) {
                     ),
                 );
                 confirmationControls(confirm, student, award, {
+                    ...correctionLookup(student, award, review, row =>
+                        row.action === (moved ? 'posting_term_changed' : 'dates_recorded')
+                        && row.academic_on === review.academic_on && row.completed_on === review.completed_on
+                        && row.term_id === (moved ? review.term_id : null)
+                        && row.term_code === (moved ? review.term_code : null)),
                     confirmLabel: 'Confirm details', reviseLabel: 'Revise details',
                     revise: current => editDetails(student, award, current, data, current),
                     commit: () => request(base + 'commit/', 'POST', { review_token: review.review_token }),
@@ -776,8 +965,8 @@ window.createWorkspaceTransferAwards = function (ui) {
         const context = await panel(student, award, "Academic history", "PRIVATE TRANSFER CHRONOLOGY");
         if (!context) return;
         const { body } = context;
-        const data = await guarded(body, () => request(endpoint(student, award) + "source-period/history/", "POST", { cursor }));
-        if (!active(body)) return;
+        const data = await historyPage(context, student, award, 'source-period/history/', cursor, stack, periodHistory);
+        if (!data || !active(body)) return;
         body.append(
             button("Back to award", () => record(student, award)),
             node(
@@ -945,6 +1134,8 @@ window.createWorkspaceTransferAwards = function (ui) {
         );
         confirmationControls(body, student, award, {
             operation,
+            matches: row => row.award_id === award && row.action === review.request.action
+                && row.credit_id === review.record.credit.id && Number.isSafeInteger(row.version),
             confirmLabel: 'Confirm academic correction', reviseLabel: 'Change correction',
             available: current => review.request.action === 'reinstate'
                 ? current.credit.status === 'V' : ['A', 'N'].includes(current.credit.status),
@@ -974,12 +1165,12 @@ window.createWorkspaceTransferAwards = function (ui) {
             ),
         );
     }
-    async function history(student, award, after = "", stack = []) {
+    async function history(student, award, after = null, stack = []) {
         const context = await panel(student, award, "Transfer correction history", "PRIVATE REGISTRAR HISTORY");
         if (!context) return;
         const { body } = context;
-        const result = await guarded(body, () => request(endpoint(student, award) + "history/", "POST", { after }));
-        if (!active(body)) return;
+        const result = await historyPage(context, student, award, 'history/', after, stack, history);
+        if (!result || !active(body)) return;
         body.append(
             button("Back to award", () => record(student, award)),
             node(
@@ -1011,7 +1202,7 @@ window.createWorkspaceTransferAwards = function (ui) {
                             : `Effective: ${item.effective_at || "Unknown"}`,
                     ),
                     node("p", { class: "private-text" }, item.reason),
-                    comparison(item.before, item.after),
+                    comparison(item.before, item.after, true),
                 ),
             );
         });

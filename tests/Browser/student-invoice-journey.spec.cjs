@@ -18,8 +18,8 @@ async function register(s, page, next = false) {
         .getByRole('button', { name: 'Review & register', exact: true }).click();
     await page.getByRole('dialog').getByRole('button', { name: 'Confirm registration', exact: true }).click(); await expect(page.getByRole('dialog')).toBeHidden();
 }
-async function setup(page) {
-    const ids = await start(page, '?invoice_journey=1'); await page.clock.setFixedTime(new Date('2026-08-10T17:00:00Z'));
+async function setup(page, extra = '') {
+    const ids = await start(page, '?invoice_journey=1' + extra); await page.clock.setFixedTime(new Date('2026-08-10T17:00:00Z'));
     const office = await page.context().newPage(); await office.setExtraHTTPHeaders(staff);
     const s = { ids, office }; await register(s, page); s.before = await facts(page);
     expect(s.before).toMatchObject({ persons: 2, students: 1, credits: 1, balance_minor: null });
@@ -61,9 +61,15 @@ async function recover(s, path, failedRead = false) {
     await retry.focus(); await p.keyboard.press('Enter'); await expect(retry).toHaveCount(0); expect(attempts).toBe(2);
     await p.unroute('**' + base + 'confirm/'); if (failedRead) await p.unroute('**' + path); return { command, receipt };
 }
+async function printed(page, path, headers = staff) {
+    const response = await page.request.get(path, { headers: { Accept: 'text/html', ...headers } });
+    expect(response.status(), path).toBe(200);
+    expect(response.headers()['cache-control']).toContain('no-store');
+    return response.text();
+}
 async function artifact(s, accepted) {
     const id = accepted.receipt.id, path = base + `invoices/${id}/print/`;
-    const original = await (await s.office.request.get(path)).text();
+    const original = await printed(s.office, path);
     const recorded = await json(s.office, base + `invoices/${id}/`); return { id, path, original, recorded };
 }
 async function owner(s, page, total = null) {
@@ -116,7 +122,7 @@ test('discounts and excluded invoice charges stay settled through later registra
     for (const accepted of [first, second]) expect(await json(p, base + 'confirm/', accepted.command)).toEqual(accepted.receipt);
     await json(p, account + 'entries/commit/', payment); expect(await facts(page)).toEqual(final);
     for (const copy of [original, laterInvoice]) {
-        expect(await (await p.request.get(copy.path)).text()).toBe(copy.original);
+        expect(await printed(p, copy.path)).toBe(copy.original);
         const { student_id, term_id, ...issued } = copy.recorded;
         expect(student_id).toBe(s.ids.student);
         expect(term_id).toBe(s.ids.term);
@@ -199,7 +205,7 @@ test('explicit unissued repricing requires current publication and independent l
     const positive = await recover(s, base + 'invoices/*/', true); expect((await facts(page)).balance_minor).toBe(8000);
     const final = await facts(page); expect(identity(final)).toEqual(identity(s.before)); expect(final.credits).toBe(2);
     for (const accepted of [publication, repriced, zero, positive]) expect(await json(p, base + 'confirm/', accepted.command)).toEqual(accepted.receipt);
-    expect(await facts(page)).toEqual(final); expect(await (await p.request.get(zeroCopy.path)).text()).toBe(zeroCopy.original);
+    expect(await facts(page)).toEqual(final); expect(await printed(p, zeroCopy.path)).toBe(zeroCopy.original);
     const frozen = await bill(s); await expect(button(p, 'Review current schedule repricing')).toHaveCount(0);
     await json(p, base + `bills/${s.bill}/reprice/`, { version: frozen.version, reason }, staff, 409);
     expect(await facts(page)).toEqual(final); for (const view of [page, p]) expect(await view.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0);
@@ -222,9 +228,20 @@ test('a lower current tuition estimate describes the reviewed quote even when no
     expect(final).toMatchObject({ credits: 0, balance_minor: null });
     const current = await bill(s);
     expect(current).toMatchObject({ adjustment_minor: tuitionQuote, pending_minor: 0 });
+    const dropped = await owner(s, page);
+    expect(dropped.tuition_calculation).toEqual({
+        bracket: null, rated_milli: 0, variable_minor: 0, quote_minor: 0, covered_minor: tuitionQuote,
+        increases_minor: 0, reductions_minor: tuitionQuote, invoiced_minor: 0,
+    });
+    const details = page.getByRole('dialog').locator('details').filter({ hasText: 'How tuition was calculated' });
+    await details.locator('summary').press('Enter');
+    await expect(page.getByRole('dialog')).toContainText('Previously reviewed tuition quotes exceed the current estimate by $300.00.');
+    await expect(details).toContainText('No academic credits are registered. Tuition is zero.');
+    await expect(details.getByText('Tuition discounts and exclusions', { exact: true }).locator('xpath=following-sibling::dd[1]')).toHaveText('$300.00');
+    await expect(details.getByText('Tuition originally invoiced', { exact: true }).locator('xpath=following-sibling::dd[1]')).toHaveText('$0.00');
     await expect(body(s.office).getByRole('status').filter({ hasText: 'This difference compares quotes.' }))
         .toContainText('Previously reviewed tuition quotes exceed the current estimate by $300.00.');
-    expect(await (await s.office.request.get(issued.path)).text()).toBe(issued.original);
+    expect(await printed(s.office, issued.path)).toBe(issued.original);
     expect(await facts(page)).toEqual(final);
 });
 
@@ -349,6 +366,25 @@ test('invoice issue and repricing recover by original reference after interrupti
     }
     expect(await (await reopen(pricing)).json()).toEqual({ receipt: pricing });
     await expect(body(p)).toContainText(pricing.schedule_event_id);
+    const compare = button(p, 'Compare tuition then and now');
+    await p.route(lookup, route => route.fulfill({ status: 503, json: {} }), { times: 1 });
+    await compare.press('Enter');
+    await expect(body(p).getByRole('alert')).toBeFocused();
+    await expect(body(p).getByRole('heading', { name: 'Term repricing confirmed' })).toBeVisible();
+    const comparisonRead = p.waitForResponse(lookup);
+    await compare.press('Enter');
+    const comparison = await comparisonRead;
+    expect(payload(comparison.request())).toEqual({ operation_id: pricing.operation_id, compare: true });
+    expect(comparison.headers()['cache-control']).toContain('no-store');
+    const { receipt: compared } = await comparison.json();
+    expect(compared).toMatchObject(pricing);
+    expect(compared.comparison).toMatchObject({
+        currency: 'USD',
+        recorded: { credits_milli: 3000, quote_minor: 35000, covered_minor: 0, invoiced_minor: 0 },
+        current: { credits_milli: 3000, quote_minor: 35000, covered_minor: 35000, invoiced_minor: 25000 },
+    });
+    await expect(body(p).getByRole('heading', { name: 'Tuition when this decision was recorded' })).toBeVisible();
+    await expect(body(p).getByRole('heading', { name: 'Current tuition on this bill' })).toBeVisible();
     const path = base + 'bills/' + s.bill + '/receipt/';
     await json(page, path, { operation_id: issued.operation_id }, {}, 403);
     await json(p, path, { operation_id: issued.operation_id }, { ...staff, 'X-CSRF-Token': '' }, 403);
@@ -359,4 +395,112 @@ test('invoice issue and repricing recover by original reference after interrupti
     await expect(body(p)).not.toContainText(pricing.schedule_event_id);
     expect(writes).toHaveLength(2);
     expect(await facts(page)).toEqual(before);
+});
+
+test('the retained credit bracket explains half-up tuition and separates reviewed quotes from discounted charges', async ({ page }) => {
+    test.setTimeout(150000);
+    const s = await setup(page);
+    const initial = await bill(s);
+    const credits = initial.credits_milli;
+    expect(credits).toBeGreaterThan(500);
+    const current = await json(s.office, base + `schedules/${s.ids.tuition_schedule}/`);
+    const reviewed = await json(s.office, base + 'schedule/review/', {
+        id: current.id, version: current.version, name: 'Fictional credit brackets', currency: 'USD',
+        income: current.definition.income.id, reason,
+        brackets: [
+            { from_milli: 0, through_milli: credits, flat_minor: 10000, rate_minor: 10001, rate_from_milli: credits - 500 },
+            { from_milli: credits + 1, through_milli: 999999, flat_minor: 18000, rate_minor: 0, rate_from_milli: credits, cap_minor: 17000 },
+        ],
+    });
+    await json(s.office, base + 'confirm/', { review_token: reviewed.review_token });
+    expect((await owner(s, page)).tuition_calculation.quote_minor).toBe(30000);
+    await reprice(s);
+    await recover(s, base + `bills/${s.bill}/`, true);
+    const details = root => root.locator('details').filter({ hasText: 'How tuition was calculated' });
+    const amount = (root, label) => details(root).getByText(label, { exact: true }).locator('xpath=following-sibling::dd[1]');
+    const term = page.getByRole('dialog');
+    const estimate = await owner(s, page);
+    expect(estimate.tuition_calculation).toEqual({
+        bracket: reviewed.definition.brackets[0], rated_milli: 500, variable_minor: 5001, quote_minor: 15001, covered_minor: 0, increases_minor: 0, reductions_minor: 0, invoiced_minor: 0,
+    });
+    for (const root of [term, body(s.office)]) {
+        await details(root).locator('summary').press('Enter');
+        await expect(amount(root, 'Credits charged at the additional rate')).toHaveText('0.5');
+        await expect(amount(root, 'Additional tuition')).toHaveText('$50.01');
+        await expect(amount(root, 'Tuition still pending')).toHaveText('$150.01');
+    }
+    await invoice(s, line => line.key === 'tuition' ? 12000 : 0);
+    await recover(s);
+    await register(s, page, true);
+    const before = await facts(page);
+    expect(before.balance_minor).toBe(12000);
+    await page.setViewportSize({ width: 320, height: 850 });
+    const updated = await owner(s, page);
+    expect(updated.credits_milli).toBeGreaterThan(credits);
+    expect(updated.tuition_calculation).toMatchObject({ quote_minor: 17000, covered_minor: 15001, rated_milli: 0 });
+    await details(term).locator('summary').press('Enter');
+    await expect(amount(term, 'Tuition before the cap')).toHaveText('$180.00');
+    await expect(amount(term, 'Tuition cap')).toHaveText('$170.00');
+    await expect(amount(term, 'Current tuition estimate')).toHaveText('$170.00');
+    await expect(amount(term, 'Tuition quotes already reviewed on invoices')).toHaveText('$150.01');
+    await expect(amount(term, 'Tuition still pending')).toHaveText('$19.99');
+    await expect(amount(term, 'Tuition discounts and exclusions')).toHaveText('$30.01');
+    await expect(amount(term, 'Tuition originally invoiced')).toHaveText('$120.00');
+    await bill(s);
+    await details(body(s.office)).locator('summary').press('Enter');
+    await expect(amount(body(s.office), 'Tuition originally invoiced')).toHaveText('$120.00');
+    await expect(details(term)).toContainText('Reviewed quotes include discounted and excluded lines.');
+    expect(await details(term).evaluate(element => element.scrollWidth <= element.clientWidth)).toBeTruthy();
+    expect(await facts(page)).toEqual(before);
+    await invoice(s, line => line.key === 'tuition' ? line.quoted_minor : 0);
+    const cappedInvoice = await recover(s);
+    const record = await artifact(s, cappedInvoice);
+    const proof = { uncapped_minor: 18000, cap_minor: 17000, quote_minor: 17000, covered_minor: 15001 };
+    expect(record.recorded.lines.find(line => line.key === 'tuition')).toMatchObject({
+        quoted_minor: 1999, minor: 1999, tuition_cap: proof,
+    });
+    const privateInvoice = await json(page, '/portal/api/tuition/invoices/' + record.id + '/', undefined, {});
+    expect(privateInvoice.lines.find(line => line.key === 'tuition').tuition_cap).toEqual(proof);
+    expect(await printed(page, '/portal/api/tuition/invoices/' + record.id + '/print/', {})).toBe(record.original);
+    expect(record.original).toContain('Total tuition quote at issue');
+    await owner(s, page);
+    await page.getByRole('dialog').locator(`[data-owner-billing-row="${record.id}"]`).click();
+    await expect(page.getByRole('dialog')).toContainText('Total tuition quote at issue');
+    await expect(page.getByRole('dialog')).toContainText('$170.00');
+});
+
+test('a registration fee keeps the recorded credits and rate after discount, retry and drop', async ({ page }) => {
+    const s = await setup(page, '&credit_fee=1');
+    const basis = { credits_milli: 3000, rate_minor: 500, base_minor: 1500 };
+    const fee = data => data.lines.find(line => line.key.startsWith('credit:'));
+    const check = async root => {
+        const details = root.locator('dl').filter({ hasText: 'Credits for this registration' });
+        await expect(details.locator('dd')).toHaveText(['3', '$5.00', '$15.00']);
+    };
+    expect(fee(await bill(s)).credit_fee).toEqual(basis);
+    await check(body(s.office));
+    const pending = fee(await owner(s, page));
+    expect(pending).toMatchObject({ credit_fee: basis, minor: 1500, quoted_minor: 1500 });
+    expect(pending).not.toHaveProperty('price');
+    const dialog = page.getByRole('dialog');
+    await check(dialog);
+    await invoice(s, line => line.key === pending.key ? 1000 : 0);
+    const issued = await artifact(s, await recover(s));
+    await check(body(s.office));
+    expect(fee(issued.recorded)).toMatchObject({ credit_fee: basis, minor: 1000, quoted_minor: 1500 });
+    await owner(s, page, 1000);
+    await check(dialog);
+    await expect(dialog).toContainText('$10.00');
+    await page.goto('/portal/student/registration/');
+    await page.getByRole('button', { name: 'Drop / withdraw', exact: true }).click();
+    await dialog.getByRole('button', { name: 'Confirm drop / withdrawal', exact: true }).click();
+    await expect(dialog).toBeHidden();
+    expect(await facts(page)).toMatchObject({ credits: 0, balance_minor: 0 });
+    await register(s, page, true);
+    const next = fee(await owner(s, page, 1000));
+    expect(next.key).not.toBe(pending.key);
+    expect(next.credit_fee).toEqual(basis);
+    await check(dialog);
+    expect(await printed(s.office, issued.path)).toBe(issued.original);
+    expect(await json(s.office, base + 'invoices/' + issued.id + '/')).toEqual(issued.recorded);
 });

@@ -11,8 +11,11 @@ use Domain\Shared\Exception\ConcurrentModificationException;
 use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Registration\ValueObject\RegistrationBatchSelection;
 use Domain\Registration\Waitlist\SectionWaitlist;
+use Domain\Registration\Waitlist\WaitlistBatchRead;
 use Domain\Registration\Waitlist\WaitlistLedger;
 use Domain\Shared\EventSourcing\EventContext;
+use Domain\Shared\EventSourcing\HistoryReadBudget;
+use Domain\Shared\EventSourcing\HistoryReadLimitException;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\Exception\ValidationException;
@@ -33,6 +36,49 @@ final class WaitlistWorkflowTest extends TestCase
         $filler = $s->student($s->user());
         $s->service->register($filler->id, $section->id, true);
         return [$s, $section, $filler];
+    }
+
+    public function testStaffQueueRefusesEvidenceDamagedDuringTheRequiredAudit(): void
+    {
+        require_once dirname(__DIR__) . '/Support/WorkflowRecoveryFixture.php';
+        $workflow = new \Tests\Support\WorkflowRecoveryFixture();
+        try {
+            $s = $workflow->sis;
+            $section = $s->section(capacity: 1);
+            $filler = $s->student($s->user());
+            $s->service->register($filler->id, $section->id, true);
+            $this->policy($s, $section->id);
+            $this->join($s, $s->student($s->user())->id, $section->id);
+            $stream = $s->sql->one('sis_history_streams', [
+                'aggregate_id' => $section->id->value, 'stream_type' => 'section_waitlist',
+            ]);
+            $event = $s->sql->rows('sis_history_events', ['stream_id' => $stream['id']], 1)[0];
+            $audit = $this->createMock(AuditTrail::class);
+            $audit->expects(self::once())->method('record')->willReturnCallback(static function (
+                EntityId $actor,
+                string $action,
+                EntityId $subject,
+            ) use (
+                $s,
+                $event,
+            ): void {
+                $s->audit->record($actor, $action, $subject);
+                $s->sql->update('sis_history_events', ['sealed_event' => 'damaged fictional waitlist event'], [
+                    'id' => $event['id'],
+                ]);
+            });
+            $before = \EventStoreFixture::historyDigest($s->sql);
+            $audits = $s->sql->rows('sis_audit');
+            try {
+                $s->waitlists($audit)->listing($section->id);
+                self::fail('The waitlist returned a queue after its evidence changed.');
+            } catch (CorruptHistoryException) {
+                self::assertSame($before, \EventStoreFixture::historyDigest($s->sql));
+                self::assertSame($audits, $s->sql->rows('sis_audit'));
+            }
+        } finally {
+            $workflow->close();
+        }
     }
     public function testHistoryLimitClosesNewRequestsAndKeepsAcceptedPlacesAvailableForResolution(): void
     {
@@ -295,6 +341,37 @@ final class WaitlistWorkflowTest extends TestCase
         self::assertSame(2, $s->waitlists()->view($a->id, $section->id, true)["rank"]);
         self::assertSame(1, $s->waitlists()->view($b->id, $section->id, true)["rank"]);
     }
+    public function testStaffRequestReceiptRequiresOriginalActorStudentAndCurrentDuties(): void
+    {
+        [$s, $section] = $this->fixture();
+        $this->policy($s, $section->id);
+        $owner = $s->user();
+        $student = $s->student($owner)->id;
+        $other = $s->student()->id;
+        $actor = $s->access->actor;
+        $saved = $this->join($s, $student, $section->id);
+        $operation = new EntityId($saved['operation_id']);
+        $before = $this->allFacts($s);
+        self::assertSame(
+            $saved + ['section_id' => $section->id->value, 'student_id' => $student->value],
+            $s->waitlists()->requestReceiptByReference($student, $operation, true)
+        );
+        foreach ([[$other, $actor, true], [$student, $owner, true], [$student, $owner, false]] as [$id, $who, $staff]) {
+            $s->access->actor = $who;
+            try {
+                $s->waitlists()->requestReceiptByReference($id, $operation, $staff);
+                self::fail('A waitlist confirmation escaped its student or actor.');
+            } catch (RecordNotFoundException) {
+                self::assertSame($before, $this->allFacts($s));
+            }
+        }
+        $s->access->actor = $actor;
+        $s->access->staff = false;
+        $s->access->grants = ['sis:registration:waitlist', 'sis:registration:manage'];
+        $this->expectException(AccessDeniedException::class);
+        $s->waitlists()->requestReceiptByReference($student, $operation, true);
+    }
+
     public function testOwnerScopeOriginalExpiredRetryAndStaffDutiesAreIndependent(): void
     {
         [$s, $section] = $this->fixture();
@@ -309,19 +386,19 @@ final class WaitlistWorkflowTest extends TestCase
         $result = $this->confirm($s, $student->id, $section->id, $r, false);
         $operation = new EntityId($result["operation_id"]);
         $unchanged = $this->allFacts($s);
-        self::assertSame($result, $s->waitlists()->ownerReceipt($student->id, $section->id, $operation));
+        self::assertSame($result, $s->waitlists()->requestReceipt($student->id, $section->id, $operation, false));
         self::assertSame(
-            $result + ["section_id" => $section->id->value],
-            $s->waitlists()->ownerReceiptByReference($student->id, $operation)
+            $result + ["section_id" => $section->id->value, "student_id" => $student->id->value],
+            $s->waitlists()->requestReceiptByReference($student->id, $operation, false)
         );
         try {
-            $s->waitlists()->ownerReceiptByReference($student->id, EntityId::generate());
+            $s->waitlists()->requestReceiptByReference($student->id, EntityId::generate(), false);
             self::fail("A missing operation must not produce a receipt.");
         } catch (RecordNotFoundException) {
             self::assertSame($unchanged, $this->allFacts($s));
         }
         try {
-            $s->waitlists()->ownerReceipt($other->id, $section->id, $operation);
+            $s->waitlists()->requestReceipt($other->id, $section->id, $operation, false);
             self::fail("An owner must not read another student's receipt.");
         } catch (AccessDeniedException) {
             self::assertSame($unchanged, $this->allFacts($s));
@@ -398,6 +475,24 @@ final class WaitlistWorkflowTest extends TestCase
         self::assertSame(1, $current["waiting_count"]);
         self::assertSame($current, $service->policy($section->id));
         self::assertSame(array_slice($before, 0, 10), array_slice($this->allFacts($s), 0, 10));
+        $audit = $this->createMock(AuditTrail::class);
+        $audit->expects(self::once())->method('record')->with(
+            $s->access->actor,
+            'waitlist.policy_receipt_read',
+            $section->id,
+        )->willReturnCallback(static function () use ($s, $operation): void {
+            $s->sql->update(
+                'sis_history_operations',
+                ['sealed_receipt' => 'fictional invalid waitlist policy receipt'],
+                ['id' => $operation->value],
+            );
+        });
+        try {
+            $s->waitlists($audit)->policyReceipt($section->id, $operation);
+            self::fail('Lookup returned the waitlist policy after its protected receipt changed.');
+        } catch (CorruptHistoryException) {
+            self::assertSame($saved, $service->policyReceipt($section->id, $operation));
+        }
         $s->access->actor = $s->user();
         $this->expectException(RecordNotFoundException::class);
         $service->policyReceipt($section->id, $operation);
@@ -977,7 +1072,8 @@ final class WaitlistWorkflowTest extends TestCase
     public function testCoordinatedReplayAllowanceDoesNotRestartForEachWaitingStudent(): void
     {
         [$s, $section, $waiting] = $this->coordinated(count: 25, seats: 25);
-        for ($index = 0; $index < 30; $index++) {
+        // Include enough retained history to exceed the coordinated allowance if each seat replays it.
+        for ($index = 0; $index < 70; $index++) {
             $this->policy($s, $section->id, false);
             $this->policy($s, $section->id, true);
         }
@@ -987,11 +1083,24 @@ final class WaitlistWorkflowTest extends TestCase
         );
         $review = $s->registrationBatches()->review($selection);
         $before = $this->allFacts($s);
+        $ledger = $s->waitlistLedger();
+        $version = $ledger->load($section->id, WaitlistLedger::budget())->playhead();
+        $budget = new HistoryReadBudget(maximumEvents: $version);
+        $read = new WaitlistBatchRead($section->id);
+        $ledger->batchRead($section->id, $budget, $read);
+        $ledger->batchRead($section->id, $budget, $read);
+        self::assertSame($version, $budget->eventsRead());
         try {
-            $this->confirmGroup($s, $selection, $review);
-            self::fail('A group restarted its replay allowance for each waiting student.');
-        } catch (\Domain\Shared\EventSourcing\HistoryReadLimitException) {
+            $s->waitlistGuard()->verifyVersion($section->id, $version, $budget);
+            self::fail('A final verification exceeded the shared replay allowance.');
+        } catch (HistoryReadLimitException) {
             self::assertSame($before, $this->allFacts($s));
         }
+        $result = $this->confirmGroup($s, $selection, $review);
+        self::assertSame(25, $result['created']);
+        self::assertSame(
+            array_map(static fn($student): string => $student->id->value, $waiting),
+            array_column($result['registrations'], 'student_id'),
+        );
     }
 }

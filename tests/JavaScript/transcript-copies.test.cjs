@@ -12,13 +12,17 @@ function deferred() {
     return { promise, resolve, reject };
 }
 
+const priorId = '01J00000000000000000000002';
+const nextId = '01J00000000000000000000001';
+const profileId = '01J00000000000000000000003';
+
 function page(assignments = null) {
-    return { assignment_ids: Array.isArray(assignments) ? [...assignments].sort() : assignments ? [assignments] : [],
+    return { student_id: 'student', audience: 'owner', purpose: 'academic', assignment_ids: Array.isArray(assignments) ? [...assignments].sort() : assignments ? [assignments] : [],
         default: 'classic-letter',
         items: [{ code: 'classic-letter', label: 'Classic' }],
-        calculation_profiles: [{ id: 'profile', code: 'FICT', label: 'Fictional rules' }],
-        pursuits: [{ id: 'prior', code: 'OLD', title: 'Fictional earlier program', entry_term_code: '2026', status: 'closed' },
-            { id: 'next', code: 'NEXT', title: 'Fictional later program', entry_term_code: '2027', status: 'active' }] };
+        calculation_profiles: [{ id: profileId, code: 'FICT', label: 'Fictional rules' }],
+        pursuits: [{ id: priorId, code: 'OLD', title: 'Fictional earlier program', entry_term_code: '2026', status: 'closed' },
+            { id: nextId, code: 'NEXT', title: 'Fictional later program', entry_term_code: '2027', status: 'active' }] };
 }
 
 function fixture(request) {
@@ -43,39 +47,39 @@ test('scope loading clears old links, resets calculations and ignores queued eve
     const calls = [];
     const f = fixture(path => {
         calls.push(path);
-        return path.includes('assignment_ids[]=prior') ? prior.promise
-        : path.includes('assignment_ids[]=next') ? next.promise : Promise.resolve(page());
+        return path.includes(`assignment_ids[]=${priorId}`) ? prior.promise
+        : path.includes(`assignment_ids[]=${nextId}`) ? next.promise : Promise.resolve(page());
     });
     await f.button.events.click();
     assert.equal(f.links().length, 2);
     const choice = f.scope();
-    choice.value = 'prior';
+    choice.value = priorId;
     const first = choice.events.change();
     assert.equal(f.links().length, 0);
     // A queued event on the former control must not let its slower reply replace the later choice.
-    choice.value = 'next';
+    choice.value = nextId;
     await choice.events.change();
     assert.equal(calls.length, 2);
     assert.equal(f.links().length, 0);
-    prior.resolve(page('prior'));
+    prior.resolve(page(priorId));
     await first;
-    assert.equal(f.scope().value, 'prior');
-    f.scope().value = 'next';
+    assert.equal(f.scope().value, priorId);
+    f.scope().value = nextId;
     const second = f.scope().events.change();
     assert.equal(f.links().length, 0);
-    next.resolve(page('next'));
+    next.resolve(page(nextId));
     await second;
-    assert.match(f.links()[0].getAttribute('href'), /assignment_ids\[\]=next/);
+    assert.match(f.links()[0].getAttribute('href'), new RegExp(`assignment_ids\\[\\]=${nextId}`));
     assert.doesNotMatch(f.links()[0].getAttribute('href'), /calculation_profile_id/);
-    assert.equal(f.scope().value, 'next');
-    assert.match(f.links()[0].getAttribute('href'), /assignment_ids\[\]=next/);
+    assert.equal(f.scope().value, nextId);
+    assert.match(f.links()[0].getAttribute('href'), new RegExp(`assignment_ids\\[\\]=${nextId}`));
 });
 
 test('failed or mismatched scope replies leave no private links or pursuit details', async () => {
-    for (const [reply, denied] of [[() => Promise.reject(new Error('Unavailable')), false], [() => Promise.resolve(page('next')), true]]) {
-        const f = fixture(path => path.includes('assignment_ids[]=prior') ? reply() : Promise.resolve(page()));
+    for (const [reply, denied] of [[() => Promise.reject(new Error('Unavailable')), false], [() => Promise.resolve(page(nextId)), true]]) {
+        const f = fixture(path => path.includes(`assignment_ids[]=${priorId}`) ? reply() : Promise.resolve(page()));
         await f.button.events.click();
-        f.scope().value = 'prior';
+        f.scope().value = priorId;
         await f.scope().events.change();
         assert.equal(f.links().length, 0);
         assert.equal(f.scope(), undefined);
@@ -101,23 +105,23 @@ test('adding and removing members retains an explicit set and never implicitly s
     const f = fixture(path => Promise.resolve(page(new URL(path, 'https://fixture.invalid').searchParams
         .getAll('assignment_ids[]'))));
     await f.button.events.click();
-    f.scope().value = 'prior';
+    f.scope().value = priorId;
     await f.scope().events.change();
     const additional = walk(f.host).find(item => item.id === 'unofficial-additional-pursuit-student');
     const add = walk(f.host).find(item => item.tag === 'button' && item.textContent === 'Add pursuit');
     assert.equal(add.disabled, true);
-    additional.value = 'next';
+    additional.value = nextId;
     additional.events.change();
     assert.equal(add.disabled, false);
     await add.events.click();
     assert.equal(f.scope().value, '__selected__');
-    assert.match(f.links()[0].getAttribute('href'), /assignment_ids\[\]=next&assignment_ids\[\]=prior/);
+    assert.match(f.links()[0].getAttribute('href'), new RegExp(`assignment_ids\\[\\]=${nextId}&assignment_ids\\[\\]=${priorId}`));
     const remove = walk(f.host).find(item => item.tag === 'button'
         && item.getAttribute('aria-label')?.startsWith('Remove pursuit: OLD'));
     await remove.events.click();
-    assert.equal(f.scope().value, 'next');
+    assert.equal(f.scope().value, nextId);
     const last = walk(f.host).find(item => item.tag === 'button' && item.textContent === 'Remove pursuit');
     assert.equal(last.disabled, true);
-    assert.match(f.links()[0].getAttribute('href'), /assignment_ids\[\]=next/);
+    assert.match(f.links()[0].getAttribute('href'), new RegExp(`assignment_ids\\[\\]=${nextId}`));
     assert.doesNotMatch(f.links()[0].getAttribute('href'), /assignment_ids\[\]=prior/);
 });

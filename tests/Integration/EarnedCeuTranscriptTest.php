@@ -125,6 +125,8 @@ final class EarnedCeuTranscriptTest extends TestCase
         self::assertSame('continuing_education', $ceu['snapshot']['purpose']);
         self::assertSame(['earned_ceu_milli' => 1250], $ceu['snapshot']['totals']);
         self::assertArrayNotHasKey('completed_milli', $ceu['snapshot']['credits'][0]);
+        self::assertArrayNotHasKey('completed_on', $ceu['snapshot']['credits'][0]);
+        self::assertSame($ceuRecord[0]['term_label_retained'], $ceu['snapshot']['credits'][0]['term_label_retained']);
         $html = $service->preview(
             $request,
             new EntityId($ceu['operation_id']),
@@ -133,6 +135,7 @@ final class EarnedCeuTranscriptTest extends TestCase
             'ceu-letter'
         );
         self::assertStringContainsString('Continuing education transcript', $html);
+        self::assertSame(!$ceuRecord[0]['term_label_retained'], str_contains($html, 'Current term label at preparation'));
         self::assertStringContainsString('1.250', $html);
         self::assertStringNotContainsString('Cumulative GPA', $html);
         $document = new EntityId($ceu['operation_id']);

@@ -67,6 +67,7 @@ async function fixture({
         deliveryRecoveryHelp: "This review expires after 20 minutes.",
         checkSavedDelivery: "Check saved delivery",
         savedDeliveryUnavailable: "The saved delivery could not be verified.",
+        preparationReceiptLabels: { find: 'Find saved preparation' },
         deliveryReceiptLabels: {
             find: 'Find saved delivery', reference: 'Delivery reference', help: 'Keep this reference.',
         },

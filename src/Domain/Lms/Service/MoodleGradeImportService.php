@@ -51,11 +51,17 @@ final readonly class MoodleGradeImportService
         $rows = $this->records->page($section, $after);
         $items = [];
         foreach (array_slice($rows, 0, 10) as $row) {
+            if ($row['section_id'] !== $section->value) {
+                throw new \Domain\Shared\EventSourcing\CorruptHistoryException();
+            }
             $items[] = $this->display($row);
         }
         $job = $this->records->job($section);
+        $scope = $this->source->scope($section);
         $this->authorize($actor);
         return [
+            "section_id" => $section->value,
+            "after" => $after?->value,
             "items" => $items,
             "next_after" => count($rows) > 10 ? $rows[9]["id"] : null,
             "enabled" => $this->policy->enabled(),
@@ -76,7 +82,7 @@ final readonly class MoodleGradeImportService
                             "completed_at",
                         ]),
                     ),
-            "section" => $this->source->scope($section)["section"],
+            "section" => $scope["section"],
         ];
     }
 
@@ -324,6 +330,7 @@ final readonly class MoodleGradeImportService
             return [
                 "record" => $this->display($row),
                 "action" => $action,
+                "operation_id" => $data["operation_id"],
                 "reason" => $reason,
                 "grade_review" =>
                     $review === null
@@ -349,6 +356,7 @@ final readonly class MoodleGradeImportService
         EntityId $section,
         EntityId $candidate,
         #[\SensitiveParameter] string $token,
+        bool $readOnly = false,
     ): array {
         $actor = $this->authorize();
         try {
@@ -381,6 +389,7 @@ final readonly class MoodleGradeImportService
             $token,
             $actor,
             $d,
+            $readOnly,
         ): array {
             $this->roles->lock();
             $this->authorize($actor);
@@ -388,7 +397,17 @@ final readonly class MoodleGradeImportService
             $intent = hash("sha256", $token);
             if ($row["accepted_hash"] !== null) {
                 $this->same($row["accepted_hash"], $intent);
-                return $this->disposition($row)["result"];
+                if ($row['student_id'] !== $d['student_id']) {
+                    throw new \Domain\Shared\EventSourcing\CorruptHistoryException();
+                }
+                if ($readOnly) {
+                    $this->auditReceipt($section, $candidate, $actor, $row);
+                }
+                $saved = $this->verifiedDisposition($row, $actor, new EntityId($d['operation_id']));
+                return $saved['result'];
+            }
+            if ($readOnly) {
+                throw new RecordNotFoundException(trans('No saved grade decision matches this review.'));
             }
             $this->enabled();
             if (
@@ -460,6 +479,57 @@ final readonly class MoodleGradeImportService
         });
     }
 
+    public function findReceipt(EntityId $section, EntityId $candidate, EntityId $operation): array
+    {
+        $actor = $this->authorize();
+        return $this->transactions->run(function () use ($section, $candidate, $operation, $actor): array {
+            $this->roles->lock();
+            $this->authorize($actor);
+            $row = $this->case($section, $candidate);
+            if ($row['operation_id'] !== $operation->value) {
+                throw new RecordNotFoundException();
+            }
+            $this->auditReceipt($section, $candidate, $actor, $row);
+            $saved = $this->verifiedDisposition($row, $actor, $operation);
+            return [
+                'section_id' => $section->value,
+                'candidate_id' => $candidate->value,
+                'operation_id' => $operation->value,
+                'student_id' => $row['student_id'],
+                'state' => $saved['result']['state'],
+                'decided_at' => $saved['decided_at'],
+            ];
+        });
+    }
+
+    private function auditReceipt(EntityId $section, EntityId $candidate, EntityId $actor, array $row): void
+    {
+        $this->audit->record($actor, 'moodle.grade_receipt_read', $candidate);
+        $this->authorize($actor);
+        if ($row !== $this->case($section, $candidate)) {
+            throw new ConcurrentModificationException();
+        }
+    }
+
+    private function verifiedDisposition(array $row, EntityId $actor, EntityId $operation): array
+    {
+        $saved = $this->disposition($row);
+        if (($saved['actor_id'] ?? null) !== $actor->value || $saved['result']['operation_id'] !== $operation->value) {
+            throw new RecordNotFoundException();
+        }
+        $decided = $saved['decided_at'] ?? null;
+        $date = is_string($decided) ? \DateTimeImmutable::createFromFormat('!Y-m-d\TH:i:s\Z', $decided) : false;
+        if ($date === false || $date->format('Y-m-d\TH:i:s\Z') !== $decided) {
+            throw new \Domain\Shared\EventSourcing\CorruptHistoryException();
+        }
+        $this->stored($row);
+        if ($this->admissions->student(new EntityId($row['student_id']))->personId->value !== $row['person_id']) {
+            throw new AccessDeniedException();
+        }
+        $this->authorize($actor);
+        return $saved;
+    }
+
     public function notices(bool $unread, ?EntityId $after = null): array
     {
         $owner = $this->access->authenticatedUserId();
@@ -521,9 +591,11 @@ final readonly class MoodleGradeImportService
         $disposition = $this->disposition($row);
         return [
             "id" => $row["id"],
+            "section_id" => $row["section_id"],
             "student_id" => $row["student_id"],
             "revision" => (int) $row["revision"],
             "state" => $row["state"],
+            "decision_operation_id" => $row["operation_id"],
             "disposition" =>
                 $disposition === null
                     ? null

@@ -15,14 +15,21 @@ use SisFixture;
 
 final class SectionChangeTest extends TestCase
 {
+    private ?\Tests\Support\WorkflowRecoveryFixture $native = null;
+
     public static function setUpBeforeClass(): void
     {
         require_once dirname(__DIR__) . "/Support/SisFixture.php";
     }
 
+    protected function tearDown(): void
+    {
+        $this->native?->close();
+    }
+
     private function fixture(bool $priced = false): array
     {
-        $f = new SisFixture();
+        $f = $this->native?->sis ?? new SisFixture();
         $owner = $f->user();
         $student = $f->student($owner)->id;
         $a = $f->section(fee: 1000)->id;
@@ -108,6 +115,7 @@ final class SectionChangeTest extends TestCase
         [$f, $selection] = $this->fixture();
         $service = $f->sectionChanges();
         $review = $service->review($selection, true);
+        self::assertSame(3000, $review['from']['registered_milli']);
         $saved = $this->commit($f, $selection, $review);
         $id = new EntityId($saved["change_id"]);
         $actor = $f->access->actor;
@@ -323,6 +331,7 @@ final class SectionChangeTest extends TestCase
             "calendar",
             "policy",
             "day",
+            "receipt",
         ];
         foreach ($failures as $case) {
             [$f, $selection] = $this->fixture();
@@ -385,6 +394,13 @@ final class SectionChangeTest extends TestCase
                     if ($this->case === "day") {
                         $this->f->clock->time = $this->f->clock->time->modify("+1 day");
                     }
+                    if ($this->case === 'receipt' && $action === 'registration.section_changed') {
+                        $this->f->sql->update(
+                            'sis_registration_batches',
+                            ['result_json' => '{}'],
+                            ['id' => $subject->value],
+                        );
+                    }
                 }
                 public function forSubject(EntityId $subject): array
                 {
@@ -408,6 +424,10 @@ final class SectionChangeTest extends TestCase
 
     public function testChoicesAreBoundedSameCourseAndTermAndSearchEscapesWildcards(): void
     {
+        if (getenv('ETSIS_WORKFLOW_NATIVE_QUALIFICATION') === '1') {
+            require_once dirname(__DIR__) . '/Support/WorkflowRecoveryFixture.php';
+            $this->native = new \Tests\Support\WorkflowRecoveryFixture();
+        }
         [$f, $selection] = $this->fixture();
         for ($i = 0; $i < 22; $i++) {
             $row = $f->sql->one("sis_sections", ["id" => $selection->to->value]);
@@ -421,9 +441,14 @@ final class SectionChangeTest extends TestCase
         $source = [$selection->student, $selection->from, $selection->enrollment, true];
         $page = $service->choices(...$source);
         self::assertSame($selection->enrollment->value, $page["from_enrollment_id"]);
+        self::assertSame($selection->student->value, $page['student_id']);
+        self::assertSame($selection->from->value, $page['from_section_id']);
+        self::assertSame('', $page['search']);
+        self::assertNull($page['after']);
         self::assertCount(20, $page["items"]);
         self::assertNotNull($page["next_after"]);
         $next = $service->choices(...$source, after: new EntityId($page["next_after"]));
+        self::assertSame($page['next_after'], $next['after']);
         self::assertCount(3, $next["items"]);
         self::assertSame(
             [],

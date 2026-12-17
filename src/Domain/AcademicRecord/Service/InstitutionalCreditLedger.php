@@ -523,10 +523,12 @@ final readonly class InstitutionalCreditLedger
             $this->records->lockSection($section);
             $this->actor($actor);
             $entry = $before = null;
+            $budget = new HistoryReadBudget(maximumPages: 800, maximumEvents: 4000);
             [$credit, $root, $facts] = $this->source(
                 $enrollment,
                 $student,
                 $section,
+                $budget,
                 observe: static function (
                     StoredEvent $stored,
                     AcademicCredit $prior,
@@ -574,7 +576,7 @@ final readonly class InstitutionalCreditLedger
                 $entry->operation?->value !== $operation->value || $entry->context->origin !== 'command'
                 || $entry->context->correlation?->value !== $operation->value
                 || $entry->context->causation?->value !== $payload['previous_decision_id']
-                || $entry->context->effectiveAt === null || $this->history->verifyOperation($operation) !== 1
+                || $entry->context->effectiveAt === null
                 || ($requested && $payload['actor_id'] !== $actor->value)
             ) {
                 throw new CorruptHistoryException();
@@ -584,7 +586,21 @@ final readonly class InstitutionalCreditLedger
             if ($authorize()->value !== $actor->value) {
                 throw new AccessDeniedException();
             }
-
+            [$verifiedCredit, $current, $currentFacts] = $this->source($enrollment, $student, $section, $budget);
+            if ($verifiedCredit->value !== $credit->value || $current->playhead() !== $root->playhead()) {
+                throw new ConcurrentModificationException('The academic record changed. Check the receipt again.');
+            }
+            $this->gradeEnrollmentScope(
+                $enrollment,
+                $student,
+                $section,
+                new EntityId($current->registrationTermId() ?? $currentFacts['term_id']),
+                $currentFacts['status'] === 'W',
+            );
+            if ($this->history->verifyOperation($operation) !== 1) {
+                throw new CorruptHistoryException();
+            }
+            $budget->checkTime();
             return [
                 'operation_id' => $operation->value,
                 'student_id' => $student->value,
@@ -598,6 +614,12 @@ final readonly class InstitutionalCreditLedger
                     ? $payload['effective_at']
                     : $entry->context->effectiveAt->format(DATE_ATOM),
                 'credit_unit_correction' => $units === null ? null : CreditUnitCorrection::fromArray($units)->facts(),
+                'current' => [
+                    'version' => $current->playhead(),
+                    'grade_code' => $current->grade()['code'] ?? null,
+                    'attempted_milli' => $currentFacts['attempted_milli'],
+                    'request_status' => $requested ? $current->gradeChange($operation->value)['status'] : null,
+                ],
             ];
         });
     }
@@ -1290,7 +1312,7 @@ final readonly class InstitutionalCreditLedger
                 $payload['actor_id'] !== $actor->value || $row['status'] !== $outcome ||
                 $stored->event->playhead() !== $row['version'] ||
                 $stored->context->origin !== 'command' || $stored->context->causation?->value !== $id->value ||
-                $stored->context->effectiveAt === null || $this->history->verifyOperation($reference) !== 1
+                $stored->context->effectiveAt === null
             ) {
                 throw new CorruptHistoryException();
             }
@@ -1298,6 +1320,9 @@ final readonly class InstitutionalCreditLedger
             $this->actor($actor);
             if ($authorize()->value !== $actor->value) {
                 throw new AccessDeniedException();
+            }
+            if ($this->changes->request($id) !== $row || $this->history->verifyOperation($reference) !== 1) {
+                throw new CorruptHistoryException();
             }
             $budget->checkTime();
             return [
@@ -1649,6 +1674,7 @@ final readonly class InstitutionalCreditLedger
                 "The reinstated academic facts changed before completion.",
             );
         }
+        $this->verifyReinstatementOperation($operation);
     }
     public function verifyReinstatementReceipt(
         EntityId $credit,
@@ -1666,6 +1692,15 @@ final readonly class InstitutionalCreditLedger
                 "version" => $version,
             ]
         ) {
+            throw new CorruptHistoryException();
+        }
+        $this->verifyReinstatementOperation($operation);
+    }
+
+    private function verifyReinstatementOperation(EntityId $operation): void
+    {
+        $decision = \Domain\Shared\ValueObject\DerivedIdentity::from($operation, 'reinstatement.credit');
+        if ($this->history->verifyOperation($decision) !== 1) {
             throw new CorruptHistoryException();
         }
     }
@@ -1730,8 +1765,12 @@ final readonly class InstitutionalCreditLedger
      * Unlike the paged work read, this also verifies a retained early-removal reference.
      * @return array<string,mixed>
      */
-    public function evaluationFacts(EntityId $credit, EntityId $student, HistoryReadBudget $budget): array
-    {
+    public function evaluationFacts(
+        EntityId $credit,
+        EntityId $student,
+        HistoryReadBudget $budget,
+        bool $includeRegisteredCredits = false,
+    ): array {
         $root = $this->load($credit, $budget);
         $facts =
         $root->credit() ?? ($this->records->projection($credit) ?? throw new CorruptHistoryException());
@@ -1739,6 +1778,9 @@ final readonly class InstitutionalCreditLedger
             throw new CorruptHistoryException();
         }
         return [
+            ...($includeRegisteredCredits ? [
+                'registered_milli' => $root->registeredCredits()['attempted_milli'] ?? null,
+            ] : []),
             ...($this->continuingEducationOnly($root, $facts, $budget)
                 ? ['continuing_education_only' => true] : []),
             "credit" => $facts,

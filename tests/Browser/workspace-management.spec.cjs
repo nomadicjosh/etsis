@@ -218,8 +218,17 @@ test('staff review original application answers and revoke report sharing', asyn
         else if (path === `/sis/applications/${app}/answers/`) result = { ...submission,
             versions: [], revision_id: null, submitted_term_code: null,
             application_status: status, can_revise: false, can_request: false };
-        else if (path.endsWith('/decision/review/')) result = {status: 'accepted', source: {program_code: 'BSCS', program_title: 'Computing', entry_term_code: '26/FA', submission: {form_name: 'Original application revision', form_version: 1}}, person: {given_name: 'Jamie', family_name: 'Example', institutional_id: 'S-EXAMPLE'}, effective_on: '2026-08-10', review_token: 'fictional-acceptance-token'};
-        else if (path.endsWith('/decision/commit/')) { status = 'accepted'; result = { status }; }
+        else if (path.endsWith('/decision/review/')) result = {
+            application_id: app, person_id: person, decision_id: id(25), version: 0, evidence: [],
+            status: 'accepted', source: {program_code: 'BSCS', program_title: 'Computing', entry_term_code: '26/FA',
+                submission: {form_name: 'Original application revision', form_version: 1}},
+            person: {given_name: 'Jamie', family_name: 'Example', institutional_id: 'S-EXAMPLE'},
+            effective_on: '2026-08-10', review_token: 'fictional-acceptance-token',
+        };
+        else if (path.endsWith('/decision/commit/')) {
+            status = 'accepted';
+            result = { application_id: app, decision_id: id(25), version: 1, status };
+        }
         else if (path === `/sis/reports/${report}/`) result = { id: report, name: 'Fictional student report', active: null, can_manage: true, can_run: true };
         else if (path.endsWith('/shares/list/')) result = { items: shared ? [{ id: id(24), user_id: user, given_name: 'Alex', family_name: 'Example' }] : [], next_after: null };
         else if (path.endsWith('/revoke/')) shared = false;
@@ -286,7 +295,7 @@ test('My profile matches the campus workspace and submits only owner profile fie
 test('profile history loads on demand, pages a fixed review, and never replaces a later screen', async ({ page }) => {
     const person = id(90), user = id(91);
     const calls = [], errors = [];
-    let head = 22, rejectOlder = true, delay = false, release = null;
+    let head = 22, rejectOlder = true, substitutePerson = false, delay = false, release = null;
     page.on('pageerror', error => errors.push(error.message));
     await page.route('**/sis/**', async route => {
         const request = route.request(), path = new URL(request.url()).pathname;
@@ -311,7 +320,8 @@ test('profile history loads on demand, pages a fixed review, and never replaces 
             const through = data.through_version ?? head;
             const first = through - data.after;
             const sequences = Array.from({ length: Math.min(20, first) }, (_, index) => first - index);
-            result = { items: sequences.map(sequence => ({ sequence, category: 'Contact information',
+            result = { person_id: substitutePerson ? id(92) : person, after: data.after,
+                items: sequences.map(sequence => ({ sequence, category: 'Contact information',
                 action: sequence === 1 ? 'Existing details first recorded' : 'Updated',
                 fields: sequence === 1 ? [] : ['Phone number'], earlier_details_unknown: sequence === 1,
                 recorded_at: '2026-11-14T10:00:00.000000Z', effective_at: '2026-11-14T10:00:00.000000Z',
@@ -348,6 +358,11 @@ test('profile history loads on demand, pages a fixed review, and never replaces 
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     expect(await page.locator('#drawer-body').evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
     await accessible(page);
+    substitutePerson = true;
+    await page.getByRole('button', { name: 'Load older changes', exact: true }).click();
+    await expect(page.locator('#drawer-body')).toContainText('Recorded changes are unavailable for this account.');
+    await expect(page.getByRole('list', { name: 'Recorded profile changes' }).locator('li')).toHaveCount(0);
+    substitutePerson = false;
     delay = true;
     await page.getByRole('button', { name: 'Refresh history', exact: true }).click();
     await expect.poll(() => typeof release).toBe('function');

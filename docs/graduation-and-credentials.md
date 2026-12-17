@@ -43,6 +43,8 @@ Selections and the exact working reason stay together during next/previous pagin
 
 An unavailable page has **Retry conferral candidate page**, which repeats its exact cursor while retaining any accepted page, selected candidates and reason. **Refresh accepted candidate page** rereads that position. **Find current conferral candidates** restarts discovery while retaining the working group. Browsing stops at fifty pages per discovery; a fresh discovery restarts that bound. Denied or malformed results clear private work and retire earlier controls.
 
+The queue verifies each candidate's recorded eligibility and Person identity before returning a page. It also verifies the first candidate beyond the page before offering a continuation. If that candidate's record cannot be verified, retry the page after the source has been reviewed.
+
 Closing or navigating away from a working selection asks whether to discard it. Drafts remain only in page memory. After verified confirmation, the selected group and reason clear while the accepted page position remains, even if its candidates have left. Use current discovery to find further candidates. Confirmation uncertainty still follows the protected original-request recovery below.
 
 The [cross-page selection qualification](student-browser-qualification.md#cross-page-group-conferral-selection-and-recovery) follows eleven genuine candidates through recorded eligibility, failed continuation recovery, focused returns and conferral of only the two selected candidates, preserving later corrections/revocation and all account/coursework facts.
@@ -59,6 +61,11 @@ The original confirming registrar needs current conferral and student-record acc
 member. The result shows the original ordered set and each credential as originally conferred,
 even after a separate wording correction or revocation. It excludes private reasons and review
 proofs. Returning to the queue reads current candidates separately.
+
+Before returning the group, the lookup rechecks the group receipt and every member’s protected
+receipt after the required audit. Damage to either causes the lookup to fail. An exact confirmation
+retry also requires intact member receipts. A fictional ten-candidate conferral recovered each
+original credential in order on both SQLite and isolated PostgreSQL.
 
 The group receipt and individual decisions commit together in the existing protected journal.
 A preview, an unsuccessful attempt, or several independently accepted decisions cannot appear as
@@ -84,6 +91,8 @@ Staff and actual owners can use **Retry graduation record** when a current read 
 **Close credential history** returns focus to its launch control without changing the current credential. Recorded evaluations remain separately requested original observations. Closing history or refreshing its page retires unfinished evaluation views; a late response cannot restore them. Source and history results must match the selected student, pursuit and owner/staff channel, and an evaluation must match its selected recorded version. Before showing it, the reader checks that the response includes retained curriculum evidence and that its eligibility agrees with the selected history decision. Histories exclude protected reasons and actor identities; owner evaluations also exclude staff clearance confirmations.
 
 Denied or malformed reads clear private details and retire earlier actions. Owner denial clears the selected program context as well as its credential reader. Staff source reads begin without an inherited person's breadcrumb and bind the directory notice only after the selected record is verified. A sign-in expiry follows the existing login flow. No recovery read confirms a graduation decision, reopens a pursuit or changes coursework, charges or protected events. Required history-read auditing and final current authority checks remain active.
+
+Credential history verifies the protected decisions and the current pursuit's graduation record after the required audit. If the evidence disagrees, the history read fails before displaying any decisions.
 
 The [connected reader qualification](student-browser-qualification.md#graduation-record-and-credential-history-recovery) verifies genuine charged coursework, repeated eligibility decisions, recovered conferral, later wording correction/revocation, owner isolation and actual read-duty loss. Earlier eligibility evaluations, original accepted receipts and prepared HTML/PDF transcript bytes remain intact. The history layout uses one card per entry so narrow and enlarged-text views retain room for credential wording.
 
@@ -112,7 +121,7 @@ After closing the tab, the registrar who confirmed the decision can select **Fin
 decision** in **Credential decision history** for the same student and pursuit. The lookup requires
 current conferral and student-record access. It shows the wording saved by the original conferral
 or correction, or the accepted revocation. It does not show private reasons or reopen the pursuit.
-A failed lookup can be retried with the same reference. Returning to the history page refreshes
+A failed lookup can be retried with the same reference. Choose **Check current credential** to see the current award or its absence beside that original decision, including after a wording correction or revocation. A failed current read keeps the original decision available. Returning to the history page refreshes
 that page and focuses the lookup. **Back to current graduation record** reads the current result
 separately. For a ceremony selection, use the separate group reference.
 
@@ -121,6 +130,8 @@ separately. For a ceremony selection, use the separate group reference.
 In **Degree progress**, students can open **Graduation & credentials** for their own pursuit. They see current credential details and a bounded decision history. Original conferrals remain visible after correction/revocation. Protected reasons, actor identities, full audit inputs and raw events are withheld.
 
 Open **Credential decision history → View recorded evaluation** on an eligibility decision to inspect its original academic result. The view shows the recorded time, proposed credential and graduation date, eligibility outcome, retained requirement versions, academic minimums, GPA and course-group placement. It remains available after a later eligibility decision, conferral, wording correction or revocation. A later academic correction can make a fresh review unavailable without changing this earlier observation. Use current Degree progress for a fresh calculation; the recorded evaluation does not establish a current credential.
+
+On a correction or revocation, use **View original evaluation for the corrected credential** or **View original evaluation for the revoked credential**. The recorded proposal keeps the title and honors reviewed before conferral. Viewing the evidence leaves the current award status unchanged.
 
 On a conferral entry, **View evaluation used for this conferral** opens the exact eligibility decision linked to that award, even if its evaluation appears on another history page.
 
@@ -214,9 +225,11 @@ After reopening, request a **new** export using the normal report duties. The fa
 
 Each new accepted eligibility, conferral, wording correction or revocation produces a private notice for the canonical person's current linked account. The account bell includes the latest notice for each pursuit, including closed pursuits, with the program label and decision date. Reviews alone, projection replay and original accepted retries create no notice. A later decision replaces that pursuit's earlier notice; it does not replace notices for another pursuit.
 
+The list checks the account, student, pursuit and recorded outcome before showing a notice, including the extra notice that determines whether another page is available. A notice that disagrees with the protected decision stops the list from showing an unverified outcome.
+
 **View graduation decision** opens a minimized, owner-authorized reader. It shows the recorded eligibility outcome or current credential title, honors and award date, without staff reasons, clearance attestations or academic inputs. **Open graduation history** opens the selected pursuit and its private decision history without loading the broader Degree progress workspace. An eligibility notice also links directly to the exact original evaluation, which is labeled separately from any current credential. Saved links work after notice replacement or deletion, subject to current ownership and the normal graduation read permissions. Following a saved link does not acknowledge a notice. A stale or denied notice cannot reveal a different decision, and closing or leaving a reader prevents a delayed reply from acknowledging or restoring private content.
 
-A conferral notice links to the exact original eligibility evaluation used to award the credential. The link continues to identify that evaluation when the pursuit has more than one recorded review.
+Conferral, correction and revocation notices link to the exact original eligibility evaluation used to award the credential. A conflicting notice time, invalid award date, missing evidence link or mismatched award term stops the reader before acknowledgment. The link continues to identify that evaluation when the pursuit has more than one recorded review.
 
 Reading acknowledges the exact notice revision. **Delete notification** physically removes the personal notice and cancels pending email work; it does not revoke an award, reopen a pursuit or change its protected history. A deleted notice stays deleted when an original accepted command is retried. New genuine graduation decisions can create later notices.
 

@@ -398,7 +398,8 @@ final readonly class SapOutcomeService
         #[\SensitiveParameter] string $reason,
         EntityId $op,
         #[\SensitiveParameter] string $token,
-        string $mode = 'staff'
+        string $mode = 'staff',
+        bool $readOnly = false,
     ): array {
         $actor = $this->actor($mode, $input['kind'] ?? '');
         return $this->transactions->run(function () use (
@@ -410,7 +411,8 @@ final readonly class SapOutcomeService
             $op,
             $token,
             $mode,
-            $actor
+            $actor,
+            $readOnly,
 ): array {
             $this->roles->lock();
             $scope = $this->scope($student, $mode, $actor);
@@ -442,7 +444,22 @@ final readonly class SapOutcomeService
                     LedgerSchema::hash($p),
                     true
                 );
-                return ['id' => $id->value, 'version' => $h['version'], 'event_id' => $h['event_id']];
+                if ($readOnly) {
+                    $this->audit->record($actor, 'sap_outcome.receipt_read', $id);
+                    $this->actor($mode, $input['kind'], $actor);
+                    if ($this->scope($student, $mode, $actor) !== $scope) {
+                        throw new AccessDeniedException();
+                    }
+                    if ($this->ledger->load($id) !== $current) {
+                        throw new ConcurrentModificationException();
+                    }
+                }
+                $this->ledger->verifyOperation($op);
+                return ['id' => $id->value, 'version' => $h['version'], 'event_id' => $h['event_id'],
+                    'operation_id' => $op->value];
+            }
+            if ($readOnly) {
+                throw new ConcurrentModificationException('The saved SAP action could not be verified.');
             }
             if (in_array($input['kind'], ['decision', 'plan_reviewed'], true) && $input['period_id'] !== null) {
                 $this->assessments->records->lockTerm(new EntityId($input['period_id']));
@@ -469,7 +486,8 @@ final readonly class SapOutcomeService
             ) {
                 throw new ConcurrentModificationException();
             }
-            return $saved;
+            $this->ledger->verifyOperation($op);
+            return $saved + ['operation_id' => $op->value];
         });
     }
 
@@ -641,7 +659,7 @@ final readonly class SapOutcomeService
             $rows = $this->ledger->records->page($student, $after);
             $budget = new HistoryReadBudget(maximumEvents: 8000, maximumBytes: 4194304, maximumMilliseconds: 3000);
             $items = [];
-            foreach (array_slice($rows, 0, 20) as $row) {
+            foreach ($rows as $row) {
                 $r = $this->authorized(new EntityId($row['id']), $mode, $actor, $budget);
                 if ($r['state']['decision']['student_id'] !== $student->value) {
                     throw new CorruptHistoryException();
@@ -674,7 +692,7 @@ final readonly class SapOutcomeService
                     throw new ConcurrentModificationException();
                 }
             }
-            return ['items' => $items, 'next_after' => count($rows) > 20 ? $rows[19]['id'] : null,
+            return ['items' => array_slice($items, 0, 20), 'next_after' => count($rows) > 20 ? $rows[19]['id'] : null,
                 'today' => $this->clock->now()->format('Y-m-d'),
                 'student_id' => $student->value, 'after' => $after?->value,
                 ...($mode === 'staff' ? [

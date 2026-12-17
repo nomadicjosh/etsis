@@ -132,8 +132,14 @@ final readonly class StudentDegreeProgress
             $record = $pick($value, [
                 'course_code', 'course_title', 'term_code', 'term_label_retained', 'academic_state',
                 'placement', 'attempted_milli', 'credit', 'overall_gpa', 'cumulative_gpa',
-                'credit_type', 'recorded_earned_milli', 'completed_on', 'grade_state', 'grading_republication_verified',
+                'credit_type', 'recorded_earned_milli', 'completed_on', 'ordering_on', 'grade_state', 'grading_republication_verified',
             ]);
+            if (isset($value['transfer_source'])) {
+                if (($record['credit_type'] ?? null) !== 'transfer' || $value['transfer_source'] !== 'same_institution') {
+                    throw new CorruptHistoryException();
+                }
+                $record['transfer_source'] = 'same_institution';
+            }
             $record['retained_grade'] = ($value['retained_grade'] ?? null) === null
             ? null : $pick($value['retained_grade'], ['code', 'points_milli', 'grading_publication_retained']);
             $data['records'][] = $record;
@@ -309,7 +315,7 @@ final readonly class StudentDegreeProgress
                 $value["course_review"] ?? null,
                 $indices,
                 $referenceCount,
-                $review['allocation']['outcome'] === 'feasible',
+                $review['allocation']['outcome'],
                 $courseDiscovery,
                 array_filter(
                     $review['approved_alternatives'] ?? [],
@@ -592,13 +598,14 @@ final readonly class StudentDegreeProgress
         #[\SensitiveParameter] ?array $rows,
         #[\SensitiveParameter] array $indices,
         int &$count,
-        bool $established,
+        string $outcome,
         bool $courseDiscovery,
         array $alternatives,
     ): ?array {
         if ($rows === null) {
             return null;
         }
+        $established = $outcome === 'feasible';
         if (count($rows) > 200) {
             throw new CorruptHistoryException();
         }
@@ -626,6 +633,8 @@ final readonly class StudentDegreeProgress
                     isset($workSeen[$work]) ||
                     \Domain\DegreeAudit\ValueObject\CourseMatchStatus::tryFrom($attempt['status']) === null ||
                     !is_bool($attempt['via_substitution']) ||
+                    (isset($attempt['approval_kind']) && (!$attempt['via_substitution'] ||
+                        !in_array($attempt['approval_kind'], ['publication', 'substitution'], true))) ||
                     ($established ? !is_bool($attempt['selected']) : $attempt['selected'] !== null) ||
                     ($attempt['selected'] === true &&
                         ($placement !== 'proposed' || $attempt['status'] !== 'candidate'))
@@ -637,11 +646,20 @@ final readonly class StudentDegreeProgress
                     'record_index' => $indices[$work],
                     'status' => $attempt['status'],
                     'via_substitution' => $attempt['via_substitution'],
+                    ...isset($attempt['approval_kind']) ? ['approval_kind' => $attempt['approval_kind']] : [],
                     'selected' => $attempt['selected'],
                 ];
             }
             $alternative = $alternatives[$id] ?? null;
-            $discovery = $courseDiscovery && !$row['waived'] && $attempts === [];
+            $belowMinimum = $outcome === 'infeasible' && array_all(
+                $attempts,
+                static fn(array $attempt): bool => in_array(
+                    $attempt['status'],
+                    ['requirement_grade_insufficient', 'insufficient_grade', 'not_passing'],
+                    true,
+                ),
+            );
+            $discovery = $courseDiscovery && !$row['waived'] && ($attempts === [] || $belowMinimum);
             $out[] = [
                 'course_code' => $row['course_code'],
                 'course_title' => $row['course_title'],

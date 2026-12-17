@@ -15,11 +15,222 @@ use Tests\Support\AdmissionChangeRequestFixture;
 
 final class AdmissionChangeRequestTest extends TestCase
 {
-    private function fixture(): AdmissionChangeRequestFixture
+    private function fixture(bool $fee = false): AdmissionChangeRequestFixture
     {
         require_once dirname(__DIR__) .
         "/Support/AdmissionChangeRequestFixture.php";
-        return new AdmissionChangeRequestFixture();
+        return new AdmissionChangeRequestFixture(fee: $fee);
+    }
+
+    public function testVerifiedFeeQuestionsRemainSeparateFromDecisionQuestionsAfterAnApplicationCloses(): void
+    {
+        foreach (['rejected', 'withdrawn', 'matriculated'] as $status) {
+            $f = $this->fixture(fee: true);
+            $s = $f->sis;
+            $application = $f->application;
+            if ($status === 'withdrawn') {
+                $state = $s->reviewStateService();
+                $review = $state->review($application, true, 'Fictional withdrawal.');
+                $state->commit($application, $review['review_token']);
+            } else {
+                $decisions = $s->decisionService();
+                $review = $decisions->review($application, $status === 'matriculated', 'Fictional admission decision.');
+                $decisions->commit($application, $review['review_token']);
+                if ($status === 'matriculated') {
+                    $s->matriculate($application);
+                }
+            }
+            $before = $f->facts();
+            $owner = $f->owner();
+            $page = $owner->listing($application, true);
+            self::assertSame($status, $page['application_status']);
+            $topics = match ($status) {
+                'rejected' => ['fee', 'decision'],
+                'withdrawn' => ['fee', 'withdrawal'],
+                default => ['fee', 'matriculation'],
+            };
+            self::assertSame($topics, $page['requestable_areas']);
+            $id = EntityId::generate();
+            $owner->request($application, $id, 'fee', 'Fictional waiver question.', $page['application_revision']);
+            self::assertSame(array_slice($topics, 1), $owner->listing($application, true)['requestable_areas']);
+            $s->access->actor = $f->manager;
+            $f->service()->finish($application, $id, false, 0, $page['application_revision'], 'Fictional reply.');
+            self::assertSame($before, $f->facts());
+            self::assertSame($topics, $f->owner()->listing($application, true)['requestable_areas']);
+        }
+    }
+
+    public function testOnlyVerifiedMatriculationSupportsARegistrationHandoffQuestion(): void
+    {
+        $f = $this->fixture();
+        $s = $f->sis;
+        $application = $f->application;
+        $owner = $f->owner();
+        $topic = 'matriculation';
+        $message = 'Fictional registration handoff question.';
+        $id = EntityId::generate();
+        $submitted = $owner->listing($application, true);
+        self::assertNotContains($topic, $submitted['areas']);
+        try {
+            $owner->request($application, $id, $topic, $message, $submitted['application_revision']);
+            self::fail('An application without matriculation accepted a student handoff question.');
+        } catch (ConcurrentModificationException) {
+            self::assertSame([], $owner->listing($application, true)['items']);
+        }
+        $s->access->actor = $f->manager;
+        $decisions = $s->decisionService();
+        $review = $decisions->review($application, true, 'Fictional admission decision.');
+        $decisions->commit($application, $review['review_token']);
+        $s->matriculate($application);
+        $before = $f->facts();
+        $owner = $f->owner();
+        $current = $owner->listing($application, true);
+        self::assertSame([$topic], $current['requestable_areas']);
+        $revision = $current['application_revision'];
+        $original = $owner->request($application, $id, $topic, $message, $revision);
+        self::assertSame([], $owner->listing($application, true)['requestable_areas']);
+        $s->access->actor = $f->manager;
+        $f->service()->finish($application, $id, false, 0, $revision, 'Fictional guidance.');
+        $owner = $f->owner();
+        self::assertSame($original, $owner->request($application, $id, $topic, $message, $revision));
+        self::assertSame([$topic], $owner->listing($application, true)['requestable_areas']);
+        self::assertSame($before, $f->facts());
+    }
+
+    public function testUnrecordedMatriculationDoesNotSupplyTheTopicOrCreateHistoricalProof(): void
+    {
+        $f = $this->fixture();
+        $s = $f->sis;
+        $person = $s->admissions->application($f->application)->personId;
+        $legacy = $s->legacyApplication($person, $s->program, $s->term);
+        $s->legacyAdmissionDecision($legacy->id, true);
+        $s->legacyStudent($legacy->id);
+        $before = $f->facts();
+        $owner = $f->owner();
+        $page = $owner->listing($legacy->id, true);
+        self::assertSame('matriculated', $page['application_status']);
+        self::assertNotContains('matriculation', $page['areas']);
+        try {
+            $owner->request(
+                $legacy->id,
+                EntityId::generate(),
+                'matriculation',
+                'Fictional earlier student question.',
+                $page['application_revision'],
+            );
+            self::fail('An earlier current row supplied a missing matriculation decision.');
+        } catch (ConcurrentModificationException) {
+            self::assertSame([], $owner->listing($legacy->id, true)['items']);
+            self::assertSame($before, $f->facts());
+        }
+    }
+
+    public function testWithdrawalQuestionRemainsPrivateCorrespondenceAfterReturnToReview(): void
+    {
+        $f = $this->fixture();
+        $id = EntityId::generate();
+        $application = $f->application;
+        $state = $f->sis->reviewStateService();
+        $review = $state->review($application, true, 'Fictional private office withdrawal reason.');
+        $state->commit($application, $review['review_token']);
+        $owner = $f->owner();
+        $page = $owner->listing($application, true);
+        self::assertSame(['withdrawal'], $page['requestable_areas']);
+        $revision = $page['application_revision'];
+        $message = 'Fictional question about applying again.';
+        $original = $owner->request($application, $id, 'withdrawal', $message, $revision);
+        self::assertSame([], $owner->listing($application, true)['requestable_areas']);
+        $f->sis->access->actor = $f->manager;
+        $review = $state->review($application, false, 'Fictional independent return to review.');
+        $state->commit($application, $review['review_token']);
+        $before = $f->facts();
+        $owner = $f->owner();
+        self::assertSame($original, $owner->request($application, $id, 'withdrawal', $message, $revision));
+        $current = $owner->listing($application, true);
+        self::assertNotContains('withdrawal', $current['areas']);
+        self::assertTrue($current['items'][0]['application_changed']);
+        try {
+            $owner->request($application, EntityId::generate(), 'withdrawal', $message, $current['application_revision']);
+            self::fail('A returned application cannot receive another withdrawal question.');
+        } catch (ConcurrentModificationException) {
+            self::assertCount(1, $owner->listing($application, true)['items']);
+        }
+        $f->sis->access->actor = $f->manager;
+        $f->service()->finish($application, $id, false, 0, $current['application_revision'], 'Fictional reply.');
+        $replies = $f->owner()->listing($application, true, true, repliesOnly: true);
+        self::assertSame('Fictional reply.', $replies['items'][0]['resolution']);
+        self::assertStringNotContainsString('private office withdrawal reason', json_encode($replies, JSON_THROW_ON_ERROR));
+        self::assertSame($before, $f->facts());
+    }
+
+    public function testDecisionQuestionRequiresTheCurrentRecordedRejectionAndLeavesHistoryIntact(): void
+    {
+        $fixture = $this->fixture();
+        $application = $fixture->application;
+        $owner = $fixture->owner();
+        $before = $owner->listing($application, true);
+        self::assertNotContains('decision', $before['areas']);
+        $id = EntityId::generate();
+        $message = 'Fictional question about next steps.';
+        try {
+            $owner->request($application, $id, 'decision', $message, $before['application_revision']);
+            self::fail('A submitted application must not allow decision questions.');
+        } catch (ConcurrentModificationException) {
+            self::assertSame([], $owner->listing($application, true)['items']);
+        }
+        $fixture->sis->access->actor = $fixture->manager;
+        $decisions = $fixture->sis->decisionService();
+        $review = $decisions->review($application, false, 'Fictional private reason.');
+        $decisions->commit($application, $review['review_token']);
+        $facts = $fixture->facts();
+        $owner = $fixture->owner();
+        $page = $owner->listing($application, true);
+        self::assertSame(['decision'], $page['requestable_areas']);
+        $revision = $page['application_revision'];
+        $receipt = $owner->request($application, $id, 'decision', $message, $revision);
+        self::assertSame([], $owner->listing($application, true)['requestable_areas']);
+        $fixture->sis->access->actor = $fixture->manager;
+        $fixture->service()->finish($application, $id, false, 0, $revision, 'Fictional admissions reply.');
+        $owner = $fixture->owner();
+        self::assertSame($receipt, $owner->request($application, $id, 'decision', $message, $revision));
+        $answers = $owner->listing($application, true, true, repliesOnly: true);
+        self::assertSame('Fictional admissions reply.', $answers['items'][0]['resolution']);
+        self::assertStringNotContainsString('Fictional private reason.', json_encode($answers, JSON_THROW_ON_ERROR));
+        self::assertSame($facts, $fixture->facts());
+    }
+
+    public function testCorrectedDecisionAvailabilityFollowsTheCurrentProtectedOutcome(): void
+    {
+        $fixture = $this->fixture();
+        $application = $fixture->application;
+        $decisions = $fixture->sis->decisionService();
+        $review = $decisions->review($application, true, 'Fictional acceptance.');
+        $decisions->commit($application, $review['review_token']);
+        $corrections = $fixture->sis->correctionService();
+        foreach ([false, true] as $accept) {
+            $fixture->sis->access->actor = $fixture->manager;
+            $review = $corrections->review($application, $accept, 'Fictional corrected decision.');
+            $corrections->commit($application, $review['review_token']);
+            $page = $fixture->owner()->listing($application, true);
+            self::assertSame(!$accept, in_array('decision', $page['requestable_areas'], true));
+        }
+    }
+
+    public function testApplicationWithoutVerifiedFeeCannotReceiveAFeeQuestion(): void
+    {
+        $fixture = $this->fixture();
+        $owner = $fixture->owner();
+        $page = $owner->listing($fixture->application, true);
+        self::assertNotContains('fee', $page['areas']);
+        self::assertNotContains('fee', $page['requestable_areas']);
+        $this->expectException(ConcurrentModificationException::class);
+        $owner->request(
+            $fixture->application,
+            EntityId::generate(),
+            'fee',
+            'Fictional assessment question.',
+            $page['application_revision'],
+        );
     }
 
     public function testChecklistAndDocumentFollowUpsAreIndependentOfEachOtherAndApplicationFacts(): void
@@ -79,6 +290,9 @@ final class AdmissionChangeRequestTest extends TestCase
             $page["application_revision"],
         );
         self::assertSame("requested", $created["status"]);
+        self::assertSame($f->application->value, $created['application_id']);
+        self::assertSame($page['application_revision'], $created['application_revision']);
+        self::assertSame('program', $created['area']);
         self::assertSame(
             $created,
             $owner->request(
@@ -105,6 +319,9 @@ final class AdmissionChangeRequestTest extends TestCase
         self::assertSame(['closed'], array_column($staffReceipt, 'status'));
         self::assertSame(['application_id', 'request_id', 'status', 'area', 'at'], array_keys($staffReceipt[0]));
         self::assertSame("closed", $closed["status"]);
+        self::assertSame($created['application_id'], $closed['application_id']);
+        self::assertSame($page['application_revision'], $closed['application_revision']);
+        self::assertSame($created['area'], $closed['area']);
         self::assertSame(
             $closed,
             $staff->finish(
@@ -126,7 +343,8 @@ final class AdmissionChangeRequestTest extends TestCase
         ];
         $receipt = $owner->receipts($f->application, $id, true);
         self::assertSame(['requested'], array_column($receipt['items'], 'status'));
-        self::assertSame($receipt, $owner->receipts($f->application, $id, true, $expected));
+        self::assertSame(['status' => 'closed', 'version' => 1], $receipt['current']);
+        self::assertSame(['items' => $receipt['items']], $owner->receipts($f->application, $id, true, $expected));
         foreach (['area' => 'answers', 'message' => 'Different', 'application_revision' => 99] as $key => $value) {
             self::assertSame(
                 ['items' => []],
@@ -621,6 +839,48 @@ final class AdmissionChangeRequestTest extends TestCase
             "Resolved without messaging the new account.",
         );
         self::assertSame([], $s->sql->rows("sis_admission_updates"));
+    }
+
+    public function testApplicantRepliesExcludeCancellationsBeforePagingAndNeverExposeMessagesInGuidance(): void
+    {
+        $f = $this->fixture();
+        $owner = $f->owner();
+        $ids = [];
+        for ($i = 0; $i < 23; ++$i) {
+            $id = EntityId::generate();
+            $owner->request($f->application, $id, 'checklist', 'Fictional private question.', 0);
+            if ($i % 2 === 0) {
+                $owner->finish($f->application, $id, true, 0, 0, 'Fictional cancellation.');
+                if ($i === 0) {
+                    self::assertArrayNotHasKey('correction_replied', $f->casework()->applicant($f->application));
+                }
+                continue;
+            }
+            $ids[] = $id->value;
+            $f->sis->access->actor = $f->manager;
+            $f->service()->finish($f->application, $id, false, 0, 0, 'Fictional private reply.');
+            $f->owner();
+        }
+        $steps = $f->casework()->applicant($f->application);
+        self::assertTrue($steps['correction_replied']);
+        self::assertStringNotContainsString('Fictional private', json_encode($steps, JSON_THROW_ON_ERROR));
+        $first = $owner->listing($f->application, true, true, repliesOnly: true);
+        self::assertTrue($first['replies_only']);
+        self::assertCount(10, $first['items']);
+        $next = $owner->listing($f->application, true, true, new EntityId($first['next_after']), true);
+        self::assertNull($next['next_after']);
+        rsort($ids);
+        self::assertSame($ids, array_column([...$first['items'], ...$next['items']], 'id'));
+        $reference = new EntityId($next['items'][0]['id']);
+        self::assertSame($next['items'][0], $owner->thread($f->application, $reference, true)['item']);
+        $person = $f->sis->admissions->application($f->application)->personId;
+        $nextOwner = $f->sis->user();
+        $f->sis->sql->update('sis_persons', ['owner_user_id' => $nextOwner->value], ['id' => $person->value]);
+        $f->sis->access->actor = $nextOwner;
+        self::assertArrayNotHasKey('correction_replied', $f->casework()->applicant($f->application));
+        self::assertSame([], $owner->listing($f->application, true, true, repliesOnly: true)['items']);
+        $this->expectException(AccessDeniedException::class);
+        $owner->thread($f->application, $reference, true);
     }
 
     public function testFinishedPagesAndLifetimeLimitAreBoundedWhileExactOriginalRetriesRemainAvailable(): void

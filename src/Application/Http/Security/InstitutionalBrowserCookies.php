@@ -85,8 +85,7 @@ final readonly class InstitutionalBrowserCookies
 
     public static function continuation(array $values): array
     {
-        return ($values['continue'] ?? null) === 'apply'
-        ? ['continue' => 'apply'] + ApplicationContinuation::selection($values) : [];
+        return PortalContinuation::fields($values);
     }
 
     private static function hash(mixed $value): bool

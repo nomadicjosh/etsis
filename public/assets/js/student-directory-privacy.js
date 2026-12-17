@@ -24,7 +24,9 @@ window.createStudentDirectoryPrivacyNotice = function (ui) {
     }
     function waiting(host) { frame(host, L.loading).refresh.disabled = true; }
     function unavailable(host) { frame(host, L.unavailable).refresh.disabled = true; }
-    function mount(host, student, person = null, application = null, account = null) {
+    function mount(host, student, person = null, {
+        application = null, account = null, holdSubject = false, photoImport = false, onDenied = ui.onDenied,
+    } = {}) {
         const { identity, status, general, date, refresh, panel } = frame(host, L.loading);
         const selected = generation;
         const current = () => selected === generation && activeHost === host
@@ -51,7 +53,9 @@ window.createStudentDirectoryPrivacyNotice = function (ui) {
             try {
                 const query = person === null ? '' : '?person_id=' + encodeURIComponent(person);
                 let path = `/sis/students/${encodeURIComponent(student)}/directory-privacy/${query}`;
-                if (intake) path = `/sis/people/${encodeURIComponent(person)}/admissions/directory-privacy/`;
+                if (intake) path = holdSubject ? `/sis/offices/people/${encodeURIComponent(person)}/directory-privacy/`
+                    : `/sis/people/${encodeURIComponent(person)}/admissions/directory-privacy/`;
+                if (photoImport) path = `/sis/people/${encodeURIComponent(person)}/photo-import/directory-privacy/`;
                 if (application) path = `/sis/applications/${encodeURIComponent(application)}/directory-privacy/`;
                 if (account) {
                     const expected = student === null ? '' : '?student_id=' + encodeURIComponent(student);
@@ -68,9 +72,12 @@ window.createStudentDirectoryPrivacyNotice = function (ui) {
                     return;
                 }
                 if (intake && data?.person_id === person && data.student_id === null) {
-                    clear();
+                    if (photoImport) status.textContent = L.unlinked_photo;
+                    else clear();
                     return;
                 }
+                if (onDenied && student !== null && /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(data?.student_id)
+                    && data.student_id !== student) throw Object.assign(new Error(), { status: 403 });
                 if ((student === null ? !/^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(data.student_id) : data.student_id !== student)
                     || (person !== null && data.person_id !== person)
                     || typeof data.name !== "string"
@@ -87,6 +94,7 @@ window.createStudentDirectoryPrivacyNotice = function (ui) {
                 if (!current()) return;
                 identity.textContent = ""; general.textContent = ""; date.textContent = "";
                 status.textContent = [401, 403, 404].includes(error.status) ? L.denied : L.unavailable;
+                if ([401, 403, 404].includes(error.status)) onDenied?.();
             } finally {
                 pending = false;
                 if (current()) {
@@ -124,7 +132,7 @@ window.createStudentPrivacyChecks = function (ui, root, active) {
         selected = null;
     }
     close.addEventListener("click", () => { if (current(close)) collapse(); });
-    function button(reference, name, { application = false, person = null, account = false, expectedStudent = null } = {}) {
+    function button(reference, name, { application = false, person = null, account = false, photoImport = false, expectedStudent = null } = {}) {
         const check = node("button", { type: "button", class: "btn btn-link btn-sm text-wrap",
             "aria-expanded": "false", "aria-label": labels.privacy_check.replace("{name}", () => name) },
             labels.check);
@@ -134,8 +142,9 @@ window.createStudentPrivacyChecks = function (ui, root, active) {
             collapse(false);
             selected = check;
             selected.setAttribute("aria-expanded", "true");
-            if (application) notice.mount(host, null, null, reference);
-            else if (account) notice.mount(host, expectedStudent, null, null, reference);
+            if (application) notice.mount(host, null, null, { application: reference });
+            else if (photoImport) notice.mount(host, null, reference, { photoImport: true });
+            else if (account) notice.mount(host, expectedStudent, null, { account: reference });
             else notice.mount(host, reference, person);
             close.hidden = false;
             host.focus();

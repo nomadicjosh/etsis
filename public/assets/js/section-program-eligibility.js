@@ -46,7 +46,7 @@ window.createSectionProgramEligibility = function (ui) {
             try {
                 const result = await request(base + 'current/', 'POST', {});
                 if (!s.current(turn)) return;
-                if (!sourceValid(result)) { s.deny(); return; }
+                if (!sourceValid(result) || result.section_id !== section) { s.deny(); return; }
                 if (compare && draft) {
                     for (const p of result.programs) if (draft.selected.has(p.id)) draft.selected.set(p.id, p);
                     comparison(result);
@@ -114,7 +114,8 @@ window.createSectionProgramEligibility = function (ui) {
                 try {
                     const page = await request(base + 'choices/', 'POST', { search: original.query, ...(original.after ? { after: original.after } : {}) });
                     if (!active() || ticket !== view.serial) return;
-                    if (!page || !Array.isArray(page.items) || page.items.length > 20 || !page.items.every((p, i, rows) => program(p)
+                    if (!page || page.section_id !== section || page.search !== original.query || page.after !== original.after
+                        || !Array.isArray(page.items) || page.items.length > 20 || !page.items.every((p, i, rows) => program(p)
                         && (!original.after || p.id > original.after) && (!i || rows[i - 1].id < p.id))
                         || !(page.next_after === null || id(page.next_after) && page.items.length > 0 && page.next_after === page.items.at(-1).id
                             && page.next_after !== original.after && !original.stack.includes(page.next_after))) { s.deny(); return; }
@@ -144,7 +145,8 @@ window.createSectionProgramEligibility = function (ui) {
                     try {
                         const result = await s.work(() => request(base + 'save/', 'POST', structuredClone(input)));
                         if (!s.current(turn)) return;
-                        if (!policy(result) || !same(result, input) || result.revision === input.revision) { s.deny(); return; }
+                        if (!policy(result) || result.section_id !== section || !same(result, input)
+                            || result.revision === input.revision) { s.deny(); return; }
                         source = { ...source, ...result, programs: result.program_ids.map(value => structuredClone(draft.selected.get(value))) };
                         needsRead = uncertain = saving = false; edit(L.saved);
                     } catch (error) {

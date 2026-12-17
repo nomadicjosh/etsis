@@ -32,6 +32,12 @@ return [
     'page_limit' => trans('The request page limit was reached. Return to registration or contact the registrar.'),
     'first' => trans('Start from newest waitlist requests'),
     'view_request' => trans('View request details'),
+    'staff_find_change' => trans('Find a saved waitlist change'),
+    'staff_lookup_help' => trans(
+        'Enter the reference from a join or withdrawal you recorded for this student. '
+        . 'Look up a staff removal from the section waitlist.'
+    ),
+    'staff_back' => trans('Back to student record'),
     'find_saved_change' => trans('Find your saved waitlist change'),
     'back_to_saved_lookup' => trans('Back to waitlist receipt lookup'),
     'change_reference' => trans('Waitlist change reference'),
@@ -49,6 +55,10 @@ return [
     'saved_change_uncertain' => trans(
         'The saved waitlist change could not be verified yet. Check again or retry the original request.'
     ),
+    'compare_saved_request' => trans('Check current status of this request'),
+    'current_request_status' => trans('Current status of this waitlist request'),
+    'current_request_verified' => trans('Current request status verified.'),
+    'current_request_failed' => trans('The current request status could not be checked. Try again from this receipt.'),
     'view_request_from_change' => trans('View the request from this confirmation'),
     'back_to_saved_change' => trans('Back to saved waitlist change'),
     'open_saved_request' => trans('Open the saved waitlist request'),

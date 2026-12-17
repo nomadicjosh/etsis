@@ -8,7 +8,7 @@ use Domain\Catalog\ValueObject\ComponentSelectionRules;
 use Domain\DegreeAudit\Exception\AllocationBudgetExhaustedException;
 use Domain\Catalog\ValueObject\ComponentCourseSharing;
 use Domain\DegreeAudit\ValueObject\AcademicInputStatus;
-use Domain\DegreeAudit\ValueObject\GroupMinimumReductions;
+use Domain\DegreeAudit\ValueObject\DegreeProgressDetails;
 use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\EventSourcing\HistoryReadBudget;
 use Domain\Shared\EventSourcing\HistoryReadLimitException;
@@ -149,7 +149,7 @@ final readonly class DegreeProgressService implements DegreeProgressReader
                 new HistoryReadBudget(),
             );
             $this->specializations->authorizeRead($student, $pursuit, $actor);
-            return $snapshot->matchesResult($result);
+            return $snapshot->matchesResult(DegreeProgressDetails::calculation($result));
         });
     }
 
@@ -245,7 +245,7 @@ final readonly class DegreeProgressService implements DegreeProgressReader
                     $r = $degree["requirements"];
                     $component = $all['components'][0];
                     $progress = $this->evaluator->evaluate($inputs, $r, $component['effective'], $budget);
-                    return GroupMinimumReductions::describe($progress, $component) + [
+                    return DegreeProgressDetails::describe($progress, $component, $inputs->items) + [
                         'approved_alternatives' => $this->describeAlternatives(
                             $all['approved_alternatives'][$r['version_id']] ?? [],
                             array_fill_keys(array_column($inputs->items, 'course_id'), true),
@@ -311,7 +311,7 @@ final readonly class DegreeProgressService implements DegreeProgressReader
                         "components" => $components,
                         "inputs" => $inputs->items,
                         "source_references" => $inputs->references,
-                        "result" => $result,
+                        "result" => DegreeProgressDetails::calculation($result),
                         'shortage_search' => \Domain\DegreeAudit\ValueObject\DegreeProgressSnapshot::SHORTAGE_SEARCH,
                         'saved_rule_evidence' =>
                             \Domain\DegreeAudit\ValueObject\DegreeProgressSnapshot::SAVED_RULE_EVIDENCE,
@@ -326,7 +326,7 @@ final readonly class DegreeProgressService implements DegreeProgressReader
                             $this->describeAlternatives($all['approved_alternatives'][$version] ?? [], $work);
                     }
                 }
-                return GroupMinimumReductions::combined($result, $components);
+                return DegreeProgressDetails::combined($result, $components, $inputs->items);
             });
         } catch (HistoryReadLimitException | AllocationBudgetExhaustedException) {
             $result = ["status" => "limited"];
@@ -379,9 +379,10 @@ final readonly class DegreeProgressService implements DegreeProgressReader
                     $context["effective_minimums"],
                     $evaluatedOn,
                 );
-                $result = GroupMinimumReductions::describe(
+                $result = DegreeProgressDetails::describe(
                     $this->evaluator->evaluate($inputs, $requirements, $effective, $budget),
                     ['requirements' => $requirements, 'effective' => $effective],
+                    $inputs->items,
                 );
                 $authorize();
                 return $result + [

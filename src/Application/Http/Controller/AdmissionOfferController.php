@@ -16,6 +16,26 @@ final readonly class AdmissionOfferController
     public function __construct(private AdmissionOfferService $service)
     {
     }
+    public function receipt(ServerRequest $request, string $id, string $operation): ResponseInterface
+    {
+        return new JsonResponse($this->service->receipt(
+            new EntityId($id),
+            new EntityId($operation),
+            false,
+            ($request->getQueryParams()['compare'] ?? null) === '1',
+        ));
+    }
+
+    public function myReceipt(ServerRequest $request, string $id, string $operation): ResponseInterface
+    {
+        return new JsonResponse($this->service->receipt(
+            new EntityId($id),
+            new EntityId($operation),
+            true,
+            ($request->getQueryParams()['compare'] ?? null) === '1',
+        ));
+    }
+
     public function current(string $id): ResponseInterface
     {
         return new JsonResponse($this->service->current(new EntityId($id), false));

@@ -137,7 +137,8 @@ test('owner withdrawal credit continuation retries its bill and cursor and resto
     const item = n => ({ id: id(n), bill_id: id(2), status: 'approved', currency: 'USD',
         student_label: 'Fictional Owner', section_label: 'Fictional section ' + n, term_label: 'Fictional term',
         policy_name: 'Fictional policy', anchor_on: '2026-08-01', effective_on: '2026-08-20', basis_points: 5000,
-        decision_minor: 8000, lines: [{ name: 'Fictional tuition', minor: 10000, approved_minor: 8000 }] });
+        decision_minor: 8000, lines: [{ name: 'Fictional tuition', original_minor: 20000, eligible_minor: 20000,
+            offset_minor: 0, available_minor: 20000, minor: 10000, approved_minor: 8000 }] });
     await page.route('**/portal/api/tuition/refunds/?*', route => {
         const query = new URL(route.request().url()).searchParams;
         const cursor = query.get('after');
@@ -191,9 +192,15 @@ for (const mismatch of [{ bill_id: id(50) }, { after: id(50) }]) {
     });
 }
 
-for (const mismatch of ['bill', 'amount']) test(`owner refund detail rejects a mismatched ${mismatch}`, async ({ page }) => {
+for (const mismatch of ['bill', 'amount', 'policy calculation', 'offset', 'available charge']) test(`owner refund detail rejects a mismatched ${mismatch}`, async ({ page }) => {
     const state = await ownerFixture(page);
-    state.alter = { detail: data => mismatch === 'bill' ? { ...data, bill_id: id(50) } : { ...data, decision_minor: 14000 } };
+    state.alter = { detail: data => {
+        if (mismatch === 'bill') return { ...data, bill_id: id(50) };
+        if (mismatch === 'amount') return { ...data, decision_minor: 14000 };
+        const patch = { 'policy calculation': { eligible_minor: 25000 }, offset: { offset_minor: 1 },
+            'available charge': { available_minor: 14999 } }[mismatch];
+        return { ...data, lines: [{ ...data.lines[0], ...patch }] };
+    } };
     await page.goto('/portal/student/accounts/');
     await page.getByRole('button', { name: 'Review term bill', exact: true }).click();
     const dialog = page.locator('#campus-dialog');
@@ -219,5 +226,102 @@ test('owner distinguishes an explicitly approved zero from a pending decision', 
     await expect(dialog).toContainText('Credit approved');
     const amount = dialog.locator('dt').filter({ hasText: 'Approved for this charge' }).locator('xpath=following-sibling::dd[1]');
     await expect(amount).toHaveText('$0.00');
+    expect(state.errors).toEqual([]);
+});
+
+test('the owner can distinguish an earlier credit from a lower available limit at review', async ({ page }) => {
+    const state = await ownerFixture(page);
+    state.alter = { detail: data => ({ ...data, lines: [{ ...data.lines[0], original_minor: 50000,
+        eligible_minor: 40000, offset_minor: 2500, available_minor: 15000 }] }) };
+    await page.setViewportSize({ width: 320, height: 900 });
+    await page.goto('/portal/student/accounts/');
+    await page.getByRole('button', { name: 'Review term bill', exact: true }).click();
+    const dialog = page.locator('#campus-dialog');
+    await dialog.getByRole('button', { name: 'Withdrawal credits', exact: true }).press('Enter');
+    await dialog.getByRole('button', { name: 'View refund credit', exact: true }).press('Enter');
+    const value = label => dialog.getByText(label, { exact: true }).locator('xpath=following-sibling::dd[1]');
+    await expect(value('Original invoice charge')).toHaveText('$500.00');
+    await expect(value('Eligible amount for this withdrawal')).toHaveText('$400.00');
+    await expect(value('Amount at the policy rate')).toHaveText('$200.00');
+    await expect(value('Earlier credit counted toward this amount')).toHaveText('$25.00');
+    await expect(value('Available when this proposal was calculated')).toHaveText('$150.00');
+    await expect(value('Proposed for this charge')).toHaveText('$150.00');
+    await expect(value('Approved for this charge')).toHaveText('$125.00');
+    expect(await dialog.evaluate(root => root.scrollWidth <= root.clientWidth + 1)).toBeTruthy();
+    expect(state.errors).toEqual([]);
+});
+
+for (const mismatch of ['case', 'action', 'source', 'amount']) {
+    test('finance cannot confirm a credit review with a changed ' + mismatch, async ({ page }) => {
+        const state = await setup(page, 'approve');
+        await expect(body(page)).toContainText('Eligible amount for this withdrawal');
+        await expect(body(page)).toContainText('Amount at the policy rate');
+        state.alter = { review: data => {
+            const decision = structuredClone(data);
+            if (mismatch === 'case') decision.definition.case_id = id(77);
+            if (mismatch === 'action') decision.definition.action = 'decline';
+            if (mismatch === 'source') decision.definition.lines[0].source_id = id(77);
+            if (mismatch === 'amount') decision.definition.lines[0].minor--;
+            return decision;
+        } };
+        await button(page, 'Review refund decision').click();
+        await expect(body(page)).toContainText('Private workflow details have been cleared');
+        await expect(button(page, 'Confirm refund decision')).toHaveCount(0);
+        await expect(body(page)).not.toContainText('Fictional tuition');
+        expect(state.calls.filter(call => call.path.endsWith('/confirm/'))).toEqual([]);
+        expect(state.errors).toEqual([]);
+    });
+}
+
+test('finance returns to the selected credit after a failed continuation and detects a resolved request', async ({ page }) => {
+    const state = await fixture(page);
+    const sample = { student_id: id(71), term_id: id(72), bill_id: id(2), status: 'pending',
+        student_label: 'Fictional Student', section_label: 'Fictional course', effective_on: '2026-08-20', currency: 'USD' };
+    const cursors = [];
+    let resolved = false;
+    await page.route('**/sis/tuition/refunds/?*', route => {
+        const after = new URL(route.request().url()).searchParams.get('after');
+        cursors.push(after);
+        if (cursors.length === 2) return route.fulfill({ status: 503, json: { error: 'Unavailable' } });
+        const items = !after ? Array.from({ length: 20 }, (_, i) => ({ ...sample, id: id(i + 1) }))
+            : resolved ? [] : [{ ...sample, id: id(21) }];
+        return route.fulfill({ json: { after, items, bill_id: null, next_after: after ? null : id(20) } });
+    });
+    await page.route('**/sis/tuition/refunds/' + id(21) + '/', route => route.fulfill({ json: {
+        ...sample, id: id(21), version: 7, term_label: 'Fictional term', policy_name: 'Fictional policy',
+        anchor_on: '2026-08-01', basis_points: 5000, decision_minor: null, lines: [{ source_id: id(4),
+            invoice_id: id(5), name: 'Fictional tuition', original_minor: 30000, eligible_minor: 30000,
+            offset_minor: 0, available_minor: 30000, minor: 15000, approved_minor: null }],
+    } }));
+    await button(page, 'Tuition refund credits').click();
+    const cases = button(page, 'View refund credit');
+    await expect(cases).toHaveCount(20);
+    await button(page, 'Next page').press('Enter');
+    await expect(body(page).getByRole('alert')).toBeFocused();
+    await expect(cases).toHaveCount(0);
+    await button(page, 'Retry withdrawal credits').press('Enter');
+    await expect(cases).toHaveCount(1);
+    for (resolved of [false, true]) {
+        await cases.press('Enter');
+        await expect(body(page)).toContainText('Eligible amount for this withdrawal');
+        await button(page, 'Back').press('Enter');
+        if (!resolved) await expect(cases).toBeFocused();
+    }
+    await expect(body(page)).toContainText('That withdrawal credit is no longer on this page.');
+    await expect(cases).toHaveCount(0);
+    await button(page, 'Previous page').press('Enter');
+    await expect(cases).toHaveCount(20);
+    expect(cursors).toEqual([null, id(20), id(20), id(20), id(20), null]);
+    expect(state.errors).toEqual([]);
+});
+
+test('finance clears a mismatched continuation before offering a privacy check', async ({ page }) => {
+    const state = await fixture(page);
+    state.alter = { list: data => data.items?.[0]?.bill_id ? { ...data, next_after: id(77) } : data };
+    await button(page, 'Tuition refund credits').click();
+    await expect(body(page)).toContainText('Private workflow details have been cleared');
+    await expect(body(page)).not.toContainText('Fictional Student');
+    await expect(button(page, 'Next page')).toHaveCount(0);
+    await expect(body(page).getByRole('button', { name: /^Check directory privacy/ })).toHaveCount(0);
     expect(state.errors).toEqual([]);
 });

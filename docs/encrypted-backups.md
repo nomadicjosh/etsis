@@ -172,6 +172,8 @@ For each sampled early drop and re-registration, compare both enrollment identif
 
 ## Bounds and qualification
 
+The December 16 encrypted restore drills passed six SQLite tests with 400 assertions and one PostgreSQL test with 46 assertions. The restored copies recovered the original fictional booking and cancellation receipts, the ordered appointment history, the reviewed legacy restriction and the archived mark attribution. Pending fictional cases remained pending. The PostgreSQL drill also verified the independent working-marks checkpoint after a later score change and refused the earlier backup at the newer cutover checkpoint after a later protected event.
+
 One nonblocking local operation lock prevents simultaneous commands using the same work directory. Defaults are 120 seconds, one GiB per component and 2,000 files; explicit limits accept 1–1,800 seconds, up to ten GiB and 10,000 files. Directory traversal and metadata are bounded too. The independent history check retains its existing 2,000-row default/10,000-row ceiling. Incomplete traversals never count as complete backups.
 
 An archive beyond the current complete-history bound needs a separately approved backup/checkpoint procedure until resumable larger-inventory qualification is implemented. Increasing the file or process limit does not bypass journal authentication limits.

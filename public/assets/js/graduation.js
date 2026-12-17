@@ -1,3 +1,35 @@
+window.graduationEvidence = (() => {
+    'use strict';
+    const integer = value => Number.isSafeInteger(value) && value >= 0;
+    const id = value => typeof value === 'string' && /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(value);
+    const label = (value, maximum, empty = false) => typeof value === 'string' && (empty || value.length > 0)
+        && value.length <= maximum * 2 && Array.from(value).length <= maximum;
+    const date = value => typeof value === 'string' && /^\d{4}-\d\d-\d\d$/.test(value)
+        && Number.isFinite(Date.parse(value + 'T00:00:00Z')) && new Date(value + 'T00:00:00Z').toISOString().slice(0,10) === value;
+    const proposal = value => value && label(value.title,200) && label(value.honors,200,true)
+        && date(value.awarded_on) && id(value.term_id);
+    const validCredential = value => value && id(value.id) && proposal(value.proposal)
+        && id(value.program?.id) && label(value.program.code,100) && label(value.program.title,300)
+        && value.term?.id === value.proposal.term_id && label(value.term.code,100)
+        && Array.isArray(value.components) && value.components.length <= 25
+        && value.components.every(item => item && ['degree','specialization'].includes(item.kind)
+            && label(item.code,100) && label(item.title,300));
+    const validEligibility = value => typeof value?.eligible === 'boolean'
+        && proposal(value.proposal) && date(value.as_of_date);
+    function matchesNotice(data, item) {
+        if (data.version !== item.revision || data.status !== item.status || data.recorded_at !== item.recorded_at
+            || !id(data.student_id) || !id(data.pursuit_id) || !label(data.program_code, 100) || !label(data.program_title, 300)
+            || typeof data.ever_awarded !== 'boolean') return false;
+        if (data.status === 'eligibility') return data.credential === null && validEligibility(data.eligibility)
+            && data.evaluation_version === undefined;
+        if (!data.ever_awarded || data.eligibility !== null || !integer(data.evaluation_version)
+            || data.evaluation_version < 1 || data.evaluation_version >= data.version) return false;
+        if (data.status === 'revoke') return data.credential === null;
+        return ['confer', 'correct'].includes(data.status) && validCredential(data.credential);
+    }
+    return { integer, id, label, date, proposal, validCredential, validEligibility, matchesNotice };
+})();
+
 /* Reviewed graduation and bounded group conferral. Private drafts stay in this page's memory. */
 window.createGraduation = function (ui) {
     'use strict';
@@ -37,20 +69,7 @@ window.createGraduation = function (ui) {
     }
 
     const active = host => window.privateWorkflowActive(host);
-    const integer = value => Number.isSafeInteger(value) && value >= 0;
-    const id = value => typeof value === 'string' && /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(value);
-    const label = (value, maximum, empty = false) => typeof value === 'string' && (empty || value.length > 0)
-        && value.length <= maximum * 2 && Array.from(value).length <= maximum;
-    const date = value => typeof value === 'string' && /^\d{4}-\d\d-\d\d$/.test(value)
-        && Number.isFinite(Date.parse(value + 'T00:00:00Z')) && new Date(value + 'T00:00:00Z').toISOString().slice(0,10) === value;
-    const proposal = value => value && label(value.title,200) && label(value.honors,200,true)
-        && date(value.awarded_on) && id(value.term_id);
-    const validCredential = value => value && id(value.id) && proposal(value.proposal)
-        && id(value.program?.id) && label(value.program.code,100) && label(value.program.title,300)
-        && value.term?.id === value.proposal.term_id && label(value.term.code,100)
-        && Array.isArray(value.components) && value.components.length <= 25
-        && value.components.every(item => item && ['degree','specialization'].includes(item.kind)
-            && label(item.code,100) && label(item.title,300));
+    const { integer, id, label, date, proposal, validCredential, validEligibility } = window.graduationEvidence;
     const bound = (data, path) => {
         const match = path.match(/^\/(sis|portal\/api)\/students\/([^/]+)\/programs\/([^/]+)\/graduation\/$/);
         return match && data?.student_id === match[2] && data?.pursuit_id === match[3]
@@ -61,8 +80,7 @@ window.createGraduation = function (ui) {
         && typeof data.ever_awarded === 'boolean' && typeof data.can_review === 'boolean' && typeof data.can_confer === 'boolean'
         && (data.channel !== 'owner' || !data.can_review && !data.can_confer)
         && (data.credential === null || data.ever_awarded && validCredential(data.credential))
-        && (data.eligibility === null || typeof data.eligibility?.eligible === 'boolean'
-            && proposal(data.eligibility.proposal) && date(data.eligibility.as_of_date));
+        && (data.eligibility === null || validEligibility(data.eligibility));
     const invalid = () => { throw Object.assign(new Error(), { status: 403 }); };
     const format = (key, values) => t[key].replace(/\{([a-z_]+)\}/g, (_, key) => String(values[key] ?? ''));
     function focusRead(target) {
@@ -178,9 +196,9 @@ window.createGraduation = function (ui) {
         return data;
     }
 
-    async function readCredentialDecision(path, reference, expectedAction = null) {
+    async function readCredentialDecision(path, reference, expectedAction = null, compare = false) {
         if (!id(reference)) invalid();
-        const data = await request(path + `credential-receipts/${reference}/`);
+        const data = await request(path + `credential-receipts/${reference}/${compare ? "?compare=1" : ""}`);
         if (!bound(data,path) || data.operation_id !== reference
             || !['confer','correct','revoke'].includes(data.action) || expectedAction && data.action !== expectedAction
             || !integer(data.version) || data.version < 1 || data.version > 2000
@@ -189,13 +207,45 @@ window.createGraduation = function (ui) {
         return data;
     }
 
-    function credentialDecisionCard(data, headingTag = 'h4') {
+    function credentialDecisionCard(data, headingTag = 'h4', path = null, scope = null) {
         const names = { confer:t.conferred, correct:t.corrected, revoke:t.revoked };
         const heading = node(headingTag,{ class:'h5',tabindex:'-1' },t.saved_credential_decision);
         const result = card(heading,text(names[data.action]),text(`${t.recorded}: ${data.recorded_at}`),
             text(format('credential_decision_reference',{reference:data.operation_id})),
             text(t.saved_credential_help),
             data.credential ? credential(data.credential,'h5') : null);
+        if (path && scope) {
+            const output = node('div', { class: 'mt-3' });
+            const compare = btn(t.compare_credential_decision, async () => {
+                compare.disabled = true;
+                const notice = node('p', { role: 'status', tabindex: '-1' }, t.loading_credential_receipt);
+                output.replaceChildren(notice);
+                try {
+                    const response = await readCredentialDecision(path, data.operation_id, data.action, true);
+                    if (!active(result) || !scope.contains(result)) return;
+                    const current = response.current;
+                    const equalCredential = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+                    if (response.version !== data.version || response.recorded_at !== data.recorded_at
+                        || !equalCredential(response.credential, data.credential) || !bound(current, path)
+                        || !integer(current.version) || current.version < data.version || current.version > 2000
+                        || (current.credential !== null && !validCredential(current.credential))
+                        || (current.version === data.version && !equalCredential(current.credential, data.credential))) invalid();
+                    notice.textContent = t.credential_comparison_ready;
+                    output.append(node('section', { 'aria-label': t.current_credential_comparison },
+                        node('h5', { class: 'h6' }, t.current_credential_comparison),
+                        current.credential ? credential(current.credential,'h6') : text(t.no_current_credential)));
+                    focusRead(notice);
+                } catch (error) {
+                    if (!active(result) || !scope.contains(result) || denied(error, scope, result)) return;
+                    notice.setAttribute('role', 'alert');
+                    notice.textContent = t.credential_comparison_failed;
+                    focusRead(notice);
+                } finally {
+                    if (active(result) && result.contains(compare)) compare.disabled = false;
+                }
+            });
+            result.append(compare, output);
+        }
         return {result,heading};
     }
 
@@ -242,7 +292,9 @@ window.createGraduation = function (ui) {
 
     function evaluation(item, path, scope) {
         const panel = node('div');
-        const launch = btn(item.action === 'confer' ? t.view_conferral_evaluation : t.view_evaluation, () => {
+        const label = { confer: t.view_conferral_evaluation, correct: t.view_correction_evaluation,
+            revoke: t.view_revocation_evaluation, eligibility: t.view_evaluation }[item.action];
+        const launch = btn(label, () => {
             if (launch.getAttribute('aria-expanded') === 'true') close();
             else return load();
         });
@@ -269,7 +321,7 @@ window.createGraduation = function (ui) {
                 if (!valid()) return;
                 if (!validEvaluation(data,path,item.evaluation_version)
                     || (item.action === 'eligibility' && data.eligible !== item.eligible)
-                    || (item.action === 'confer' && !data.eligible)) invalid();
+                    || (item.action !== 'eligibility' && !data.eligible)) invalid();
                 const {result,heading} = evaluationCard(data);
                 if (path.startsWith('/sis/')) addEvaluationVerification(result, data, path, scope);
                 panel.replaceChildren(result, dismiss);
@@ -343,7 +395,7 @@ window.createGraduation = function (ui) {
                     if (typeof item.eligible !== 'boolean' || item.credential !== null
                         || !(item.evaluation_version === null || item.evaluation_version === item.position)) return false;
                 } else if (item.eligible !== null || (item.evaluation_version !== null
-                    && !(item.action === 'confer' && integer(item.evaluation_version)
+                    && !(integer(item.evaluation_version)
                         && item.evaluation_version > 0 && item.evaluation_version < item.position))
                     || (item.action === 'revoke' ? item.credential !== null : !validCredential(item.credential))) return false;
             }
@@ -395,7 +447,7 @@ window.createGraduation = function (ui) {
                                 : await request(path + 'evaluation/','POST',{version});
                         if (!live()) return;
                         if (version !== null && !validEvaluation(data,path,version)) invalid();
-                        const {result,heading} = credentialLookup ? credentialDecisionCard(data) : evaluationCard(data);
+                        const {result,heading} = credentialLookup ? credentialDecisionCard(data, 'h4', path, scope) : evaluationCard(data);
                         if (staff && !credentialLookup) addEvaluationVerification(result, data, path, scope);
                         content.replaceChildren(result);
                         notice.textContent = '';
@@ -633,7 +685,7 @@ window.createGraduation = function (ui) {
                             saved: fresh => {
                                 if (!fresh?.evaluation && !fresh?.decision) return open(student, pursuit, back, returnLabel, fresh);
                                 const {result,heading} = fresh.evaluation ? evaluationCard(fresh.evaluation,'h3')
-                                    : credentialDecisionCard(fresh.decision,'h3');
+                                    : credentialDecisionCard(fresh.decision,'h3',base(student,pursuit),body);
                                 confirm.replaceChildren(fresh.evaluation ? text(t.historical_evaluation_help) : null,
                                     result,btn(t.back_current_graduation,
                                     () => open(student,pursuit,back,returnLabel)));

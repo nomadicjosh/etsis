@@ -38,6 +38,8 @@ return [
     'review' => trans_html('Review program correction'),
     'finding' => trans_html('Finding programs…'),
     'search_changed' => trans_html('Search changed. Choose Find programs.'),
+    'application_changed' => trans_html('The application changed. Reload it and choose the program again. Your reason is kept.'),
+    'reload' => trans_html('Reload application program'),
     'first' => trans_html('First results'),
     'more' => trans_html('More programs'),
     'empty' => trans_html('No matching programs. Review program setup with the catalog office.'),

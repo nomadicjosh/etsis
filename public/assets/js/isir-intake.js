@@ -1,6 +1,7 @@
 window.createIsirIntake = function (ui) {
     'use strict';
     const { node, request, task, labels: L } = ui;
+    const recovery = JSON.parse(document.getElementById('workflow-recovery-labels').textContent);
     let sequence = 0;
     const button = (label, run, icon = 'arrow-right') => node('button', { type: 'button', class: 'btn btn-outline-primary',
         onclick: event => task(run, event.currentTarget) }, node('i', { class: `bi bi-${icon} me-2`, 'aria-hidden': 'true' }), label);
@@ -8,14 +9,124 @@ window.createIsirIntake = function (ui) {
     const yearLabel = year => `${year}–${String(year + 1).slice(-2)}`;
     const card = (title, ...children) => node('section', { class: 'card bg-white border mb-3' },
         node('div', { class: 'card-body text-break' }, node('h3', { class: 'h6' }, title), ...children));
+    const reference = value => typeof value === 'string' && /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(value);
+    function retire(body) {
+        const status = node('p', { class: 'alert alert-warning', role: 'status', tabindex: '-1' }, L.denied);
+        body.replaceChildren(status);
+        status.focus();
+    }
+    function exactPage(data, after, items, referenceFor) {
+        if (data?.after !== after || !Array.isArray(items) || items.length > 20) return false;
+        let previous = after ?? '';
+        for (const row of items) {
+            const current = referenceFor(row);
+            if (!reference(current) || current <= previous) return false;
+            previous = current;
+        }
+        return data.next_after === null || items.length === 20 && data.next_after === previous;
+    }
     async function call(body, path, method = 'GET', data) {
         try { return await request(`/sis/isir/${path}`, method, data); }
         catch (error) {
             if ([401, 403, 404].includes(error.status) && body.isConnected) {
-                body.replaceChildren(node('p', { class: 'alert alert-warning', role: 'status' }, L.denied));
+                retire(body);
             }
             throw error;
         }
+    }
+    function validReceipt(receipt, application, operation) {
+        return receipt?.application_id === application && receipt.operation_id === operation
+            && typeof L[receipt.action] === 'string' && Number.isSafeInteger(receipt.version) && receipt.version > 1
+            && Number.isSafeInteger(receipt.current_version) && receipt.current_version >= receipt.version
+            && typeof receipt.recorded_at === 'string' && Number.isFinite(Date.parse(receipt.recorded_at));
+    }
+    function receiptPath(application) {
+        return `${encodeURIComponent(application)}/decision/receipt/`;
+    }
+    function showReceipt(status, receipt) {
+        status.textContent = `${L.receipt_saved} · ${L[receipt.action]} · ${new Date(receipt.recorded_at).toLocaleString()}`
+            + (receipt.current_version > receipt.version ? ` ${L.receipt_later}` : '');
+        status.focus();
+    }
+    function receiptFinder(body, application) {
+        const form = node('form', { class: 'mb-3' });
+        const input = field(form, L.receipt_reference);
+        input.maxLength = 26;
+        input.autocomplete = 'off';
+        input.spellcheck = false;
+        const submit = node('button', { type: 'submit', class: 'btn btn-outline-primary' }, L.receipt_check);
+        const status = node('p', { role: 'status', tabindex: '-1' });
+        form.append(submit, status);
+        form.addEventListener('submit', event => {
+            event.preventDefault();
+            if (!form.isConnected || submit.disabled) return;
+            const operation = input.value.trim().toUpperCase();
+            if (!reference(operation)) { status.textContent = L.receipt_unverified; status.focus(); return; }
+            input.value = operation;
+            submit.disabled = input.readOnly = true;
+            void task(async () => {
+                try {
+                    const result = await call(body, receiptPath(application), 'POST', { operation_id: operation });
+                    if (!form.isConnected) return;
+                    if (result?.receipt === null) { status.textContent = L.receipt_unverified; status.focus(); }
+                    else if (validReceipt(result?.receipt, application, operation)) showReceipt(status, result.receipt);
+                    else retire(body);
+                } catch (error) {
+                    if (form.isConnected) { status.textContent = L.receipt_unverified; status.focus(); }
+                } finally {
+                    submit.disabled = input.readOnly = false;
+                }
+            });
+        });
+        return node('details', { class: 'card card-body bg-white mb-3' }, node('summary', {}, L.receipt_find), form);
+    }
+    function confirmation({ body, form, preview, path, record, proof, back, invalidate }) {
+        const status = node('p', { role: 'status', tabindex: '-1' });
+        const checkSaved = button(L.receipt_check, () => save(true));
+        const confirm = button(L.confirm, () => save(false), 'check2-circle');
+        const controls = node('div', {}, text(`${L.receipt_reference} · ${proof.operation_id}`), confirm, checkSaved, status);
+        checkSaved.hidden = true;
+        let busy = false;
+        const active = () => body.isConnected && preview.contains(controls);
+        async function save(checking) {
+            if (!active() || busy) return;
+            busy = form.inert = confirm.disabled = checkSaved.disabled = true;
+            status.textContent = recovery.confirmation_saving;
+            try {
+                if (checking) {
+                    const result = await call(body, receiptPath(record.id), 'POST', { operation_id: proof.operation_id });
+                    if (!active()) return;
+                    const receipt = result?.receipt;
+                    if (receipt === null) { status.textContent = L.receipt_unverified; status.focus(); return; }
+                    if (!validReceipt(receipt, record.id, proof.operation_id) || receipt.action !== proof.action
+                        || receipt.version !== proof.version + 1) return retire(body);
+                    confirm.hidden = checkSaved.hidden = true;
+                    showReceipt(status, receipt);
+                    return;
+                }
+                const saved = await call(body, path, 'POST', proof);
+                if (!active()) return;
+                if (saved?.id !== record.id || saved.version !== proof.version + 1) {
+                    throw new Error();
+                }
+                invalidate();
+                await back();
+            } catch (error) {
+                if (!active()) return;
+                if (!checking && [400, 409, 422].includes(error.status)) {
+                    form.inert = false;
+                    invalidate();
+                    throw error;
+                }
+                confirm.textContent = recovery.retry;
+                checkSaved.hidden = false;
+                status.textContent = checking ? L.receipt_unverified : recovery.uncertain;
+                status.focus();
+            } finally {
+                busy = confirm.disabled = checkSaved.disabled = false;
+            }
+        }
+        return { controls, confirm };
     }
     function field(form, label, type = 'text') {
         const id = `isir-${++sequence}`;
@@ -46,6 +157,7 @@ window.createIsirIntake = function (ui) {
             card(L.server_intake, text(L.server_help)), node('div', { 'aria-live': 'polite' }));
         const r = await call(body, after ? `?after=${encodeURIComponent(after)}` : '');
         if (!body.isConnected) return;
+        if (!exactPage(r, after, r?.items, row => row?.id)) return retire(body);
         for (const item of r.items) body.append(card(`${item.given_name} ${item.family_name}`,
             text(`${yearLabel(item.year)} · ${L.transaction} ${item.latest}`),
             text(item.matched ? L.matched : L.unmatched), text(L[item.disposition]),
@@ -58,6 +170,7 @@ window.createIsirIntake = function (ui) {
         body.append(button(L.back_queue, back, 'arrow-left'));
         const r = await call(body, `${encodeURIComponent(id)}/`);
         if (!body.isConnected) return;
+        if (r?.id !== id) return retire(body);
         const state = r.state, latest = state.transactions[state.latest];
         body.append(text(L.intro), sourceCard(latest));
         body.append(button(L.verification_title, () => verification(id, () => show(id, back)), 'clipboard-check'));
@@ -94,7 +207,7 @@ window.createIsirIntake = function (ui) {
                 ...(event.data.code ? [text(L[`identity_${event.data.code}`])] : [])] : []),
             ...(event.action === 'matched' ? [text(`${event.data.institutional_id} · ${event.data.given_name} ${event.data.family_name}`)] : []),
             ...(event.action === 'reviewed' ? [text(L[event.data.disposition])] : [])));
-        body.append(corrections, history);
+        body.append(receiptFinder(body, id), corrections, history);
     }
     function decision(r, action, back) {
         const body = ui.open(action === 'matched' ? L.match : action === 'unmatched' ? L.remove_match : L.review);
@@ -125,28 +238,24 @@ window.createIsirIntake = function (ui) {
         form.append(node('p', { class: 'form-text' }, L.private_help));
         const submit = node('button', { type: 'submit', class: 'btn btn-primary' }, L.preview),
             preview = node('div', { 'aria-live': 'polite' });
-        let revision = 0, proof = null;
-        const invalidate = () => { ++revision; proof = null; preview.replaceChildren(); };
+        let revision = 0;
+        const invalidate = () => { ++revision; preview.replaceChildren(); };
         form.addEventListener('input', invalidate); form.addEventListener('change', invalidate);
         form.append(submit); body.append(form, preview);
         form.addEventListener('submit', event => {
-            event.preventDefault(); if (!form.reportValidity()) return;
+            event.preventDefault(); if (!form.isConnected || form.inert || !form.reportValidity()) return;
             task(async () => {
                 const at = revision, data = { version: r.version, action, choice: choice.value, reason: reason.value, verified: verified?.checked || false };
                 const review = await call(body, `${encodeURIComponent(r.id)}/review/`, 'POST', data);
                 if (!body.isConnected || at !== revision) return;
-                proof = { ...data, operation_id: review.operation_id, review_token: review.review_token };
+                const proof = { ...data, operation_id: review.operation_id, review_token: review.review_token };
                 const d = review.proposal.data;
-                const confirm = button(L.confirm, async () => {
-                    if (!proof) return;
-                    const grant = proof;
-                    try { await call(body, `${encodeURIComponent(r.id)}/confirm/`, 'POST', grant); invalidate(); if (body.isConnected) await back(); }
-                    catch (error) { invalidate(); throw error; }
-                }, 'check2-circle');
+                const { controls, confirm } = confirmation({ body, form, preview, record: r, proof, back, invalidate,
+                    path: `${encodeURIComponent(r.id)}/confirm/` });
                 preview.replaceChildren(card(L.preview, text(action === 'matched' ?
                     `${d.institutional_id} · ${d.given_name} ${d.family_name}` : action === 'unmatched' ? L.unmatched : L[d.disposition]),
                     text(`${L.award_year}: ${yearLabel(r.state.transactions[r.state.latest].year)}`),
-                    text(review.proposal.reason), text(L.confirm_help)), confirm);
+                    text(review.proposal.reason), text(L.confirm_help)), controls);
                 confirm.focus();
             }, submit);
         });
@@ -171,6 +280,7 @@ window.createIsirIntake = function (ui) {
         body.append(button(backLabel, back, 'arrow-left'), text(L.verification_help));
         const r = await call(body, `${encodeURIComponent(id)}/verification/`);
         if (!body.isConnected) return;
+        if (r?.id !== id) return retire(body);
         const source = r.state.transactions[r.state.latest];
         body.append(sourceCard(source), verificationSummary(r.summary, r.today));
         const done = () => verification(id, back, backLabel);
@@ -259,12 +369,12 @@ window.createIsirIntake = function (ui) {
         const actual = check(form, L.actual_attestation, false, true);
         const submit = node('button', { type: 'submit', class: 'btn btn-primary' }, L.preview);
         const preview = node('div', { 'aria-live': 'polite' });
-        let generation = 0, proof = null;
-        const invalidate = () => { ++generation; proof = null; preview.replaceChildren(); };
+        let generation = 0;
+        const invalidate = () => { ++generation; preview.replaceChildren(); };
         form.addEventListener('input', invalidate); form.addEventListener('change', invalidate);
         form.append(submit); body.append(form, preview);
         form.addEventListener('submit', event => {
-            event.preventDefault(); if (!form.reportValidity()) return;
+            event.preventDefault(); if (!form.isConnected || form.inert || !form.reportValidity()) return;
             task(async () => {
                 const at = generation;
                 const data = { version: r.version, action, acted_on: date.value, reference: reference.value,
@@ -274,19 +384,14 @@ window.createIsirIntake = function (ui) {
                         external_transaction: external ? Number(external.value) : null }) };
                 const reviewed = await call(body, `${encodeURIComponent(r.id)}/verification/review/`, 'POST', data);
                 if (!body.isConnected || at !== generation) return;
-                proof = { ...data, operation_id: reviewed.operation_id, review_token: reviewed.review_token };
-                const confirm = button(L.confirm, async () => {
-                    if (!proof) return;
-                    try {
-                        await call(body, `${encodeURIComponent(r.id)}/verification/confirm/`, 'POST', proof);
-                        invalidate(); if (body.isConnected) await back();
-                    } catch (error) { invalidate(); throw error; }
-                }, 'check2-circle');
+                const proof = { ...data, operation_id: reviewed.operation_id, review_token: reviewed.review_token };
+                const { controls, confirm } = confirmation({ body, form, preview, record: r, proof, back, invalidate,
+                    path: `${encodeURIComponent(r.id)}/verification/confirm/` });
                 preview.replaceChildren(card(L.preview, text(L[action]),
                     text(`${L.award_year}: ${yearLabel(source.year)}`),
                     existing ? exclusionCard(existing) : exclusionCard(reviewed.proposal.data),
                     ...(existing ? [text(`${L.acted_on}: ${data.acted_on}`), text(data.reference)] : []), text(data.reason)),
-                    verificationSummary(reviewed.summary, r.today), confirm);
+                    verificationSummary(reviewed.summary, r.today), controls);
                 confirm.focus();
             }, submit);
         });
@@ -340,12 +445,12 @@ window.createIsirIntake = function (ui) {
         form.append(node('div', { class: 'form-check mb-3' }, confirmed,
             node('label', { for: id, class: 'form-check-label' }, L.actual_attestation)));
         const submit = node('button', { type: 'submit', class: 'btn btn-primary' }, L.preview), preview = node('div', { 'aria-live': 'polite' });
-        let generation = 0, proof = null;
-        const invalidate = () => { ++generation; proof = null; preview.replaceChildren(); };
+        let generation = 0;
+        const invalidate = () => { ++generation; preview.replaceChildren(); };
         form.addEventListener('input', invalidate); form.addEventListener('change', invalidate);
         form.append(submit); body.append(form, preview);
         form.addEventListener('submit', event => {
-            event.preventDefault(); if (!form.reportValidity()) return;
+            event.preventDefault(); if (!form.isConnected || form.inert || !form.reportValidity()) return;
             task(async () => {
                 const at = generation;
                 values[dateKey] = date.value;
@@ -365,16 +470,11 @@ window.createIsirIntake = function (ui) {
                 const data = { ...values, version: r.version, action, reason: reason.value, confirmed: confirmed.checked };
                 const response = await call(body, `${encodeURIComponent(r.id)}/verification/review/`, 'POST', data);
                 if (!body.isConnected || at !== generation) return;
-                proof = { ...data, operation_id: response.operation_id, review_token: response.review_token };
+                const proof = { ...data, operation_id: response.operation_id, review_token: response.review_token };
                 const d = response.proposal.data;
                 const scope = action === 'verification_void' ? r.summary.requests.find(q => q.request_id === d.request_id) : d;
-                const confirm = button(L.confirm, async () => {
-                    if (!proof) return;
-                    try {
-                        await call(body, `${encodeURIComponent(r.id)}/verification/confirm/`, 'POST', proof);
-                        invalidate(); if (body.isConnected) await back();
-                    } catch (error) { invalidate(); throw error; }
-                }, 'check2-circle');
+                const { controls, confirm } = confirmation({ body, form, preview, record: r, proof, back, invalidate,
+                    path: `${encodeURIComponent(r.id)}/verification/confirm/` });
                 preview.replaceChildren(card(L.preview, text(L[action]), text(`${L.award_year}: ${yearLabel(source.year)}`),
                     text(d[dateKey]), ...(d.reference ? [text(d.reference)] : []),
                     ...(scope?.person_id ? [text(`${L.person}: ${scope.person_id}`)] : []),
@@ -386,7 +486,7 @@ window.createIsirIntake = function (ui) {
                     ...(d.identity_code !== undefined && d.identity_code !== null ? [text(L[`identity_${d.identity_code}`])] : []),
                     ...(d.code ? [text(L[`identity_${d.code}`])] : []),
                     ...(d.due_on ? [text(`${L.reporting_due}: ${d.due_on}`)] : []),
-                    text(response.proposal.reason)), verificationSummary(response.summary, r.today), confirm);
+                    text(response.proposal.reason)), verificationSummary(response.summary, r.today), controls);
                 confirm.focus();
             }, submit);
         });
@@ -404,6 +504,7 @@ window.createIsirIntake = function (ui) {
         body.append(button(backLabel, back, 'arrow-left'), text(L.resolution_help));
         const r = await call(body, `${encodeURIComponent(id)}/resolution/`);
         if (!body.isConnected) return;
+        if (r?.id !== id) return retire(body);
         const source = r.state.transactions[r.state.latest], done = () => resolution(id, back, backLabel);
         if (r.state.person) body.append(button(L.coordination_title,
             () => conflicts(r.state.person.person_id, done), 'collection'));
@@ -477,6 +578,7 @@ window.createIsirIntake = function (ui) {
         body.append(button(L.back_record, back, 'arrow-left'), text(L.coordination_help));
         const r = await call(body, `people/${encodeURIComponent(person)}/conflicts/${after ? `?after=${encodeURIComponent(after)}` : ''}`);
         if (!body.isConnected) return;
+        if (r?.person?.person_id !== person || !exactPage(r, after, r.issues, row => row?.issue?.issue_id)) return retire(body);
         body.append(card(L.person, text(`${r.person.institutional_id} · ${r.person.given_name} ${r.person.family_name}`)));
         const done = () => conflicts(person, back, after);
         const related = card(L.related_applications);
@@ -520,12 +622,12 @@ window.createIsirIntake = function (ui) {
         const confirmed = check(form, L.actual_attestation, false, true);
         const submit = node('button', { type: 'submit', class: 'btn btn-primary' }, L.preview);
         const preview = node('div', { 'aria-live': 'polite' });
-        let generation = 0, proof = null;
-        const invalidate = () => { ++generation; proof = null; preview.replaceChildren(); };
+        let generation = 0;
+        const invalidate = () => { ++generation; preview.replaceChildren(); };
         form.addEventListener('input', invalidate); form.addEventListener('change', invalidate);
         form.append(submit); body.append(form, preview);
         form.addEventListener('submit', event => {
-            event.preventDefault(); if (!form.reportValidity()) return;
+            event.preventDefault(); if (!form.isConnected || form.inert || !form.reportValidity()) return;
             task(async () => {
                 const at = generation, data = { version: r.version, action, reason: reason.value,
                     confirmed: confirmed.checked, acted_on: acted.value, reference: reference.value };
@@ -537,15 +639,10 @@ window.createIsirIntake = function (ui) {
                 if (action === 'source_clearance') data.c_resolved = cFlag?.checked || false;
                 const response = await call(body, `${encodeURIComponent(r.id)}/resolution/review/`, 'POST', data);
                 if (!body.isConnected || at !== generation) return;
-                proof = { ...data, operation_id: response.operation_id, review_token: response.review_token };
+                const proof = { ...data, operation_id: response.operation_id, review_token: response.review_token };
                 const d = response.proposal.data;
-                const confirm = button(L.confirm, async () => {
-                    if (!proof) return;
-                    try {
-                        await call(body, `${encodeURIComponent(r.id)}/resolution/confirm/`, 'POST', proof);
-                        invalidate(); if (body.isConnected) await back();
-                    } catch (error) { invalidate(); throw error; }
-                }, 'check2-circle');
+                const { controls, confirm } = confirmation({ body, form, preview, record: r, proof, back, invalidate,
+                    path: `${encodeURIComponent(r.id)}/resolution/confirm/` });
                 preview.replaceChildren(card(L.preview, text(title), text(`${L.award_year}: ${yearLabel(d.year)}`),
                     text(`${L.person}: ${casePerson(r, d.person_id)}`), text(`${L.acted_on}: ${d.acted_on}`), text(d.reference),
                     ...(d.title ? [text(d.title)] : []), ...(issue ? [text(issue.title)] : []),
@@ -553,7 +650,7 @@ window.createIsirIntake = function (ui) {
                     ...(d.review_year ? [text(`${L.review_year}: ${yearLabel(d.review_year)}`)] : []),
                     ...(d.decision ? [text(L[`issue_${d.decision}`])] : []),
                     ...(d.c_resolved ? [text(L.c_attestation)] : []), text(response.proposal.reason)),
-                    resolutionStatus(response.resolution_summary), confirm);
+                    resolutionStatus(response.resolution_summary), controls);
                 confirm.focus();
             }, submit);
         });

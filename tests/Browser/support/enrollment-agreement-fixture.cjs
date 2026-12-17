@@ -3,7 +3,8 @@ async function fixture(page,{owner = false,configure = () => {}} = {}) {
     const publication = {id:id(2),version:1,definition:{title:'Fictional enrollment terms',body:'Fictional private original terms.',
         consent:'Fictional consent and browser requirements.',paper_instructions:'Contact the fictional registrar for paper or alternative signing.',active:true}};
     const record = {id:id(3),version:1,channel:owner ? 'owner' : 'staff',definition:{student_id:id(1),person_id:id(8),term_id:id(4),term_label:'Fictional August',
-        recipient:'Fictional Student',template:structuredClone(publication),deadline:null,replaces_id:null,status:'pending',signature:null},history:[]};
+        recipient:'Fictional Student',template:structuredClone(publication),deadline:null,replaces_id:null,status:'pending',signature:null},
+        history:[{action:'assign',version:1,recorded_at:'2026-08-10T16:00:00+00:00'}]};
     const state = {calls:[],errors:[],faults:{},gates:{},alter:{},accepted:new Map(),record,publication};
     page.on('pageerror',e => state.errors.push(e.message)); configure(state);
     await page.route('**/sis/**',async route => {
@@ -12,7 +13,7 @@ async function fixture(page,{owner = false,configure = () => {}} = {}) {
     });
     const base = owner ? '/portal/api' : '/sis';
     await page.route(/\/(sis|portal\/api)\/(agreements|students\/[^/]+\/agreements)\//,async route => {
-        const request = route.request(), path = new URL(request.url()).pathname;
+        const request = route.request(), url = new URL(request.url()), path = url.pathname;
         const data = request.postData() ? JSON.parse(new URLSearchParams(request.postData()).get('_workspace_json')) : {};
         const stage = path.endsWith('/confirm/') ? 'commit' : path.endsWith('/review/') ? 'review'
             : path.includes('/templates/') ? path.endsWith('/templates/') ? 'templates' : 'publication'
@@ -24,7 +25,7 @@ async function fixture(page,{owner = false,configure = () => {}} = {}) {
         if (stage === 'list') result = {student_id:id(1),after:null,items:[{id:state.record.id,title:state.record.definition.template.definition.title,
             term_label:'Fictional August',status:state.record.definition.status}],next_after:null};
         else if (stage === 'templates') result = {after:null,items:[state.publication],next_after:null};
-        else if (stage === 'terms') result = {items:[{id:id(4),code:'Fictional August'}],next_after:null};
+        else if (stage === 'terms') result = {after:url.searchParams.get('after') || null,items:[{id:id(4),code:'Fictional August'}],next_after:null};
         else if (stage === 'publication') result = state.publication;
         else if (stage === 'record') result = {...state.record,next_action:state.record.definition.status === 'pending'
             ? 'decide' : state.record.definition.status === 'signed' ? 'signed_copy' : 'review_record'};
@@ -36,8 +37,21 @@ async function fixture(page,{owner = false,configure = () => {}} = {}) {
             if (state.accepted.has(command.operation)) result = state.accepted.get(command.operation);
             else {
                 if (command.action === 'publish') {state.publication.definition = command.input;state.publication.version++;}
-                else if (command.action === 'assign') {state.record.id = command.id;state.record.definition.status = 'pending';}
-                else {state.record.definition.status = {sign:'signed',decline:'declined',withdraw:'withdrawn'}[command.action];state.record.version++;}
+                else {
+                    const at = '2026-08-10T17:00:00+00:00';
+                    if (command.action === 'assign') {
+                        state.record.id = command.id;
+                        state.record.version = 1;
+                        state.record.definition.status = 'pending';
+                        state.record.definition.signature = null;
+                        state.record.history = [];
+                    } else {
+                        state.record.definition.status = {sign:'signed',decline:'declined',withdraw:'withdrawn'}[command.action];
+                        state.record.version++;
+                        if (command.action === 'sign') state.record.definition.signature = { name: command.input.name, recorded_at: at };
+                    }
+                    state.record.history.push({ action: command.action, version: state.record.version, recorded_at: at });
+                }
                 result = {id:command.id,operation_id:command.operation,action:command.action,version:command.version + 1,status:state.record.definition.status};
                 state.accepted.set(command.operation,result);state.afterCommit?.();
             }

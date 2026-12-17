@@ -91,6 +91,20 @@ final class StudentProgramChangeTest extends TestCase
 
         $operation = new EntityId($first['operation_id']);
         $primary = PublishedGradeId::forVersion($operation, 'program.change.primary');
+        $audit = $this->createMock(AuditTrail::class);
+        $audit->expects(self::once())->method('record')->with(
+            $s->access->actor,
+            'student.program_assignment_receipt_read',
+            $student,
+        )->willReturnCallback(static function () use ($s, $primary): void {
+            $s->sql->execute('DELETE FROM sis_history_operations WHERE id = ?', [$primary->value]);
+        });
+        try {
+            $s->programAssignmentService($audit)->receipt($student, $operation);
+            self::fail('Lookup returned a program change without its verified primary selection.');
+        } catch (CorruptHistoryException) {
+            self::assertSame($saved, $service->receipt($student, $operation));
+        }
         $s->sql->execute('DELETE FROM sis_history_operations WHERE id = ?', [$primary->value]);
         $this->expectException(CorruptHistoryException::class);
         $service->receipt($student, $operation);

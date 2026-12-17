@@ -6,22 +6,33 @@ namespace Tests\Integration;
 
 use Domain\Registration\ValueObject\EnrollmentHistoryId;
 use Domain\Registration\ValueObject\RegistrationBatchSelection;
+use Domain\Registration\RegistrationWindow;
+use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\EventSourcing\HistoryReadBudget;
 use Domain\Shared\Exception\ConcurrentModificationException;
+use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ValidationException;
 use Domain\Shared\ValueObject\EntityId;
+use Domain\Shared\ValueObject\DateRange;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\GraduationFixture;
 
 final class InternalTransferTest extends TestCase
 {
+    private ?\Tests\Support\WorkflowRecoveryFixture $native = null;
+
+    protected function tearDown(): void
+    {
+        $this->native?->close();
+    }
+
     public static function setUpBeforeClass(): void
     {
         require_once dirname(__DIR__) . "/Support/GraduationFixture.php";
     }
     private function fixture(bool $confer = true): array
     {
-        $g = new GraduationFixture();
+        $g = new GraduationFixture(sis: $this->native?->sis);
         $s = $g->sis;
         if ($confer) {
             $g->confirm($g->review());
@@ -161,6 +172,62 @@ final class InternalTransferTest extends TestCase
         $this->expectException(ValidationException::class);
         $this->grant($g, $student, $target, $r);
     }
+    public function testAwardPageVerifiesTheNextAwardAndRejectsAForeignPursuitCursor(): void
+    {
+        if (getenv('ETSIS_WORKFLOW_NATIVE_QUALIFICATION') === '1') {
+            require_once dirname(__DIR__) . '/Support/WorkflowRecoveryFixture.php';
+            $this->native = new \Tests\Support\WorkflowRecoveryFixture();
+        }
+        [$g, $student, $target, $original] = $this->fixture(false);
+        $s = $g->sis;
+        $window = $s->windowPolicies();
+        $review = $window->review($s->term, new RegistrationWindow(new DateRange(
+            $s->clock->now()->modify('-1 day'),
+            $s->clock->now()->modify('+1 day'),
+        ), 15), 0, 'Approve a fictional registration window for completed coursework.');
+        $window->publish($s->term, $review['review_token']);
+        $requests = [$original];
+        for ($index = 0; $index < 10; $index++) {
+            $section = $s->section(fee: 0);
+            $version = $s->publishCourse($section->courseId);
+            $enrollment = $s->service->register($student, $section->id, assignment: $g->curriculum->assignment)->id;
+            $grades = $s->academicCredits();
+            $available = $grades->choices($student, $section->id, $enrollment)['items'];
+            $grade = new EntityId(array_column($available, 'id', 'code')['A']);
+            $review = $grades->review($student, $section->id, $enrollment, $grade, 0);
+            $grades->commit($student, $section->id, $review['review_token']);
+            $dates = $s->academicDates();
+            $review = $dates->review($student, $section->id, $enrollment, '2026-08-01', 1, 'Fictional completion.');
+            $dates->commit($student, $section->id, $review['review_token']);
+            $credit = $s->sql->one('sis_academic_credits', ['source_id' => $enrollment->value]);
+            $requests[] = array_replace($original, [
+                'source_credit_id' => $credit['id'], 'course_id' => $section->courseId->value,
+                'course_version_id' => $version->value,
+            ]);
+        }
+        $g->confirm($g->review());
+        $g->confirm($g->review('confer'));
+        foreach ($requests as $request) {
+            $this->grant($g, $student, $target, $request);
+        }
+        $service = $s->internalTransfers();
+        $first = $service->page($student, $target);
+        self::assertCount(10, $first['items']);
+        $cursor = new EntityId($first['next_after']);
+        $next = $service->page($student, $target, $cursor);
+        self::assertCount(1, $next['items']);
+        self::assertNull($next['next_after']);
+        try {
+            $service->page($student, $g->curriculum->assignment, $cursor);
+            self::fail('The list accepted an award cursor from another pursuit.');
+        } catch (AccessDeniedException) {
+            self::assertSame($cursor->value, $next['after']);
+        }
+        $s->sql->execute('DELETE FROM sis_work_pursuit_scopes WHERE id = ?', [$next['items'][0]['credit']['id']]);
+        $this->expectException(CorruptHistoryException::class);
+        $service->page($student, $target);
+    }
+
     public function testAnOrdinaryClosedOrActivePursuitDoesNotEstablishGraduation(): void
     {
         [$g, $student, $target, $r] = $this->fixture(false);
@@ -393,6 +460,23 @@ final class InternalTransferTest extends TestCase
         $periods->commit($student, $award, $r["review_token"]);
         $periods->commit($student, $award, $r["review_token"]);
         $fresh = $s->internalTransfers()->view($student, $target, $award);
+        $receiving = $s->internalTransfers();
+        $courseReceipt = $receiving->decision($student, $target, $award, new EntityId($review["operation_id"]));
+        self::assertSame("course_history", $courseReceipt["action"]);
+        self::assertSame("REC.301", $courseReceipt["course_code"]);
+        self::assertSame($version->value, $courseReceipt["course_version_id"]);
+        $termReceipt = $receiving->decision($student, $target, $award, new EntityId($r["operation_id"]));
+        self::assertSame("posting_term_changed", $termReceipt["action"]);
+        self::assertSame("REC.26", $termReceipt["term_code"]);
+        $page = $receiving->timeline($student, $target, $award);
+        self::assertSame(3, $page['through_version']);
+        self::assertSame([1, 2, 3], array_column($page['items'], 'position'));
+        [$grant, $courseChange, $termChange] = $page['items'];
+        self::assertSame($grant['course_code'], $courseChange['previous_course_code']);
+        self::assertSame($grant['course_title'], $courseChange['previous_course_title']);
+        self::assertSame($courseReceipt['course_code'], $courseChange['course_code']);
+        self::assertSame($grant['term_code'], $termChange['previous_term_code']);
+        self::assertSame($termReceipt['term_code'], $termChange['term_code']);
         self::assertSame($term["id"], $fresh["credit"]["term_id"]);
         self::assertSame($original["source"], $fresh["source"]);
         self::assertSame($original["completed_on"], $fresh["completed_on"]);

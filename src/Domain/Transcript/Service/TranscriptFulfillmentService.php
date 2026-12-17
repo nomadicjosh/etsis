@@ -35,6 +35,8 @@ use Domain\Transcript\ValueObject\TranscriptIssuer;
 use Domain\Transcript\ValueObject\TranscriptPursuitSelection;
 use Domain\Transcript\ValueObject\TranscriptLayout;
 
+use function Codefy\Framework\Helpers\trans;
+
 final readonly class TranscriptFulfillmentService
 {
     public function __construct(
@@ -420,14 +422,15 @@ final readonly class TranscriptFulfillmentService
             $this->releasePolicies->assertCurrent($this->policy($context));
             $this->policy($context)->confirm("preparation", $release);
             $version = $current["request_version"];
-            $this->records->addDocument($operation, [
+            $record = [
                 "request_id" => $request->value,
                 "actor_id" => $actor->value,
                 "prepared_version" => $version + 1,
                 "created_at" => $document["issued_at"],
                 "pdf_hash" => $pdfHash,
                 "encrypted_content" => $encrypted,
-            ]);
+            ];
+            $this->records->addDocument($operation, $record);
             $this->records->status($request, "ready", $version);
             $notification = $this->notifications->record($request, $operation, $operation, "ready");
             $this->audit->record($actor, "transcript.document_prepared", $operation);
@@ -454,10 +457,15 @@ final readonly class TranscriptFulfillmentService
             $this->releasePolicies->assertCurrent($this->policy($context));
             $this->authorize($actor);
             $this->notifications->verify($notification);
-            return $this->describe(
-                $this->records->document($operation) ??
-                    throw new RecordNotFoundException("Prepared document not found."),
-            );
+            $saved = $this->records->document($operation);
+            if (
+                $saved === null || ($this->records->latest($request)['id'] ?? null) !== $operation->value
+                || !array_all($record, static fn(mixed $value, string $key): bool =>
+                    $key === 'prepared_version' ? $value === (int) $saved[$key] : $value === ($saved[$key] ?? null))
+            ) {
+                throw new ConcurrentModificationException(trans('The prepared transcript changed. Review it again.'));
+            }
+            return $this->describe($saved);
         });
     }
 
@@ -595,6 +603,10 @@ final readonly class TranscriptFulfillmentService
             $context = $this->deliveryContext($request, $document, $input);
             $this->audit->record($actor, "transcript.delivery_reviewed", $document);
             $this->authorize($actor);
+            $this->check(
+                $this->revision($this->deliveryContext($request, $document, $input)),
+                $this->revision($context),
+            );
             $operation = EntityId::generate();
             return [
                 "operation_id" => $operation->value,
@@ -675,7 +687,7 @@ final readonly class TranscriptFulfillmentService
             $policy = $this->policy($context);
             $this->releasePolicies->assertCurrent($policy);
             $confirmedAt = $this->now();
-            $this->records->addDelivery($operation, [
+            $receipt = [
                 "document_id" => $document->value,
                 "actor_id" => $actor->value,
                 "created_at" => $confirmedAt,
@@ -694,7 +706,8 @@ final readonly class TranscriptFulfillmentService
                         JSON_THROW_ON_ERROR,
                     ),
                 ),
-            ]);
+            ];
+            $this->records->addDelivery($operation, $receipt);
             $this->records->status($request, "fulfilled", $version);
             $notification = $this->notifications->record($request, $document, $operation, "fulfilled");
             $this->audit->record($actor, "transcript.delivery_recorded", $document);
@@ -714,6 +727,16 @@ final readonly class TranscriptFulfillmentService
             $this->releasePolicies->assertCurrent($policy);
             $this->authorize($actor);
             $this->notifications->verify($notification);
+            $saved = $this->records->delivery($operation);
+            if (
+                $saved === null
+                || !array_all(
+                    $receipt,
+                    static fn(string $value, string $key): bool => $value === ($saved[$key] ?? null)
+                )
+            ) {
+                throw new ConcurrentModificationException(trans('The transcript delivery changed. Check it again.'));
+            }
             return $result;
         });
     }
@@ -749,7 +772,15 @@ final readonly class TranscriptFulfillmentService
                 throw new CorruptHistoryException();
             }
             $this->audit->record($actor, 'transcript.delivery_receipt_read', $document);
+            $this->lock($request, $routing);
             $this->authorize($actor);
+            if (
+                $prepared !== $this->ownedDocument($request, $document)
+                || $row !== $this->records->delivery($operation)
+                || $current !== $this->records->request($request)
+            ) {
+                throw new ConcurrentModificationException(trans('The transcript delivery changed. Check it again.'));
+            }
             return [
                 'request_id' => $request->value,
                 'document_id' => $document->value,
@@ -870,20 +901,30 @@ final readonly class TranscriptFulfillmentService
         }
     }
 
-    private function unofficialActor(EntityId $student, ?EntityId $expected = null): EntityId
+    private function unofficialActor(EntityId $student, bool $staff, ?EntityId $expected = null): EntityId
     {
-        $s = $this->admissions->student($student);
-        $person = $this->admissions->person($s->personId);
-        $actor = $this->access->requireOwnerOrPermission($person->ownerUserId, 'sis:student:read');
+        $actor = $staff
+        ? $this->access->requirePermission('sis:student:read')
+        : $this->access->authenticatedUserId();
         if ($expected !== null && $actor->value !== $expected->value) {
             throw new AccessDeniedException();
+        }
+        if (!$staff) {
+            $person = $this->admissions->person($this->admissions->student($student)->personId);
+            if ($person->ownerUserId?->value !== $actor->value) {
+                throw new AccessDeniedException();
+            }
         }
         return $actor;
     }
 
-    public function unofficialChoices(EntityId $student, bool $ceu = false, array $assignments = []): array
-    {
-        $actor = $this->unofficialActor($student);
+    public function unofficialChoices(
+        EntityId $student,
+        bool $staff,
+        bool $ceu = false,
+        array $assignments = [],
+    ): array {
+        $actor = $this->unofficialActor($student, $staff);
         $assignments = TranscriptPursuitSelection::ids($assignments);
         $budget = new HistoryReadBudget();
         $snapshot = $this->snapshot(
@@ -898,8 +939,11 @@ final readonly class TranscriptFulfillmentService
         $default = $presentations->select($snapshot, false)->code;
         $profiles = $this->calculationSources->choices($snapshot, $budget);
         $pursuits = $ceu ? [] : $this->pursuits->choices($student, $budget);
-        $this->unofficialActor($student, $actor);
+        $this->unofficialActor($student, $staff, $actor);
         return [
+            'student_id' => $student->value,
+            'purpose' => $ceu ? 'continuing_education' : 'academic',
+            'audience' => $staff ? 'staff' : 'owner',
             'pursuits' => $pursuits,
             'assignment_ids' => $assignments,
             'calculation_profiles' => array_map(static fn(array $profile): array =>
@@ -912,13 +956,14 @@ final readonly class TranscriptFulfillmentService
 
     public function unofficial(
         EntityId $student,
+        bool $staff,
         bool $ceu,
         ?string $code = null,
         bool $pdf = false,
         ?EntityId $calculationProfile = null,
         array $assignments = [],
     ): string {
-        $actor = $this->unofficialActor($student);
+        $actor = $this->unofficialActor($student, $staff);
         $assignments = TranscriptPursuitSelection::ids($assignments);
         $snapshot = $this->snapshot(
             $student,
@@ -938,7 +983,7 @@ final readonly class TranscriptFulfillmentService
                 'message' => 'The unofficial PDF is unavailable or exceeds its size limit.']]);
         }
         $this->audit->record($actor, 'transcript.unofficial_viewed', $student);
-        $this->unofficialActor($student, $actor);
+        $this->unofficialActor($student, $staff, $actor);
         $now = $this->snapshot(
             $student,
             continuingEducation: $ceu,
@@ -951,7 +996,7 @@ final readonly class TranscriptFulfillmentService
         if ($snapshot !== $now || $layout->describe() !== $fresh->describe()) {
             throw new ConcurrentModificationException('The transcript changed. Open the current record again.');
         }
-        $this->unofficialActor($student, $actor);
+        $this->unofficialActor($student, $staff, $actor);
         return $bytes;
     }
 
@@ -1246,10 +1291,17 @@ final readonly class TranscriptFulfillmentService
             ...($continuingEducation ? ['purpose' => 'continuing_education'] : []),
             "credits" => $continuingEducation ? array_map(static fn (array $row): array => array_intersect_key(
                 $row,
-                array_flip(['id', 'course_code', 'course_title', 'term_code', 'completed_on', 'earned_ceus',
-                'academic_version',
-                'history_recorded',
-                'earlier_history_unknown'])
+                array_flip([
+                    'id',
+                    'course_code',
+                    'course_title',
+                    'term_code',
+                    'term_label_retained',
+                    'earned_ceus',
+                    'academic_version',
+                    'history_recorded',
+                    'earlier_history_unknown',
+                ])
             ), $rows) : $rows,
             "academic_verification" => [
                 "status" => $verified->status->value,

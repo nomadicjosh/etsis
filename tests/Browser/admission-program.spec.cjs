@@ -5,13 +5,14 @@ const id = n => String(n).padStart(26, '0');
 const program = (n, code) => ({ id: id(n), code, title: `Fictional ${code}` });
 async function fixture(page, options = {}) {
     const original = program(3, 'SCI-UG'), target = program(4, 'ARTS-UG');
-    let current = original, commits = 0, reviews = 0, failedRead = false;
+    let current = original, currentVersion = 0, commits = 0, reviews = 0, failedRead = false;
     let release;
     const held = new Promise(resolve => { release = resolve; });
     const posted = [], errors = [], reads = [];
     page.on('pageerror', error => errors.push(error.message));
     await page.route('**/sis/**', async route => {
-        const path = new URL(route.request().url()).pathname;
+        const url = new URL(route.request().url());
+        const path = url.pathname;
         const raw = route.request().postData();
         const data = raw ? JSON.parse(new URLSearchParams(raw).get('_workspace_json')) : null;
         if (data) posted.push({ path, data });
@@ -29,22 +30,39 @@ async function fixture(page, options = {}) {
             person: { id: { value: id(2) }, givenName: 'Fictional', familyName: 'Applicant', institutionalId: { value: 'F-123' } },
             labels: { program_code: current.code, program_title: current.title, term_code: '2027/FA' },
         };
-        else if (path.endsWith('/program/choices/')) result = {
-            items: [{ ...target, form_path: options.specific ? 'new_application' : 'correction' }],
-            next: 'fictional-next-page',
-        };
+        else if (path.endsWith('/program/choices/')) {
+            const after = url.searchParams.get('after');
+            const items = after ? [] : [{ ...target, form_path: options.specific ? 'new_application' : 'correction' }];
+            if (!after && options.pages) {
+                for (let index = 21; index < 40; index++) {
+                    items.push({ ...program(index, 'PROGRAM-' + index), form_path: 'correction' });
+                }
+            }
+            result = {
+                application_id: options.damage === 'choices' ? id(9) : id(1), version: currentVersion,
+                program_id: current.id, search: url.searchParams.get('search'), after,
+                items, next: items.length === 20 ? items.at(-1).id : null,
+            };
+        }
         else if (path.endsWith('/program/review/')) {
             if (options.denied) return route.fulfill({ status: 403, json: { message: 'Fictional access loss.' } });
+            if (options.damage === 'newer' && !reviews) currentVersion++;
             result = { person: { given_name: 'Fictional', family_name: '<Applicant>', institutional_id: 'F-123' },
-                before: original, after: target, review_token: `fictional-private-program-${++reviews}` };
+                application_id: id(1), person_id: id(2), version: currentVersion, decision_id: id(10 + ++reviews),
+                before: original, after: options.damage === 'review' ? program(9, 'OTHER') : target,
+                review_token: `fictional-private-program-${reviews}` };
         } else if (path.endsWith('/program/commit/')) {
             commits++;
             if (commits === 1 && (options.retry || options.commitFailure)) return route.fulfill({
                 status: options.commitFailure || 503, json: { message: 'Fictional confirmation failure.' } });
             if (options.delayed) await held;
-            current = target; result = { status: 'submitted' };
+            current = target;
+            result = { application_id: id(1), version: 1, decision_id: options.damage === 'commit' ? id(9) : id(10 + reviews),
+                kind: 'program_correction', status: 'submitted', before: original, after: target };
         } else if (path.endsWith('/program/')) result = {
-            current, status: 'submitted', program_form: !!options.specific, answers_pending: false, withdrawal_pending: false,
+            application_id: id(1), person_id: id(2), version: current === original ? currentVersion : currentVersion + 1,
+            current, status: 'submitted',
+            program_form: !!options.specific, answers_pending: false, withdrawal_pending: false,
         };
         await route.fulfill({ json: result, headers: { 'Cache-Control': 'private, no-store' } });
     });
@@ -79,7 +97,7 @@ test('program correction preserves revised drafts, returns to application and re
     expect(errors).toEqual([]);
 });
 test('narrow enlarged-text form and review have labels, keyboard access and no overflow', async ({ page }) => {
-    await fixture(page);
+    await fixture(page, { pages: true });
     await page.setViewportSize({ width: 320, height: 800 });
     await page.addStyleTag({ content: 'html { font-size: 32px; }' });
     await choose(page);
@@ -120,6 +138,46 @@ test('program-specific forms explain the boundary and access loss clears private
     await expect(page.locator('#drawer-body')).toContainText('Private workflow details have been cleared');
     await expect(page.getByLabel('Reason for program correction', { exact: true })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Back to application', exact: true })).toBeVisible();
+});
+
+for (const stage of ['choices', 'review', 'commit']) {
+    test('program correction clears an unrelated ' + stage + ' response', async ({ page }) => {
+        const { posted, errors } = await fixture(page, { damage: stage });
+        if (stage === 'choices') {
+            await page.getByRole('button', { name: 'Find programs', exact: true }).click();
+        } else {
+            await choose(page);
+            await page.getByRole('button', { name: 'Review program correction', exact: true }).click();
+            if (stage === 'commit') {
+                await page.getByRole('button', { name: 'Confirm program correction', exact: true }).click();
+            }
+        }
+        const drawer = page.locator('#drawer-body');
+        await expect(drawer).toContainText('Private workflow details have been cleared');
+        await expect(drawer).not.toContainText('Fictional correction reason');
+        await expect(drawer).not.toContainText('Fictional OTHER');
+        expect(posted.filter(row => row.path.endsWith('/commit/'))).toHaveLength(stage === 'commit' ? 1 : 0);
+        expect(errors).toEqual([]);
+    });
+}
+
+test('a newer application version requires another program selection and keeps the reason', async ({ page }) => {
+    const { posted, errors } = await fixture(page, { damage: 'newer' });
+    await choose(page);
+    await page.getByRole('button', { name: 'Review program correction', exact: true }).click();
+    const reload = page.getByRole('button', { name: 'Reload application program', exact: true });
+    await expect(reload).toBeFocused();
+    await expect(page.getByRole('button', { name: 'Confirm program correction', exact: true })).toHaveCount(0);
+    await reload.press('Enter');
+    await expect(page.getByLabel('Reason for program correction')).toHaveValue('Fictional correction reason.');
+    await page.getByRole('button', { name: 'Find programs', exact: true }).press('Enter');
+    const target = page.getByLabel('ARTS-UG · Fictional ARTS-UG', { exact: true });
+    await expect(target).not.toBeChecked();
+    await target.check();
+    await page.getByRole('button', { name: 'Review program correction', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Confirm program correction', exact: true })).toBeFocused();
+    expect(posted.filter(row => row.path.endsWith('/commit/'))).toHaveLength(0);
+    expect(errors).toEqual([]);
 });
 
 require('./support/admission-target-recovery.cjs')({ name: 'Program correction', fixture,

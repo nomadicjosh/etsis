@@ -38,12 +38,12 @@ for (const [staff, action, label] of actions) test(`${action} refusal retains it
 });
 for (const [staff, action, label] of actions.filter(([, action]) => !['request', 'direct'].includes(action))) test(`${action} refresh never redirects an obsolete decision to a newer pending request`, async ({ page }) => {
     const s = await fixture(page, action, staff); await draft(page, action, label, staff); await review(page);
-    await page.evaluate(() => { const s = window.withdrawalState; s.faults.commit = 409; s.data.items[0].status = 'cancelled'; s.data.pending_id = 'newer-request';
-        s.data.items.unshift({ ...s.data.items[0], id: 'newer-request', reason: 'Fictional newer applicant request.', status: 'pending' }); });
+    await page.evaluate(() => { const s = window.withdrawalState; s.faults.commit = 409; s.data.items[0].status = 'cancelled'; s.data.pending_id = '2'.repeat(26);
+        s.data.items.unshift({ ...s.data.items[0], id: '2'.repeat(26), reason: 'Fictional newer applicant request.', status: 'pending' }); });
     await button(page, 'Confirm').click(); await button(page, 'Revise').click();
     await expect(region(page)).toContainText('The selected request or action is no longer available'); await expect(button(page, 'Confirm')).toHaveCount(0);
     await button(page, label).click(); if (action !== 'cancel') await reason(page, staff).fill('Fictional deliberate new target.'); await review(page);
-    expect((await calls(page, 'review')).at(-1).data.request_id).toBe('newer-request'); expect(await calls(page, 'commit')).toHaveLength(1); expect(s.errors).toEqual([]);
+    expect((await calls(page, 'review')).at(-1).data.request_id).toBe('2'.repeat(26)); expect(await calls(page, 'commit')).toHaveLength(1); expect(s.errors).toEqual([]);
 });
 for (const [action, nextMode, label] of [['request', 'direct', 'Request withdrawal'], ['direct', 'request', 'Withdraw application']]) test(`${action} refresh cannot silently adopt the changed ${nextMode} policy`, async ({ page }) => {
     const s = await fixture(page, action); await draft(page, action, label, false); await review(page);
@@ -77,11 +77,21 @@ for (const staff of [false, true]) for (const stage of ['review', 'commit', 'cur
     await expect(page.locator('#requests')).toBeEmpty(); expect(await calls(page, 'current')).toHaveLength(before); expect(s.errors).toEqual([]);
 });
 test('refresh keeps the accepted older-page cursor and selected pending request while locking the draft', async ({ page }) => {
-    const s = await fixture(page, 'approve', true); await open(page); await button(page, 'Earlier requests').click();
+    const s = await fixture(page, 'approve', true);
+    await page.evaluate(() => {
+        const { data, older } = window.withdrawalState;
+        data.items[0].status = 'cancelled';
+        older[0].status = 'pending';
+        older[0].response = null;
+        data.pending_id = older[0].id;
+    });
+    await open(page);
+    await expect(button(page, 'Approve withdrawal')).toHaveCount(0);
+    await button(page, 'Earlier requests').click();
     await expect(region(page)).toContainText('Fictional older request reason.'); await button(page, 'Approve withdrawal').click(); await reason(page, true).fill('Fictional older-page response.');
     await page.evaluate(() => window.withdrawalState.pause('current')); await button(page, 'Refresh withdrawal requests').click(); await expect(reason(page, true)).toBeDisabled();
     await page.evaluate(() => window.withdrawalState.release.current()); await expect(reason(page, true)).toHaveValue('Fictional older-page response.');
-    expect((await calls(page, 'current')).at(-1).url).toContain('?after=older-page'); await review(page); expect((await calls(page, 'review')).at(-1).data.request_id).toBe('original-request'); expect(s.errors).toEqual([]);
+    expect((await calls(page, 'current')).at(-1).url).toContain('?after=' + '1'.padStart(26, '0')); await review(page); expect((await calls(page, 'review')).at(-1).data.request_id).toBe('0'.repeat(26)); expect(s.errors).toEqual([]);
 });
 test('an unavailable history page retries its requested cursor without restoring private rows from the earlier page', async ({ page }) => {
     const s = await fixture(page, 'cancel'); await open(page); await page.evaluate(() => { window.withdrawalState.faults.current = 503; });
@@ -133,4 +143,110 @@ test('late queue replies and detached row controls cannot restore a replaced que
     await page.locator('#requests').evaluate(e => e.replaceChildren()); await old.evaluate(e => e.click()); await page.evaluate(() => window.withdrawalState.release.queue());
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))); await expect(page.locator('#requests')).toBeEmpty();
     expect(await page.evaluate(() => window.withdrawalState.opened)).toEqual([]); expect(s.errors).toEqual([]);
+});
+
+for (const [fault, override] of Object.entries({
+    channel: { channel: 'staff' }, cursor: { after: '1'.repeat(26) }, continuation: { next: '2'.repeat(26) },
+})) {
+    test(`owner withdrawal history clears private rows for a mismatched ${fault}`, async ({ page }) => {
+        const s = await fixture(page, 'cancel');
+        await open(page);
+        await page.evaluate(value => { window.withdrawalState.override = value; }, override);
+        await button(page, 'Refresh withdrawal requests').press('Enter');
+        await expect(region(page)).toContainText('Private workflow details have been cleared');
+        await expect(region(page)).not.toContainText('Fictional original applicant reason');
+        await expect(button(page, 'Cancel request')).toHaveCount(0);
+        expect(await calls(page, 'commit')).toEqual([]);
+        expect(s.errors).toEqual([]);
+    });
+}
+
+for (const [staff, action, label] of actions) test(`${action} verifies a lost reply by reference after an unavailable receipt`, async ({ page }) => {
+    const s = await fixture(page, action, staff);
+    await draft(page, action, label, staff); await review(page);
+    await page.evaluate(() => { window.withdrawalState.lost = true; window.withdrawalState.faults.current = 404; });
+    await button(page, 'Confirm').click();
+    const check = button(page, 'Check saved withdrawal confirmation');
+    await check.press('Enter');
+    await expect(region(page)).toContainText('The confirmation could not be verified');
+    await expect(button(page, 'Revise')).toBeDisabled();
+    await page.evaluate(() => { window.withdrawalState.faults = {}; });
+    await check.press('Enter');
+    await expect(check).toBeHidden();
+    await expect(button(page, 'Retry original request')).toHaveCount(0);
+    expect(await calls(page, 'commit')).toHaveLength(1);
+    expect(await page.evaluate(() => window.withdrawalState.outcomes)).toHaveLength(1);
+    expect(s.errors).toEqual([]);
+});
+
+test('wrong withdrawal receipt channel clears the confirmation and its wording', async ({ page }) => {
+    const s = await fixture(page);
+    await draft(page, 'request', 'Request withdrawal', false); await review(page);
+    await page.evaluate(() => { window.withdrawalState.lost = true; window.withdrawalState.receiptOverride = { channel: 'staff' }; });
+    await button(page, 'Confirm').click();
+    await button(page, 'Check saved withdrawal confirmation').press('Enter');
+    await expect(region(page)).toContainText('Private workflow details have been cleared');
+    await expect(region(page)).not.toContainText('Fictional retained');
+    expect(await calls(page, 'commit')).toHaveLength(1);
+    expect(await page.evaluate(() => window.withdrawalState.outcomes)).toEqual([]);
+    expect(s.errors).toEqual([]);
+});
+
+test('a saved withdrawal finder clears a comparison for a different request', async ({ page }) => {
+    const s = await fixture(page);
+    await draft(page, 'request', 'Request withdrawal', false);
+    await review(page);
+    await button(page, 'Confirm').click();
+    const lookup = region(page).getByText('Find a saved withdrawal confirmation', { exact: true });
+    await lookup.click();
+    const operation = await page.evaluate(() => Object.values(window.withdrawalState.reviews)[0].reviewed.operation_id);
+    await region(page).getByLabel('Withdrawal confirmation reference').fill(operation);
+    await button(page, 'Check saved withdrawal confirmation').press('Enter');
+    await expect(region(page).getByRole('heading', { name: 'Current status of this withdrawal request' })).toBeVisible();
+    await page.evaluate(() => {
+        window.withdrawalState.receiptOverride = {
+            current: { request_id: '00000000000000000000000099', version: 2, status: 'approved',
+                updated_at: '2026-08-10T10:00:00-07:00' },
+        };
+    });
+    await button(page, 'Check saved withdrawal confirmation').press('Enter');
+    await expect(region(page)).toContainText('Private workflow details have been cleared');
+    await expect(region(page)).not.toContainText('Fictional retained');
+    expect(await calls(page, 'commit')).toHaveLength(1);
+    expect(s.errors).toEqual([]);
+});
+
+for (const [staff, action, label] of actions.slice(2)) {
+    test(label + ' requires the pending request on the displayed history page', async ({ page }) => {
+        const s = await fixture(page, action, staff);
+        await open(page);
+        await expect(button(page, label)).toBeVisible();
+        await button(page, 'Earlier requests').press('Enter');
+        await expect(region(page)).toContainText('Open the page containing the pending request');
+        await expect(button(page, label)).toHaveCount(0);
+        await button(page, 'Latest requests').press('Enter');
+        await expect(button(page, label)).toBeVisible();
+        expect(await calls(page, 'review')).toEqual([]);
+        expect(s.errors).toEqual([]);
+    });
+}
+
+test('an earlier account’s pending withdrawal directs the applicant to admissions without exposing a request', async ({ page }) => {
+    await fixture(page, 'request');
+    await page.evaluate(() => { window.withdrawalState.data.has_pending = true; });
+    await open(page);
+    await expect(region(page)).toContainText('Contact admissions for help with this request.');
+    await expect(button(page, 'Cancel request')).toHaveCount(0);
+    await expect(button(page, 'Request withdrawal')).toHaveCount(0);
+});
+
+test('a changed applicant reason cannot appear in a staff withdrawal confirmation', async ({ page }) => {
+    await fixture(page, 'approve', true);
+    await draft(page, 'approve', 'Approve withdrawal', true);
+    await page.evaluate(() => { window.withdrawalState.data.items[0].reason = 'Unrelated request text'; });
+    await button(page, 'Review').press('Enter');
+    await expect(region(page)).toContainText('Private workflow details have been cleared');
+    await expect(region(page)).not.toContainText('Unrelated request text');
+    await expect(button(page, 'Confirm')).toHaveCount(0);
+    expect(await calls(page, 'commit')).toEqual([]);
 });

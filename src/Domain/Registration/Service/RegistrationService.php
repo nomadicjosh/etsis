@@ -67,6 +67,7 @@ final readonly class RegistrationService
         ?\Domain\Shared\EventSourcing\HistoryReadBudget $waitlistBudget = null,
         ?int $creditsMilli = null,
         \Domain\Registration\Enum\EnrollmentBasis $basis = \Domain\Registration\Enum\EnrollmentBasis::Standard,
+        ?\Domain\Registration\Waitlist\WaitlistBatchRead $waitlistRead = null,
     ): Enrollment {
         $actor = $this->access->authenticatedUserId();
         $initialStudent = $this->admissions->student($studentId);
@@ -90,6 +91,7 @@ final readonly class RegistrationService
             $waitlistBudget,
             $creditsMilli,
             $basis,
+            $waitlistRead,
         ): Enrollment {
             // Eligibility locks follow student, person, section and course order.
             $this->repository->lockStudent($studentId);
@@ -158,6 +160,7 @@ final readonly class RegistrationService
                 $person->id,
                 $waitlistBypass,
                 $waitlistBudget,
+                $waitlistRead,
             );
             if ($basis === \Domain\Registration\Enum\EnrollmentBasis::Audit && $waitlistClaim->entry !== null) {
                 throw new \Domain\Shared\Exception\ValidationException([['field' => 'basis', 'message' =>
@@ -723,7 +726,7 @@ final readonly class RegistrationService
         bool $removed = false,
     ): array {
         $enrolled = $this->enrollments->evaluationFacts($enrollment, $student, $budget);
-        $academic = $this->credits->evaluationFacts($credit, $student, $budget);
+        $academic = $this->credits->evaluationFacts($credit, $student, $budget, includeRegisteredCredits: true);
         $facts = $enrolled["facts"];
         $work = $academic["credit"];
         if (
@@ -816,7 +819,8 @@ final readonly class RegistrationService
         HistoryReadBudget $budget,
     ): void {
         if ($this->billing->hasWithdrawalCredits($student, $term, $enrollment, $budget)) {
-            throw new ValidationException([['field' => 'enrollment_id', 'message' =>
+            throw new ValidationException([['field' => 'enrollment_id', 'code' => 'withdrawal_credit_requires_finance',
+                'message' =>
                 \Codefy\Framework\Helpers\trans(
                     'Finance must resolve the active withdrawal-policy credit before this attempt can be reinstated.',
                 )]]);

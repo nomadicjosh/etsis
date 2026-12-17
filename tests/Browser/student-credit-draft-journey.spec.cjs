@@ -69,6 +69,7 @@ test('retrying an interrupted registration review preserves the selected credits
     await confirm.press('Enter');
     expect((await accepted).status()).toBe(200);
     await expect(dialog).toBeHidden();
+    await expect(page.getByText('Credits at registration: 1.5', { exact: true })).toBeVisible();
     await owner(page, { ids }, 1500);
 });
 
@@ -92,6 +93,11 @@ test('offering credit uncertainty preserves a later draft and original student c
     await page.goto('/portal/student/registration/');await button(page,'Drop / withdraw').click();await page.getByRole('dialog').getByRole('button',{name:'Confirm drop / withdrawal',exact:true}).click();await expect(page.getByRole('dialog')).toBeHidden();
     expect(await facts(page)).toMatchObject({enrollment_id:null,balance_minor:0});await register(page,'4.5');await owner(page,state,4500);const later=await facts(page);
     expect(later.enrollment_id).not.toBe(before.enrollment_id);expect(later.balance_minor).toBe(10000);
+    const original = state.registration.receipt;
+    expect(original.registrations[0].registered_milli).toBe(1500);
+    const { status, ...saved } = original;
+    expect(status).toBe('registered');
+    expect(await json(page, `/portal/api/students/${ids.student}/registration-receipts/${original.batch_id}/`, undefined, {})).toEqual(saved);
     expect(await json(page,'/portal/api/register/',state.registration.original,{})).toEqual(state.registration.receipt);expect(await facts(page)).toEqual(later);
     expect((await page.request.get(section)).status()).toBe(403);expect((await page.request.post(section,{headers:staff,form:{_workspace_json:JSON.stringify({})}})).status()).toBe(403);
 });
@@ -114,4 +120,26 @@ test('course credit draft unknown and stale saves preserve raw zero and original
     await expect(office.locator('#drawer-body input')).toHaveCount(0);expect(await facts(page)).toEqual(before);await page.request.post('/fixture/credit-draft-authority/?restore=1');
     await open(state,'courses');await expect(office.getByLabel('Default academic credits',{exact:true})).toHaveValue('1');expect((await json(office,course)).credits_milli).toBe(1000);
     const retained=await json(office,state.section);expect(retained.credits_milli).toBe(3000);expect(retained.credit_policy).toEqual({minimum_milli:1000,maximum_milli:6000,increment_milli:500});await owner(page,state,1500);expect(await facts(page)).toEqual(before);
+});
+
+test('a substituted quantity in the returned review clears the private draft before registration', async ({ page }) => {
+    await start(page, '?credit_drafts=1');
+    await page.goto('/portal/student/registration/');
+    await button(page, 'Review & register').click();
+    const dialog = page.getByRole('dialog');
+    const credits = dialog.getByRole('group', { name: 'Academic credits for this registration' }).getByRole('spinbutton');
+    await credits.fill('1.5');
+    const before = await facts(page);
+    await page.route('**/portal/api/registration/review/', async route => {
+        const response = await route.fetch();
+        const review = await response.json();
+        expect(review.students[0].credits_milli).toBe(1500);
+        review.students[0].credits_milli = 3000;
+        await route.fulfill({ response, json: review });
+    });
+    await button(dialog, 'Refresh review').press('Enter');
+    await expect(dialog.getByRole('alert')).toContainText('Private registration details');
+    await expect(button(dialog, 'Confirm registration')).toHaveCount(0);
+    await expect(credits).toHaveCount(0);
+    expect(await facts(page)).toEqual(before);
 });

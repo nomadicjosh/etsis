@@ -219,21 +219,48 @@ final class SapOutcomeTest extends TestCase
         $f = $this->fixture();
         $input = $f->decision();
         $r = $f->service->review(null, 0, $f->sap->aid->student, $input, 'Fictional decision.');
-        $confirm = fn() => $f->service->confirm(
-            new EntityId($r['proposal']['id']),
-            0,
-            $f->sap->aid->student,
-            $input,
-            'Fictional decision.',
-            new EntityId($r['operation_id']),
-            $r['review_token']
-        );
+        $confirm = fn(bool $readOnly = false, ?\Domain\Aid\Service\SapOutcomeService $service = null) =>
+            ($service ?? $f->service)->confirm(
+                new EntityId($r['proposal']['id']),
+                0,
+                $f->sap->aid->student,
+                $input,
+                'Fictional decision.',
+                new EntityId($r['operation_id']),
+                $r['review_token'],
+                readOnly: $readOnly,
+            );
+        $before = $f->sap->aid->g->sis->sql->rows('sis_history_events');
+        try {
+            $confirm(true);
+            self::fail('A receipt read submitted an unaccepted decision.');
+        } catch (ConcurrentModificationException) {
+            self::assertSame($before, $f->sap->aid->g->sis->sql->rows('sis_history_events'));
+        }
         $saved = $confirm();
+        self::assertSame($r['operation_id'], $saved['operation_id']);
         $id = new EntityId($saved['id']);
         $f->save($id, 1, ['kind' => 'void', 'notice_id' => $r['proposal']['definition']['notice_id'],
              'occurred_on' => '2026-12-21']);
         $f->sap->aid->g->sis->clock->time = $f->sap->aid->g->sis->clock->time->modify('+2 hours');
+        self::assertSame($saved, $confirm(true));
         self::assertSame($saved, $confirm());
+        $sis = $f->sap->aid->g->sis;
+        $audit = $this->createMock(\Domain\Audit\Repository\AuditTrail::class);
+        $audit->expects(self::once())->method('record')->with($sis->access->actor, 'sap_outcome.receipt_read', $id)
+            ->willReturnCallback(static function () use ($sis, $r): void {
+                $sis->sql->update(
+                    'sis_history_operations',
+                    ['sealed_receipt' => 'fictional invalid SAP outcome receipt'],
+                    ['id' => $r['operation_id']],
+                );
+            });
+        try {
+            $confirm(true, $f->make($audit));
+            self::fail('Lookup returned the SAP outcome after its protected receipt changed.');
+        } catch (\Domain\Shared\EventSourcing\CorruptHistoryException) {
+            self::assertSame($saved, $confirm(true));
+        }
         self::assertSame('voided', $f->service->show($id)['summary']['outcome']);
     }
     public function testDamagedHeaderFailsClosedAndFinalAuditFailuresRollBackTheWholeDecision(): void

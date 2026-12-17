@@ -35,6 +35,36 @@ async function open(state) {
     await button(office, 'Open external course').click(); await button(office, 'Review equivalency').click();
     await button(office, 'Review award').click();
 }
+async function findCorrection(state, rows) {
+    await open(state);
+    const { office } = state;
+    await office.getByText('Find an original transfer correction', { exact: true }).click();
+    for (const [operation, expected, current] of rows) {
+        await office.getByLabel('Original confirmation reference', { exact: true }).fill(operation.toLowerCase());
+        await button(office, 'Check saved correction').press('Enter');
+        const result = office.locator('details').filter({ hasText: 'Find an original transfer correction' }).getByRole('status').first();
+        await expect(result).toBeFocused();
+        await expect(result).toContainText(operation);
+        await expect(result).toContainText(expected);
+        await expect(result).not.toContainText(reason);
+        if (current) {
+            const comparison = office.getByRole('region', { name: 'Latest transfer award facts', exact: true });
+            await office.route('**' + state.base, route => route.fulfill({ status: 503, json: {} }), { times: 1 });
+            await button(office, 'Compare with the current transfer award').press('Enter');
+            await expect(comparison.getByRole('alert')).toContainText('Try the comparison again.');
+            await expect(result).toContainText(expected);
+            const response = office.waitForResponse(response => response.url().endsWith(state.base));
+            await button(office, 'Compare with the current transfer award').press('Enter');
+            const fresh = await response;
+            expect(fresh.status()).toBe(200);
+            expect(fresh.headers()['cache-control']).toContain('no-store');
+            await expect(comparison.getByRole('heading')).toBeFocused();
+            await expect(comparison).toContainText(current);
+            await expect(comparison).not.toContainText(expected);
+            await expect(result).toContainText(expected);
+        }
+    }
+}
 async function review(state, action, credits = '3', grade = 'B') {
     const { office } = state;
     await recordAction(office, { void: 'Void this award', reinstate: 'Reinstate this award', amend: 'Correct credits or grade' }[action]);
@@ -68,10 +98,20 @@ async function recover(state, path = 'confirm/', readFailure = false) {
     await expect(retry).toBeEnabled(); await expect(button(office, 'Review current award')).toBeDisabled();
     await office.keyboard.press('Escape'); await button(office, 'Close record').click();
     await expect(office.locator('#record-drawer')).toBeVisible();
-    await retry.focus(); await office.keyboard.press('Enter'); await expect(retry).toHaveCount(0);
+    if (path === 'confirm/') {
+        await retry.focus(); await office.keyboard.press('Enter');
+    } else {
+        const response = office.waitForResponse(r => r.url().endsWith(base + 'corrections/' + receipt.operation_id + '/'));
+        await button(office, 'Check saved correction').press('Enter');
+        const saved = await response;
+        expect(saved.status()).toBe(200);
+        expect(saved.headers()['cache-control']).toContain('no-store');
+        expect((await saved.json()).operation_id).toBe(receipt.operation_id);
+    }
+    await expect(retry).toHaveCount(0);
     await expect(office.locator('#drawer-body')).toContainText(path === 'confirm/' ? 'Saved ' : 'Current award');
     await office.unroute('**' + base + path); if (readFailure) await office.unroute('**' + base);
-    expect(count).toBe(2); return { original, receipt };
+    expect(count).toBe(path === 'confirm/' ? 2 : 1); return { original, receipt };
 }
 async function registration(page, state, index, confirm = true) {
     await page.goto('/portal/student/registration/');
@@ -123,8 +163,25 @@ test('transfer void and reinstatement change future prerequisite decisions while
     for (const accepted of [voided, restored, later]) expect(await json(office, base + 'confirm/', accepted.original)).toEqual(accepted.receipt);
     expect(await json(office, '/sis/transfer-awards/', state.original, staff, 201)).toEqual(state.opening);
     expect(await facts(page)).toEqual(final);
+    await findCorrection(state, [[voided.receipt.operation_id, 'Award voided'], [restored.receipt.operation_id, 'Award reinstated']]);
+    await expect(office.getByRole('region', { name: 'Current transfer award' })).toContainText('Voided');
+    expect(await facts(page)).toEqual(final);
     const history = await json(office, base + 'history/', {});
     expect(history.items.map(row => row.action)).toEqual(['void', 'reinstate', 'void']);
+    expect(history).toMatchObject({ student_id: state.ids.student, award_id: state.award.id, after: null });
+    const drawer = office.locator('#drawer-body');
+    for (const [label, expected] of [
+        ['Correction history', 'Before this decision'],
+        ['Academic history', 'Award reinstated'],
+        ['Course definition history', 'Original award'],
+    ]) {
+        await recordAction(office, label);
+        await expect(drawer).toContainText(expected);
+        if (label === 'Correction history') await expect(drawer.locator('.private-text')).toHaveCount(3);
+        else await expect(drawer).not.toContainText(reason);
+        await button(office, 'Back to award').press('Enter');
+    }
+    expect(await facts(page)).toEqual(final);
     expect((await post(page, base + 'confirm/', restored.original)).status()).toBe(403);
     expect((await post(office, base + 'confirm/', restored.original, { ...staff, 'X-CSRF-Token': '' })).status()).toBe(403);
     expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0);
@@ -166,6 +223,9 @@ test('transfer source correction stales an unfinished credit review and revoked 
     await button(page, `Review progress · ${target.program_code} · ${target.term_code}`).click();
     await expect(page.locator('main')).toContainText('Recorded grade: A · 4 grade points');
     await expect(page.locator('main')).not.toContainText(reason);
+    await findCorrection(state, [[sourceReceipt.operation_id, '2027-08-08', '2027-08-07'], [corrected.receipt.operation_id, '1.5'],
+        [dated.receipt.operation_id, '2027-08-07']]);
+    await json(page, base + 'corrections/' + dated.receipt.operation_id + '/', undefined, {}, 403);
     expect(await json(office, base + 'confirm/', corrected.original)).toEqual(corrected.receipt);
     expect(await json(office, base + 'source-period/commit/', sourceCommand)).toEqual(sourceReceipt);
     expect(await json(office, base + 'source-period/commit/', dated.original)).toEqual(dated.receipt);

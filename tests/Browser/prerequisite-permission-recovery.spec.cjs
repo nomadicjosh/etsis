@@ -129,3 +129,22 @@ test('a detached or mismatched saved prerequisite decision cannot populate a pri
     expect(commits(f)).toHaveLength(1);
     expect(f.errors).toEqual([]);
 });
+
+test('a current prerequisite comparison rejects an approval from another stream', async ({ page }) => {
+    const f = await fixture(page);
+    await select(page);
+    await draft(page);
+    await review(page);
+    await button(page, 'Confirm exception').click();
+    await expect(button(page, 'Review renewal')).toBeVisible();
+    await button(page, 'Find a saved prerequisite decision').press('Enter');
+    await field(page, 'Prerequisite decision reference').fill(commits(f)[0].data.operation_id);
+    await button(page, 'Check saved prerequisite decision').press('Enter');
+    await expect(page.getByRole('region', { name: 'Original prerequisite decision' })).toBeVisible();
+    f.damage('view', value => ({ ...value, stream_id: id(99), state: { ...value.state, id: id(99) } }));
+    await button(page, 'Compare current prerequisite exception').press('Enter');
+    await expect(body(page)).toContainText('Private workflow details have been cleared');
+    await expect(page.getByRole('region', { name: 'Original prerequisite decision' })).toHaveCount(0);
+    expect(commits(f)).toHaveLength(1);
+    expect(f.errors).toEqual([]);
+});

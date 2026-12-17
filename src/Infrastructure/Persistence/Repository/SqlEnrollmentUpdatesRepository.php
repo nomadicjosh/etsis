@@ -76,7 +76,8 @@ final readonly class SqlEnrollmentUpdatesRepository implements EnrollmentUpdates
         }
         $fields = array_map(
             static fn (string $f): string => 'n.' . $q($f),
-            ['id', 'revision', 'status', 'recorded_at', 'read_at']
+            ['id', 'student_id', 'person_id', 'section_id', 'enrollment_id', 'decision_id',
+                'revision', 'status', 'recorded_at', 'read_at']
         );
         return $this->sql->fetch(
             'SELECT ' . implode(', ', $fields) . ', g.' . $q('code') . ' AS ' . $q('course_code')

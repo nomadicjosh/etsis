@@ -6,7 +6,8 @@ async function fixture(page, options = {}) {
     const base = `/sis/students/${student}/sections/${section}/enrollments/${enrollment}/earned-ceus/`;
     const state = { failure: { ...options.failure }, gates: {}, damage: { ...options.damage }, revision: 0, receipts: new Map(), lost: false };
     state.record = (changes = {}) => { award = { earned_milli: 500, offered_milli: 1250, section_version_id: id(5), completed_on: '2026-08-02', ...changes }; state.revision++; };
-    const view = () => ({ course_code: 'CE.101', course_title: 'Fictional continuing education', offered_milli: 1250,
+    const scope = { student_id: student, section_id: section, enrollment_id: enrollment };
+    const view = () => ({ ...scope, removed: false, course_code: 'CE.101', course_title: 'Fictional continuing education', offered_milli: 1250,
         earned_ceus: award, completed_on: options.withdrawn || options.ungraded ? null : options.academicDate || '2026-08-01',
         expected_version: 2 + state.revision, expected_position: 3 + state.revision, withdrawn: !!options.withdrawn,
         can_record: !options.readOnly, can_manage: !options.readOnly, today: '2026-08-10' });
@@ -62,7 +63,7 @@ async function fixture(page, options = {}) {
                 after: { earned_milli: 750, offered_milli: 1250, section_version_id: id(5), completed_on: '2026-08-01' }, effective_at: '2026-08-01T00:00:00-07:00', recorded_at: '2026-08-10T17:00:00Z',
                 actor_id: id(11), actor_name: 'Fictional Staff', position: 2, reason: 'Fictional earlier evidence.' }] : [], next_cursor: data.cursor || data.decision_id ? null : 'fictional-older',
                 ...(data.decision_id ? { decision_id: data.decision_id } : {}),
-                ...(data.removed ? {removed:true,student_id:student,section_id:section,enrollment_id:enrollment,cursor:data.cursor ?? null} : {}) };
+                ...scope, removed: !!data.removed, cursor: data.cursor ?? null };
         }
         if (stage && state.damage[stage]) state.damage[stage](result, data);
         result = structuredClone(result);

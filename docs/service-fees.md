@@ -10,6 +10,8 @@ For each service, choose the amount, currency and whether staff may grant an ind
 
 The policy applies institution-wide. An assessment retains its quoted amount, currency and waiver policy. A later policy change applies to new assessments; it does not rewrite existing quotes, receipts, waivers or accepted requests. An outstanding existing quote remains payable under its retained terms even if new fees are subsequently disabled. When a later policy revision exists, the student and staff fee summaries explain that the outstanding assessment keeps its original amount and currency.
 
+If a policy save is interrupted or refused because the revision changed, choose **Refresh current fee policy**. The workbench keeps the draft and reads the current amount, currency and waiver setting before allowing another save. It reports whether the current settings match the draft without claiming who recorded them. The application and transcript policies are checked independently.
+
 Finance can separately enable [service-fee accounting](service-fee-accounting.md) through **Accounting controls**. New quotes retain the reviewed income/liability/asset assignments and recognition policy; earlier unmapped quotes stay unchanged. Receipts, completed refunds and recognition then post source-linked journals atomically. Actual processor costs use a separate reviewed expense journal and never reduce the person’s payment.
 
 ## Reassess an unapplied fee
@@ -18,7 +20,7 @@ When the policy changes, the staff fee detail shows the currently published amou
 
 Open the person's fee and choose **Review fee reassessment** when a newer policy is available. Enter a reason and compare the previous and new amounts, currencies and waiver settings before confirming. The new terms come from the published policy. The same assessment reference remains available and fee history retains both quotes.
 
-Reassessment requires a linked payer, a newer published policy and a fee that has not been applied to an accepted service. Staff can reassess a fee with manual receipts and their recorded refunds if the new policy uses the same currency. A checkout attempt, provider payment or waiver excludes the fee from this workflow. New activity, a changed policy or lost authority prevents confirmation under an old review. A student who already reviewed the old quote must refresh before starting checkout under the new terms. A zero-fee reassessment keeps its clearance reference when the service is accepted.
+Reassessment requires a linked payer, a newer published policy and a fee that has not been applied to an accepted service. Staff can reassess a fee with manual receipts and their recorded refunds if the new policy uses the same currency. A checkout attempt, provider payment or active waiver excludes the fee from this workflow. New activity, a changed policy or lost authority prevents confirmation under an old review. A student who already reviewed the old quote must refresh before starting checkout under the new terms. A zero-fee reassessment keeps its clearance reference when the service is accepted.
 
 When a new policy uses a different currency, staff can review the currency change on an unused
 quote. Both amounts and currencies stay in its history. Once a payment is recorded, the fee
@@ -28,6 +30,10 @@ the change.
 
 A reassessment moves no money. Review shows the balance due or the excess remaining on the fee. Under receipt-based accounting, a changed recognized amount may move value between fee income and the retained liability account without touching cash. The fee summary shows the amount as **Excess payment on this fee** until it is resolved.
 A separate completed refund records any money actually returned. The reason and quote comparison are recorded in the existing protected fee stream. Staff can retry an uncertain result with the original proof or find the original decision by reference, including after a later reassessment or service acceptance. The owner's fee history shows the previous and new terms without the staff reason or accounting configuration.
+
+### Reopen an earlier fee draft
+
+When staff edit or review a draft after the assessed quote changes, the drawer shows both quotes and the earlier entries for reference. The amount keeps its original currency. Return to the fee to start a fresh decision against the new quote.
 
 ## Applicant workflow
 
@@ -66,6 +72,8 @@ Unofficial record controls remain available while an official-request fee is out
 
 ### Recover an owner request or cancellation
 
+Transcript notices check the request time, delivery choice and notice time against the selected update before marking it read. Refreshing the exact request or recovering a cancellation checks the original request time and delivery choice again. An impossible calendar date, an older revision or a status change at the same revision clears the result. A newer revision must be reviewed before a new cancellation.
+
 When a fee is due, each payment refresh checks the original transcript fee, student and current use before submitting any delivery details. If the fee has already been used or no longer matches, reopen Transcripts and check the existing request first.
 
 If a request moves beyond the 50 most recent entries while you submit or cancel, the page checks the exact submission receipt or cancellation status and opens the individual status page. A still-pending request needs a fresh cancellation decision there.
@@ -73,6 +81,8 @@ If a request moves beyond the 50 most recent entries while you submit or cancel,
 The request status page shows next steps for a pending, prepared, delivered or cancelled request. For a prepared pickup, contact the registrar for instructions. For a prepared electronic request, check the page for a delivery update. After cancellation, use **Open transcript requests** to start a new request if needed.
 
 For a prepared request, the status page displays the preparation time in the browser's local time zone when it agrees with the retained document for that request revision. If the time cannot be verified, the page still shows the current status and next steps. A response containing an invalid calendar timestamp is refused, so the browser never displays a different date after normalizing the value.
+
+After delivery, the page checks preparation against the exact document revision immediately preceding fulfillment. A refresh rejects a delivery that skips the preparation revision, an apparent preparation before the request, or a changed verified delivery time at the same revision. It can show both times. If one record cannot verify its timestamp, the other remains available independently. When the recorded delivery predates preparation, contact the registrar to check the discrepancy. Refreshing cannot reopen a prepared or closed request for cancellation or substitute another previously verified fee.
 
 When the original fulfillment record verifies the delivery time, the status
 page displays it in the browser's local timezone. A closed request without a
@@ -82,6 +92,8 @@ page keeps recipient addresses, staff evidence and transcript contents private.
 When a fee was applied to the request, **View fee assessment for this request** opens that exact assessment and its decision history. The link remains available after cancellation or a later refund. If the retained fee relationship cannot be verified, the status page directs the student to the registrar for fee details. Opening the assessment does not prepare another fee.
 
 If you lose the reply to an official transcript request, keep the **Transcript request reference** and choose **Check saved transcript request**. The check compares your original student record, delivery method and recipient privately. It opens the current status without another submission or fee assessment. A paid request uses its cleared assessment reference. If the check cannot verify a request, you can check again or choose **Retry original request** with the same details. The browser keeps this information only in memory.
+
+Submission and cancellation verify the saved request, recipient and linked fee before confirming success. A change during the required audit rolls back the request or cancellation. The read-only submission check verifies a linked fee against its original use.
 
 After closing the tab, return to **Transcripts**. Open a reference in **Your requests** or choose **Find a transcript request**, enter the reference and select **View request status**. If you do not have the reference, choose **Older transcript requests** or **Newer transcript requests** to move through 50 entries at a time. On an earlier page, open a request to check its current status or cancel a pending request. **Retry loading transcript requests** repeats the failed read and keeps your draft. The page requires a signed-in owner and shows the current status without revealing an email address, transcript contents or delivery evidence. A reference alone does not establish acceptance.
 
@@ -115,6 +127,12 @@ The correction applies only to the selected active waiver on an unused quote wit
 
 The original waiver and all payments remain in history. Correcting a waiver reopens the unpaid amount at the original price. It records no new payment, refund, charge or revenue journal entry. With a $25 quote and $5 paid, the balance reopens at $20. The applicant can clear the balance and return to the answers still held in the open tab.
 
+### Reassess after a waiver correction
+
+After a verified correction, staff may separately review a newer policy for an unapplied fee in the original currency. A replacement waiver invalidates the review. Existing checkout, payment-provider and payer restrictions still apply.
+
+For example, correcting a mistaken $20 waiver on a $25 quote with $5 paid first restores a $20 balance. A separate reassessment to $15 leaves $10 due. Fee history keeps the $25 quote, the waiver, its correction, both payments when received and the reassessment. Any excess belongs to the fee until a completed refund is separately recorded. Neither decision moves cash or creates a student account credit.
+
 ### Split a completed refund across decisions
 
 Choose **Record completed refund** and select the receipt that funded the refund. Only receipts with money remaining are available. A bank return removes that receipt from the choices. **Available to refund** subtracts all earlier refunds on that receipt. For a $25 receipt with a $10 completed refund, the next refund can be at most $15. The review shows the receipt reference, identifier and remaining amount after the proposed entry, using the balance verified at review time.
@@ -142,6 +160,8 @@ From the person record, open **Application and transcript fees** and choose **Vi
 Owners receive their own assessments, payment/refund amounts and curated status/history; private staff reasons, receipt references and provider session identifiers are withheld. Relinking a person’s sign-in account does not expose the earlier payer’s assessments to the new account.
 
 In the portal, **Fee decision history** opens the selected assessment's dated record. A temporary failure can be retried without restarting the application or transcript request. The last loaded page stays visible if a continuation fails, and **Back to fee list** rereads the same page and restores focus to the selected fee when it is still there. Mismatched or denied reads clear the private fee view. Browsing the list or timeline does not verify payments, change clearance or resubmit an accepted request.
+
+The fee list verifies the assessment used as the page boundary and the first assessment beyond the page. An unverifiable assessment keeps the page from offering a continuation.
 
 ### Find an assessed fee after closing the tab
 
@@ -176,12 +196,43 @@ At review, keep the **Fee decision reference** with the protected case record. T
 
 Open **Application and transcript fees** on the person record. Enter the **Fee decision reference** and choose **Find recorded fee decision**. You can do this without the assessment number. Choose **Open original fee assessment** on the receipt to check the current fee. If you already selected **View fee**, the same search checks only that assessment.
 
-The lookup verifies the protected operation and its fee history. The original staff member must retain both person and fee permissions. The receipt shows the recorded amount and net payments immediately after the decision. A waiver shows the remaining amount waived. A refund identifies its original payment. **Clear fee receipt** removes the result. Later refunds, waivers or use of the service remain separate. Looking up a receipt records an audit read and leaves the financial history unchanged.
+The lookup verifies the protected operation and its fee history. The original staff member must retain both person and fee permissions. After the required audit, the lookup verifies the fee’s person and operation receipt again. The receipt shows the recorded amount and net payments immediately after the decision. A waiver shows the remaining amount waived. A refund identifies its original payment. **Clear fee receipt** removes the result. Later refunds, waivers or use of the service remain separate.
+
+Choose **Compare with the current fee** to read the current quote, total payments, completed refunds, verified bank returns and remaining payment beside the original receipt. For example, a $5 payment receipt can still show $5 in net payments at that time while the current fee shows a completed $5 refund and $0 net. Retry an unavailable comparison from the same receipt. If access changes or the comparison identifies a different fee, the drawer clears the private details.
+
+### Review a completed refund
+
+Check the amount left on the selected receipt and the net payments across the entire fee.
+The review shows how much remains due or how much excess payment would remain.
+An accepted application or transcript stays recorded. Confirm only a refund already completed.
+
+### Open the original fee from reconciliation
+
+Choose **View journal**, then **Open service fee**. Staff need both person and fee
+management access. The journal provides the fee reference. A separate authorized
+read retrieves the fee, its application or transcript target and its current history.
+A mismatched journal, fee reference or currency clears the private view. Use
+**Back to journal** and **Back to reconciliation** to retrace the selection.
+Opening the fee does not post a payment or change the original accounting entry.
 
 ### Trace a payment from fee history
 
+**Fee assessed** shows the original amount in its recorded currency. Each reassessment
+shows the previous and new quotes, net payments at that decision and the resulting amount
+due or excess on the fee. A later payment or completed refund changes the current balance.
+The original comparison stays available in fee history and on the staff receipt. An excess
+on a quote does not establish that money was returned or posted to a student account.
+
+For each **Refund recorded** entry, compare the fee at that time with the remaining amount due or excess. The calculation uses the quote, payments, waiver and application status immediately after that refund. If the fee had already been used or a waiver covered it, the entry explains why no further payment was due. Later reassessments and waiver corrections do not rewrite those amounts. The original staff decision lookup shows the same calculation.
+
+The breakdown lists each completed refund and verified bank return for the selected payment in decision order. Compare the original amount with the running net after each entry. The list includes changes on earlier history pages. It excludes changes to other payments on the same fee.
+
+Staff history verifies the selected fee and its protected decisions after recording the required audit. If the recorded facts and the current fee record disagree, the history read fails before showing the selected refund.
+
 Choose **View payment breakdown** on a payment, or follow **View original payment**
-from a refund or bank return. The breakdown shows completed refunds, verified bank
+from a refund or bank return. Following a refund or return shows the net on that
+receipt immediately after the selected decision. Two equal refunds on one payment
+can have different results. The current breakdown shows completed refunds, verified bank
 returns and the net amount for that payment. A full bank return after a partial
 refund can leave a negative net. The overall quote and remaining payment appear in
 the separate fee summary.
@@ -195,7 +246,13 @@ the accepted application or transcript request remains on record after a refund.
 
 Open **Fee decision history** on the application or official transcript fee. Payment, waiver, waiver correction, refund and bank return entries show the amount and the net paid at the time. A reservation alone does not establish payment. Payment numbers identify entries within this fee’s history. They are separate from the private receipt and check references.
 
-Choose **View original waiver** beside a correction to compare the amount waived with the balance reopened. Waiver numbers are local to this fee. A completed refund in between can change the amount. For example, if $5 was paid on a $25 quote, the waiver covered $20. After a $2 refund, correcting that waiver reopens $22. Choose **Back to fee history** to return to the selected correction.
+For a payment, waiver or waiver correction, history and the original staff receipt show the quote and balance immediately after that decision. The amounts come from the verified fee history in the decision's own currency. If an unused dollar quote is reassessed in euros while another tab is open, the new euro receipt remains in euros when that tab opens history.
+
+Staff can expand a payment, refund, bank return or waiver correction in the fee drawer. The decision number identifies the selected entry when several refunds refer to one payment. Expand **View original payment** to compare the net on that receipt immediately after the refund with its current net. Closing the details removes the breakdown. **Retry fee read** repeats only the selected lookup.
+
+Choose **View original waiver** beside a correction to compare the amount waived with the balance reopened. Waiver numbers are local to this fee. A completed refund in between can change the amount. For example, if $5 was paid on a $25 quote, the waiver covered $20. After a $2 refund, correcting that waiver reopens $22. A later reassessment at $15 leaves the earlier $25 waiver basis intact. Choose **Back to fee history** to return to the selected correction.
+
+For a [verified bank return](ach-service-fees.md#trace-a-return-after-a-refund), compare the fee and remaining payment at that return with the current balance. An earlier completed refund still counts. Payment history checks the same decision and its balance when reopening the original payment.
 
 Choose **View original payment** beside a refund or bank return, including when the payment is on an earlier page. **Retry fee read** checks the same entry. **Back to fee history** returns to the selected refund or return. If a full bank return follows a partial refund, net payments can be negative. For example, a $25 payment, a $5 refund and a $25 return leave net payments of −$5 and a remaining payment of $30 on an unwaived $25 fee.
 

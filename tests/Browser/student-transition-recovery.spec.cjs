@@ -123,7 +123,7 @@ async function reuseForm(page) {
     const work = { id: id(121), course_code: 'ENG.101', course_title: 'Earlier writing', credit_type: 'institutional', term_code: '25/FA', owner, reuse_assignment_ids: [] };
     await page.route(`**${base}**`, async route => {
         const path = new URL(route.request().url()).pathname; s.calls.push(path);
-        if (path === base) return route.fulfill({ json: { receiving: target, items: [work], next_after: null } });
+        if (path === base) return route.fulfill({ json: { student_id: id(1), after: null, receiving: target, items: [work], next_after: null } });
         if (path.endsWith('/reuse/receipt/')) {
             return route.fulfill({ json: { receipt: { student_id: id(1), operation_id: id(123), grouped: true,
                 target, items: [{ credit_id: id(122), assignment_id: target.id, action: 'approve_reuse',

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Integration;
 
+use Domain\Audit\Repository\AuditTrail;
 use Domain\Shared\ValueObject\EntityId;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
@@ -117,6 +118,24 @@ final class GradeChangeApprovalTest extends TestCase
         self::assertSame('A', $saved['grade_code']);
         self::assertSame($accepted['first_version'], $saved['version']);
         self::assertArrayNotHasKey('reason', $saved);
+        $audit = $this->createMock(AuditTrail::class);
+        $audit->expects(self::once())->method('record')->with(
+            $resolver,
+            'academic.grade_change_resolution_receipt_read',
+            $request,
+        )->willReturnCallback(static function () use ($f, $reference): void {
+            $f->sql->update(
+                'sis_history_operations',
+                ['sealed_receipt' => 'fictional invalid grade correction receipt'],
+                ['id' => $reference->value],
+            );
+        });
+        try {
+            $f->academicCredits($audit)->gradeResolutionReceipt($request, $reference);
+            self::fail('Lookup returned the grade correction after its protected evidence changed.');
+        } catch (CorruptHistoryException) {
+            self::assertSame($saved, $ledger->gradeResolutionReceipt($request, $reference));
+        }
         self::assertSame($before, \EventStoreFixture::historyDigest($f->sql));
         $f->access->actor = $f->user();
         try {

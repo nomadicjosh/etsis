@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Integration;
 
 use Domain\Shared\ValueObject\EntityId;
+use Domain\Shared\EventSourcing\CorruptHistoryException;
 use PHPUnit\Framework\TestCase;
 use SisFixture;
 use Tests\Support\StudentCohortJourneySetup;
@@ -58,6 +59,7 @@ final class StudentCohortReadContractTest extends TestCase
         self::assertSame($source['student_id'], $choices['student_id']);
         self::assertSame($source['assignment_id'], $choices['assignment_id']);
         self::assertSame($f->program->value, $choices['program_id']);
+        self::assertNull($choices['after']);
         $plan = $f->studentCatalogs()->review(
             $student,
             $assignment,
@@ -87,6 +89,20 @@ final class StudentCohortReadContractTest extends TestCase
         self::assertSame($accepted, $commit());
         self::assertSame($ids['cohort_b'], $f->studentCatalogs()->view($student, $assignment)['current']['catalog_id']);
         self::assertSame($later, $f->sql->rows('sis_history_events', [], 100));
+    }
+
+    public function testCohortChoicesRejectChangedPublicationLabels(): void
+    {
+        [$f, $student, $assignment, $ids] = $this->fixture();
+        $catalogs = $f->studentCatalogs();
+        $choices = $catalogs->choices($student, $assignment);
+        $after = new EntityId($choices['items'][0]['catalog_id']);
+        self::assertSame($after->value, $catalogs->choices($student, $assignment, $after)['after']);
+        $f->sql->update('sis_program_catalogs', ['program_title' => 'Fictional changed title'], [
+            'id' => $ids['cohort_b'],
+        ]);
+        $this->expectException(CorruptHistoryException::class);
+        $catalogs->choices($student, $assignment);
     }
 
     public function testFrozenCohortPagesAreBoundAndDoNotIncludeLaterProtectedDecisions(): void

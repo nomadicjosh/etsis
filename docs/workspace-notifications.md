@@ -74,6 +74,8 @@ Find academic notices in the shared workspace or signed-in portal bell. A newly 
 
 The list shows course, section and term labels, without copying grades or correction reasons into notification storage. **View academic record** opens only this account's current verified academic record and displays its current final grade, term and completed credit quantity. Later corrections may have changed the grade since the notice was created. **Open this academic record** opens the exact attempt without loading other student records. A saved link works after notice deletion and follows later verified corrections, subject to current ownership and the existence of a current record. It never exposes removed attempts, staff reasons or protected grade history. **Back to notifications** returns to the list. **Delete notification** permanently removes the disposable notice and read metadata; it preserves original grades, corrections, approvals and protected history. Retrying the original accepted grade action does not recreate a deleted notice. Account relinking never hands earlier notices to a replacement account.
 
+A grade notice must match the academic credit's recorded enrollment and section. A notice for a revision beyond the current recorded credit is withheld. The owner's direct academic record remains available through its own verification.
+
 Publication and the accepted grade share one transaction; failed required audit, source, recipient or final notice checks roll back both. Two additive portable tables store current person preferences and minimal academic-notice references. No earlier grade notice is backfilled, new academic event type is invented, parallel journal is created or delivery worker is launched. Further grade triggers and external delivery remain separate roadmap work.
 
 
@@ -86,6 +88,8 @@ Find transcript notices in the shared workspace or signed-in portal bell. A newl
 **Delete notification** physically removes the personal notice and read timestamp. Deletion survives reopening, reload and retries of the original accepted preparation/delivery, even after the review expires. It leaves requests, retained transcript originals, delivery evidence, required minimal audit and protected academic history intact. A genuinely later preparation or delivery may create a new notice. Replacing the person's linked account never transfers an earlier request's notices to the replacement account. Transcript-management permission alone cannot read another person's notifications.
 
 The portable ULID notice table contains routing/status/version/timestamp references only. Publication shares the ordinary fulfillment transaction, locks and required audit; final request, latest-document metadata, canonical owner and notice checks prevent partial acceptance. Private paging uses twenty items and a timestamp/ID cursor, with separate indexes for unread and all-retained lists. Visible signed-in pages include unread transcript notices in the existing one-minute count check; guests do no private polling. No historical notices are backfilled, no authoritative event type or parallel journal is added, and no email, electronic delivery integration, new report or background worker is introduced.
+
+The notice list verifies the current request and document for every listed notice, including the extra notice that determines whether a next page is available. A notice pointing to a replaced document stops the list from showing an unverified outcome. Staff and owner document permissions remain independent.
 
 
 ## Private standing updates

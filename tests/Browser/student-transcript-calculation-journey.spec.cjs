@@ -215,6 +215,32 @@ test('an explicit pursuit set retains one union and rejects same-GPA ownership d
     await page.getByLabel('I reviewed the academic record and institutional release requirements', { exact: true }).check();
     await page.getByRole('button', { name: 'Prepare transcript', exact: true }).click();
     await expect(page.locator('#drawer-title')).toHaveText('Prepared transcript');
+    const newest = (await (await page.request.get(`${base}fulfillment/`, { headers: staff })).json()).document.id;
+    expect(newest).not.toBe(document);
+    expect(command.operation_id).toBe(document);
+    await page.goto('/admin/workspace/transcripts/');
+    await page.getByRole('button', { name: `Open Record ${request.slice(-6)}`, exact: true }).click();
+    const drawer = page.locator('#drawer-body');
+    await drawer.getByRole('button', { name: 'Find saved transcript preparation', exact: true }).press('Enter');
+    const reference = drawer.getByLabel('Preparation reference', { exact: true });
+    const find = drawer.getByRole('button', { name: 'Check preparation reference', exact: true });
+    await expect(reference).toBeFocused();
+    await reference.fill(request);
+    await find.press('Enter');
+    await expect(drawer).toContainText('The preparation could not be verified for this request.');
+    await reference.fill(document.toLowerCase());
+    const originalRead = page.waitForResponse(response => response.url().endsWith(originalBase));
+    await find.press('Enter');
+    const originalResponse = await originalRead;
+    expect(originalResponse.status()).toBe(200);
+    expect(originalResponse.headers()['cache-control']).toContain('no-store');
+    await expect(drawer).toContainText('Earlier document');
+    await expect(drawer).toContainText(document);
+    await expect(drawer.getByRole('button', { name: 'Record delivery', exact: true })).toHaveCount(0);
+    expect(await (await page.request.get(`${originalBase}view/`, { headers: staff })).body()).toEqual(html);
+    await drawer.getByRole('button', { name: 'Back to transcript request', exact: true }).press('Enter');
+    await drawer.getByRole('button', { name: 'Review transcript', exact: true }).press('Enter');
+    await expect(drawer).toContainText(newest);
     await page.getByRole('button', { name: 'Record delivery', exact: true }).click();
     await page.getByLabel('Actual delivery time').fill('2026-08-10T17:00');
     await page.getByLabel('Delivery evidence / institutional reference').fill('Fictional fresh grouped pickup.');
@@ -360,6 +386,56 @@ async function publishPolicy(office, change, reason) {
     const original = Object.fromEntries(policyKeys.map(key => [key, review[key]]));
     return { original, receipt: await policyJson(office, '/sis/transcript-calculations/confirm/', original, 201) };
 }
+
+test('check a lost calculation publication and reopen its reference after closing the tab', async ({ page }) => {
+    test.setTimeout(180000);
+    await start(page, '?transcript_calculation=1');
+    const office = await policyOffice(page);
+    await publicationReview(office, 'Fictional saved calculation', 'Fictional private publication reason.');
+    let reference, confirmations = 0;
+    await office.route('**/transcript-calculations/confirm/', async route => {
+        confirmations++;
+        reference = policyPayload(route.request()).operation_id;
+        expect((await route.fetch()).status()).toBe(201);
+        return route.abort('failed');
+    });
+    await office.getByRole('button', { name: 'Publish calculation policy', exact: true }).click();
+    const check = office.getByRole('button', { name: 'Check saved calculation publication', exact: true });
+    await expect(check).toBeEnabled();
+    await publishPolicy(office, profile => ({ ...profile, label: 'Fictional current calculation', active: false }),
+        'Fictional later decision.');
+    const after = await facts(page);
+    await check.press('Enter');
+    await expect(office.getByRole('heading', { name: 'Saved calculation publication', exact: true })).toBeFocused();
+    await expect(office.locator('#drawer-body')).toContainText('Fictional saved calculation');
+    await expect(office.locator('#drawer-body')).toContainText('Fictional current calculation');
+    await expect(office.locator('#drawer-body')).not.toContainText('private publication reason');
+    expect(confirmations).toBe(1);
+    await office.close();
+
+    const reopened = await policyOffice(page);
+    const draft = reopened.getByLabel('Reason for this publication', { exact: true });
+    await draft.fill('Fictional unsent draft.');
+    await reopened.getByRole('button', { name: 'Find a saved calculation publication', exact: true }).click();
+    const referenceInput = reopened.getByLabel('Original publication reference', { exact: true });
+    await expect(referenceInput).toBeFocused();
+    await referenceInput.fill(reference);
+    await referenceInput.press('Enter');
+    await expect(reopened.getByRole('heading', { name: 'Saved calculation publication', exact: true })).toBeFocused();
+    await expect(reopened.locator('#drawer-body')).toContainText('Fictional saved calculation');
+    const scan = await new AxeBuilder({ page: reopened }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze();
+    expect(scan.violations).toEqual([]);
+    await reopened.getByRole('button', { name: 'Return to calculation policy setup', exact: true }).click();
+    await expect(draft).toHaveValue('Fictional unsent draft.');
+    const path = '/sis/transcript-calculations/receipt/';
+    const receipt = await policyJson(reopened, path, { publication_id: reference });
+    expect(receipt.definition[0].label).toBe('Fictional saved calculation');
+    expect(receipt.current.definition[0].label).toBe('Fictional current calculation');
+    expect((await post(reopened, path, { publication_id: reference }, { ...staff, 'X-CSRF-Token': '' })).status()).toBe(403);
+    await page.request.post('/fixture/transcript-calculation-authority/');
+    expect((await post(reopened, path, { publication_id: reference }, staff)).status()).toBe(403);
+    expect(await facts(page)).toEqual(after);
+});
 
 test('original calculation publication recovery preserves a later retired policy and already prepared original transcript bytes', async ({ page }) => {
     test.setTimeout(180000);

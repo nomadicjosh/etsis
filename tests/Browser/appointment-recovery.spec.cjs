@@ -25,7 +25,7 @@ for (const action of Object.keys(names)) {
         await page.evaluate(() => { appointmentState.faults.write = 409; }); await save(page,action).click(); await expect(save(page,action)).toBeDisabled();
         await page.evaluate(() => { appointmentState.faults.list = 503; }); await refresh(page).click(); await expect(save(page,action)).toBeDisabled();
         await expect(message(page)).toHaveValue('Fictional retained appointment proposal.');
-        await page.evaluate(() => { delete appointmentState.faults.list; delete appointmentState.faults.write; appointmentState.items.forEach(item => { item.version = 3; }); });
+        await page.evaluate(() => { delete appointmentState.faults.list; delete appointmentState.faults.write; appointmentState.items.forEach(item => appointmentState.advance(item, 3)); });
         await refresh(page).click(); await expect(save(page,action)).toBeEnabled();
         if (['schedule','reschedule'].includes(action)) { await expect(page.getByLabel('Starts at',{exact:true})).toHaveValue('2026-12-07T11:00'); await expect(page.getByLabel('Ends at',{exact:true})).toHaveValue('2026-12-07T11:30'); }
         await save(page,action).click(); await expect(retry(page)).toBeHidden();
@@ -46,7 +46,7 @@ for (const action of ['reschedule','held','correct_no_show','schedule']) test(`$
     await fixture(page,action); await page.evaluate(() => { appointmentState.faults.write = 409; }); await save(page,action).click();
     await page.evaluate(action => { delete appointmentState.faults.write; if (action === 'schedule') appointmentState.canSchedule = false;
         else if (action === 'reschedule' || action === 'held') appointmentState.cancelOnly = true;
-        else appointmentState.items[0].status = 'no_show'; },action);
+        else appointmentState.advance(appointmentState.items[0], 2); },action);
     await refresh(page).click(); await expect(message(page)).toHaveValue('Fictional retained appointment proposal.'); await expect(save(page,action)).toBeDisabled();
     await expect(page.locator('.advising-appointments')).toContainText('original appointment action is no longer available');
     page.once('dialog',d => d.accept()); await page.getByRole('button',{name:'Keep appointment unchanged',exact:true}).click(); await expect(message(page)).toHaveCount(0);
@@ -98,11 +98,11 @@ test('an older appointment action retains its original cursor through required-r
     await page.evaluate(() => { appointmentState.faults.list = 409; }); await save(page,'cancel').click(); await expect(retry(page)).toBeEnabled();
     await page.evaluate(() => { delete appointmentState.faults.list; }); await retry(page).click(); await expect(retry(page)).toBeHidden();
     const calls = await page.evaluate(() => appointmentState.calls); expect(calls.filter(call => call.stage === 'write').map(call => call.body.appointment_id)).toEqual(['older','older']);
-    expect(calls.at(-1).body).toEqual({finished:false,after:'older'}); await expect(page.getByRole('button',{name:'Previous appointments',exact:true})).toBeVisible();
+    expect(calls.at(-1).body).toEqual({finished:false,after:'original'}); await expect(page.getByRole('button',{name:'Previous appointments',exact:true})).toBeVisible();
 });
 
 test('the full retained seventeen-entry appointment history remains readable',async ({page}) => {
-    await fixture(page,'cancel',true,true); await page.evaluate(() => { const item = appointmentState.items[0]; item.changes = Array.from({length:17},(_,i) => ({...item.changes[0],message:`Fictional retained observation ${i+1}.`})); });
+    await fixture(page,'cancel',true,true); await page.evaluate(() => { appointmentState.advance(appointmentState.items[0], 16, true); });
     await refresh(page).click(); await page.getByText('Appointment changes',{exact:true}).click(); await expect(page.locator('.advising-appointments')).toContainText('Fictional retained observation 17.');
 });
 test('a malformed time packet clears private appointment context',async ({page}) => {
@@ -111,13 +111,13 @@ test('a malformed time packet clears private appointment context',async ({page})
     await expect(page.locator('.advising-appointments')).toContainText('Appointment access is unavailable');
 });
 test('ordinary refresh preserves proposed wording and time while using the current operation and revision',async ({page}) => {
-    await fixture(page,'reschedule'); await page.evaluate(() => { appointmentState.items[0].version = 4; }); await refresh(page).click();
+    await fixture(page,'reschedule'); await page.evaluate(() => { appointmentState.advance(appointmentState.items[0], 4); }); await refresh(page).click();
     await expect(message(page)).toHaveValue('Fictional retained appointment proposal.'); await expect(page.getByLabel('Starts at',{exact:true})).toHaveValue('2026-12-07T11:00');
     await save(page,'reschedule').click();
     expect(await page.evaluate(() => appointmentState.calls.find(call => call.stage === 'write').body.version)).toBe(4);
 });
 
-for (const field of ['foreignStudent', 'foreignPursuit']) {
+for (const field of ['foreignStudent', 'foreignPursuit', 'wrongFilter', 'wrongPage', 'wrongSelection', 'wrongNext']) {
     test('appointment list refuses a different context before displaying private details ' + field, async ({page}) => {
         const f = await fixture(page, 'cancel', true, true);
         await page.evaluate(key => { window.appointmentState[key] = true; }, field);

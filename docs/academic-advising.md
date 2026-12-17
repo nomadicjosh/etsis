@@ -35,6 +35,8 @@ Search by student name, institutional ID or program. **Previous advisees** and *
 
 The degree progress and standing responses identify the verified student and pursuit. If either identity differs from the selected record, the worklist clears the private review before showing the response or offering further student actions.
 
+The advisor's standing read verifies the accepted standing and its current projection after the access audit. If the projection changes during the audit, the read rolls back and the advisor can retry the same pursuit.
+
 Searching, changing a worklist page, switching students and replacing the selected review honor the existing check-in and appointment leave guards. Unsaved follow-up requires deliberate discard. An uncertain action and its required current read must recover through the original request before the student context can be replaced. Changing search text alone never transfers or discards the selected student's private draft.
 
 Lost current assignment access clears both the worklist and selected private review, including nested check-in or appointment details and dependent load views. Malformed bounded contexts fail closed. Replies from an earlier student, replaced view or exited page cannot restore details or start another dependent read. A denied dependent read is bound to its own selected context and cannot clear a newer student's view. Refresh checks current dated assignments again. Own availability retains its separate account scope.
@@ -91,6 +93,12 @@ proofs are excluded. **Read current advisor assignments** loads current relation
 The receipt read is audited. It does not reactivate an old relationship, grant advisor access,
 or change an appointment, enrollment or charge.
 
+## Verify appointment and check-in pages
+
+The student, program, open or finished filter, page cursor and selected record must match the private request. Pages contain at most ten records in descending identifier order. A calendar or notification link may open a record that has since closed. If the response belongs to another page, private details and controls are cleared. Appointment history must begin with scheduling. Its ordered changes must account for the displayed time, status, version and last updated time before the interface shows meeting details.
+
+The server rechecks the requested appointment page after its audit, including an empty page and the extra record used to detect a next page. If the appointment starts during the read, refresh before relying on owner cancellation availability.
+
 ## Recover check-in recording and follow-up
 
 Recording, responding, closing and cancelling retain one exact original command while confirmation is uncertain. Choose **Check saved check-in action** to compare the original submission with the saved receipt without repeating the write. The verification checks the submitted wording, dates or version against the saved receipt without showing private content in the result. If verification succeeds but the current list fails to load, **Refresh check-ins** retries only the list. If the action cannot be verified, the original command stays guarded and **Retry original request** is still available.
@@ -107,7 +115,7 @@ The [December 5 completion qualification](student-browser-qualification.md#advis
 
 Open **Find a saved check-in action** under the same student's program. Enter the **Check-in reference** shown when you submitted the action and select recording, student response, closure or cancellation as applicable. Only the person who submitted the action can read its receipt, and their current check-in access must still permit it. An advisor whose relationship has ended cannot reopen an earlier receipt.
 
-The receipt shows the original action, result and recorded time without exposing the original note, next step, response or resolution. Open the current check-in separately to see later follow-up. Reading a receipt does not send another notification or change any academic or financial record.
+The receipt shows the original action, result and recorded time without exposing the original note, next step, response or resolution. Choose **Check current follow-up** to compare the original with the latest status and time. A student can see whether an advisor has closed the follow-up since the response. Retry an interrupted read from the same receipt. If the returned reference, program, original action or sequence does not match, the private panel clears. Open the check-in separately for the message. Reading a receipt does not send another notification or change any academic or financial record.
 
 ## Check retained assignment history
 
@@ -128,6 +136,8 @@ Grant **`sis:advising:checkin`** independently through Access management. Staff 
 - Staff: open the selected student's program actions, then **Advising check-ins**.
 - Advisor: **My campus → Advising → Program and degree progress → Advising check-ins**.
 - Student: **My campus → Degree progress → Review progress → Advising check-ins**.
+
+Students see when an open check-in is due today or its date has passed, based on the date returned by the office. They can still respond after that date. A response or resolution removes the reminder and keeps the recorded due date.
 
 Check-ins load on demand, independently of degree-review availability. **Record a check-in** requires the actual held date (today or earlier), a next step of 1–1,000 characters and an explicit optional due-date choice. A due date cannot precede the held date. The optional private note is limited to 1,000 characters. Creation is limited to twenty active check-ins per pursuit; active and finished pages contain ten items, with cursor navigation. Earlier held dates represent when the actual check-in occurred, separately from its UTC recording timestamp.
 
@@ -191,6 +201,8 @@ The [shared bell](account-notifications.md) loads available personal notices tog
 
 **View check-in** verifies and marks the displayed notice read, then opens that exact check-in under its original student/program pursuit. It works for active, responded, closed and cancelled follow-up without requiring a successful degree-progress review or searching through older pages. The normal owner response form is available only while that check-in is open. **Back to notifications** returns to the same page and restores focus to a remaining item or the status. The existing active/finished controls can explicitly switch to the pursuit's broader check-in list. Current owner and account links are checked again for every read and action; a changed link never transfers an earlier conversation or notice to a replacement account.
 
+If acknowledgment is interrupted, choose **Retry opening this update**. The private conversation opens only when the acknowledgment matches the selected notice, check-in, student, pursuit, outcome, time and revision.
+
 Opening **View check-in** acknowledges the displayed notice revision; retries preserve the original acknowledgement time. **Delete notification** physically deletes the personal notice and its read timestamp. It stays deleted across reloads and accepted command retries; there is no trash or notification archive. Deletion preserves the encrypted conversation, original staff/student wording, action receipts, required minimal audit and authoritative academic history. A genuinely later closure or cancellation may create a new notice. New notification rows are never backfilled from older check-ins or manufactured on list reads.
 
 Notice creation/replacement, conversation storage and required audit share the existing transaction and permission/person/student locks. Final source, notice, actor and account checks roll back both records on failure. Original accepted retries perform no new notification write. Read/delete actions use current owner checks, CSRF, notice revision checks and required atomic audit. Source verification compares the bounded encrypted check-in and its genuine action receipt; unavailable or damaged evidence cannot be acknowledged. Notices contain only indexed routing/status/timestamp references in `sis_advising_updates`, with a unique check-in relationship and an owner/read/date cursor index. They are disposable working CRUD, not another event journal or replay projection.
@@ -245,6 +257,8 @@ Office staff can resolve older appointments after the pursuit changes or becomes
 ## Find the original appointment action
 
 Open **Find a saved appointment action** in the same student program's appointments. Enter the **Appointment identifier** and **Appointment action reference** shown with the original submission. For office or advisor scheduling, both references are the same. For a later change, use its distinct action reference. Only the person who submitted the action can retrieve it, and their current access to that student, appointment and action must still permit it. Attendance corrections still require the independent office correction duty.
+
+Choose **Check current appointment** to see the latest status, meeting time and version alongside the original action. For example, a correction to No-show leaves the earlier Held receipt intact. Retry a failed read from the same receipt. A mismatch clears the details.
 
 Receipts omit meeting instructions, student wording, reasons and account identifiers. An earlier receipt does not replace later rescheduling, cancellation or attendance. Owner self-booking uses its own finder under [Find the original advising booking](#find-the-original-advising-booking).
 
@@ -342,6 +356,8 @@ Dated offer creation and individual closure retain one exact command until both 
 
 A definite refusal preserves the full draft and requires **Refresh availability** before another save. Failed refreshes keep that requirement. Review the current window/version before submitting revised wording. If a window closed elsewhere or disappeared from the current page, its **Unsent availability closure reason** remains separately visible and is never applied to a replacement window. If host eligibility ends, the complete proposed offer remains visible with saving disabled. Use **Discard availability draft** deliberately before leaving obsolete work behind. An independent new-offer draft survives another window's successful closure.
 
+If moving to another availability page fails, **Refresh availability** retries the requested position. The earlier page stays visible with editing paused until the requested page loads. A response for a different advisor, position or upcoming/finished filter clears the private view.
+
 Unsaved drafts require confirmation before returning to advisor search, changing pages, opening recurring offers or closing the drawer. Access loss clears private instructions, reasons and recovery state while preserving the authorized return path. Denial inside the recurring-offer screen also clears the parent availability context and restores that return. Malformed records fail closed; detached, replaced and exited controls cannot restore private data or issue follow-up reads/writes. Sensitive state stays in page memory. Office and advisor views use relative text sizes, narrow-screen wrapping and keyboard status/focus.
 
 The [dated availability completion qualification](student-browser-qualification.md#dated-advisor-availability-completion-bundle) connects actual charged registration, offer creation, owner self-booking and closure without cancelling the booked appointment. Revoked offer-management authority clears an unfinished draft; a genuine competing closure retains the obsolete reason for explicit discard. Original offer/closure/booking receipts preserve later outcomes and the complete protected academic/financial fingerprint. Reviewed recurring-offer recovery is described below; institutional retention and independent native/manual acceptance remain separate.
@@ -355,6 +371,8 @@ Only complete grid-aligned slots from an actual open offer can be booked. The br
 The accepted appointment retains the exact original window identity/version, host/account binding, time grid and original meeting instructions inside its encrypted working record. Earlier office-created appointments keep their original absent booking-source shape and receipt hashes. The typed source verifies the original slot again during restoration; later office rescheduling retains that original booking source separately from the changed appointment time. An accepted retry returns its original result even after an offer closes, a later appointment change or pursuit inactivity, subject to current owner/account scope. It never overwrites that later state or recreates an appointment.
 
 The appointment appears in the existing student/office/advisor views and **My timetable**. Students may cancel before the start, then book a new time where needed; cancellation makes the time free while preserving the earlier appointment and receipt. No email, meeting link, room reservation, notification, charge, academic event or completed check-in is created by self-booking. Teaching/registration commitments remain outside the existing advising-only conflict check.
+
+The booking screen checks the program, advisor, date and window before offering slots. Times must fit the window and follow its slot interval. A save reply must identify the original appointment at version zero with scheduled status. An unexpected reply keeps the original request locked for retry. Checking the current appointment separately allows a later cancellation or reschedule to remain visible.
 
 ## Recover student self-booking and offered choices
 
@@ -371,7 +389,7 @@ The [student self-booking completion qualification](student-browser-qualificatio
 Keep the **Advising booking reference** shown before confirmation. If the reply or the required
 current appointment read fails, **Check saved advising booking** verifies the original booked
 time without resubmitting, then reads the current appointment separately. An unavailable receipt
-keeps the exact original request available for retry.
+keeps the exact original request available for retry. The current appointment must start with the original booked time. Later actions must support the current time, status and version before the screen shows meeting details.
 
 After leaving the appointments view, choose **Find your saved advising booking** in the same
 pursuit, even if new bookings are currently unavailable. Only the original booking account that
@@ -435,6 +453,8 @@ Applied **20261125000007** to the inspected configured PostgreSQL database in **
 
 ## Recover reviewed recurring offers and remaining closure
 
+If the first recurring availability page or a continuation fails to load, choose **Retry recurring availability page**. It retries the same advisor and position without submitting an offer or closure. A page for a different advisor or position clears the private view. Staff availability reads recheck the requested page after audit, including an empty page and the extra record that determines whether another page exists. The student booking view rechecks the end time before returning offers for the selected day.
+
 After either reviewed confirmation, the browser retains the exact series ID, member IDs, pattern or reason, expected version, revision and review proof until the accepted result and the exact current series both load. Use **Retry original request** after an uncertain write or failed required read. Fields, Keep editing, alternative actions, advisor/drawer returns and navigation stay guarded during recovery. A later individual closure remains visible in the current member list; original retries never reopen it or change a confirmed appointment.
 
 A definite refusal disables the old confirmation. **Keep editing** must load current context before restoring the complete pattern or closure reason. A failed reload keeps the refused confirmation disabled. Review again before submitting a new confirmation. If the remaining set changed, the fresh preview explicitly lists the current subset; it never silently changes a captured command. If no windows remain, the unsent closure reason stays separately visible for explicit discard. Losing creation eligibility preserves the proposed pattern with review disabled.
@@ -461,11 +481,13 @@ Enter a reason and choose **Review booking policy**. Compare current and propose
 
 ## Recover booking-policy review and history
 
-Policy confirmation keeps the exact original ID, expected revision, all five proposed rule values, reason and review proof until its accepted result and the required current policy read succeed. Use **Retry original request** after an uncertain write or failed required read. Keep editing, other actions, drawer closure and navigation stay guarded during recovery. If a later policy was saved elsewhere, recovery displays that current revision without replacing it with the original result.
+Policy confirmation keeps the exact original ID, expected revision, all five proposed rule values, reason and review proof while the result is uncertain. Use **Check saved booking policy change** to recover an accepted result without submitting again. **Retry original request** retains the exact proof when the check is inconclusive. Keep editing, other actions, drawer closure and navigation stay guarded during recovery.
+
+Save the booking policy reference from review, confirmation or history. Use **Find a saved booking policy change** to read the original rules beside the current revision after leaving the workspace. The lookup verifies both encrypted records after its audit, requires the original publisher's current booking policy duty, and omits the private reason. Returning to the editor retains any unsent draft.
 
 A definite confirmation refusal disables the old proof. **Keep editing** must load current rules before restoring the full proposal for a new review. A failed reload retains the disabled confirmation and draft. The editor displays the current saved rules alongside the retained proposal; a stale review also requires **Refresh current policy** before reviewing again. Ordinary validation failures preserve values and accessible field errors. Current DOM values are captured on submission, including browser-restored fields, and review matching preserves Unicode spacing under the server's trimming rules.
 
-Private history preserves unsaved values, both overlap choices and the reason. Failed paging commits no new cursor; a failed return read retains the history page until an explicit retry succeeds. **Refresh booking policy history** reloads the same page. Denied or malformed context and mismatched reviewed sources clear private details. Changed drafts reject delayed reviews, and detached/replaced/exited controls cannot restore content or issue another action. Reopening creates a separate current editor whose controls cannot be changed by an old request's finalizer. Unfinished changes require deliberate confirmation before leaving; drafts and proofs remain in page memory.
+Private history preserves unsaved values, both overlap choices and the reason. Every response must match the requested cursor, including an empty page. Failed paging commits no new cursor. A failed return read retains the history page until an explicit retry succeeds. **Refresh booking policy history** reloads the same page. Denied or malformed context and mismatched reviewed sources clear private details. Changed drafts reject delayed reviews, and detached/replaced/exited controls cannot restore content or issue another action. Reopening creates a separate current editor whose controls cannot be changed by an old request's finalizer. Unfinished changes require deliberate confirmation before leaving. Drafts and proofs remain in page memory.
 
 The [booking-policy completion qualification](student-browser-qualification.md#appointment-booking-policy-and-retained-rules-completion-bundle) connects genuine charged registration to independent policy review, owner booking, later restrictions and original receipts. Revoked policy duty and a genuine competing publication require fresh authorized context and a reason-preserving review. Later limits refuse fresh disallowed bookings while accepted appointments retain their original applied rules. Policy/history reads and writes remain independently authorized; they grant no student editing or financial authority. Wider institutional policy, retention and independent native/manual acceptance remain separate.
 
@@ -549,6 +571,8 @@ Isolated PostgreSQL passed 2 tests with 24 assertions for advisor assignment and
 ## Restore advising appointments and check-in routing
 
 Use the original appointment or check-in ULID. The command authenticates the encrypted operational state and restores the row, including the routing, status, version, and date fields used by advising lists and calendars.
+
+An [encrypted backup restore](emergency-history-recovery.md#qualification-scope) also recovered a fictional self-booked appointment after cancellation. Both original receipts and the selected appointment’s ordered changes remained readable with the restored keys.
 
 ~~~sh
 php codex sis:projections:advising-operations --appointment=APPOINTMENT_ULID --json

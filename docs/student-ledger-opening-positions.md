@@ -43,6 +43,8 @@ For an amount owed, the opening journal debits the new receivable control and cr
 
 Each page is atomic. A journal, source, permission or mandatory-audit failure rolls back the whole page. Repeating an accepted instruction returns its original result without another journal. Saved progress is on the server, so another authorized officer can resume by reviewing the next page. Unaccepted reviews belong to their original officer and expire after twenty minutes; private drafts and proofs are not stored in browser storage.
 
+The browser checks that the returned review matches the requested conversion action and currency. If a confirmation response cannot be verified against that review, retry the same confirmation to recover its result while the original entries remain locked.
+
 Choose a smaller page when a long history exceeds the verification allowance. If one account still cannot be verified, stop for controlled history/recovery qualification rather than increasing limits or rewriting its sources.
 
 ## Correct a source worksheet total
@@ -68,6 +70,8 @@ The opening period verifies the journals recorded under this accounting control.
 
 **Recorded opening positions** shows twenty accepted positions per page, with their original balances, account versions, dates, source worksheet references and opening counterparts. Student names and term labels identify current records. **Open student account** and **View journal** return to this list through the contextual Back control. Zero positions have no journal link.
 
+In the page review or recorded positions, staff with separate student-read access can choose **Check directory privacy** for one account. The current notice must match the verified student and account. Changing pages or opening an account or journal clears the previous notice.
+
 Later credits, reversals and monetary corrections to converted active entries use their retained, explicitly reviewed correction basis. Changing the future default charge or payment mapping cannot remap those converted entries. Ordinary new transactions use the applicable current mapping. Earlier journals and original student transactions are preserved throughout.
 
 ## Operator and qualification notes
@@ -77,5 +81,7 @@ All financial facts remain in the existing protected event store. `ledger_openin
 Account-stream replay has a shared 2,000-event / four-MiB / three-second review allowance. Confirmation shares 4,000 account events / eight MiB / three seconds across its source checks. Related retained evidence uses bounded point lookups within the same page time check. Each account page is at most twenty, and period reconciliation and accepted-position lists are also paged. A single account beyond the allowance requires further operational qualification. The currency population itself is not limited to one page.
 
 Fictional qualification covers multi-page populations, separate credit/debit totals, zero balances, unknown sources, original retries, competing reviews, source/audit rollback, current duties, registration rollback, received-funds preservation, later mapping/corrections, existing journals and other currencies. Actual framework routes retain CSRF, private/no-store and no-debug boundaries. Compiler checks cover all five schema dialects; full institution-led cutover, large/long-lived native histories and independent production recovery acceptance remain release gates.
+
+The 25-account conversion, mixed debit/credit and zero positions, preserved correction lineage, and rollback of a blocked charged registration passed on SQLite, PostgreSQL and MariaDB using fictional records. The same engines passed checks for received funds waiting during cutover, preservation of an earlier gateway asset, rollback after source drift and refusal to label an opening position with another student's identity.
 
 Oracle's [Student Financials conversion guidance](https://docs.oracle.com/cd/E56917_01/cs9pbr4/eng/cs/lsfn/task_ConvertingStudentFinancialsData-ab5870.html) discusses transferring and reconciling existing student transaction information. The reviewed opening-position workflow above is etSIS's implementation choice; it does not claim to import every legacy transaction or certify an institution's accounting treatment.

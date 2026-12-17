@@ -22,13 +22,21 @@ async function fixture(page, kind, staff, mode) {
             element.append(...children.flat()); return element;
         };
         const state = window.admissionRecovery = { commits: [], reviews: 0, reads: 0, applied: false, readFailed: false, notices: [] };
-        const offer = { id: 'fictional-offer', title: 'Fictional private letter', message: 'Fictional private wording.',
+        const offer = { id: '3'.repeat(26), title: 'Fictional private letter', message: 'Fictional private wording.',
             status: 'pending', require_acceptance: true, respond_by: null };
-        const item = { id: 'fictional-request', reason: 'Fictional private withdrawal instruction.', requested_at: '2026-11-17T12:00:00Z', status: 'pending', response: null };
+        const item = { id: '1'.repeat(26), reason: 'Fictional private withdrawal instruction.', requested_at: '2026-11-17T12:00:00Z', status: 'pending', response: null };
         const request = async (url, method, body) => {
             if (url.endsWith('/review/')) {
                 state.reviews++;
-                return { action: body.action, reason: body.reason, request: item, offer,
+                if (kind === 'offers') return state.reviewed = {
+                    application_id: 'fictional-application', channel: staff ? 'staff' : 'owner',
+                    operation_id: '2'.repeat(26), action: body.action, review_token: 'fictional-proof-' + state.reviews,
+                    offer: staff ? { ...offer, id: '2'.repeat(26), title: body.title, message: body.message }
+                        : { ...offer, status: 'accepted' },
+                };
+                return { application_id: 'fictional-application', channel: staff ? 'staff' : 'owner',
+                    request_id: item.id, operation_id: staff ? '2'.repeat(26) : item.id,
+                    action: body.action, reason: body.reason, request: staff ? item : null, offer,
                     review_token: `fictional-proof-${state.reviews}` };
             }
             if (url.endsWith('/commit/')) {
@@ -38,7 +46,8 @@ async function fixture(page, kind, staff, mode) {
                 state.applied = true;
                 if (mode === 'uncertain' && state.commits.length === 1) throw new Error('Fictional private upstream detail.');
                 if (mode === 'late') await new Promise(resolve => { window.releaseAdmission = resolve; });
-                return { status: staff ? 'approved' : 'pending', application_status: staff ? 'withdrawn' : 'submitted' };
+                if (kind === 'offers') return state.reviewed;
+                return { request_id: item.id, status: staff ? 'approved' : 'pending', application_status: staff ? 'withdrawn' : 'submitted' };
             }
             state.reads++;
             if (state.applied && mode === 'refresh' && !state.readFailed) {
@@ -47,10 +56,10 @@ async function fixture(page, kind, staff, mode) {
             if (state.applied && mode === 'deny_read') throw Object.assign(new Error('Fictional denied current read.'), { status: 403 });
             if (kind === 'offers') return { application_id: 'fictional-application', channel: staff ? 'staff' : 'owner',
                 offer: staff && !state.applied ? null : { ...offer, status: !staff && state.applied ? 'accepted' : 'pending' },
-                application_status: 'accepted', response_open: !staff && !state.applied };
-            return { application_id: 'fictional-application', items: staff || state.applied ? [{ ...item, status: staff && state.applied ? 'approved' : 'pending' }] : [], next: null,
+                application_status: 'accepted', entry_review_required: false, withdrawal_pending: false, response_open: !staff && !state.applied };
+            return { application_id: 'fictional-application', channel: staff ? 'staff' : 'owner', after: null, items: staff || state.applied ? [{ ...item, status: staff && state.applied ? 'approved' : 'pending' }] : [], next: null,
                 policy: { mode: 'request' }, application_status: staff && state.applied ? 'withdrawn' : 'submitted',
-                has_pending: staff ? !state.applied : state.applied, pending_id: staff && !state.applied ? item.id : null };
+                has_pending: staff ? !state.applied : state.applied, pending_id: staff !== state.applied ? item.id : null };
         };
         const ui = { node, request, notify: message => state.notices.push(message), task: run => Promise.resolve().then(run).catch(() => {}) };
         (kind === 'offers' ? window.createAdmissionOffers(ui) : window.createAdmissionWithdrawals(ui))

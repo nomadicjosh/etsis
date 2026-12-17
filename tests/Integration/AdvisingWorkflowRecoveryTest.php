@@ -108,15 +108,12 @@ final class AdvisingWorkflowRecoveryTest extends TestCase
         }
         $s->sql->execute('DELETE FROM sis_student_advisors WHERE id = ?', [$unknown['id']]);
         $s->sql->insert($table, $earlier);
-        $postgres = $s->sql->driver() === 'pgsql';
-        $pdo = $s->connection->pdo;
-        $pdo->exec($postgres ? 'SET default_transaction_read_only = on' : 'PRAGMA query_only = ON');
-        try {
-            self::assertSame('needs_reconciliation', $repair->run($a->pursuit, false, 500));
-            self::assertSame($earlier, $s->sql->one($table, $filter));
-        } finally {
-            $pdo->exec($postgres ? 'SET default_transaction_read_only = off' : 'PRAGMA query_only = OFF');
-        }
+        $this->recovery->withReadOnlyConnection(
+            static function () use ($repair, $a, $earlier, $s, $table, $filter): void {
+                self::assertSame('needs_reconciliation', $repair->run($a->pursuit, false, 500));
+                self::assertSame($earlier, $s->sql->one($table, $filter));
+            },
+        );
         $receipt = $s->sql->one('sis_history_operations', ['id' => $operation->value]);
         $s->sql->execute('DELETE FROM sis_history_operations WHERE id = ?', [$operation->value]);
         try {
@@ -128,11 +125,16 @@ final class AdvisingWorkflowRecoveryTest extends TestCase
         }
         $s->sql->insert('sis_history_operations', $receipt);
         $damaged = $this->recovery->facts();
+        $postgres = $s->sql->driver() === 'pgsql';
+        $pdo = $s->connection->pdo;
         if ($postgres) {
             $pdo->exec("CREATE FUNCTION reject_fixture_advisor() RETURNS trigger LANGUAGE plpgsql AS
                 'BEGIN RAISE EXCEPTION ''fictional advisor refusal''; END'");
             $pdo->exec('CREATE TRIGGER reject_fixture_advisor BEFORE INSERT ON sis_student_advisors
                 FOR EACH ROW EXECUTE FUNCTION reject_fixture_advisor()');
+        } elseif ($s->sql->driver() === 'mysql') {
+            $pdo->exec("CREATE TRIGGER reject_fixture_advisor BEFORE INSERT ON sis_student_advisors
+                FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'fictional advisor refusal'");
         } else {
             $pdo->exec("CREATE TRIGGER reject_fixture_advisor BEFORE INSERT ON sis_student_advisors
                 BEGIN SELECT RAISE(ABORT, 'fictional advisor refusal'); END");

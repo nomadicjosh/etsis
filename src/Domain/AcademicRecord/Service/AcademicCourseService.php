@@ -87,6 +87,11 @@ final readonly class AcademicCourseService
             $items = array_slice($rows, 0, 20);
             $this->sameActor($actor, $facts["status"] === "W", true);
             return [
+                "student_id" => $student->value,
+                "section_id" => $section->value,
+                "enrollment_id" => $enrollment->value,
+                "search" => $search,
+                "after" => $after?->value,
                 "items" => $items,
                 "next_after" => count($rows) > 20 ? $items[19]["id"] : null,
                 "search_required" => $search === "",
@@ -114,9 +119,15 @@ final readonly class AcademicCourseService
             $this->lock($student, $section, $actor);
             [, $root, $facts] = $this->credits->decisionRecord($student, $section, $enrollment);
             $this->eligible($root, $facts, $enrollment, $section, $course !== null);
-            $page = $this->courses->page($course ?? new EntityId($facts["course_id"]), $cursor);
+            $selectedCourse = $course ?? new EntityId($facts["course_id"]);
+            $page = $this->courses->page($selectedCourse, $cursor);
             $this->sameActor($actor, $facts["status"] === "W", $course !== null);
             return $page + [
+                "student_id" => $student->value,
+                "section_id" => $section->value,
+                "enrollment_id" => $enrollment->value,
+                "course_id" => $selectedCourse->value,
+                "cursor" => $cursor,
                 "current_course_version_id" => $facts["course_version_id"],
                 "current_course_id" => $facts["course_id"],
                 "current_version" => $facts["version"],
@@ -417,7 +428,7 @@ final readonly class AcademicCourseService
         return $this->transactions->run(function () use ($student, $section, $enrollment, $reference, $actor): array {
             $this->lock($student, $section, $actor);
             $budget = new HistoryReadBudget(maximumBytes: 4_194_304, maximumMilliseconds: 5000);
-            [$credit, $facts, $events] = $this->credits->operationDecisionRecord(
+            [$credit, $facts, $events, $history] = $this->credits->operationDecisionRecord(
                 $student,
                 $section,
                 $enrollment,
@@ -438,13 +449,24 @@ final readonly class AcademicCourseService
             if (
                 count($events) !== 1 || $before === null ||
                 $payload['decision_id'] !== $reference->value ||
-                $stored->context->origin !== 'command' || $stored->context->effectiveAt === null ||
-                $this->history->verifyOperation($reference) !== 1
+                $stored->context->origin !== 'command' || $stored->context->effectiveAt === null
             ) {
                 throw new CorruptHistoryException();
             }
             $this->audit->record($actor, 'academic.course_decision_receipt_read', $credit);
+            [$currentCredit, $current, $currentFacts] = $this->credits->decisionRecord(
+                $student,
+                $section,
+                $enrollment,
+                budget: $budget,
+            );
+            if ($currentCredit->value !== $credit->value || $current->playhead() !== $history->playhead()) {
+                throw new ConcurrentModificationException('The course publication changed. Check the receipt again.');
+            }
             $this->sameActor($actor, $withdrawn, $correction);
+            if ($this->history->verifyOperation($reference) !== 1) {
+                throw new CorruptHistoryException();
+            }
             $budget->checkTime();
             return [
                 'student_id' => $student->value, 'section_id' => $section->value, 'enrollment_id' => $enrollment->value,
@@ -458,6 +480,12 @@ final readonly class AcademicCourseService
                 'after' => [
                     'course_code' => $payload['course_code'], 'course_title' => $payload['course_title'],
                     'course_version_id' => $payload['course_version_id'],
+                ],
+                'current' => [
+                    'version' => $current->playhead(),
+                    'course_code' => $currentFacts['course_code'],
+                    'course_title' => $currentFacts['course_title'],
+                    'course_version_id' => $currentFacts['course_version_id'],
                 ],
             ];
         });

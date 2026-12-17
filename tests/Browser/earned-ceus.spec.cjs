@@ -96,10 +96,16 @@ test('owner academic records omit CEUs and a separate CEU record has no academic
             students: [{ id: id(2), primary_program_id: id(3), entry_term_id: id(4), active: 1, enrollments: [] }],
             applications: [], restrictions: [], accounts: [], news: [], transcript_requests: [], request_id: id(5),
         };
-        else if (url.pathname.endsWith('/transcript/')) json = { items: [{ course_code: 'CE.101',
+        else if (url.pathname.endsWith('/transcript/')) json = { student_id: id(2), purpose: url.searchParams.get('purpose') || 'academic',
+            ...(url.searchParams.get('purpose') === 'continuing_education' ? { award_count: 2, earned_ceu_milli: 2251 } : {}),
+            items: [{ term_code: '26/FA', course_code: 'CE.101',
             course_title: 'Fictional continuing education', ...(url.searchParams.get('purpose') === 'continuing_education'
-                ? { earned_ceus: { earned_milli: 1250, completed_on: '2026-08-01' } }
-                : { completed_milli: 3000, grade_code: 'P' }) }] };
+                ? { term_label_retained: false, earned_ceus: { earned_milli: 1250, completed_on: '2026-08-01' } }
+                : { id: id(7), student_id: id(2), credit_type: 'institutional', completed_milli: 3000, grade_code: 'P' }) },
+            ...(url.searchParams.get('purpose') === 'continuing_education' ? [{
+                term_code: '25/SP', term_label_retained: true, course_code: 'CE.102', course_title: 'Fictional second award',
+                earned_ceus: { earned_milli: 1001, completed_on: '2025-05-05' },
+            }] : [])] };
         return route.fulfill({ json, headers: { 'Cache-Control': 'private, no-store' } });
     });
     await page.goto('/portal/student/transcripts/');
@@ -110,6 +116,9 @@ test('owner academic records omit CEUs and a separate CEU record has no academic
     await page.getByRole('button', { name: 'View CEU record', exact: true }).click();
     await expect(page.locator('#campus-dialog')).toContainText('Unofficial continuing education record');
     await expect(page.locator('#campus-dialog')).toContainText('1.25 CEUs');
+    await expect(page.locator('#campus-dialog')).toContainText('Total earned CEUs · 2.251 CEUs');
+    await expect(page.getByRole('cell', { name: '26/FA · Current term label', exact: true })).toBeVisible();
+    await expect(page.getByRole('cell', { name: '25/SP', exact: true })).toBeVisible();
     await expect(page.locator('#campus-dialog')).not.toContainText('Credits earned');
     await page.setViewportSize({ width: 320, height: 812 });
     await accessible(page);

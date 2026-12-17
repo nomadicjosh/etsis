@@ -197,6 +197,43 @@ final class RequirementAdjustmentTest extends TestCase
         $this->service->receipt($f->student, $f->assignment, $operation);
     }
 
+    public function testReceiptRefusesAnApprovalChangedDuringItsRequiredAudit(): void
+    {
+        $f = $this->f;
+        $operation = new EntityId($this->commit($this->waive())['operation_id']);
+        $revocation = $this->service->reviewRevoke(
+            $f->student,
+            $f->assignment,
+            $operation,
+            'Fictional verified revocation.'
+        );
+        $audit = $this->createStub(\Domain\Audit\Repository\AuditTrail::class);
+        $audit->method('record')->willReturnCallback(function () use ($revocation): void {
+            $this->commit($revocation);
+        });
+        try {
+            $this->service($audit)->receipt($f->student, $f->assignment, $operation);
+            self::fail('A receipt reported approval status from before its audit.');
+        } catch (ConcurrentModificationException) {
+            self::assertTrue($this->service->receipt($f->student, $f->assignment, $operation)['active']);
+        }
+
+        $audit = $this->createStub(\Domain\Audit\Repository\AuditTrail::class);
+        $audit->method('record')->willReturnCallback(static function () use ($f, $operation): void {
+            $f->f->sis->sql->update(
+                'sis_history_operations',
+                ['sealed_receipt' => 'fictional invalid requirements waiver receipt'],
+                ['id' => $operation->value],
+            );
+        });
+        try {
+            $this->service($audit)->receipt($f->student, $f->assignment, $operation);
+            self::fail('Lookup returned the waiver receipt after its evidence changed.');
+        } catch (\Domain\Shared\EventSourcing\CorruptHistoryException) {
+            self::assertTrue($this->service->receipt($f->student, $f->assignment, $operation)['active']);
+        }
+    }
+
     public function testWaiverSurvivesRequirementVersionChangesWithinTheSamePursuitButMinimumDoesNotCarry(): void
     {
         $this->commit($this->waive());
@@ -212,6 +249,36 @@ final class RequirementAdjustmentTest extends TestCase
         self::assertSame(123000, $view["effective_minimums"]["degree"]["min_credits_milli"]);
         self::assertCount(1, $view["effective_minimums"]["waived_course_ids"]);
         self::assertSame([true, false], array_column($view["items"], "applicable"));
+    }
+
+    public function testWaiverConfirmationRollsBackWhenItsProtectedReceiptChangesDuringAudit(): void
+    {
+        $fixture = $this->f;
+        $sis = $fixture->f->sis;
+        $review = $this->waive();
+        $operation = new EntityId($review['adjustment']['adjustment_id']);
+        $digest = \EventStoreFixture::historyDigest($sis->sql);
+        $audit = $this->createMock(\Domain\Audit\Repository\AuditTrail::class);
+        $audit->expects(self::once())->method('record')->with(
+            $sis->access->actor,
+            'degree_audit.exception_grant',
+            $fixture->assignment,
+        )->willReturnCallback(static function () use ($sis, $operation): void {
+            $sis->sql->update(
+                'sis_history_operations',
+                ['sealed_receipt' => 'fictional invalid requirements waiver receipt'],
+                ['id' => $operation->value],
+            );
+        });
+        try {
+            $this->service($audit)->commit($fixture->student, $fixture->assignment, $review['review_token']);
+            self::fail('Confirmation acknowledged a damaged waiver receipt.');
+        } catch (\Domain\Shared\EventSourcing\CorruptHistoryException) {
+            self::assertSame($digest, \EventStoreFixture::historyDigest($sis->sql));
+            self::assertNull($this->service->receipt($fixture->student, $fixture->assignment, $operation));
+        }
+        $this->commit($review);
+        self::assertTrue($this->service->receipt($fixture->student, $fixture->assignment, $operation)['active']);
     }
     public function testReadOwnerCanInspectWithoutOfficeAuthorityAndOtherStudentCannotRead(): void
     {

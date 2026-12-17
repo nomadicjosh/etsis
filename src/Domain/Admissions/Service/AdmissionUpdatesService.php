@@ -50,19 +50,30 @@ final readonly class AdmissionUpdatesService
             }
         }
         $rows = $this->updates->page($actor, $unreadOnly, $afterAt, $after);
-        $more = count($rows) > 20;
-        $rows = array_slice($rows, 0, 20);
         $items = [];
-        foreach ($rows as $row) {
+        $boundary = $afterAt === null ? null : [$afterAt, $after->value];
+        foreach ($rows as $index => $row) {
             if ($row['person_id'] !== $person->id->value) {
                 throw new AccessDeniedException();
             }
-            $items[] = $this->describe($row);
+            $position = [$row['updated_at'], $row['id']];
+            if ($boundary !== null && $position >= $boundary) {
+                throw new ConcurrentModificationException(trans_html('Reload the latest admission updates.'));
+            }
+            $boundary = $position;
+            if ($index < 20) {
+                $items[] = $this->describe($row);
+            }
         }
         $count = $this->updates->unreadCount($actor);
         $this->samePerson($actor, $person);
-        return ['items' => $items, 'unread_count' => $count, 'next' => $more
-            ? ['at' => end($rows)['updated_at'], 'id' => end($rows)['id']] : null];
+        return [
+            'include_read' => !$unreadOnly,
+            'after' => $afterAt === null ? null : ['at' => $afterAt, 'id' => $after->value],
+            'items' => $items,
+            'unread_count' => $count,
+            'next' => count($rows) > 20 ? ['at' => $rows[19]['updated_at'], 'id' => $rows[19]['id']] : null,
+        ];
     }
     private function person(EntityId $actor): Person
     {
@@ -96,6 +107,7 @@ final readonly class AdmissionUpdatesService
     private function describe(array $row): array
     {
         return ['id' => $row['id'], 'application_id' => $row['application_id'],
+            'program_id' => $row['program_id'], 'entry_term_id' => $row['entry_term_id'],
             'revision' => (int) $row['revision'], 'unread' => (int) $row['read_revision'] < (int) $row['revision'],
             'updated_at' => $row['updated_at'], 'program_code' => $row['program_code'],
             'program_title' => $row['program_title'], 'term_code' => $row['term_code']];
@@ -113,23 +125,36 @@ final readonly class AdmissionUpdatesService
         $row['read_revision'] = (int) $row['read_revision'];
         return $row;
     }
-    /** @return array{unread:bool} */
-    public function read(EntityId $notice, int $revision): array
+    /** @return array{id:string,application_id:string,revision:int,unread:bool} */
+    public function read(EntityId $notice, EntityId $application, int $revision): array
     {
-        return $this->mutate($notice, $revision, false);
+        return $this->mutate($notice, $application, $revision, false);
     }
-    public function delete(EntityId $notice, int $revision): array
+    public function delete(EntityId $notice, EntityId $application, int $revision): array
     {
-        return $this->mutate($notice, $revision, true);
+        $result = $this->mutate($notice, $application, $revision, true);
+        // Echo only the requested scope, including when the notice is already absent.
+        return $result + [
+            'id' => $notice->value,
+            'application_id' => $application->value,
+            'revision' => $revision,
+        ];
     }
-    private function mutate(EntityId $notice, int $revision, bool $delete): array
+    private function mutate(EntityId $notice, EntityId $applicationId, int $revision, bool $delete): array
     {
         $actor = $this->access->authenticatedUserId();
         $person = $this->person($actor);
         if ($revision < 1 || $revision > 2000000000) {
             throw new InvalidArgumentException(trans_html('Reload admission updates before changing one.'));
         }
-        return $this->transactions->run(function () use ($actor, $person, $notice, $revision, $delete): array {
+        return $this->transactions->run(function () use (
+            $actor,
+            $person,
+            $notice,
+            $applicationId,
+            $revision,
+            $delete,
+        ): array {
             $this->admissions->lockPerson($person->id);
             $this->samePerson($actor, $person);
             $owned = $this->owned($actor, $person, $notice);
@@ -137,10 +162,9 @@ final readonly class AdmissionUpdatesService
                 $this->samePerson($actor, $person);
                 return ['deleted' => true];
             }
-            if ($owned === null) {
+            if ($owned === null || $owned['application_id'] !== $applicationId->value) {
                 throw new AccessDeniedException(trans_html('This account does not own the admission update.'));
             }
-            $applicationId = new EntityId($owned['application_id']);
             $this->admissions->lockApplication($applicationId);
             $this->updates->lock($notice);
             $owned = $this->owned($actor, $person, $notice) ?? throw new AccessDeniedException();
@@ -166,7 +190,12 @@ final readonly class AdmissionUpdatesService
             }
             $owned['read_revision'] = max($revision, $owned['read_revision']);
             $this->verify($actor, $person, $notice, $owned, $application);
-            return ['unread' => $owned['read_revision'] < $owned['revision']];
+            return [
+                'id' => $notice->value,
+                'application_id' => $applicationId->value,
+                'revision' => $revision,
+                'unread' => $owned['read_revision'] < $owned['revision'],
+            ];
         });
     }
     private function verify(

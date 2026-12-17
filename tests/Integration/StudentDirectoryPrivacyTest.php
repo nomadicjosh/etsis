@@ -49,6 +49,7 @@ final class StudentDirectoryPrivacyTest extends TestCase
             $audit ?? $s->audit,
             $s->clock,
             $s->finance(),
+            $s->officeScope(),
         );
     }
 
@@ -61,6 +62,32 @@ final class StudentDirectoryPrivacyTest extends TestCase
             0,
             new DateRange(new DateTimeImmutable($start), $end === null ? null : new DateTimeImmutable($end))
         );
+    }
+
+    public function testPlacementNoticeNeedsBothCurrentOfficeScopeAndStudentReadAccess(): void
+    {
+        $s = new SisFixture();
+        $student = $s->student();
+        $other = $s->legacyPerson($s->user(), 'Fictional', 'Applicant');
+        $service = $this->service($s);
+        $s->access->actor = $s->user();
+        $s->access->staff = false;
+        $grants = ['sis:restrictions:manage', 'sis:student:read', 'admin:access:manage'];
+        foreach ($grants as $missing) {
+            $s->access->grants = array_diff($grants, [$missing]);
+            try {
+                $service->holdSubject($student->personId);
+                self::fail('A duty or office assignment was missing.');
+            } catch (AccessDeniedException) {
+                self::assertTrue(true);
+            }
+        }
+        $s->access->grants = $grants;
+        $notice = $service->holdSubject($student->personId);
+        self::assertSame($student->id->value, $notice['student_id']);
+        self::assertSame($student->personId->value, $notice['person_id']);
+        self::assertSame(['person_id' => $other->id->value, 'student_id' => null], $service->holdSubject($other->id));
+        self::assertCount(1, $s->sql->rows('sis_audit', ['action' => 'student.directory_privacy_read']));
     }
 
     public function testAdmissionQueueResolvesTheApplicationWithoutDirectorySearchPermission(): void
@@ -125,6 +152,45 @@ final class StudentDirectoryPrivacyTest extends TestCase
         self::assertSame($student->id->value, $notice['student_id']);
         self::assertArrayNotHasKey('balance_minor', $notice);
         self::assertCount(1, $s->sql->rows('sis_audit', ['action' => 'student.directory_privacy_read']));
+    }
+
+    public function testAdmissionsNoticeRefusesApplicationRelinkDuringAudit(): void
+    {
+        require_once dirname(__DIR__) . '/Support/WorkflowRecoveryFixture.php';
+        $workflow = new \Tests\Support\WorkflowRecoveryFixture();
+        try {
+            $s = $workflow->sis;
+            $student = $s->student();
+            $application = $s->legacyApplication($student->personId, $s->program, $s->term);
+            $other = $s->legacyPerson($s->user(), 'Fictional', 'Applicant');
+            $audit = $this->createMock(AuditTrail::class);
+            $audit->expects(self::once())->method('record')
+                ->with($s->access->actor, 'student.directory_privacy_read', $student->id)
+                ->willReturnCallback(static function (
+                    EntityId $actor,
+                    string $action,
+                    EntityId $subject,
+                ) use (
+                    $s,
+                    $application,
+                    $other,
+                ): void {
+                    $s->audit->record($actor, $action, $subject);
+                    $s->sql->update('sis_applications', ['person_id' => $other->id->value], [
+                        'id' => $application->id->value,
+                    ]);
+                });
+            try {
+                $this->service($s, $audit)->application($application->id);
+                self::fail('A relinked application returned a student privacy notice.');
+            } catch (AccessDeniedException) {
+                $current = $s->admissions->application($application->id);
+                self::assertSame($student->personId->value, $current->personId->value);
+                self::assertSame([], $s->sql->rows('sis_audit', ['action' => 'student.directory_privacy_read']));
+            }
+        } finally {
+            $workflow->close();
+        }
     }
 
     public function testAssistedIntakeRequiresAllDutiesAndResolvesOnlyTheSelectedPerson(): void

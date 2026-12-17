@@ -324,6 +324,7 @@ final readonly class RegistrationBatchService
                 $items[] = [
                     "section_id" => $section->value,
                     "enrollment_id" => $enrollment->id->value,
+                    "registered_milli" => $quote->creditsMilli,
                     "status" => $enrollment->status->value,
                 ];
             }
@@ -398,6 +399,7 @@ final readonly class RegistrationBatchService
                 $operation,
                 $revision,
             );
+            $this->verifySavedReceipt($operation, $actor, $hash, $result);
             return $result;
         });
     }
@@ -666,7 +668,10 @@ final readonly class RegistrationBatchService
             $scheduleRead = new RegistrationScheduleRead();
             $courseRead = new RegistrationCourseRead();
             $ordered = $context['students'];
-            $waitlistBudget = \Domain\Registration\Waitlist\WaitlistLedger::budget();
+            $waitlistBudget = \Domain\Registration\Waitlist\WaitlistLedger::budget(coordinated: true);
+            $queueVersion = $context['students'][0]['waitlist']['queue_version'] ?? null;
+            $waitlistRead = $queueVersion === null
+                ? null : new \Domain\Registration\Waitlist\WaitlistBatchRead($selection->section);
             // Locks retain canonical identity order; actual seat decisions retain accepted FIFO order.
             usort($ordered, static function (array $a, array $b): int {
                 $priority = ($a['waitlist']['rank'] ?? PHP_INT_MAX) <=> ($b['waitlist']['rank'] ?? PHP_INT_MAX);
@@ -727,6 +732,7 @@ final readonly class RegistrationBatchService
                         waitlistBudget: $waitlistBudget,
                         creditsMilli: $selection->creditsMilli(new EntityId($row["id"])),
                         basis: $selection->basis(),
+                        waitlistRead: $waitlistRead,
                     );
                 } catch (DomainException) {
                     throw new ValidationException([
@@ -747,6 +753,7 @@ final readonly class RegistrationBatchService
                     ...$enrollment->basis === \Domain\Registration\Enum\EnrollmentBasis::Audit
                         ? ['basis' => 'audit'] : [],
                     "created" => $new,
+                    ...$new ? ["registered_milli" => $quotes[$row["id"]]->creditsMilli] : [],
                     "status" => $enrollment->status->value,
                 ];
             }
@@ -766,7 +773,6 @@ final readonly class RegistrationBatchService
                 $this->clock->now()->format("Y-m-d\TH:i:sP"),
             );
             $this->audit->record($actor, "registration.batch_completed", $operation);
-            $queueVersion = $context['students'][0]['waitlist']['queue_version'] ?? null;
             foreach ($context['students'] as $reviewedStudent) {
                 if (
                     $reviewedStudent['enrollment_id'] === null &&
@@ -830,8 +836,19 @@ final readonly class RegistrationBatchService
                 $operation,
                 $revision,
             );
+            $this->verifySavedReceipt($operation, $actor, $hash, $result);
             return $result;
         });
+    }
+
+    private function verifySavedReceipt(EntityId $operation, EntityId $actor, string $hash, array $result): void
+    {
+        $expected = ['actor_id' => $actor->value, 'request_hash' => $hash, 'result' => $result];
+        if ($this->batches->receipt($operation) !== $expected) {
+            throw new ConcurrentModificationException(
+                trans('The saved registration receipt changed before confirmation completed.'),
+            );
+        }
     }
 
     /** @return array<string, mixed> */

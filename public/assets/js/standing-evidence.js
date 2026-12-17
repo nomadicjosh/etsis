@@ -11,7 +11,7 @@ window.createStandingEvidence = function (ui) {
         && new Date(value).toISOString().slice(0, 10) === value;
     const cursor = (next, after, trail) => next === null || id(next) && next !== after && !trail.includes(next);
     let session = null;
-    return { open({ base, purpose, state, back, choose, denied, retire }) {
+    return { open({ base, student, pursuit, purpose, state, back, choose, denied, retire }) {
         if (session && !session.beforeLeave()) return;
         session?.dispose();
         let returned = false;
@@ -46,7 +46,9 @@ window.createStandingEvidence = function (ui) {
             if (source.trail.length >= 50) { s.announce(R.page_limit, true); return; }
             const snapshot = { ...source, trail: [...source.trail] }; state.terms[purpose] = snapshot;
             let form, input;
-            return read(base + 'proposal-terms/', { search: snapshot.search, after: snapshot.after }, data => data && Array.isArray(data.items) && data.items.length <= 20
+            return read(base + 'proposal-terms/', { search: snapshot.search, after: snapshot.after }, data =>
+                data?.student_id === student && data.pursuit_id === pursuit && data.after === snapshot.after
+                && data.search === snapshot.search && Array.isArray(data.items) && data.items.length <= 20
                 && data.items.every(term => term && id(term.id) && text(term.code) && date(term.starts_on) && date(term.ends_on) && term.starts_on <= term.ends_on)
                 && new Set(data.items.map(term => term.id)).size === data.items.length && cursor(data.next_after, snapshot.after, snapshot.trail), (data, turn) => {
                     const title = heading(t(purpose === 'load' ? 'load_term' : 'choose_term'));
@@ -73,10 +75,11 @@ window.createStandingEvidence = function (ui) {
             if (!s.live()) return;
             if (source.trail.length >= 50) { s.announce(R.page_limit, true); return; }
             const snapshot = { ...source, trail: [...source.trail] }; state.loads.set(term.id, snapshot); state.loadTerm = term;
-            return read(base.replace(/standing\/$/, 'load/') + 'determinations/', { term_id: term.id, after: snapshot.after }, data => data && Array.isArray(data.items) && data.items.length <= 10
-                && data.items.every(item => item && id(item.id) && item.term && item.term.id === term.id && text(item.term.code) && date(item.as_of_date)
-                    && Number.isSafeInteger(item.credits_milli) && item.credits_milli >= 0 && item.credits_milli <= 2147483646
-                    && (item.classification === null || item.classification && text(item.classification.code) && text(item.classification.label)))
+            return read(base.replace(/standing\/$/, 'load/') + 'determinations/', { term_id: term.id, after: snapshot.after }, data =>
+                data?.student_id === student && data.pursuit_id === pursuit && data.term_id === term.id
+                && data.after === snapshot.after && Array.isArray(data.items) && data.items.length <= 10
+                && data.items.every(item => id(item?.id) && item.term?.id === term.id
+                    && window.enrollmentLoadEvidence.recorded(item, term.id))
                 && new Set(data.items.map(item => item.id)).size === data.items.length && cursor(data.next_after, snapshot.after, snapshot.trail), (data, turn) => {
                     const title = heading(t('load_choose')); s.root.replaceChildren(s.status, title, node('p', { class: 'form-text' }, t('load_pick_help')));
                     if (!data.items.length) s.root.append(node('p', {}, t('load_empty')));

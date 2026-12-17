@@ -9,11 +9,14 @@ use Domain\Access\Repository\AccessRepository;
 use Domain\Admissions\AdmissionApplication;
 use Domain\Admissions\AdmissionChangeRequest;
 use Domain\Admissions\Enum\ApplicationStatus;
+use Domain\Admissions\Event\AdmissionApplicationWasSubmitted;
 use Domain\Admissions\Repository\AdmissionChangeRequestRepository;
 use Domain\Admissions\Repository\AdmissionsRepository;
 use Domain\Admissions\Repository\AdmissionUpdatesRepository;
 use Domain\Admissions\ValueObject\AdmissionDecisionSchema;
 use Domain\Audit\Repository\AuditTrail;
+use Domain\ServiceFee\Service\FeeClearance;
+use Domain\Shared\EventSourcing\StoredEvent;
 use Domain\Shared\EventSourcing\HistoryReadBudget;
 use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\Exception\AccessDeniedException;
@@ -40,6 +43,7 @@ final readonly class AdmissionChangeRequestService
         private AuditTrail $audit,
         private Clock $clock,
         private AdmissionUpdatesRepository $updates,
+        private FeeClearance $fees,
     ) {
     }
 
@@ -81,8 +85,16 @@ final readonly class AdmissionChangeRequestService
     private function boundary(
         AdmissionApplication $a,
         HistoryReadBudget $budget,
+        ?EntityId $feeOwner,
     ): array {
-        $source = $this->history->inspect($a, $budget);
+        $reference = $submission = null;
+        $observe = static function (StoredEvent $stored) use (&$reference, &$submission): void {
+            if ($stored->event instanceof AdmissionApplicationWasSubmitted) {
+                $reference = $stored->event->metaParam('service_fee');
+                $submission = $stored->event->payload()['application'];
+            }
+        };
+        $source = $this->history->inspect($a, $budget, $feeOwner === null ? null : $observe);
         // Replays reconstruct value objects; compare their stable source identity, not PHP object identity.
         return [
             "application" => $this->stamp($a),
@@ -90,6 +102,14 @@ final readonly class AdmissionChangeRequestService
             "matriculation" => $source["matriculation_position"],
             "earlier_history_unknown" => $source["earlier_history_unknown"],
             "submission" => $source["submission_fact"]?->event->value,
+            'has_application_fee' => $feeOwner !== null
+                && $this->fees->applicationFeeId($a, $feeOwner, $reference, $submission) !== null,
+            'outcome_topic' => match ($a->status) {
+                ApplicationStatus::Rejected => $source['recorded_outcome'] ? 'decision' : null,
+                ApplicationStatus::Withdrawn => $source['recorded_outcome'] ? 'withdrawal' : null,
+                ApplicationStatus::Matriculated => $source['matriculation_position'] > 0 ? 'matriculation' : null,
+                default => null,
+            },
             "form_submission" => $source["submission_fact"]?->channel === "form",
         ];
     }
@@ -113,8 +133,8 @@ final readonly class AdmissionChangeRequestService
         }
     }
 
-    /** @param callable(AdmissionApplication, EntityId, bool): array $work */
-    private function run(EntityId $id, bool $mine, callable $work): array
+    /** @param callable(AdmissionApplication, EntityId, bool, bool, ?string): array $work */
+    private function run(EntityId $id, bool $mine, callable $work, bool $checkFee = false): array
     {
         $actor = $this->access->authenticatedUserId();
         $route = $this->authorize($id, $actor, $mine);
@@ -124,6 +144,7 @@ final readonly class AdmissionChangeRequestService
             $actor,
             $route,
             $work,
+            $checkFee,
         ): array {
             if (!$mine) {
                 $this->roles->lock();
@@ -141,10 +162,17 @@ final readonly class AdmissionChangeRequestService
                 maximumBytes: 4_194_304,
                 maximumMilliseconds: 5000,
             );
-            $boundary = $this->boundary($a, $budget);
-            $result = $work($a, $actor, $boundary["form_submission"]);
+            $feeOwner = $mine && $checkFee ? $actor : null;
+            $boundary = $this->boundary($a, $budget, $feeOwner);
+            $result = $work(
+                $a,
+                $actor,
+                $boundary['form_submission'],
+                $boundary['has_application_fee'],
+                $boundary['outcome_topic'],
+            );
             $current = $this->authorize($id, $actor, $mine);
-            if ($boundary !== $this->boundary($current, $budget)) {
+            if ($boundary !== $this->boundary($current, $budget, $feeOwner)) {
                 throw new ConcurrentModificationException(
                     trans("Refresh the application before continuing."),
                 );
@@ -159,17 +187,30 @@ final readonly class AdmissionChangeRequestService
         bool $mine,
         bool $finished = false,
         ?EntityId $after = null,
+        bool $repliesOnly = false,
     ): array {
+        if ($repliesOnly && (!$mine || !$finished)) {
+            throw new ValidationException([[
+                'field' => 'replies_only',
+                'message' => trans('Choose closed requests to review your admissions replies.'),
+            ]]);
+        }
         return $this->run($application, $mine, function (
             AdmissionApplication $a,
             EntityId $actor,
             bool $formSubmission,
+            bool $hasApplicationFee,
+            ?string $outcomeTopic,
         ) use (
             $mine,
             $finished,
-            $after
-): array {
-            $areas = AdmissionChangeRequest::areas($formSubmission);
+            $after,
+            $repliesOnly,
+        ): array {
+            $areas = AdmissionChangeRequest::areas($formSubmission, $hasApplicationFee);
+            if ($outcomeTopic !== null) {
+                $areas[] = $outcomeTopic;
+            }
             if ($a->status === ApplicationStatus::Submitted) {
                 $areas = array_values(array_diff($areas, ['offer']));
             }
@@ -179,6 +220,7 @@ final readonly class AdmissionChangeRequestService
                 $mine ? $actor : null,
                 $finished,
                 $after,
+                $repliesOnly,
             );
             foreach ($rows as $record) {
                 $this->recordAccess($record, $a, $actor, $mine);
@@ -195,6 +237,7 @@ final readonly class AdmissionChangeRequestService
                 $mine ? $actor : null,
                 $finished,
                 $after,
+                $repliesOnly,
             );
             foreach ($currentRows as $record) {
                 $this->recordAccess($record, $a, $actor, $mine);
@@ -218,6 +261,7 @@ final readonly class AdmissionChangeRequestService
                 'application_id' => $a->id->value,
                 'channel' => $mine ? 'owner' : 'staff',
                 'finished' => $finished,
+                'replies_only' => $repliesOnly,
                 'after' => $after?->value,
                 "items" => array_map(
                     static fn(AdmissionChangeRequest $r): array => $r->view(
@@ -234,7 +278,7 @@ final readonly class AdmissionChangeRequestService
                 "requestable_areas" => $requestableAreas,
                 "new_id" => EntityId::generate()->value,
             ];
-        });
+        }, checkFee: $mine);
     }
 
     private function requestableAreas(AdmissionApplication $application, bool $mine, array $areas): array
@@ -256,10 +300,46 @@ final readonly class AdmissionChangeRequestService
     private function allowsNewRequest(AdmissionApplication $application, string $area): bool
     {
         return match ($application->status) {
-            ApplicationStatus::Submitted => $area !== 'offer',
-            ApplicationStatus::Accepted => in_array($area, ['entry_term', 'offer'], true),
-            default => false,
+            ApplicationStatus::Submitted => !in_array($area, ['offer', 'decision', 'withdrawal', 'matriculation'], true),
+            ApplicationStatus::Accepted => in_array($area, ['entry_term', 'offer', 'fee'], true),
+            ApplicationStatus::Rejected => in_array($area, ['fee', 'decision'], true),
+            ApplicationStatus::Withdrawn => in_array($area, ['fee', 'withdrawal'], true),
+            ApplicationStatus::Matriculated => in_array($area, ['fee', 'matriculation'], true),
         };
+    }
+
+    public function thread(EntityId $application, EntityId $id, bool $mine): array
+    {
+        return $this->run($application, $mine, function (
+            AdmissionApplication $a,
+            EntityId $actor,
+        ) use (
+            $id,
+            $mine,
+        ): array {
+            $record = $this->requests->find($a->id, $id);
+            if ($record === null) {
+                throw new AccessDeniedException();
+            }
+            $this->recordAccess($record, $a, $actor, $mine);
+            $facts = $record->facts();
+            $action = $mine ? 'request' : 'close';
+            if (($facts['receipts'][$action]['actor_id'] ?? null) !== $actor->value) {
+                throw new AccessDeniedException();
+            }
+            $owner = $this->admissions->person($a->personId)->ownerUserId;
+            $this->audit->record($actor, 'admissions.change_thread_read', $id);
+            $current = $this->requests->find($a->id, $id);
+            if ($current?->facts() !== $facts) {
+                throw new ConcurrentModificationException(trans('Refresh this follow-up before continuing.'));
+            }
+            $this->recordAccess($current, $a, $actor, $mine);
+            return [
+                'application_id' => $a->id->value,
+                'channel' => $mine ? 'owner' : 'staff',
+                'item' => $current->view($a->version, $facts['owner_user_id'] !== $owner?->value),
+            ];
+        });
     }
 
     public function receipts(
@@ -322,7 +402,9 @@ final readonly class AdmissionChangeRequestService
                     throw new ConcurrentModificationException(trans('Refresh this follow-up before continuing.'));
                 }
             }
-            return ['items' => $items];
+            return ['items' => $items] + ($expected === null && $items !== [] ? [
+                'current' => ['status' => $facts['status'], 'version' => $facts['version']],
+            ] : []);
         });
     }
 
@@ -337,6 +419,8 @@ final readonly class AdmissionChangeRequestService
             AdmissionApplication $a,
             EntityId $actor,
             bool $formSubmission,
+            bool $hasApplicationFee,
+            ?string $outcomeTopic,
         ) use (
             $id,
             $area,
@@ -361,6 +445,8 @@ final readonly class AdmissionChangeRequestService
                     );
             }
             if (
+                ($area === 'fee' && !$hasApplicationFee) ||
+                (in_array($area, ['decision', 'withdrawal', 'matriculation'], true) && $area !== $outcomeTopic) ||
                 !$this->allowsNewRequest($a, $area) ||
                 $revision !== $a->version
             ) {
@@ -414,7 +500,7 @@ final readonly class AdmissionChangeRequestService
                 $actor,
                 $candidate->intent("request", 0, $revision, $message),
             );
-        });
+        }, checkFee: $area === 'fee');
     }
 
     public function finish(

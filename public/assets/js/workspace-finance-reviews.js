@@ -36,7 +36,8 @@ window.createWorkspaceFinanceReviews = function (ui) {
     async function reviewPage(id, student, kind, after) {
         const scope = activeBody;
         const result = await privateRequest(scope, `/sis/finance-reviews/${id}/${kind}/`, "POST", { after });
-        if (result?.review_id !== id || result.student_id !== student || !Array.isArray(result.items)
+        if (result?.review_id !== id || result.student_id !== student || result.after !== (after || null)
+            || !Array.isArray(result.items)
             || kind === "accounts" && result.items.some(item => !identifier(item?.id) || !identifier(item.term_id))) {
             throw denied(scope);
         }
@@ -266,7 +267,8 @@ window.createWorkspaceFinanceReviews = function (ui) {
                     ...(state.status ? { status: state.status } : {}),
                     after: state.after,
                 });
-                if (!Array.isArray(result?.items) || result.items.some(item =>
+                if (result?.status !== (state.status || null) || result.after !== (state.after || null)
+                    || !Array.isArray(result.items) || result.items.some(item =>
                     !identifier(item?.id) || !identifier(item.student_id))) throw denied(body);
                 privacy?.clear();
                 return result;

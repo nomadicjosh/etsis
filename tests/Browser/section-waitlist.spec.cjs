@@ -132,7 +132,7 @@ async function ownerFixture(page, variable = false, options = {}) {
                 items: [{ id: program, code: "BA.HIST", title: "History" }],
                 next_after: null,
             };
-        else if (path.endsWith('/degree-programs/')) result = { items: [{ id: id(11), program_code: 'BA.HIST',
+        else if (path.endsWith('/degree-programs/')) result = { student_id: path.split('/')[4], after: null, items: [{ id: id(11), program_code: 'BA.HIST',
             program_title: 'History', term_code: '26/FA', status: 'active' }], next_after: null };
         else if (path === "/portal/api/courses/") result = { items: [course], next_after: null };
         else if (path === "/portal/api/payments/status/") result = { enabled: false };
@@ -454,6 +454,8 @@ test('selected waitlist support check preserves the queue page and is private an
     await page.getByRole('button', { name: 'Section waitlist', exact: true }).click();
     await page.getByRole('button', { name: 'Next waitlist page', exact: true }).click();
     await page.getByRole('button', { name: 'Check waitlist request history', exact: true }).click();
+    await expect(page.getByRole('region', { name: 'Student directory privacy', exact: true }))
+        .toContainText('FERPA directory restriction recorded');
     expect(calls.some(c => c.path.includes('/history-checks/') && c.path.endsWith('/run/'))).toBe(false);
     const run = page.getByRole('button', { name: 'Run history check', exact: true });
     await expect(page.locator('#record-drawer')).toHaveClass(/\bshow\b/);
@@ -484,6 +486,8 @@ test('waitlist support access loss clears results and queue-only staff have no s
     const { errors } = await staffFixture(page, { outcome: 'unverified' });
     await page.getByRole('button', { name: 'Section waitlist', exact: true }).click();
     await page.getByRole('button', { name: 'Check waitlist request history', exact: true }).click();
+    await expect(page.getByRole('region', { name: 'Student directory privacy', exact: true }))
+        .toContainText('FERPA directory restriction recorded');
     await page.getByRole('button', { name: 'Run history check', exact: true }).click();
     const result = page.getByRole('region', { name: 'Current check result', exact: true });
     await expect(result).toContainText('Retained request, queue projection and protected history');
@@ -491,6 +495,7 @@ test('waitlist support access loss clears results and queue-only staff have no s
     await page.route('**/sis/history-checks/**', route => route.fulfill({ status: 403, json: { error: 'Current support authority is required.' } }));
     await page.getByRole('button', { name: 'Refresh previous checks', exact: true }).click();
     await expect(result).toHaveCount(0);
+    await expect(page.locator('#drawer-body')).not.toContainText('Selected fictional student');
     await expect(page.getByRole('region', { name: 'Previous history checks', exact: true })).toHaveCount(0);
     await page.unroute('**/sis/history-checks/**');
     await page.goto('/admin/waitlist-office-fixture/');
@@ -510,6 +515,8 @@ test('returning from a pending waitlist check discards its detached response', a
     const { errors } = await staffFixture(page, { delay: async () => { signal(); await pending; } });
     await page.getByRole('button', { name: 'Section waitlist', exact: true }).click();
     await page.getByRole('button', { name: 'Check waitlist request history', exact: true }).click();
+    await expect(page.getByRole('region', { name: 'Student directory privacy', exact: true }))
+        .toContainText('FERPA directory restriction recorded');
     await page.getByRole('button', { name: 'Run history check', exact: true }).click();
     await started;
     await page.getByRole('button', { name: 'Back to record', exact: true }).click();

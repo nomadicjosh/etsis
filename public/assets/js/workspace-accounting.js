@@ -12,6 +12,7 @@ window.createWorkspaceStudentLedger = function (ui) {
         node("div", { class: "card-body" }, node("h3", { class: "h6 mb-3" }, title), ...content));
     const controls = (...children) => node("div", { class: "d-flex flex-wrap gap-2" }, ...children);
     const text = (value) => node("p", { class: "form-text" }, value);
+    const identity = value => typeof value === "string" && /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(value);
     async function call(body, path, method = "GET", data) {
         try { return await request(path, method, data); }
         catch (error) {
@@ -68,6 +69,12 @@ window.createWorkspaceStudentLedger = function (ui) {
                     return;
                 } finally { busy = false; }
                 if (!active() || revision !== requestedRevision) return;
+                if (options.verifyReview && !options.verifyReview(reviewed, draft)) {
+                    feedback.textContent = L.review_changed;
+                    preview.replaceChildren(feedback);
+                    feedback.focus();
+                    return;
+                }
                 proof = reviewed.review_token;
                 const details = node("dl", { class: "detail-list" });
                 const d = reviewed.definition;
@@ -97,6 +104,7 @@ window.createWorkspaceStudentLedger = function (ui) {
                     let accepted;
                     try {
                         accepted = await request(options.confirmPath || "/sis/accounting/confirm/", "POST", { review_token: acceptedProof });
+                        if (options.verifyResult && !options.verifyResult(accepted, reviewed)) throw new Error();
                     } catch (error) {
                         if (!active() || revision !== requestedRevision || denied(error)) return;
                         if (error.status === 401) throw error;
@@ -243,8 +251,37 @@ window.createWorkspaceStudentLedger = function (ui) {
             if (body.isConnected) render();
         } else await load();
     }
-    function openingOptions(currency) {
+    function openingOptions(currency, action, bookId) {
+        const trim = value => value.replace(/^[ \t\r\n\v\0]+|[ \t\r\n\v\0]+$/g, "");
         return { confirmPath: "/sis/accounting/opening/confirm/", help: L.open_review_help,
+            verifyReview(review, draft) {
+                const definition = review?.definition, conversion = definition?.conversion;
+                if (!conversion || definition.currency !== currency || review.action !== action
+                    || conversion.status !== (action === "activate" ? "active" : "pending")
+                    || !Number.isSafeInteger(review.position) || review.position < 0
+                    || !Number.isSafeInteger(conversion.accounts) || conversion.accounts < 0
+                    || review.reason !== trim(draft.reason)
+                    || typeof review.review_token !== "string" || !review.review_token || review.review_token.length > 262144
+                    || !Array.isArray(review.rows)) return false;
+                if (action === "page") return review.rows.length > 0 && review.rows.length <= draft.size;
+                if (review.rows.length !== 0) return false;
+                if (action === "activate") return true;
+                if (conversion.reference !== draft.reference || conversion.expected_debits !== draft.expected_debits
+                    || conversion.expected_credits !== draft.expected_credits) return false;
+                if (action === "totals") return true;
+                return conversion.expected_accounts === draft.expected_accounts && conversion.posted_on === draft.posted_on
+                    && definition.timezone === trim(draft.timezone) && definition.receivable?.code === trim(draft.receivable_code)
+                    && definition.receivable?.title === trim(draft.receivable_title)
+                    && conversion.counterpart?.id === draft.counterpart
+                    && ["charge", "payment", "refund"].every(key => definition[key]?.id === draft[key])
+                    && identity(review.period?.book_id) && review.period.starts_on === draft.starts_on
+                    && review.period.ends_on === draft.ends_on && review.period.label === trim(draft.period_label);
+            },
+            verifyResult(result, review) {
+                return identity(result?.id) && result.id === (bookId ?? review.period?.book_id)
+                    && result.action === action && result.position === review.position + 1
+                    && result.accounts === review.definition.conversion.accounts;
+            },
             render(details, reviewed) {
                 details.classList.add("payment-setup-details");
                 const c = reviewed.definition.conversion;
@@ -255,10 +292,21 @@ window.createWorkspaceStudentLedger = function (ui) {
                     [L.open_credits, `${amount(c.credits, currency)} / ${amount(c.expected_credits, currency)}`]]) {
                     details.append(node("dt", {}, label), node("dd", { class: "text-break" }, value));
                 }
-                if (reviewed.rows.length) return node("div", { class: "table-responsive mb-3", tabindex: "0", role: "region", "aria-label": L.open_page }, table([L.open_account, L.open_term, L.open_source_position, L.open_balance],
-                        reviewed.rows.map(row => [row.label || `${L.open_account} …${row.account_id.slice(-6)}`, row.term_code,
-                            String(row.account_position), amount(row.balance_minor, currency)]), L.open_page));
-                return null;
+                if (!reviewed.rows.length) return null;
+                const panel = node("div");
+                const privacy = window.createStudentPrivacyChecks(ui, panel, window.privateWorkflowActive);
+                if (privacy) panel.append(privacy.panel);
+                const rows = reviewed.rows.map(row => {
+                    const name = row.label || `${L.open_account} …${row.account_id.slice(-6)}`;
+                    const check = privacy && identity(row.student_id) && identity(row.account_id)
+                        ? privacy.button(row.account_id, name, { account: true, expectedStudent: row.student_id }) : null;
+                    return [node("div", {}, name, check), row.term_code, String(row.account_position),
+                        amount(row.balance_minor, currency)];
+                });
+                panel.append(node("div", { class: "table-responsive mb-3", tabindex: "0", role: "region",
+                    "aria-label": L.open_page }, table([L.open_account, L.open_term, L.open_source_position, L.open_balance],
+                    rows, L.open_page)));
+                return panel;
             } };
     }
     function totalsFields() {
@@ -337,7 +385,7 @@ window.createWorkspaceStudentLedger = function (ui) {
             ...(action === "start" ? { expected_accounts: saved.account_count } : {}),
             ...(action === "page" ? { size: Number(value.size) } : {}),
             ...(action === "activate" ? { reconciliation: scan.continuation } : {}),
-        }), after, openingOptions(currency));
+        }), after, openingOptions(currency, action, saved.book?.id ?? null));
     }
     async function opening(currency, returnTo) {
         const body = openDrawer(L.open_title, L.kicker);
@@ -377,18 +425,36 @@ window.createWorkspaceStudentLedger = function (ui) {
         const body = openDrawer(L.open_positions, L.kicker);
         body.append(button(L.open_back, back, "arrow-left"), text(L.open_labels));
         const data = await call(body, `/sis/accounting/opening/positions/?currency=${encodeURIComponent(currency)}${after ? `&after=${encodeURIComponent(after)}` : ""}`);
-        if (!body.isConnected) return;
+        if (!window.privateWorkflowActive(body)) return;
+        if (data?.currency !== currency || data.after !== after || !Array.isArray(data.items) || data.items.length > 20
+            || data.items.some((row, index) => !identity(row?.account_id) || !identity(row.student_id)
+                || !identity(row.term_id) || (row.journal_id !== null && !identity(row.journal_id))
+                || row.account_id <= (index === 0 ? after ?? "" : data.items[index - 1].account_id))
+            || (data.next_after !== null && (data.items.length !== 20 || data.next_after !== data.items.at(-1).account_id))) {
+            const notice = node("p", { class: "alert alert-warning", role: "alert", tabindex: "-1" }, L.denied);
+            body.replaceChildren(button(L.open_back, back, "arrow-left"), notice);
+            notice.focus();
+            return;
+        }
+        const privacy = window.createStudentPrivacyChecks(ui, body, window.privateWorkflowActive);
+        if (privacy) body.append(privacy.panel);
         for (const row of data.items) {
+            const name = row.label || `${L.open_account} …${row.account_id.slice(-6)}`;
             const list = node("dl", { class: "detail-list" });
             for (const [label, value] of [[L.open_term, row.term_code], [L.open_balance, amount(row.balance_minor, currency)],
                 [L.open_source_position, String(row.account_position)], [L.posted_on, row.posted_on],
                 [L.open_reference, row.reference], [L.open_counterpart, `${row.counterpart.code} · ${row.counterpart.title}`]])
                 list.append(node("dt", {}, label), node("dd", { class: "text-break" }, value));
-            const actions = controls(button(L.source_account, () => openRecord("accounts", { id: row.account_id }, {
-                backLabel: L.open_positions_back, back: () => positions(currency, back, after) }), "wallet2"));
-            if (row.journal_id) actions.append(button(L.view_journal, () => openRecord("journals", { id: row.journal_id }, {
-                backLabel: L.open_positions_back, back: () => positions(currency, back, after) }), "journal-text"));
-            body.append(card(row.label || `${L.open_account} …${row.account_id.slice(-6)}`, list, actions));
+            const openSource = (source, id) => {
+                privacy?.clear();
+                return openRecord(source, { id }, {
+                    backLabel: L.open_positions_back, back: () => positions(currency, back, after),
+                });
+            };
+            const actions = controls(button(L.source_account, () => openSource("accounts", row.account_id), "wallet2"));
+            if (privacy) actions.prepend(privacy.button(row.account_id, name, { account: true, expectedStudent: row.student_id }));
+            if (row.journal_id) actions.append(button(L.view_journal, () => openSource("journals", row.journal_id), "journal-text"));
+            body.append(card(name, list, actions));
         }
         if (!data.items.length) body.append(text(L.open_no_positions));
         if (data.next_after) body.append(button(L.open_next_positions, () => positions(currency, back, data.next_after), "arrow-right"));

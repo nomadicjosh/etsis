@@ -6,6 +6,7 @@ const fs = require("node:fs"),
 const { node, walk } = require("./support/elements.cjs");
 async function fixture() {
     const window = {};
+    require('./support/admission-recovery.cjs')(window);
     vm.runInNewContext(fs.readFileSync("public/assets/js/workspace-transfer-awards.js", "utf8"), { window });
     let body,
         pending,
@@ -17,6 +18,7 @@ async function fixture() {
         reviewedCourse;
     const sent = [];
     const student = '01K00000000000000000000041', award = '01K00000000000000000000042';
+    const correctionReference = n => '01K000000000000000000' + String(n).padStart(5, '0');
     const value = {
         id: award,
         student_id: student,
@@ -123,6 +125,9 @@ async function fixture() {
             if (path.endsWith("/accepted-course/review/")) {
                 const review = {
                     ...data,
+                    student_id: student,
+                    award_id: award,
+                    operation_id: correctionReference(reviews + 1),
                     before: value.credit,
                     after: {
                         course_code: data.course_id === "course-target" ? "ENG.220" : "TEST.101",
@@ -146,11 +151,15 @@ async function fixture() {
                     throw error;
                 }
                 Object.assign(value.credit, reviewedCourse.after, { course_id: reviewedCourse.course_id });
-                return { operation_id: "course-operation" };
+                return { operation_id: reviewedCourse.operation_id, award_id: award };
             }
             if (path.endsWith("/source-period/review/")) {
                 const review = {
                     ...data,
+                    student_id: student,
+                    award_id: award,
+                    operation_id: correctionReference(reviews + 1),
+                    previous_term_id: value.term_id,
                     previous_academic_on: value.academic_on,
                     previous_completed_on: value.completed_on,
                     previous_term_code: value.term_code,
@@ -177,7 +186,7 @@ async function fixture() {
                     completed_on: reviewedDates.completed_on,
                     academic_on: reviewedDates.academic_on,
                 });
-                return { operation_id: "date-operation" };
+                return { operation_id: reviewedDates.operation_id, award_id: award };
             }
             if (path.endsWith("/preview/")) {
                 const review = {

@@ -40,6 +40,12 @@
             const ticket = {};
             openings.set(container, ticket);
             const live = () => openings.get(container) === ticket && window.privateWorkflowActive(container);
+            const verify = (record, minimum = 0) => {
+                if (!id(receipts?.person) || record?.person_id !== receipts.person || !validBook(record, minimum)) {
+                    throw Object.assign(new Error(), { status: 403 });
+                }
+                return record;
+            };
             const control = (label, run) => node('button', { type: 'button', class: 'btn btn-outline-primary text-wrap',
                 onclick: event => { if (live() && event.currentTarget.isConnected) return run(); },
             }, label);
@@ -47,9 +53,8 @@
             container.replaceChildren(feedback); feedback.focus();
             let record;
             try {
-                record = await request(endpoint);
+                record = verify(await request(endpoint));
                 if (!live()) return;
-                if (!validBook(record)) throw Object.assign(new Error(), { status: 403 });
             } catch (error) {
                 if (!live()) return;
                 const denied = [401, 403, 404].includes(error.status);
@@ -150,7 +155,7 @@
                     try {
                         const current = await request(endpoint);
                         if (!live() || !form.contains(message)) return;
-                        if (!validBook(current, record.version)) throw Object.assign(new Error(), { status: 403 });
+                        verify(current, record.version);
                         const reviewed = reconcile(record.addresses, read(), current.addresses);
                         const describe = row => row ? node('div', { class: 'mb-2' },
                             node('span', { class: 'fw-semibold' }, current.purposes[row.purpose] || row.purpose),
@@ -208,9 +213,7 @@
                 writer.submit({ addresses: submitted, version: record.version }, save, async (original, checking) => {
                     if (!checking) await request(endpoint, 'POST', original);
                     try {
-                        const current = await request(endpoint);
-                        if (!validBook(current, original.version + (checking ? 1 : 0))) throw Object.assign(new Error(), { status: 403 });
-                        return current;
+                        return verify(await request(endpoint), original.version + (checking ? 1 : 0));
                     } catch (error) {
                         if (![401, 403, 404].includes(error.status)) throw Object.assign(new Error(), { status: 503 });
                         throw error;

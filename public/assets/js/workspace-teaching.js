@@ -925,7 +925,9 @@ window.createWorkspaceTeaching = function (ui) {
                     { class: "alert alert-info" },
                     "A grade correction is awaiting review. The posted grade stays in effect until a different authorized registrar approves it.",
                 ),
-                button("Review correction", () => gradeChangeRecord(choices.pending_grade_change.id, back)),
+                button("Review correction", () => gradeChangeRecord(choices.pending_grade_change.id, back, {
+                    expectedStudent: student.student_id,
+                })),
             );
             return;
         }
@@ -1291,7 +1293,9 @@ window.createWorkspaceTeaching = function (ui) {
             [L.resolution_recorded,result.recorded_at],
             [L.resolution_effective,result.effective_at],
             ...(result.grade_code ? [[L.resolution_grade,result.grade_code]] : []),
-        ]),button(L.resolution_current,() => gradeChangeRecord(result.request_id,back)),button("Back",back,"btn-link"));
+        ]),button(L.resolution_current,() => gradeChangeRecord(result.request_id, back, {
+            expectedStudent: result.student_id,
+        })),button("Back",back,"btn-link"));
         title.focus();
     }
 
@@ -1363,7 +1367,9 @@ window.createWorkspaceTeaching = function (ui) {
                                       : ""
                               }`,
                               node("div", { class: "inline-actions" },
-                                  button("Review request", () => gradeChangeRecord(row.id, gradeChanges)),
+                                  button("Review request", () => gradeChangeRecord(row.id, gradeChanges, {
+                                      expectedStudent: row.student_id,
+                                  })),
                                   ...(privacy && validReference(row.student_id) && row.institutional_id
                                       ? [privacy.button(row.student_id, row.institutional_id)]
                                       : []),
@@ -1414,7 +1420,7 @@ window.createWorkspaceTeaching = function (ui) {
             }, save);
         });
     }
-    async function gradeChangeRecord(id, back = gradeChanges, draft = null, observedRecord = null) {
+    async function gradeChangeRecord(id, back = gradeChanges, { expectedStudent = null, draft = null, observedRecord = null } = {}) {
         const active = body => ui.studentPrivacy.active(body);
         const panel = title => openDrawer(title, "REGISTRAR REVIEW", { pendingPrivacy: true });
         const invalid = (body, status) => {
@@ -1435,6 +1441,10 @@ window.createWorkspaceTeaching = function (ui) {
                 throw error;
             }
         }
+        function matchesRecord(record, student) {
+            return record?.id === id && gradeDecisionReference(record.student_id)
+                && (student === null || record.student_id === student);
+        }
         const body = panel("Grade correction");
         let record;
         try {
@@ -1444,8 +1454,7 @@ window.createWorkspaceTeaching = function (ui) {
             invalid(body, error.status);
         }
         if (!active(body)) return;
-        if (record?.id !== id || typeof record.student_id !== "string"
-            || !/^[0-9A-HJKMNP-TV-Z]{26}$/.test(record.student_id)) invalid(body);
+        if (!matchesRecord(record, expectedStudent)) return invalid(body);
         const student = record.student_id;
         if (!ui.studentPrivacy.bind(body, student)) invalid(body);
         let editor = body;
@@ -1524,13 +1533,22 @@ window.createWorkspaceTeaching = function (ui) {
             task(async () => {
                 if (!active(editor) || !form.reportValidity()) return;
                 const sequence = ++reviewSequence;
+                const command = formData(form, fields);
                 const resultReview = await guarded(editor, () => request(
                     `/sis/grade-changes/${id}/review/`,
                     "POST",
-                    formData(form, fields),
+                    command,
                 ));
                 if (!active(editor) || !form.isConnected || sequence !== reviewSequence) return;
-                if (resultReview?.request_id !== id || resultReview.student_id !== student) invalid(editor);
+                if (resultReview?.request_id !== id || resultReview.student_id !== student
+                    || !gradeDecisionReference(resultReview.operation_id)
+                    || !Number.isSafeInteger(resultReview.version) || resultReview.version < 1
+                    || !options.some(option => option.value === command.outcome) || resultReview.outcome !== command.outcome
+                    || resultReview.reason !== command.reason.replace(/^[ \t\n\r\v\0]+|[ \t\n\r\v\0]+$/g, '')
+                    || resultReview.before?.code !== record.before?.code || resultReview.grade?.code !== record.grade.code
+                    || typeof resultReview.review_token !== 'string' || !resultReview.review_token || resultReview.review_token.length > 65536) {
+                    return invalid(editor);
+                }
                 const confirmation = panel("Confirm grade decision");
                 if (!ui.studentPrivacy.bind(confirmation, student)) invalid(confirmation);
                 confirmation.append(
@@ -1564,7 +1582,9 @@ window.createWorkspaceTeaching = function (ui) {
                 const revise = button(gradeLabels.change_review, async () => {
                     if (!active(confirmation) || controls.pending) return;
                     const current = await controls.guard(() => request(`/sis/grade-changes/${id}/`));
-                    if (active(confirmation)) return gradeChangeRecord(id, back, formData(form, fields), current);
+                    if (active(confirmation)) return gradeChangeRecord(id, back, {
+                        expectedStudent: student, draft: formData(form, fields), observedRecord: current,
+                    });
                 });
                 confirmation.append(revise);
                 controls.mount(confirmation, {
@@ -1576,7 +1596,15 @@ window.createWorkspaceTeaching = function (ui) {
                             review_token: resultReview.review_token,
                         });
                         if (!active(confirmation)) return null;
-                        await readAfterGrade(() => request(`/sis/grade-changes/${id}/`));
+                        if (result?.operation_id !== resultReview.operation_id || result.first_version !== resultReview.version
+                            || result.last_version !== resultReview.version) {
+                            throw Object.assign(new Error(), { status: 503 });
+                        }
+                        const current = await readAfterGrade(() => request(`/sis/grade-changes/${id}/`));
+                        if (!active(confirmation)) return null;
+                        if (!matchesRecord(current, student) || current.status !== resultReview.outcome) {
+                            return invalid(confirmation, 403);
+                        }
                         return result;
                     }),
                     saved: async result => {
@@ -1642,11 +1670,20 @@ window.createWorkspaceTeaching = function (ui) {
         const base = `/sis/sections/${sectionRow.id}/students/${student.student_id}/course-publication/`;
         const loading = openDrawer(title, "REASONED ACADEMIC CORRECTION", { studentId: student.student_id });
         loading.append(node("p", { role: "status" }, "Loading course publications…"));
+        const matchesAttempt = page => page?.student_id === student.student_id && page.section_id === sectionRow.id
+            && page.enrollment_id === gradeChoices.enrollment_id && Array.isArray(page.items);
+        const matchesChoices = (page, cursor) => matchesAttempt(page) && page.course_id === targetCourse
+            && page.cursor === cursor && (page.next_cursor === null
+                || (typeof page.next_cursor === "string" && page.next_cursor && page.next_cursor !== cursor));
+        const refuse = controls => controls.guard(() => {
+            throw Object.assign(new Error(controls.labels.denied), { status: 403 });
+        });
         const choices = observed ?? await decisionControls(loading).guard(() => request(base + "choices/", "POST", {
             enrollment_id: gradeChoices.enrollment_id,
             ...(correction ? { course_id: targetCourse } : {}),
         }));
         if (!window.privateWorkflowActive(loading)) return;
+        if (!matchesChoices(choices, null)) return refuse(decisionControls(loading));
         const identity = () =>
             recordSummary([
                 ["Student", `${student.given_name} ${student.family_name}`],
@@ -1713,13 +1750,20 @@ window.createWorkspaceTeaching = function (ui) {
         form.elements.reason.maxLength = 1000;
         let cursor = choices.next_cursor;
         if (cursor) {
+            const seen = new Set();
             const more = button("Load more course publications", async () => {
+                const requested = cursor;
                 const page = await controls.guard(() => request(base + "choices/", "POST", {
                     enrollment_id: gradeChoices.enrollment_id,
-                    cursor,
+                    cursor: requested,
                     ...(correction ? { course_id: targetCourse } : {}),
                 }));
-                if (!window.privateWorkflowActive(body) || !form.isConnected) return;
+                if (!window.privateWorkflowActive(body) || !form.isConnected || requested !== cursor) return;
+                if (!matchesChoices(page, requested) || seen.has(page.next_cursor)) return refuse(controls);
+                if (page.current_version !== choices.current_version) {
+                    throw Object.assign(new Error(controls.labels.review_changed), { status: 409 });
+                }
+                seen.add(requested);
                 for (const item of page.items) {
                     if (!Array.from(form.elements.course_version_id.options).some(option => option.value === item.version_id))
                         form.elements.course_version_id.append(node("option", { value: item.version_id }, label(item)));
@@ -1750,12 +1794,14 @@ window.createWorkspaceTeaching = function (ui) {
                 sequence = 0;
             async function search(append = false) {
                 const current = ++sequence;
+                const requested = append ? searchAfter : null;
                 const page = await controls.guard(() => request(base + "courses/", "POST", {
                     enrollment_id: gradeChoices.enrollment_id,
                     search: query,
-                    ...(append && searchAfter ? { after: searchAfter } : {}),
+                    ...(requested ? { after: requested } : {}),
                 }));
                 if (!window.privateWorkflowActive(body) || !searchForm.isConnected || current !== sequence) return;
+                if (!matchesAttempt(page) || page.search !== query || page.after !== requested) return refuse(controls);
                 if (!append) results.replaceChildren();
                 if (!page.items.length)
                     results.append(node("p", {}, "No matching courses. Try another code or title."));
@@ -1785,6 +1831,9 @@ window.createWorkspaceTeaching = function (ui) {
             }
             const moreCourses = button("More courses", () => search(true), "btn-link");
             moreCourses.hidden = true;
+            searchForm.elements.search.addEventListener("input", () => {
+                sequence++; searchAfter = null; results.replaceChildren(); moreCourses.hidden = true;
+            });
             searchForm.addEventListener("submit", (event) => {
                 event.preventDefault();
                 if (!searchForm.reportValidity()) return;
@@ -1890,12 +1939,16 @@ window.createWorkspaceTeaching = function (ui) {
             const data = await request(`${endpoint}${reference}/`);
             const badScope = data?.student_id !== student || data.section_id !== section || data.enrollment_id !== enrollment
                 || data.operation_id !== reference || !Number.isSafeInteger(data.first_version) || data.first_version < 1
+                || !Number.isSafeInteger(data.current?.version) || data.current.version < data.first_version
                 || typeof data.effective_at !== "string" || !Number.isFinite(Date.parse(data.effective_at));
             if (badScope) throw Object.assign(new Error(), {status:403});
             if (course) {
                 const validCourse = value => value && typeof value.course_code === "string" && value.course_code.length <= 200
                     && typeof value.course_title === "string" && value.course_title.length <= 500;
                 if (!["accepted","corrected"].includes(data.kind) || !validCourse(data.before) || !validCourse(data.after)
+                    || !validCourse(data.current) || !validReference(data.current.course_version_id)
+                    || (data.current.version === data.first_version && ['course_code', 'course_title', 'course_version_id']
+                        .some(key => data.current[key] !== data.after[key]))
                     || !(data.before.course_version_id === null || validReference(data.before.course_version_id))
                     || !validReference(data.after.course_version_id)
                     || expected && (data.kind !== (expected.course_correction ? "corrected" : "accepted")
@@ -1907,10 +1960,16 @@ window.createWorkspaceTeaching = function (ui) {
             }
             const changes = Object.entries(data?.changes || {});
             const validValue = (value, kind) => value === null || typeof value === "string" && (kind === "posting_term_id"
-                ? value.length > 0 && value.length <= 200 : /^\d{4}-\d{2}-\d{2}$/.test(value) && Number.isFinite(Date.parse(value)));
+                ? value.length > 0 && value.length <= 200 : /^\d{4}-\d{2}-\d{2}$/.test(value)
+                    && Number.isFinite(Date.parse(value)) && new Date(value).toISOString().slice(0, 10) === value);
             if (changes.length < 1 || changes.length > 3
+                || data.current.version < data.first_version + changes.length - 1
+                || !validValue(data.current.academic_on, 'academic_on') || !validValue(data.current.completed_on, 'completed_on')
+                || !validValue(data.current.posting_term_code, 'posting_term_id') || data.current.posting_term_code === null
                 || changes.some(([kind,value]) => !Object.hasOwn(labels,kind) || !value
                     || !validValue(value.before,kind) || !validValue(value.after,kind))
+                || (data.current.version === data.first_version + changes.length - 1 && changes.some(([kind, value]) =>
+                    data.current[kind === 'posting_term_id' ? 'posting_term_code' : kind] !== value.after))
                 || expected && (data.first_version !== expected.expected_version + 1
                     || changes.length !== expected.changes.length
                     || changes.some(([kind,value],index) => kind !== expected.changes[index]
@@ -1927,10 +1986,18 @@ window.createWorkspaceTeaching = function (ui) {
                 [L.course_receipt_after,displayCourse(data.after)],
             ] : Object.entries(data.changes).map(([kind,value]) =>
                 [labels[kind],`${value.before ?? L.date_receipt_unknown} → ${value.after ?? L.date_receipt_unknown}`]);
+            const currentTitle = course ? L.course_current : L.academic_dates_current;
+            const current = course ? [[L.course_receipt_after, displayCourse(data.current)]] : [
+                [L.date_receipt_start, data.current.academic_on ?? L.date_receipt_unknown],
+                [L.date_receipt_completion, data.current.completed_on ?? L.date_receipt_unknown],
+                [L.date_receipt_term, data.current.posting_term_code],
+            ];
             target.replaceChildren(title,node("p",{class:"text-break"},L.date_receipt_reference + " ",node("code",{},data.operation_id)),
                 node("p",{},L.date_receipt_help),
                 ...(course ? [node("p",{},L[`course_receipt_${data.kind}`])] : []),
-                recordSummary([[L.date_receipt_effective,data.effective_at],...changes]));
+                recordSummary([[L.date_receipt_effective,data.effective_at],...changes]),
+                node('section', { class: 'record-section text-break', 'aria-label': currentTitle },
+                    node('h4', { class: 'h6' }, currentTitle), recordSummary(current)));
             title.focus();
         }
         function finder(host, target) {
@@ -2229,7 +2296,7 @@ window.createWorkspaceTeaching = function (ui) {
                     selectedCheck = true;
                     body.prepend(
                         button(ui.historyCheckLabels.check_credit, () =>
-                            ui.historyChecks().open("credit", page.credit_id, back),
+                            ui.historyChecks().open("credit", page.credit_id, back, { studentId: student.student_id }),
                         ),
                     );
                 }

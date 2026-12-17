@@ -248,6 +248,35 @@ final class RelationalReportTest extends TestCase
         $legacy->run($id);
     }
 
+    public function testDynamicCsvRejectsChangedRowsDuringTheExportAudit(): void
+    {
+        $h = new HiatusFixture();
+        $f = $h->sis;
+        $student = $f->student();
+        $section = $f->section(20, 0);
+        $f->service->register($student->id, $section->id);
+        $id = EntityId::generate();
+        $service = $this->service($h);
+        $service->save($id, $id, -1, 'Fictional dynamic report', $this->query());
+        $original = $service->run($id, 0);
+        self::assertCount(1, $original['items']);
+        $audit = $this->createMock(AuditTrail::class);
+        $audit->expects(self::once())->method('record')->willReturnCallback(
+            static function (EntityId $actor, string $action) use ($f, $student): void {
+                self::assertSame('report.relational_page_exported', $action);
+                $f->sql->update('sis_person_identifiers', ['institutional_id' => 'FICT.CHANGED'], [
+                    'person_id' => $student->personId->value,
+                ]);
+            }
+        );
+        try {
+            $this->service($h, $audit)->exportPage($id, 0, $original['export_revision']);
+            self::fail('A different report page passed the export revision check.');
+        } catch (ConcurrentModificationException) {
+            self::assertSame($original, $service->exportPage($id, 0, $original['export_revision']));
+        }
+    }
+
     public function testUnknownFieldsAndInvalidNumericDateAndAggregateOperationsAreRejected(): void
     {
         $h = new HiatusFixture();

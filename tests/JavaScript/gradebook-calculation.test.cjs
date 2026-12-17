@@ -45,7 +45,8 @@ async function editor(bonus = false) {
     const window = {};
     require("./support/admission-recovery.cjs")(window);
     vm.runInNewContext(fs.readFileSync("public/assets/js/gradebook-calculation.js", "utf8"), { window });
-    vm.runInNewContext(fs.readFileSync("public/assets/js/workspace-teaching.js", "utf8"), { window });
+    vm.runInNewContext(fs.readFileSync("public/assets/js/workspace-teaching.js", "utf8"),
+        require('./support/workflows.cjs').workflows(window, ['student-directory-privacy', 'teaching-worksheet']));
     let body, pending, release;
     const sent = [];
     const setup = {
@@ -76,7 +77,9 @@ async function editor(bonus = false) {
             sent.push("back");
         },
         request: async (path, method, data) => {
-            if (path.includes("/roster/")) return { items: [], can_grade: true };
+            if (path.includes("/roster/")) return { items: [], can_grade: true, next_after: null,
+                roster_scope: { section_id: "section", after: data.after || null, search: data.search,
+                    grade_status: data.grade_status } };
             if (path.includes("/context/assignments/")) return { items: [] };
             if (method === "POST") {
                 sent.push(data);

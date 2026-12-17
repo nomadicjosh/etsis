@@ -16,7 +16,10 @@ async function fixture(page,options={}){
             if(receipts.has(data.operation_id))result=receipts.get(data.operation_id);
             else if((!status||status>=500)&&data.version===current.version){current.version++;if(data.action.startsWith('advisor_'))current.advisor_recorded=data.action==='advisor_approve';else current.registrar_recorded=data.action==='registrar_override';result={status:'recorded',operation_id:data.operation_id,version:current.version};receipts.set(data.operation_id,result);}else status ||=409;
         }
-        result=structuredClone(result);const gate=gates.get(phase);if(gate){gates.delete(phase);gate.arrive();await gate.waiting;}if(status)return route.fulfill({status,json:{error:'Fictional private graduate approval upstream payload.'}});const change=damage.get(phase);damage.delete(phase);if(change)result=change(result);await route.fulfill({json:result,headers:{'Cache-Control':'private, no-store'}});
+        result = { student_id: path.split('/')[3], section_id: path.split('/')[5],
+            ...(phase === 'confirm' ? { pursuit_id: data.pursuit_id, action: data.action, effective_at: data.effective_at } : {}),
+            ...structuredClone(result) };
+        const gate=gates.get(phase);if(gate){gates.delete(phase);gate.arrive();await gate.waiting;}if(status)return route.fulfill({status,json:{error:'Fictional private graduate approval upstream payload.'}});const change=damage.get(phase);damage.delete(phase);if(change)result=change(result);await route.fulfill({json:result,headers:{'Cache-Control':'private, no-store'}});
     };
     await page.route('**/sis/students/*/graduate-courses/**',handler);
     await page.route('**/portal/api/courses/**',async route=>{

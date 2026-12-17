@@ -117,7 +117,7 @@ final class AdmissionDocumentsTest extends TestCase
             'Fictional decision.',
             [['id' => $id->value, 'version' => $version]]
         );
-        self::assertSame([['name' => 'fictional-evidence.pdf']], $review['evidence']);
+        self::assertSame([['name' => 'fictional-evidence.pdf', 'id' => $id->value, 'version' => $version]], $review['evidence']);
         self::assertSame($before, $s->sql->rows('sis_history_events'));
         self::assertSame($version, (int) $repo->find($id)['version']);
         $older = json_decode($s->dropCipher->open($review['review_token']), true, flags: JSON_THROW_ON_ERROR);
@@ -576,6 +576,26 @@ final class AdmissionDocumentsTest extends TestCase
         } catch (\Domain\Shared\Exception\ValidationException) {
             self::assertCount(20, $repo->forApplication($f->application));
         }
+        $full = $service->listing($f->application, false);
+        self::assertFalse($full['enabled']);
+        self::assertNull($full['upload_id']);
+        self::assertArrayNotHasKey('can_retry_scan', $full);
+        self::assertTrue($service->listing($f->application, true)['can_retry_scan']);
+        self::assertSame(
+            $first->value,
+            $service->upload($f->application, $first, 'fictional.pdf', self::PDF, false)['id']
+        );
+        $third = $s->legacyApplication($person, $s->program, $s->term);
+        for ($i = 0; $i < 30; $i++) {
+            $target = $i < 20 ? $other->id : $third->id;
+            $service->upload($target, EntityId::generate(), 'fictional.pdf', self::PDF, true);
+        }
+        $owner = $service->listing($third->id, false);
+        self::assertFalse($owner['enabled']);
+        self::assertNull($owner['upload_id']);
+        self::assertSame([], $owner['items']);
+        $this->expectException(ValidationException::class);
+        $service->upload($third->id, EntityId::generate(), 'fictional.pdf', self::PDF, false);
     }
     public function testRetentionCapabilityIsProtectedAndNotGrantedThroughTheAdminSisRole(): void
     {

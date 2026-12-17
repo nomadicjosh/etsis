@@ -9,6 +9,7 @@ use Domain\AcademicRecord\Event\ArchivedCeuAwardWasCorrected;
 use Domain\AcademicRecord\Service\ArchivedCeuCorrectionService;
 use Domain\AcademicRecord\ValueObject\ArchivedCeuAwardId;
 use Domain\Audit\Repository\AuditTrail;
+use Domain\Registration\RegistrationWindow;
 use Domain\Registration\ValueObject\OfferingCeuChoice;
 use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\EventSourcing\HistoryReadBudget;
@@ -18,6 +19,7 @@ use Domain\Shared\Exception\ValidationException;
 use Domain\Shared\Operations\MaintenanceMode;
 use Domain\Shared\Operations\MaintenanceState;
 use Domain\Shared\Service\ReviewProof;
+use Domain\Shared\ValueObject\DateRange;
 use Domain\Shared\ValueObject\EntityId;
 use EventStoreFixture;
 use Infrastructure\Persistence\Repository\SqlSectionVersionRepository;
@@ -149,6 +151,37 @@ final class ArchivedCeuAwardTest extends TestCase
             }
         }
         $chronology = $service->history(...$record);
+        foreach (['receipt', 'history'] as $read) {
+            $audit = $this->createMock(AuditTrail::class);
+            $audit->expects(self::once())->method('record')->with(
+                $sis->access->actor,
+                'academic.archived_ceu_' . $read . '_read',
+                $f->enrollment,
+            )->willReturnCallback(static function () use ($sis, $operation): void {
+                $sis->sql->update(
+                    'sis_history_operations',
+                    ['sealed_receipt' => 'fictional invalid archived CEU receipt'],
+                    ['id' => $operation->value],
+                );
+            });
+            $guarded = new ArchivedCeuCorrectionService(
+                $f->service,
+                $history,
+                $sis->transactions,
+                $audit,
+                new ReviewProof($sis->dropCipher, $sis->clock),
+            );
+            try {
+                if ($read === 'receipt') {
+                    $guarded->receipt(...[...$record, $operation]);
+                } else {
+                    $guarded->history(...$record);
+                }
+                self::fail('The archived CEU evidence changed during the read audit.');
+            } catch (CorruptHistoryException) {
+                self::assertSame($receipt, $service->receipt(...[...$record, $operation]));
+            }
+        }
         $registrar = $sis->access->actor;
         $sis->access->actor = $sis->user();
         try {
@@ -169,7 +202,7 @@ final class ArchivedCeuAwardTest extends TestCase
             $sis->access->actor = $registrar;
         }
         $receiptReads = $sis->sql->rows('sis_audit', ['action' => 'academic.archived_ceu_receipt_read']);
-        self::assertSame(array_fill(0, 2, $f->enrollment->value), array_column($receiptReads, 'subject_id'));
+        self::assertSame(array_fill(0, 4, $f->enrollment->value), array_column($receiptReads, 'subject_id'));
         $historyReads = $sis->sql->rows('sis_audit', ['action' => 'academic.archived_ceu_history_read']);
         self::assertSame(array_fill(0, 2, $f->enrollment->value), array_column($historyReads, 'subject_id'));
         $beforeFailedReads = array_map($sis->sql->rows(...), $tables);
@@ -287,6 +320,70 @@ final class ArchivedCeuAwardTest extends TestCase
             ]),
             ['__aggregate_type' => ArchivedCeuAward::STREAM],
         )->withPlayhead(2));
+    }
+
+    public function testRemovedCeuPageValidatesItsBoundaryAndNextAttempt(): void
+    {
+        $fixture = $this->fixture();
+        $sis = $fixture->sis;
+        $section = $fixture->offering->section->id;
+        $ids = [];
+        for ($index = 0; $index < 21; $index++) {
+            $fixture->confirm($fixture->review(0));
+            $fixture->confirm($fixture->review(null));
+            $sis->service->drop($fixture->student, $section);
+            $ids[] = $sis->sql->one('sis_academic_credit_streams', [
+                'enrollment_id' => $fixture->enrollment->value,
+            ])['id'];
+            if ($index < 20) {
+                $fixture->enrollment = $sis->service->register($fixture->student, $section, true)->id;
+            }
+        }
+        rsort($ids, SORT_STRING);
+        $first = $fixture->service->records($fixture->student, removed: true);
+        self::assertSame(array_slice($ids, 0, 20), array_column($first['items'], 'id'));
+        self::assertSame($ids[19], $first['next_after']);
+        $second = $fixture->service->records($fixture->student, new EntityId($ids[19]), true);
+        self::assertSame([$ids[20]], array_column($second['items'], 'id'));
+        try {
+            $fixture->service->records($sis->student()->id, new EntityId($ids[19]), true);
+            self::fail('Another student accepted the removed attempt as a cursor.');
+        } catch (RecordNotFoundException) {
+            self::assertNull($second['next_after']);
+        }
+        $sis->sql->update('sis_academic_credit_streams', ['earned_ceus' => '{}'], ['id' => $ids[20]]);
+        $this->expectException(CorruptHistoryException::class);
+        $fixture->service->records($fixture->student, removed: true);
+    }
+
+    public function testCurrentCeuPageKeepsSparseContinuationsAndValidatesTheNextAttempt(): void
+    {
+        $fixture = $this->fixture();
+        $sis = $fixture->sis;
+        $window = $sis->windowPolicies();
+        $review = $window->review($sis->term, new RegistrationWindow(new DateRange(
+            $sis->clock->now()->modify('-1 day'),
+            $sis->clock->now()->modify('+1 day'),
+        ), 25), 0, 'Approve a fictional registration window for the CEU worklist.');
+        $window->publish($sis->term, $review['review_token']);
+        $ids = [$fixture->credit->value];
+        for ($index = 0; $index < 20; $index++) {
+            $enrollment = $sis->service->register($fixture->student, $sis->section()->id);
+            $ids[] = $sis->sql->one('sis_academic_credit_streams', ['enrollment_id' => $enrollment->id->value])['id'];
+        }
+        rsort($ids, SORT_STRING);
+        $first = $fixture->service->records($fixture->student);
+        self::assertSame($ids[19], $first['next_after']);
+        $last = $fixture->service->records($fixture->student, new EntityId($ids[19]));
+        self::assertNull($last['next_after']);
+        self::assertSame(
+            [$fixture->credit->value],
+            array_column([...$first['items'], ...$last['items']], 'id'),
+        );
+
+        $sis->sql->update('sis_academic_credit_streams', ['earned_ceus' => '{}'], ['id' => $ids[20]]);
+        $this->expectException(CorruptHistoryException::class);
+        $fixture->service->records($fixture->student);
     }
 
     public function testCorrectionHistoryRetainsTheOriginalPageBoundaryAfterAConcurrentCorrection(): void

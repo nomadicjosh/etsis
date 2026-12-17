@@ -141,14 +141,16 @@ final readonly class AdvisingAppointmentService
                 ? $this->advisors->appointmentHosts($student, $pursuit, $channel) : [];
             $policy = $this->policies->snapshot();
             $capacity = $this->records->activeCount($student, $pursuit) >= $policy->rules['maximum_active'];
+            $owner = $channel === 'owner' ? $actor : null;
             $rows = $selected === null
-                ? $this->records->page($student, $pursuit, $channel === 'owner' ? $actor : null, $finished, $after)
+                ? $this->records->page($student, $pursuit, $owner, $finished, $after)
                 : [$this->records->find($student, $pursuit, $selected)
                     ?? throw new RecordNotFoundException(trans('Advising appointment not found.'))];
             $items = array_slice($rows, 0, 10);
             $views = [];
             $hostSnapshots = [];
             $correctionAllowed = $this->canCorrect($channel, $actor);
+            $observedAt = $this->now();
             foreach ($items as $item) {
                 $data = $item->facts();
                 if ($channel === 'owner' && $data['owner_user_id'] !== $actor->value) {
@@ -159,7 +161,7 @@ final readonly class AdvisingAppointmentService
                 $changed = $data['owner_user_id'] !== $context['owner']
                     || $data['host_user_id'] !== $host->ownerUserId?->value;
                 $canAct = $data['status'] === 'scheduled' && match ($channel) {
-                    'owner' => $this->now() < $data['time']['starts_at'],
+                    'owner' => $observedAt < $data['time']['starts_at'],
                     'advisor' => $data['host_user_id'] === $actor->value,
                     default => true,
                 };
@@ -172,8 +174,26 @@ final readonly class AdvisingAppointmentService
                     'new_operation' => EntityId::generate()->value];
             }
             $this->audit->record($actor, 'advising.appointments_read', $student);
-            foreach ($items as $item) {
-                $this->verify($item);
+            if ($selected === null) {
+                $currentRows = $this->records->page($student, $pursuit, $owner, $finished, $after);
+                $facts = static fn(AdvisingAppointment $item): array => $item->facts();
+                if (array_map($facts, $rows) !== array_map($facts, $currentRows)) {
+                    throw new ConcurrentModificationException(
+                        trans('The appointment page changed. Refresh appointments.')
+                    );
+                }
+            } else {
+                $this->verify($items[0]);
+            }
+            if ($owner !== null) {
+                $now = $this->now();
+                foreach ($views as $item) {
+                    if ($item['status'] === 'scheduled' && $item['can_act'] !== ($now < $item['time']['starts_at'])) {
+                        throw new ConcurrentModificationException(trans(
+                            'Appointment cancellation availability changed. Refresh appointments.'
+                        ));
+                    }
+                }
             }
             foreach ($hostSnapshots as $id => $snapshot) {
                 $person = $this->admissions->person(new EntityId($id));
@@ -185,7 +205,10 @@ final readonly class AdvisingAppointmentService
             if ($correctionAllowed && !$this->canCorrect($channel, $actor)) {
                 throw new AccessDeniedException();
             }
-            if ($hosts !== [] && $hosts !== $this->advisors->appointmentHosts($student, $pursuit, $channel)) {
+            if (
+                $owner === null && $context['current']
+                && $hosts !== $this->advisors->appointmentHosts($student, $pursuit, $channel)
+            ) {
                 throw new ConcurrentModificationException(trans('Advisor assignments changed. Refresh appointments.'));
             }
             $this->policies->assertCurrent($policy);
@@ -197,6 +220,9 @@ final readonly class AdvisingAppointmentService
             return [
                 'student_id' => $student->value,
                 'pursuit_id' => $pursuit->value,
+                'finished' => $finished,
+                'after' => $after?->value,
+                'selected_id' => $selected?->value,
                 'items' => $views,
                 'next_after' => count($rows) > 10 ? end($items)->facts()['id'] : null,
                 'booking_policy' => $policy->facts(),
@@ -262,6 +288,10 @@ final readonly class AdvisingAppointmentService
             }, [])), 'today' => $this->clock->now()->format('Y-m-d'),
                 'timezone' => $this->clock->now()->getTimezone()->getName(), 'new_id' => EntityId::generate()->value,
                 'windows' => [], 'slots' => []];
+            $result['student_id'] = $student->value;
+            $result['pursuit_id'] = $pursuit->value;
+            $result['host_person_id'] = $host?->value;
+            $result['date'] = $date;
             $result['booking_policy'] = $policy->facts();
             $result['capacity_reached'] = $capacity;
             $calendar = null;
@@ -274,6 +304,8 @@ final readonly class AdvisingAppointmentService
                 ));
                 $this->bookable($window, $hosts);
                 $source = $window->facts();
+                $result['host_person_id'] = $source['host_person_id'];
+                $result['date'] = substr($source['time']['start'], 0, 10);
                 $range = new AppointmentTime(
                     $source['time']['start'],
                     $source['time']['end'],
@@ -333,17 +365,23 @@ final readonly class AdvisingAppointmentService
                         'message' => trans('Ask the advising office to consolidate availability on this date.')]]);
                 }
                 $source = array_map(static fn(AdvisingAvailability $w): array => $w->facts(), $windows);
-                foreach ($windows as $window) {
-                    try {
-                        $this->bookable($window, $hosts);
-                    } catch (AccessDeniedException) {
-                        continue;
+                $visible = function (array $windows) use ($hosts): array {
+                    $result = [];
+                    $now = $this->now();
+                    foreach ($windows as $window) {
+                        try {
+                            $this->bookable($window, $hosts);
+                        } catch (AccessDeniedException) {
+                            continue;
+                        }
+                        if ($window->facts()['time']['ends_at'] > $now) {
+                            $result[] = array_intersect_key($window->view(), array_flip(['id', 'time',
+                                'slot_minutes', 'message', 'version']));
+                        }
                     }
-                    if ($window->facts()['time']['ends_at'] > $this->now()) {
-                        $result['windows'][] = array_intersect_key($window->view(), array_flip(['id', 'time',
-                            'slot_minutes', 'message', 'version']));
-                    }
-                }
+                    return $result;
+                };
+                $result['windows'] = $visible($windows);
             } elseif ($host !== null || $date !== null) {
                 throw new ValidationException([['field' => 'date',
                     'message' => trans('Choose an advisor and date together.')]]);
@@ -355,13 +393,14 @@ final readonly class AdvisingAppointmentService
                         'Available times changed. Refresh before booking.'
                     ));
                 }
-            } elseif (
-                $read !== null && $source !== array_map(
-                    static fn(AdvisingAvailability $w): array => $w->facts(),
-                    $read()
-                )
-            ) {
-                throw new ConcurrentModificationException(trans('Availability changed. Choose the date again.'));
+            } elseif ($read !== null) {
+                $windows = $read();
+                if (
+                    $source !== array_map(static fn(AdvisingAvailability $w): array => $w->facts(), $windows)
+                    || $result['windows'] !== $visible($windows)
+                ) {
+                    throw new ConcurrentModificationException(trans('Availability changed. Choose the date again.'));
+                }
             }
             $this->finish($student, $pursuit, 'owner', $actor, $context);
             $this->policies->assertCurrent($policy);
@@ -544,6 +583,7 @@ final readonly class AdvisingAppointmentService
         EntityId $id,
         EntityId $operation,
         #[\SensitiveParameter] ?array $submission = null,
+        bool $compare = false,
     ): array {
         $actor = $this->authorize($student, $pursuit, $channel);
         return $this->transactions->run(function () use (
@@ -554,6 +594,7 @@ final readonly class AdvisingAppointmentService
             $operation,
             $actor,
             $submission,
+            $compare,
         ): array {
             $this->lockStudent($student);
             $missing = static fn() => new RecordNotFoundException(trans('Saved appointment action not found.'));
@@ -624,6 +665,9 @@ final readonly class AdvisingAppointmentService
                 'action' => $action,
                 'time' => $entry['time'],
                 'recorded_at' => $entry['at'],
+                ...$compare ? ['current' => array_intersect_key($facts, array_flip([
+                    'id', 'student_id', 'pursuit_id', 'version', 'status', 'time', 'updated_at',
+                ]))] : [],
             ];
         });
     }

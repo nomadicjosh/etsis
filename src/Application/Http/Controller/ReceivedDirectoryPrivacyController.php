@@ -52,14 +52,16 @@ final readonly class ReceivedDirectoryPrivacyController
             $f->integer('identity_version', 0, 2147483647),
             $f->integer('version', 0, 1999),
             $f->text('revision', 64),
-            $f->text('action', 12),
+            $f->text('action', 13),
             $f->requiredNullableDate('received_on')?->format('Y-m-d'),
             $f->requiredNullableId('target_operation_id'),
             $f->text('method', 30),
             $f->text('evidence_reference', 200),
             $f->text('policy_reference', 200),
             trim($f->bodyText('reason')),
-            $f->requiredBoolean('verified')
+            $f->requiredBoolean('verified'),
+            $f->optionalId('legacy_restriction_id'),
+            $f->has('legacy_restriction_revision') ? $f->text('legacy_restriction_revision', 64) : null,
         );
     }
 }

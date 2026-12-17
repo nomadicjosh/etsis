@@ -9,6 +9,7 @@ use Domain\Admissions\ValueObject\AdmissionWithdrawalRequestSchema;
 use Domain\Communications\Service\MessageCipher;
 use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\Exception\ConcurrentModificationException;
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\ValueObject\EntityId;
 use Infrastructure\Persistence\SqlApplicationRevisionCheckpoint;
 use Infrastructure\Persistence\SqlRecords;
@@ -65,12 +66,25 @@ final readonly class SqlAdmissionWithdrawalRepository implements AdmissionWithdr
         }
     }
 
-    public function page(EntityId $application, ?EntityId $after = null): array
+    public function page(EntityId $application, ?EntityId $owner, ?EntityId $after = null): array
     {
         $q = $this->sql->quote(...);
         $args = [$application->value];
         $where = $q('application_id') . ' = ?';
+        if ($owner !== null) {
+            $where .= ' AND ' . $q('owner_user_id') . ' = ?';
+            $args[] = $owner->value;
+        }
         if ($after !== null) {
+            $anchor = $this->sql->fetch(
+                'SELECT * FROM ' . $q(self::LIVE) . ' WHERE ' . $where . ' AND ' . $q('id') . ' = ?',
+                [...$args, $after->value],
+                1
+            )[0] ?? null;
+            if ($anchor === null) {
+                throw new RecordNotFoundException('Withdrawal request page not found.');
+            }
+            $this->open($anchor);
             $where .= ' AND ' . $q('id') . ' < ?';
             $args[] = $after->value;
         }

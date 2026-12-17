@@ -26,6 +26,7 @@ final class StudentJourneyAcademicSetup
         SisFixture $sis,
         bool $exceptionRequirements = false,
         ?int $courseGradeMinimum = null,
+        bool $receiving = false,
     ): array {
         $sis->clock->time = new DateTimeImmutable('2027-08-10T10:00:00-07:00');
         $sis->gradeScale([
@@ -79,6 +80,32 @@ final class StudentJourneyAcademicSetup
         $program->service->publish($sis->program, $review['review_token']);
         $catalog->saveDegree();
         $requirements = $catalog->publishDegree()['operation_id'];
+        $target = [];
+        if ($receiving) {
+            $next = EntityId::generate();
+            $sis->sql->insert('sis_programs', [
+                'id' => $next->value,
+                'code' => 'NEXT.UG',
+                'title' => 'Fictional receiving degree',
+            ]);
+            $componentPolicy->saveProgram($next, 0, 0, 2, 'multiple_components');
+            $review = $program->service->review($next, $catalog->year, 'Fictional receiving program approval.');
+            $program->service->publish($next, $review['review_token']);
+            $opened = $catalog->degrees->open($next, $catalog->year);
+            $degree = new EntityId($opened['id']);
+            $catalog->degrees->save(
+                $degree,
+                0,
+                new \Domain\DegreeAudit\ValueObject\AuditRequirementsV3($catalog->definition),
+            );
+            $review = $catalog->degrees->review($degree, 'Fictional receiving requirements.');
+            $published = $catalog->degrees->publish($degree, $review['review_token']);
+            $target = [
+                'target_program' => $next->value,
+                'target_degree' => $degree->value,
+                'target_version' => $published['operation_id'],
+            ];
+        }
         $section = new Section(
             EntityId::generate(),
             new EntityId($course['course_id']),
@@ -112,7 +139,7 @@ final class StudentJourneyAcademicSetup
         );
         $offerings->select($section->id, $selection['review_token']);
         $sis->fees()->savePolicy('transcript', 0, 2500, 'USD', true);
-        return [
+        return $target + [
             'required_course' => $exceptionRequirements ? $group['courses'][1]['course_id'] : null,
             'section' => $section->id->value,
             'degree' => $catalog->degree->value,

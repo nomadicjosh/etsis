@@ -47,7 +47,7 @@ test('staff accepts a request with an adjusted schedule and connected original i
     await page.getByRole('spinbutton', { name: 'Installment amount', exact: true }).first().fill('100.00');
     await page.getByRole('spinbutton', { name: 'Installment amount', exact: true }).last().fill('200.00');
     await drawer(page).getByRole('button', { name: 'Review payment plan decision', exact: true }).click();
-    expect(state.review.data.installments.map(r => r.minor)).toEqual([10000, 20000]); expect(state.review.data.request_id).toBe(id(7));
+    await expect.poll(() => state.review?.data?.installments?.map(r => r.minor)).toEqual([10000, 20000]); expect(state.review.data.request_id).toBe(id(7));
     await drawer(page).getByRole('button', { name: 'Confirm payment plan decision', exact: true }).click();
     await expect(drawer(page)).toContainText('Accepted');
     await drawer(page).getByRole('button', { name: 'Open original invoice', exact: true }).click();
@@ -72,6 +72,16 @@ test('template builder supports precise percentages and accessible narrow-screen
     expect(await page.locator('#record-drawer').evaluate(e => e.scrollWidth <= e.clientWidth + 1)).toBeTruthy();
     const axe = await new AxeBuilder({ page }).include('#record-drawer').withTags(['wcag2a', 'wcag2aa', 'wcag22aa']).analyze(); expect(axe.violations).toEqual([]);
     if (process.env.ETSIS_PLAN_SCREENSHOT) await page.locator('#record-drawer').screenshot({ path: process.env.ETSIS_PLAN_SCREENSHOT }); expect(state.errors).toEqual([]);
+});
+test('an empty template page for another position clears the payment plan controls', async ({ page }) => {
+    const state = await fixture(page);
+    await page.route('**/sis/tuition/plans/templates/', route => route.fulfill({
+        json: { after: id(95), items: [], next_after: null },
+    }));
+    await drawer(page).getByRole('button', { name: 'Payment plan templates', exact: true }).click();
+    await expect(drawer(page)).toContainText('Private workflow details have been cleared');
+    await expect(drawer(page).getByRole('button', { name: 'Create payment plan template', exact: true })).toHaveCount(0);
+    expect(state.calls.filter(call => call.path.endsWith('/confirm/'))).toEqual([]);
 });
 test('stale confirmation requires a fresh review while preserving custom installment inputs', async ({ page }) => {
     const state = await fixture(page); await openRequest(page); await arrangement(page);

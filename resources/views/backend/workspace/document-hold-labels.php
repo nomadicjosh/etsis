@@ -16,6 +16,12 @@ return [
     'placed_receipt' => trans_html('Hold placement recorded'),
     'released_receipt' => trans_html('Hold release recorded'),
     'original_hold' => trans_html('Original hold reference'),
+    'compare_receipt' => trans_html('Check current hold status'),
+    'receipt_hold_active' => trans_html('The original hold is still active.'),
+    'receipt_hold_released' => trans_html('The original hold was released.'),
+    'receipt_other_hold' => trans_html('A different hold is active in this scope'),
+    'receipt_no_hold' => trans_html('No hold is currently active in this scope.'),
+    'receipt_comparison_failed' => trans_html('Current hold status could not be checked. Try again from this receipt.'),
     'receipt_help' => trans_html('This receipt shows the original decision. Refresh documents to check current holds.'),
     'scope_help' => trans_html(
         'Holds do not share files, extend applicant access, or restore removed files.',

@@ -35,17 +35,36 @@ window.createWorkspaceTuition = function (ui) {
         && value.term_id === original.term_id && value.currency === original.currency);
     const currentBill = (body, id, original = null, after = null) => call(body,
         `/sis/tuition/bills/${encodeURIComponent(id)}/${after ? `?invoice_after=${encodeURIComponent(after)}` : ""}`, "GET", undefined,
-        r => r?.id === id && matches(r, original));
+        r => r?.id === id && matches(r, original) && window.tuitionCalculation.valid(r));
+    const feeDetails = (line, currency) => window.tuitionCalculation.feeDetails(line, currency, node, money, L);
     const currentInvoice = (body, id, original = null) => call(body, `/sis/tuition/invoices/${encodeURIComponent(id)}/`, "GET", undefined,
-        r => r?.id === id && matches(r, original) && (!original || r.bill_id === original.id));
-    async function receipt(body, data, operation, review = null) {
+        r => r?.id === id && matches(r, original) && window.tuitionCalculation.validFees(r.lines)
+            && window.tuitionCalculation.validInvoiceCaps(r.lines)
+            && (!original || r.bill_id === original.id));
+    function validComparison(comparison, currency) {
+        const nonnegative = v => Number.isSafeInteger(v) && v >= 0;
+        const evidence = value => value && nonnegative(value.version) && value.version > 0
+            && nonnegative(value.credits_milli) && value.credits_milli <= 999999
+            && ['quote_minor', 'covered_minor', 'increases_minor', 'reductions_minor', 'invoiced_minor']
+                .every(key => nonnegative(value[key]))
+            && value.reductions_minor <= value.covered_minor
+            && Number.isSafeInteger(value.covered_minor + value.increases_minor)
+            && value.covered_minor + value.increases_minor - value.reductions_minor === value.invoiced_minor;
+        return comparison?.currency === currency && evidence(comparison.recorded) && evidence(comparison.current)
+            && comparison.current.version >= comparison.recorded.version
+            && (comparison.current.version !== comparison.recorded.version
+                || Object.entries(comparison.recorded).every(([key, value]) => comparison.current[key] === value));
+    }
+    async function receipt(body, data, operation, review = null, original = null) {
         const { receipt: saved } = await call(body, `/sis/tuition/bills/${data.id}/receipt/`, 'POST',
-            { operation_id: operation }, result => {
+            { operation_id: operation, ...(original ? { compare: true } : {}) }, result => {
                 const value = result?.receipt;
                 if (value === null) return true;
                 if (!value || value.operation_id !== operation || value.bill_id !== data.id
                     || value.student_id !== data.student_id || value.term_id !== data.term_id
                     || !Number.isFinite(Date.parse(value.recorded_at)) || (review && review.action !== value.action)) return false;
+                if (original && (!Object.entries(original).every(([field, fact]) => value[field] === fact)
+                    || !validComparison(value.comparison, data.currency))) return false;
                 if (value.action === 'invoice') return /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(value.invoice_id)
                     && value.currency === data.currency && Number.isSafeInteger(value.total_minor) && value.total_minor >= 0
                     && typeof value.reference === 'string' && value.reference.length > 0
@@ -70,7 +89,35 @@ window.createWorkspaceTuition = function (ui) {
         ])));
         if (issued) body.append(button(L.invoice, () => invoice(saved.invoice_id, () => showReceipt(data, saved, back),
             L.receipt_back, null, data), 'file-earmark-text'));
-        body.append(button(L.back_bill, () => back(), 'arrow-left'));
+        const comparison = node('div');
+        const compare = button(L.receipt_compare, async () => {
+            compare.disabled = true;
+            const status = node('p', { role: 'status', tabindex: '-1' }, L.receipt_reading);
+            comparison.replaceChildren(status);
+            try {
+                const result = await receipt(body, data, saved.operation_id, null, saved);
+                if (!active(body) || !body.contains(comparison)) return;
+                const facts = (title, value) => card(title, listFacts([
+                    [L.credits, (value.credits_milli / 1000).toLocaleString(undefined, { maximumFractionDigits: 3 })],
+                    [L.tuition_quote, money(value.quote_minor, data.currency)],
+                    [L.reviewed_quotes, money(value.covered_minor, data.currency)],
+                    [L.invoiced_tuition, money(value.invoiced_minor, data.currency)],
+                    [L.tuition_pending, money(Math.max(0, value.quote_minor - value.covered_minor), data.currency)],
+                ]));
+                const { recorded, current } = result.comparison;
+                status.textContent = L.receipt_comparison_loaded;
+                comparison.append(facts(L.receipt_original_tuition, recorded), facts(L.receipt_current_tuition, current));
+                status.focus();
+            } catch (error) {
+                if (!active(body) || !body.contains(comparison) || [401, 403, 404].includes(error.status)) return;
+                status.textContent = L.receipt_comparison_failed;
+                status.setAttribute('role', 'alert');
+                status.focus();
+            } finally {
+                if (active(body) && body.contains(compare)) compare.disabled = false;
+            }
+        }, 'arrow-repeat');
+        body.append(controls(compare, button(L.back_bill, () => back(), 'arrow-left')), comparison);
         heading.focus();
     }
     const checkSaved = (body, data, back) => ({
@@ -140,12 +187,15 @@ window.createWorkspaceTuition = function (ui) {
             if (rows.length >= 12) return;
             form.dispatchEvent(new Event("change"));
             const n = ++serial;
-            const keys = ["from_milli", "through_milli", "flat_minor", "rate_minor", "rate_from_milli"];
-            const rowFields = keys.map(key => [`bracket_${n}_${key}`, L[key], key.endsWith("milli") ? "credits" : "money"]);
+            const keys = ["from_milli", "through_milli", "flat_minor", "rate_minor", "rate_from_milli", "cap_minor"];
+            const rowFields = keys.map(key => [
+                `bracket_${n}_${key}`, L[key], key.endsWith("milli") ? "credits" : "money", null, key !== "cap_minor",
+            ]);
             const preset = {}, currency = form.elements.currency.value;
             for (const key of keys) preset[`bracket_${n}_${key}`] = key.endsWith("milli")
                 ? ((b?.[key] ?? (key === "through_milli" ? 999999 : 0)) / 1000).toFixed(3)
                 : ((b?.[key] ?? 0) / scale(currency)).toFixed(Math.log10(scale(currency)));
+            if (b?.cap_minor === undefined) preset[`bracket_${n}_cap_minor`] = "";
             const built = await buildForm(rowFields, preset);
             if (!active(body) || recovery(body).pending) return;
             const legend = node("legend", { class: "h6" }, `${L.bracket} ${rows.length + 1}`);
@@ -168,14 +218,17 @@ window.createWorkspaceTuition = function (ui) {
         for (const b of d?.brackets || [null]) await add(b);
         form.append(controls(button(L.add_bracket, () => add(), "plus-circle")));
         const capture = () => ({ ...formData(form, fields), brackets: rows.map(r => {
-            const parsed = formData(form, r.fields); return Object.fromEntries(r.keys.map((key, i) => [key, parsed[r.fields[i][0]]]));
+            const parsed = formData(form, r.fields);
+            return Object.fromEntries(r.keys.map((key, i) => [key, parsed[r.fields[i][0]]])
+                .filter(([, value]) => value !== undefined));
         }) });
         reviewForm(body, form, () => call(body, "/sis/tuition/schedule/review/", "POST", { ...capture(), id: saved?.id || null,
             version: saved?.version || 0 }), r => [listFacts([[L.name, r.definition.name], [L.currency, r.definition.currency],
             [L.income, `${r.definition.income.code} · ${r.definition.income.title}`]]), ...r.definition.brackets.map((b, i) =>
             card(`${L.bracket} ${i + 1}`, listFacts([[L.from_milli, b.from_milli / 1000], [L.through_milli, b.through_milli / 1000],
                 [L.flat_minor, money(b.flat_minor, r.definition.currency)], [L.rate_minor, money(b.rate_minor, r.definition.currency)],
-                [L.rate_from_milli, b.rate_from_milli / 1000]])))], back, {
+                [L.rate_from_milli, b.rate_from_milli / 1000],
+                ...(b.cap_minor === undefined ? [] : [[L.cap_minor, money(b.cap_minor, r.definition.currency)]])])))], back, {
                     capture, current: result => currentSchedule(body, result.id),
                     refresh: async () => {
                         if (saved) saved = await currentSchedule(body, saved.id);
@@ -254,6 +307,7 @@ window.createWorkspaceTuition = function (ui) {
         ui.setStudentPrivacy(body, data.student_id);
         body.append(card(`${data.student_label} · ${data.term_label}`, text(data.schedule_name),
             listFacts([[L.credits, data.credits_milli / 1000], [L.pending_total, money(data.pending_minor, data.currency)]])), text(L.pending_notice));
+        body.append(window.tuitionCalculation.render(data, node, money, L));
         if (Number.isSafeInteger(data.adjustment_minor) && data.adjustment_minor > 0) {
             body.append(node("p", { class: "alert alert-warning", role: "status" },
                 L.adjustment.replace("{amount}", money(data.adjustment_minor, data.currency))));
@@ -271,7 +325,8 @@ window.createWorkspaceTuition = function (ui) {
             body.append(button(L.issue, () => invoiceForm(data, again), "receipt", true));
         }
         if (data.can_reprice && setup()) body.append(button(L.reprice, () => reprice(data, again), "arrow-clockwise"));
-        for (const line of data.lines) body.append(card(line.name, node("p", {}, money(line.minor, data.currency))));
+        for (const line of data.lines) body.append(card(line.name, ...feeDetails(line, data.currency),
+            node("p", {}, money(line.minor, data.currency))));
         body.append(node("h3", { class: "h5" }, L.invoices));
         for (const inv of data.invoices) body.append(card(inv.reference, text(`${inv.issued_at.slice(0, 10)} · ${money(inv.total_minor, data.currency)}`),
             button(L.invoice, () => invoice(inv.id, again, L.back_bill, null, data), "file-earmark-text")));
@@ -305,7 +360,7 @@ window.createWorkspaceTuition = function (ui) {
             const key = `invoice_line_${i}`, descriptor = [[key, L.amount, "money"]];
             const inputForm = await buildForm(descriptor, { [key]: ((draft?.lines.find(l => l.key === line.key)?.minor ?? line.minor) / scale(data.currency)).toFixed(Math.log10(scale(data.currency))) });
             if (!active(body)) return;
-            const box = card(line.name, text(`${L.quoted}: ${money(line.quoted_minor, data.currency)}`), ...inputForm.children);
+            const box = card(line.name, ...feeDetails(line, data.currency), text(`${L.quoted}: ${money(line.quoted_minor, data.currency)}`), ...inputForm.children);
             form.append(box); const input = form.elements[key]; input.min = "0"; input.step = String(1 / scale(data.currency));
             input.max = String(2000000000 / scale(data.currency));
             box.firstElementChild.append(controls(button(L.exclude, () => { input.value = "0"; form.dispatchEvent(new Event("input")); }, "x-circle"),
@@ -339,7 +394,8 @@ window.createWorkspaceTuition = function (ui) {
             const adjusted = Number.isSafeInteger(line.quoted_minor) && line.quoted_minor >= 0
                 && line.quoted_minor !== line.minor;
             if (adjusted) amounts.unshift([L.quoted, money(line.quoted_minor, r.currency)]);
-            body.append(card(line.name, listFacts(amounts),
+            body.append(card(line.name, ...feeDetails(line, r.currency),
+                ...window.tuitionCalculation.capDetails(line, r.currency, node, money, L), listFacts(amounts),
                 ...(adjusted && line.minor === 0 ? [text(L.excluded_line)] : [])));
         }
         const links = controls(node("a", { class: "btn btn-outline-primary", href: `/sis/tuition/invoices/${encodeURIComponent(id)}/print/`,

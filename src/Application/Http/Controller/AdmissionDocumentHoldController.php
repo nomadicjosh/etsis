@@ -28,9 +28,11 @@ final readonly class AdmissionDocumentHoldController
 
     public function receipt(ServerRequest $request, string $application): ResponseInterface
     {
+        $input = FormInput::from($request);
         return new JsonResponse($this->service->receipt(
             new EntityId($application),
-            FormInput::from($request)->id('operation_id'),
+            $input->id('operation_id'),
+            $input->boolean('compare'),
         ));
     }
 

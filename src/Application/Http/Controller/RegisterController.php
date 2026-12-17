@@ -14,7 +14,7 @@ use Qubus\Http\ServerRequest;
 use Qubus\Routing\Exceptions\NamedRouteNotFoundException;
 use Qubus\Routing\Exceptions\RouteParamFailedConstraintException;
 use Qubus\Routing\Psr7Router;
-use Application\Http\Security\ApplicationContinuation;
+use Application\Http\Security\PortalContinuation;
 
 final class RegisterController extends BaseController
 {
@@ -33,10 +33,10 @@ final class RegisterController extends BaseController
      */
     public function show(ServerRequest $request): ResponseInterface
     {
-        $selection = ApplicationContinuation::selection($request->getQueryParams());
+        $selection = PortalContinuation::selection($request->getQueryParams());
         if ($this->gate->isLoggedIn()) {
             if ($selection !== []) {
-                return $this->redirect(url: ApplicationContinuation::target($selection));
+                return $this->redirect(url: PortalContinuation::target($selection));
             }
             return $this->redirect(
                 url: $this->router->url(
@@ -57,7 +57,7 @@ final class RegisterController extends BaseController
             'auth',
             'Apply',
             [
-                'mode' => 'register', 'continue' => true,
+                'mode' => 'register', 'continuation' => ['continue' => 'apply'] + $selection,
                 'applicationSelection' => $selection,
                 'registrationEmailDomains' => $policy->emailDomains,
                 'url' => $this->router->url(name: 'register.create'),
@@ -73,10 +73,10 @@ final class RegisterController extends BaseController
      */
     public function create(ServerRequest $request, UserService $service): ResponseInterface
     {
-        $selection = ApplicationContinuation::selection((array) $request->getParsedBody());
+        $selection = PortalContinuation::selection((array) $request->getParsedBody());
         if ($this->gate->isLoggedIn()) {
             return $this->redirect(url: $selection === [] ? '/portal/student/'
-                : ApplicationContinuation::target($selection));
+                : PortalContinuation::target($selection));
         }
         try {
             $policy = $this->registration->current();
@@ -105,7 +105,7 @@ final class RegisterController extends BaseController
         return $this->redirect(
             url: $this->router->url(
                 name: 'auth.login'
-            ) . ApplicationContinuation::query(['continue' => 'apply'] + $selection)
+            ) . PortalContinuation::query(['continue' => 'apply'] + $selection)
         );
     }
 

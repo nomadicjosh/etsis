@@ -104,8 +104,20 @@ test('a past-term load shows the current institutional review date and links to 
     await expect(root).toContainText('2026-08-10');
     expect(await page.evaluate(() => loadState.accepted)).toBe(0);
 });
-for (const [stage, key] of [['review', 'total'], ['review', 'wrongTerm'], ['review', 'wrongPursuit'],
-    ['review', 'wrongTiming'], ['review', 'classifiedUnknown'], ['determinations', 'policy'],
+for (const key of ['wrongStudent', 'wrongPursuit', 'wrongSearch', 'wrongMode', 'wrongLast', 'historyAfter']) {
+    test(`recorded term page rejects ${key} before showing choices`, async ({ page }) => {
+        const f = await fixture(page);
+        await page.evaluate(key => { loadState.damage = { stage: 'terms', key }; }, key);
+        await terms(page, true);
+        await expect(page.locator('#load-host')).toHaveText('Fictional parent private details cleared.');
+        expect(f.errors).toEqual([]);
+    });
+}
+
+for (const [stage, key] of [['policy-choices', 'wrongStudent'], ['policy-choices', 'wrongPursuit'],
+    ['policy-choices', 'wrongCursor'], ['review', 'wrongDates'], ['review', 'total'], ['review', 'wrongTerm'], ['review', 'wrongPursuit'],
+    ['review', 'wrongTiming'], ['review', 'wrongBand'], ['review', 'wrongMinimum'], ['review', 'wrongLabel'],
+    ['review', 'wrongCount'], ['review', 'missingBands'], ['review', 'classifiedUnknown'], ['determinations', 'policy'], ['determinations', 'historyCode'], ['determinations', 'historyMinimum'],
     ['policy-choices', 'scope'], ['record-confirm', 'receipt']]) {
     test(`invalid ${stage} ${key} clears private evidence without a follow-up decision`, async ({ page }) => {
         const f = await fixture(page, { staff: true });
@@ -121,7 +133,7 @@ for (const [stage, key] of [['review', 'total'], ['review', 'wrongTerm'], ['revi
     });
 }
 
-for (const key of ['recordTotal', 'recordCount', 'recordDate', 'recordClassification', 'recordPolicy']) {
+for (const key of ['recordTotal', 'recordCount', 'recordDate', 'recordClassification', 'recordCode', 'recordMinimum', 'recordPolicy']) {
     test(`a mismatched ${key} clears a proposed load determination before confirmation`, async ({ page }) => {
         const f = await fixture(page, { staff: true });
         await review(page);
@@ -234,3 +246,95 @@ for (const mode of ['hidden', 'pagehide']) test(`${mode} retires pending load re
     expect(await page.locator('#load-host').innerText()).toBe('');
     expect(await page.evaluate(() => loadState.calls.filter(call => call.stage === 'review').length)).toBe(1); expect(f.errors).toEqual([]);
 });
+
+test('a current working review explains the fractional gap to the next band using only that response', async ({ page }) => {
+    const f = await fixture(page);
+    await page.evaluate(() => { loadState.credits = 2999; });
+    await review(page);
+    const summary = page.getByText('How your enrollment load is classified', { exact: true });
+    await summary.press('Enter');
+    const explanation = summary.locator('..');
+    await expect(explanation).toContainText('The minimum for Fictional part time is 0 registered credits.');
+    await expect(explanation).toContainText('Your current total is 0.001 credits below that threshold.');
+    await expect(explanation.getByRole('listitem')).toHaveCount(2);
+    await page.evaluate(() => { loadState.damage = { stage: 'review', key: 'noPolicy' }; });
+    await page.getByRole('button', { name: 'Refresh review', exact: true }).click();
+    await expect(summary).toHaveCount(0);
+    await expect(page.locator('#load-host')).toContainText('No load classification configured');
+    expect(f.errors).toEqual([]);
+});
+
+for (const status of ['not_registered', 'ready', 'needs_review', 'limited']) {
+    test('saved load comparison requires a complete working review · ' + status, async ({ page }) => {
+        const f = await fixture(page);
+        await page.evaluate(status => { loadState.status = status; loadState.credits = 0; }, status);
+        await review(page);
+        await page.getByRole('button', { name: 'Recorded determinations for this term', exact: true }).click();
+        const root = page.locator('#load-host');
+        await expect(root).toContainText('3 credits · Fictional full time');
+        const compare = root.getByText('Compare with the working review', { exact: true });
+        if (['not_registered', 'ready'].includes(status)) {
+            await compare.press('Enter');
+            await expect(root).toContainText(status === 'ready'
+                ? 'Active registrations: 1 · Credits: 0 · Fictional part time'
+                : 'Active registrations: 0 · Credits: 0 · Not registered');
+            await expect(root).toContainText('The working review shows 3 fewer credits.');
+            await page.getByRole('button', { name: 'Back to load options', exact: true }).click();
+            await terms(page, true);
+            await page.getByRole('button', { name: /^26\/FA ·/ }).click();
+            await expect(root).toContainText('3 credits · Fictional full time');
+        }
+        await expect(compare).toHaveCount(0);
+        expect(f.errors).toEqual([]);
+    });
+}
+
+for (const mode of ['current', 'incomplete', 'wrongPursuit', 'late response']) {
+    test('a saved determination reads current registration independently · ' + mode, async ({ page }) => {
+        const f = await fixture(page, { staff: true });
+        const root = page.locator('#load-host');
+        await terms(page, true);
+        await root.getByRole('button', { name: /^26\/FA ·/ }).click();
+        const find = root.getByRole('button', { name: 'Find saved load determination', exact: true });
+        await find.click();
+        await root.getByLabel('Load determination reference').fill('70'.padStart(26, '0'));
+        await root.getByRole('button', { name: 'Check saved load determination', exact: true }).press('Enter');
+        await expect(root).toContainText('3 credits · Fictional full time');
+        expect(await page.evaluate(() => loadState.calls.some(call => call.stage === 'review'))).toBe(false);
+        await page.evaluate(mode => {
+            loadState.credits = 1250;
+            if (mode === 'incomplete') loadState.status = 'needs_review';
+            if (mode === 'wrongPursuit') loadState.damage = { stage: 'review', key: mode };
+            if (mode === 'late response') loadState.pause('review');
+        }, mode);
+        await root.getByRole('button', { name: 'Compare with current registration', exact: true }).press('Enter');
+        if (mode === 'current') {
+            await expect(root).toContainText('The working review shows 1.75 fewer credits.');
+            await expect(root.getByText('Compare with the working review', { exact: true })).toBeFocused();
+        } else if (mode === 'incomplete') {
+            await expect(root.getByRole('alert')).toContainText('Current registration needs review');
+            await expect(root).toContainText('3 credits · Fictional full time');
+        } else if (mode === 'wrongPursuit') {
+            await expect(root).toHaveText('Fictional parent private details cleared.');
+        } else {
+            await root.getByRole('button', { name: 'Return to recorded determinations', exact: true }).press('Enter');
+            await expect(find).toBeFocused();
+            await page.evaluate(() => loadState.release.review());
+            await expect(root).not.toContainText('1.75 fewer credits');
+            await expect(find).toBeFocused();
+        }
+        expect(f.errors).toEqual([]);
+    });
+}
+
+for (const key of ['wrongPursuit', 'historyTerm', 'historyAfter']) {
+    test('a saved decision refuses a mismatched follow-up history page · ' + key, async ({ page }) => {
+        const f = await fixture(page, { staff: true });
+        await record(page);
+        await page.evaluate(key => { loadState.damage = { stage: 'determinations', key }; }, key);
+        await page.getByRole('button', { name: 'Confirm load determination', exact: true }).click();
+        await expect(page.locator('#load-host')).toHaveText('Fictional parent private details cleared.');
+        expect(await page.evaluate(() => loadState.accepted)).toBe(1);
+        expect(f.errors).toEqual([]);
+    });
+}

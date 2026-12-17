@@ -6,6 +6,7 @@ namespace Tests\Integration;
 
 use Domain\Gradebook\GradeCertificationHistory;
 use Domain\Gradebook\ValueObject\GradeCertificationId;
+use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
 use Domain\Shared\Exception\ValidationException;
@@ -13,18 +14,36 @@ use Domain\Shared\ValueObject\EntityId;
 use EventStoreFixture;
 use PHPUnit\Framework\TestCase;
 use SisFixture;
+use Tests\Support\WorkflowRecoveryFixture;
 
 final class GradeCertificationTest extends TestCase
 {
+    private ?WorkflowRecoveryFixture $native = null;
+
     public static function setUpBeforeClass(): void
     {
         require_once dirname(__DIR__) . "/Support/SisFixture.php";
     }
-    private function fixture(): array
+
+    protected function tearDown(): void
     {
-        $s = new SisFixture();
+        $this->native?->close();
+    }
+
+    private function sis(): SisFixture
+    {
+        if (getenv('ETSIS_WORKFLOW_NATIVE_QUALIFICATION') === '1') {
+            require_once dirname(__DIR__) . '/Support/WorkflowRecoveryFixture.php';
+            $this->native = new WorkflowRecoveryFixture();
+        }
+        return $this->native?->sis ?? new SisFixture();
+    }
+
+    private function fixture(int $capacity = 20): array
+    {
+        $s = $this->sis();
         $student = $s->student();
-        $section = $s->section(faculty: $s->access->actor);
+        $section = $s->section(capacity: $capacity, faculty: $s->access->actor);
         $s->service->register($student->id, $section->id);
         $s->gradeScale([
             [
@@ -159,6 +178,54 @@ final class GradeCertificationTest extends TestCase
         $s->access->grants[] = 'sis:gradebook:manage';
         $this->expectException(\Domain\Shared\Exception\RecordNotFoundException::class);
         $service->decisionReceipt($section->id, $reference);
+    }
+
+    public function testSavedCertificationRejectsAReceiptChangedDuringAudit(): void
+    {
+        [$s, $student, $section] = $this->fixture();
+        $this->grade($s, $student->id, $section->id);
+        $service = $s->gradeCertifications();
+        $review = $service->review($section->id, 'Fictional class observation.', true);
+        $this->confirm($s, $section->id, $review);
+        $operation = new EntityId($review['operation_id']);
+        $original = $service->decisionReceipt($section->id, $operation);
+        $before = EventStoreFixture::historyDigest($s->sql);
+        $audit = $this->createMock(\Domain\Audit\Repository\AuditTrail::class);
+        $audit->expects(self::once())->method('record')->willReturnCallback(function () use ($s, $operation): void {
+            $s->sql->update(
+                'sis_history_operations',
+                ['sealed_receipt' => 'fictional invalid receipt'],
+                ['id' => $operation->value],
+            );
+        });
+        try {
+            $s->gradeCertifications($audit)->decisionReceipt($section->id, $operation);
+            self::fail('The receipt changed during the required audit.');
+        } catch (CorruptHistoryException) {
+            self::assertSame($before, EventStoreFixture::historyDigest($s->sql));
+            self::assertSame($original, $service->decisionReceipt($section->id, $operation));
+        }
+    }
+
+    public function testAcceptedCertificationRetryRequiresAnIntactOperationReceipt(): void
+    {
+        [$s, $student, $section] = $this->fixture();
+        $this->grade($s, $student->id, $section->id);
+        $review = $s->gradeCertifications()->review($section->id, 'Fictional accepted certification.', true);
+        $this->confirm($s, $section->id, $review);
+        $s->sql->update(
+            'sis_history_operations',
+            ['sealed_receipt' => 'fictional invalid receipt'],
+            ['id' => $review['operation_id']],
+        );
+        $before = EventStoreFixture::historyDigest($s->sql);
+        try {
+            $this->confirm($s, $section->id, $review);
+            self::fail('A retry returned a result from a damaged receipt.');
+        } catch (CorruptHistoryException) {
+            self::assertSame($before, EventStoreFixture::historyDigest($s->sql));
+            self::assertCount(1, $s->gradeCertifications()->listing($section->id)['items']);
+        }
     }
 
     private function business(SisFixture $s): array
@@ -325,7 +392,7 @@ final class GradeCertificationTest extends TestCase
     }
     public function testEmptyAndOversizedRostersNeverProducePartialCertificates(): void
     {
-        $s = new SisFixture();
+        $s = $this->sis();
         $section = $s->section();
         self::assertFalse($s->gradeCertifications()->readiness($section->id)["ready"]);
         $roster = $this->createStub(\Domain\Gradebook\Repository\GradeCertificationRoster::class);
@@ -340,6 +407,34 @@ final class GradeCertificationTest extends TestCase
         $this->expectException(ValidationException::class);
         $s->gradeCertifications(roster: $roster)->readiness($section->id);
     }
+
+    public function testCertificationPreservesTheFullFiftyStudentRoster(): void
+    {
+        [$s, $student, $section] = $this->fixture(capacity: 50);
+        $expected = [$student->id->value => 'A'];
+        $this->grade($s, $student->id, $section->id);
+        for ($position = 1; $position < 50; $position++) {
+            $member = $s->student();
+            $s->service->register($member->id, $section->id);
+            $code = $position % 2 === 0 ? 'A' : 'B';
+            $this->grade($s, $member->id, $section->id, $code);
+            $expected[$member->id->value] = $code;
+        }
+        $service = $s->gradeCertifications();
+        $review = $service->review($section->id, 'Fictional full class certification.', true);
+        $accepted = $this->confirm($s, $section->id, $review);
+        $operation = new EntityId($accepted['operation_id']);
+        $saved = $service->decisionReceipt($section->id, $operation);
+        self::assertSame(50, $saved['student_count']);
+        $archive = $service->detail($section->id, $operation);
+        self::assertCount(50, $archive['rows']);
+        $retained = array_column($archive['rows'], 'grade_code', 'student_id');
+        ksort($expected);
+        ksort($retained);
+        self::assertSame($expected, $retained);
+        self::assertSame($accepted, $this->confirm($s, $section->id, $review));
+    }
+
     public function testEarlyDropIsExcludedAndWithdrawnStudentRequiresARecordedGrade(): void
     {
         [$s, $student, $section] = $this->fixture();
@@ -459,7 +554,7 @@ final class GradeCertificationTest extends TestCase
 
     public function testWithdrawnFinalGradeCanBeCertifiedWithoutAwardingCredit(): void
     {
-        $s = new SisFixture();
+        $s = $this->sis();
         $s->gradeScale([["code" => "W", "min_score_milli" => null, "max_score_milli" => null,
             "points_milli" => 0, "passes" => false, "counts_gpa" => false]]);
         $student = $s->student();

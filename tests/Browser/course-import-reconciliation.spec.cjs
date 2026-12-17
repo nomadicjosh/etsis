@@ -2,9 +2,9 @@ const { test, expect } = require('@playwright/test');
 const AxeBuilder = require('@axe-core/playwright').default;
 const id = n => String(n).padStart(26, '0');
 
-test('course import reviews matches and exclusions with bounded rows, safe rendering and an identical retry', async ({ page }) => {
+async function verifyCourseImport(page, savedDespiteInterruption) {
     const calls = [], errors = [], title = 'Fictional <img src=x onerror=alert(1)> Algebra';
-    let failed = false, reviewCount = 0;
+    let failed = false, reviewCount = 0, currentReads = 0;
     const base = Array.from({ length: 30 }, (_, i) => ({ row: i + 2, external_id: String(i + 1), code: `SUBJ.${i}`,
         title: `Fictional course ${i}`, credits_milli: 3000, action: 'create', course_id: null,
         matched_course: null, message: 'Create an inactive course draft.' }));
@@ -29,11 +29,16 @@ test('course import reviews matches and exclusions with bounded rows, safe rende
             const ready = plan.length > 0 && !summary.match && !summary.conflict;
             result = { headers: ['External ID', 'Code', 'Title', 'Credits', 'Number'], samples: [['1', 'MATH.101', title, '3', '001A']],
                 row_count: 30, ready, errors: [], fingerprint: 'fictional-source-hash', plan, summary,
+                job_id: ready ? id(10) : null, target: 'course',
                 review_token: ready ? `fictional-review-${++reviewCount}` : null, review_minutes: 20 };
         }
         if (path === '/sis/imports/commit/') {
             if (!failed) { failed = true; await route.fulfill({ status: 500, json: { error: 'Fictional temporary interruption.' } }); return; }
-            result = { operation_id: id(10), imported: 27, linked: 1, skipped: 1, omitted: 1, total: 30 };
+            result = { id: id(10), target: 'course', state: 'queued', total: 30 };
+        }
+        if (path === `/sis/imports/jobs/${id(10)}/`) {
+            currentReads++;
+            result = { id: id(10), target: 'course', state: savedDespiteInterruption ? 'queued' : 'review', total: 30 };
         }
         await route.fulfill({ json: result, headers: { 'Cache-Control': 'private, no-store' } });
     });
@@ -74,16 +79,28 @@ test('course import reviews matches and exclusions with bounded rows, safe rende
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await accessible();
     await page.locator('#import-commit').click();
-    await expect(page.locator('#workspace-alert')).toContainText('Fictional temporary interruption.');
-    await expect(page.locator('#import-commit')).toBeEnabled();
-    await page.locator('#import-commit').click();
+    const check = page.getByRole('button', { name: 'Check saved import', exact: true });
+    await expect(check).toBeEnabled();
+    await expect(page.getByRole('button', { name: 'Adjust mapping', exact: true })).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Review choices', exact: true })).toBeDisabled();
+    await check.press('Enter');
+    if (!savedDespiteInterruption) {
+        await expect(page.getByRole('button', { name: 'Retry original import confirmation', exact: true })).toBeEnabled();
+        await page.getByRole('button', { name: 'Retry original import confirmation', exact: true }).click();
+    }
     await expect(page.locator('#import-summary')).toContainText('Rows queued for server processing: 30');
     await expect(page.getByRole('link', { name: 'Review course drafts', exact: false })).toBeHidden();
     const commits = calls.filter(call => call.path === '/sis/imports/commit/');
-    expect(commits).toHaveLength(2);
-    expect(commits[0].body).toEqual(commits[1].body);
+    expect(currentReads).toBe(1);
+    expect(commits).toHaveLength(savedDespiteInterruption ? 1 : 2);
+    if (!savedDespiteInterruption) expect(commits[0].body).toEqual(commits[1].body);
     expect(Object.keys(commits[0].body)).toEqual(['review_token']);
     expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0);
     expect(calls.filter(call => call.method === 'POST').every(call => call.csrf === 'fictional-test-token')).toBe(true);
     expect(errors).toEqual([]);
-});
+}
+
+test('course import retains the original review when the first queue request did not save',
+    ({ page }) => verifyCourseImport(page, false));
+test('course import reads the exact queued job after an interrupted confirmation',
+    ({ page }) => verifyCourseImport(page, true));

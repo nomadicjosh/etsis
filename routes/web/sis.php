@@ -123,9 +123,15 @@ return static function (Psr7Router $router): void {
     $withdrawals = \Application\Http\Controller\AdmissionWithdrawalController::class;
     $router->map(['GET'], '/sis/admissions/withdrawal-requests/', [$withdrawals, 'queue']);
     $router->map(['GET'], '/sis/applications/{id}/withdrawal/', [$withdrawals, 'current']);
+    $router->map(
+        ['GET'],
+        '/sis/applications/{id}/withdrawal/receipts/{requestId}/{operation}/',
+        [$withdrawals, 'receipt']
+    );
     $router->map(['POST'], '/sis/applications/{id}/withdrawal/review/', [$withdrawals, 'review']);
     $router->map(['POST'], '/sis/applications/{id}/withdrawal/commit/', [$withdrawals, 'commit']);
     $router->map(['GET'], '/sis/applications/{id}/offer/', [$offers, 'current']);
+    $router->map(['GET'], '/sis/applications/{id}/offer/receipts/{operation}/', [$offers, 'receipt']);
     $router->map(['POST'], '/sis/applications/{id}/offer/review/', [$offers, 'review']);
     $router->map(['POST'], '/sis/applications/{id}/offer/commit/', [$offers, 'commit']);
     $router->post('/sis/applications/{id}/review-state/review/', [

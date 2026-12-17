@@ -67,5 +67,8 @@ return [
     "more_sections" => trans("More sections"),
     "no_sections" => trans("No sections match this search."),
     "choose_section" => trans("Choose a graduate course section"),
+    "plan_approvals" => trans("Review graduate-course approvals for {section}"),
+    "back_schedule" => trans("Back to schedule review"),
+    "back_registration" => trans("Back to registration review"),
     "open_approvals" => trans("Review graduate-course approvals"),
 ];

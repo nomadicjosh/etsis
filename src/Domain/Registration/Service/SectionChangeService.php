@@ -23,6 +23,8 @@ use Domain\Shared\Service\Clock;
 use Domain\Shared\Service\ReviewProof;
 use Domain\Shared\ValueObject\EntityId;
 
+use function Codefy\Framework\Helpers\trans;
+
 /** One atomic early drop and replacement registration. No new event store or academic aggregate. */
 final readonly class SectionChangeService
 {
@@ -83,11 +85,20 @@ final readonly class SectionChangeService
         $source = $this->drops->review($student, $from, expectedEnrollment: $enrollment);
         $this->early($source);
         $section = $this->repository->section($from);
-        $rows = $this->search->page($section->courseId, $section->termId, $from, trim($search), $after);
+        $search = trim($search);
+        $rows = $this->search->page($section->courseId, $section->termId, $from, $search, $after);
         $more = count($rows) > 20;
-        $rows = array_slice($rows, 0, 20);
         foreach ($rows as &$row) {
             $offering = $this->repository->section(new EntityId($row["id"]));
+            if (
+                !$offering->active || $offering->id->value === $from->value
+                || $offering->courseId->value !== $section->courseId->value
+                || $offering->termId->value !== $section->termId->value
+                || $offering->code !== $row['code'] || $offering->capacity !== (int) $row['capacity']
+                || $offering->fee->minor !== (int) $row['fee_minor'] || $offering->fee->currency !== $row['currency']
+            ) {
+                throw new ConcurrentModificationException(trans('Replacement sections changed. Search again.'));
+            }
             if ($offering->studentSelectableCredits) {
                 $course = $this->repository->courseForSection($offering);
                 $row += ["student_selectable_credits" => true,
@@ -98,7 +109,11 @@ final readonly class SectionChangeService
         unset($row);
         $this->sameActor($student, $byStaff, $actor);
         return [
-            "items" => $rows,
+            "student_id" => $student->value,
+            "from_section_id" => $from->value,
+            "search" => $search,
+            "after" => $after?->value,
+            "items" => array_slice($rows, 0, 20),
             "next_after" => $more ? $rows[19]["id"] : null,
             "from_enrollment_id" => $enrollment->value,
             "from_code" => $section->code,
@@ -235,6 +250,11 @@ final readonly class SectionChangeService
                 "status" => $enrollment->status->value,
                 "effective_on" => $drop["effective_on"],
                 "course_charge" => $removed["course_charge"],
+                "registered_credits" => [
+                    "from_milli" => $context["from"]["registered_milli"],
+                    "to_milli" => $context["target"]["students"][0]["credits_milli"]
+                        ?? $context["target"]["section"]["credits_milli"],
+                ],
                 "financial" => $context["financial"],
                 "cash_refund_issued" => false,
             ];
@@ -296,6 +316,16 @@ final readonly class SectionChangeService
             $this->verifyRouting($selection, $routing);
             $this->sameActor($selection->student, $byStaff, $actor);
             $this->proof($selection, $byStaff, $actor, $operation, $revision, $token);
+            $expectedReceipt = [
+                'actor_id' => $actor->value,
+                'request_hash' => $hash,
+                'result' => $result,
+            ];
+            if ($this->receipts->receipt($operation) !== $expectedReceipt) {
+                throw new ConcurrentModificationException(
+                    \Codefy\Framework\Helpers\trans('The saved section change changed before confirmation completed.'),
+                );
+            }
             return $result;
         });
     }
@@ -380,6 +410,7 @@ final readonly class SectionChangeService
             "drop" => $drop,
             "source_revision" => hash("sha256", json_encode($history, JSON_THROW_ON_ERROR)),
             "from" => [
+                "registered_milli" => $history["academic"]["registered_milli"],
                 "section_id" => $selection->from->value,
                 "code" => $this->repository->section($selection->from)->code,
                 "enrollment_id" => $drop["enrollment_id"],

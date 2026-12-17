@@ -2,18 +2,26 @@
 
 declare(strict_types=1);
 
+namespace Tests\Integration;
+
 require_once dirname(__DIR__) . "/Support/TransferAwardFixture.php";
 require_once dirname(__DIR__) . "/Support/TranscriptFixture.php";
 
 use Domain\Audit\Repository\AuditTrail;
+use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
 use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\Exception\ValidationException;
 use Domain\Shared\ValueObject\EntityId;
 use Domain\Transfer\ValueObject\AwardChange;
+use DomainException;
+use HiatusFixture;
 use Infrastructure\Persistence\Repository\SqlTransferRepository;
 use PHPUnit\Framework\TestCase;
+use RuntimeException;
+use TranscriptFixture;
+use TransferAwardFixture;
 
 final class TransferAwardCorrectionTest extends TestCase
 {
@@ -251,6 +259,26 @@ final class TransferAwardCorrectionTest extends TestCase
             $service->confirm($t->student, $t->award, $operation, $change, $review["revision"]),
         );
         self::assertSame($before, $this->preserved($t));
+        $saved = $service->correction($t->student, $t->award, $operation);
+        self::assertSame(4000, $saved['credits_milli']);
+        $audit = $this->createMock(AuditTrail::class);
+        $audit->expects(self::once())->method('record')->with(
+            $t->sis->access->actor,
+            'transfer.correction_receipt_read',
+            $t->award,
+        )->willReturnCallback(static function () use ($t, $operation): void {
+            $t->sis->sql->update(
+                'sis_history_operations',
+                ['sealed_receipt' => 'fictional invalid transfer correction receipt'],
+                ['id' => $operation->value],
+            );
+        });
+        try {
+            $t->service($audit)->correction($t->student, $t->award, $operation);
+            self::fail('Lookup returned the transfer correction after its protected evidence changed.');
+        } catch (CorruptHistoryException) {
+            self::assertSame($saved, $service->correction($t->student, $t->award, $operation));
+        }
     }
 
     public function testPrivateAwardReadsAndReviewsRecheckAuthorityAfterRequiredAudit(): void
@@ -540,9 +568,13 @@ final class TransferAwardCorrectionTest extends TestCase
             $this->post($t, new AwardChange("amend", 3001 + $i, "TR", "Fictional correction " . $i));
         }
         $first = $t->service()->history($t->student, $t->award);
+        self::assertSame($t->student->value, $first["student_id"]);
+        self::assertSame($t->award->value, $first["award_id"]);
+        self::assertNull($first["after"]);
         self::assertCount(50, $first["items"]);
         self::assertSame(range(53, 4), array_column($first["items"], "version"));
         $next = $t->service()->history($t->student, $t->award, new EntityId($first["next_after"]));
+        self::assertSame($first["next_after"], $next["after"]);
         self::assertSame([3, 2, 1], array_column($next["items"], "version"));
         self::assertNull($next["next_after"]);
         $this->expectException(RecordNotFoundException::class);

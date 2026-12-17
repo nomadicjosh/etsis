@@ -23,6 +23,8 @@ No institutional average costs are seeded. Staff must establish reasonable amoun
 
 Open an existing **Student account → Cost of attendance → Assign a term budget**. The publication picker shows available standards for that account's term and currency, with twenty-item paging. Select the applicable group and review its assumptions and amounts against the student's circumstances. The workflow does not infer enrollment status or choose a group automatically.
 
+The budget list verifies the requested page and distinguishes the account list from the standard picker. A further page is offered only after the extra estimate or standard publication has been verified.
+
 Review the costs and enter a private reason. If the costs differ from the selected publication, supply a non-sensitive **Individual adjustment evidence reference** from the approved institutional system. Review and confirm the complete proposal. One estimate is maintained for each account and award year; use **Revise cost estimate** for an existing estimate rather than assigning another one for the same year.
 
 A student estimate retains the exact standard publication, original term dates, amounts, person/student/account scope and staff decision. A later standard revision does not recalculate it. To apply a new standard publication or update individual costs, explicitly revise the student's estimate and review the differences. When revising against a new standard, amounts retained from the earlier estimate may themselves require an adjustment reference if they differ from the new standard.
@@ -43,7 +45,7 @@ Check the current estimate and **Budget revisions** before making another change
 
 At review, keep the **Budget decision reference** in the protected case record. After closing the drawer or tab, open the same account, choose **Cost of attendance** and select **View budget** for the original year. For a standard publication, reopen the record under **Standard term budgets**. Choose **Find recorded budget decision** and enter the reference.
 
-The original reviewer needs current access to that decision, including ISIR access when the revision included or removed a need review. The lookup checks the recorded operation and the source publication. Compare the original estimate, reason and date with the current budget above it. An earlier adjustment can still be verified after withdrawal. If verification fails, check the selected budget and reference before taking any further action. A lookup cannot confirm an unfinished review or change a bill.
+The original reviewer needs current access to that decision, including ISIR access when the revision included or removed a need review. The lookup checks the recorded operation and source publication, then reloads the exact budget. Compare the original estimate, reason and date with **Current budget details**. An earlier adjustment can still be verified after withdrawal. If the current read is interrupted, retry the lookup with the same reference. A lookup cannot confirm an unfinished review or change a bill.
 
 ## Student portal
 

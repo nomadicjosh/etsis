@@ -26,7 +26,7 @@ final readonly class SisServiceFeeController
     }
     public function policies(): ResponseInterface
     {
-        return new JsonResponse($this->fees->policies());
+        return new JsonResponse($this->fees->policies(), 200, ['Cache-Control' => 'private, no-store']);
     }
     public function policy(
         ServerRequest $request,
@@ -34,13 +34,15 @@ final readonly class SisServiceFeeController
     ): ResponseInterface {
         $i = FormInput::from($request);
         return new JsonResponse(
-            $this->fees->savePolicy(
+            ['purpose' => $purpose] + $this->fees->savePolicy(
                 $purpose,
                 $i->integer("version"),
                 $i->integer("minor"),
                 $i->text("currency", 3),
                 $i->boolean("waivers"),
             ),
+            200,
+            ['Cache-Control' => 'private, no-store'],
         );
     }
     public function page(
@@ -214,6 +216,7 @@ final readonly class SisServiceFeeController
                 $channel,
                 $i->optionalInteger("before") ?? 201,
                 $i->optionalInteger("payment_version"),
+                $i->optionalInteger("adjustment_version"),
             ),
         );
     }

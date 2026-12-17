@@ -5,10 +5,13 @@ declare(strict_types=1);
 require_once dirname(__DIR__) . '/Support/SisFixture.php';
 
 use Domain\Admissions\Service\AdmissionsService;
+use Domain\Audit\Repository\AuditTrail;
 use Domain\Finance\Service\StudentAccountService;
 use Domain\Person\Exception\InstitutionalIdUnavailableException;
 use Domain\Person\Service\InstitutionalIdGenerator;
+use Domain\Person\Service\ProfileLedger;
 use Domain\Person\ValueObject\InstitutionalId;
+use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
 use Domain\Shared\ValueObject\EntityId;
@@ -19,13 +22,16 @@ use PHPUnit\Framework\TestCase;
 
 final class PersonIdentityTest extends TestCase
 {
-    private function service(SisFixture $f, ?InstitutionalIdGenerator $generator = null): AdmissionsService
-    {
+    private function service(
+        SisFixture $f,
+        ?InstitutionalIdGenerator $generator = null,
+        ?AuditTrail $audit = null,
+    ): AdmissionsService {
         return new AdmissionsService(
             $f->admissions,
             $f->access,
             $f->transactions,
-            $f->audit,
+            $audit ?? $f->audit,
             $generator ?? new RandomInstitutionalIdGenerator(),
             $f->decisionLedger(),
             $f->submissionService(),
@@ -45,6 +51,33 @@ final class PersonIdentityTest extends TestCase
         self::assertNotSame($first->institutionalId->value, $second->institutionalId->value);
         self::assertSame('00001234', $service->person($manual->id)->institutionalId->value);
         self::assertNotSame($manual->id->value, $manual->institutionalId->value);
+    }
+
+    public function testInstitutionalIdReceiptRejectsEvidenceRemovedDuringItsAudit(): void
+    {
+        $f = new SisFixture();
+        $service = $this->service($f);
+        $person = $f->student()->personId;
+        $reason = 'Fictional original identifier.';
+        $service->updateInstitutionalId($person, '000123', 0, $reason);
+        $intent = ProfileLedger::intent([0, '000123', $reason]);
+        $operation = ProfileLedger::operation($person, $f->access->actor, $intent)->value;
+        self::assertNotEmpty($f->sql->rows('sis_history_operations', ['id' => $operation]));
+        $original = $service->institutionalIdReceipt($person, 1);
+        $service->updateInstitutionalId($person, '000456', 1, 'Fictional later identifier.');
+        $audit = $this->createMock(AuditTrail::class);
+        $audit->expects(self::once())->method('record')->willReturnCallback(
+            static function () use ($f, $operation): void {
+                $f->sql->execute('DELETE FROM sis_history_operations WHERE id = ?', [$operation]);
+            },
+        );
+        try {
+            $this->service($f, audit: $audit)->institutionalIdReceipt($person, 1);
+            self::fail('The original identifier receipt accepted evidence removed during its audit.');
+        } catch (CorruptHistoryException) {
+            self::assertSame($original, $service->institutionalIdReceipt($person, 1));
+            self::assertSame('000456', $service->person($person)->institutionalId->value);
+        }
     }
 
     public function testDuplicateIdRejectsCreationWithoutLeavingAnOrphanPerson(): void

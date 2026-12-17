@@ -24,6 +24,7 @@ final class DirectoryPrivacy extends EventSourcedAggregate implements \JsonSeria
     /** @var list<StoredEvent> Unvoided external decisions; every event remains in receipts/history. */
     private array $external = [];
     private array $receipts = [];
+    private array $legacyHoldReviews = [];
 
     public static function validate(#[\SensitiveParameter] array $data): void
     {
@@ -124,7 +125,7 @@ final class DirectoryPrivacy extends EventSourcedAggregate implements \JsonSeria
             if (
                 count($data) !== count(self::RECEIVED_FIELDS)
                 || array_diff(array_keys($data), self::RECEIVED_FIELDS) !== []
-                || !is_array($data['input']) || count($data['input']) !== 14
+                || !is_array($data['input'])
             ) {
                 throw new CorruptHistoryException();
             }
@@ -157,6 +158,11 @@ final class DirectoryPrivacy extends EventSourcedAggregate implements \JsonSeria
         return $this->online;
     }
 
+    public function reviewedLegacyHolds(): array
+    {
+        return $this->legacyHoldReviews;
+    }
+
     public function external(): ?StoredEvent
     {
         return $this->external[count($this->external) - 1] ?? null;
@@ -173,6 +179,12 @@ final class DirectoryPrivacy extends EventSourcedAggregate implements \JsonSeria
         $current = $this->external();
         $previous = $current?->event->payload()['input'];
         return match ($command->action) {
+            'hold_voided' => $command->legacyRestriction !== null
+            && $command->target?->value === ($this->legacyHoldReviews[$command->legacyRestriction->value]['operation'] ?? '')
+            && $command->legacyRestrictionRevision
+            === ($this->legacyHoldReviews[$command->legacyRestriction->value]['revision'] ?? null),
+            'hold_verified' => $command->legacyRestriction !== null
+            && $command->receivedOn >= ($this->legacyHoldReviews[$command->legacyRestriction->value]['received_on'] ?? ''),
             'voided' => $current !== null && $command->target?->value === $current->context->correlation?->value,
             'requested' => ($previous['action'] ?? null) !== 'requested'
             && ($previous === null || $command->receivedOn >= $previous['received_on']),
@@ -202,7 +214,15 @@ final class DirectoryPrivacy extends EventSourcedAggregate implements \JsonSeria
         ) {
             throw new CorruptHistoryException();
         }
-        if ($command->action === 'voided') {
+        if ($command->action === 'hold_verified') {
+            $this->legacyHoldReviews[$command->legacyRestriction->value] = [
+                'received_on' => $command->receivedOn,
+                'operation' => $command->operation->value,
+                'revision' => $command->legacyRestrictionRevision,
+            ];
+        } elseif ($command->action === 'hold_voided') {
+            unset($this->legacyHoldReviews[$command->legacyRestriction->value]);
+        } elseif ($command->action === 'voided') {
             array_pop($this->external);
         } else {
             $this->external[] = $stored;

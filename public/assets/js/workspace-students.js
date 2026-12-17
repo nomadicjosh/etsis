@@ -360,7 +360,7 @@ window.createWorkspaceStudents = function (ui) {
             () => window.createEarnedCeus({ node, request, task, openDrawer, invalidate: ui.invalidate, labels: ui.ceuLabels }).records(id, back)));
 
         if (can('sis:history:verify') && can('sis:audit:read') && can('sis:student:read'))
-            extra.push(button('Check academic history', () => ui.historyChecks().open('student', id, back)));
+            extra.push(button('Check academic history', () => ui.historyChecks().open('student', id, back, { studentId: id })));
 
         if (can("sis:person:manage"))
             actions.append(
@@ -384,7 +384,19 @@ window.createWorkspaceStudents = function (ui) {
                         active: () => ui.active(transcript), denied: () => ui.invalidate(transcript) });
                     const transcriptRecord = viewer({
                         path: `/sis/students/${id}/transcript/`,
-                        rows: response => response.credits,
+                        rows: response => {
+                            const credits = response?.credits;
+                            const validId = value => typeof value === 'string' && /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(value);
+                            if (response?.student_id !== id || !Array.isArray(credits)
+                                || !credits.every(item => item?.student_id === id && validId(item.id)
+                                    && ['transfer', 'institutional'].includes(item.credit_type)
+                                    && (item.source_id == null || validId(item.source_id))
+                                    && (item.section_id == null || validId(item.section_id)))
+                                || new Set(credits.map(item => item.id)).size !== credits.length) {
+                                throw Object.assign(new Error(), { status: 403 });
+                            }
+                            return credits;
+                        },
                         render: (items, content, denied) => {
                             content.append(
                                 button("Back to student", back),
@@ -632,7 +644,7 @@ window.createWorkspaceStudents = function (ui) {
                               if (can("sis:standing:manage")) extra.push(button("Academic standing", () => ui.standing().open(id, item.id, back)));
                               if (can('sis:student:read') && can('sis:standing:manage') && can('sis:history:verify') && can('sis:audit:read'))
                                   extra.push(button(ui.historyCheckLabels?.check_standing || 'Check standing history',
-                                      () => ui.historyChecks().open('standing', item.id, back)));
+                                      () => ui.historyChecks().open('standing', item.id, back, { studentId: id })));
                               if (can("sis:student:read") && can("sis:advising:appointments:manage")) extra.push(button(
                                   JSON.parse(document.getElementById('advising-appointment-labels').textContent).title,
                                   () => ui.advising().appointments(id, item.id, back)));

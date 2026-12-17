@@ -6,10 +6,14 @@ const vm = require('node:vm');
 const { Element, node, walk } = require('./support/elements.cjs');
 const recovery = require('./support/admission-recovery.cjs');
 const source = fs.readFileSync('public/assets/js/admission-offers.js', 'utf8');
-const offer = { id: 'letter', title: '<img src=x>', message: 'Fictional private letter.\nPlease review.',
+const operation = '01K00000000000000000000021';
+const offer = { id: '01K00000000000000000000020', title: '<img src=x>', message: 'Fictional private letter.\nPlease review.',
     status: 'pending', respond_by: null, require_acceptance: true };
 const packet = () => ({ application_id: 'application', channel: 'owner', offer, application_status: 'accepted', response_open: true,
+    entry_review_required: false, withdrawal_pending: false,
     policy: { require_acceptance: true, revision: 3 } });
+const review = action => ({ application_id: 'application', channel: 'owner', operation_id: operation, action,
+    offer: { ...offer, status: action === 'accept' ? 'accepted' : 'declined' }, review_token: 'same-private-review' });
 function fixture(callback = async () => packet(), staff = false, options = {}) {
     const root = new Element('root'), calls = [], tasks = [], errors = [], notifications = [];
     const window = { confirm: () => false };
@@ -44,14 +48,14 @@ test('applicant confirmation retries the same review and unfinished responses bl
         if (url.endsWith('/review/')) {
             assert.equal(body.action, 'accept');
             assert.equal(Object.keys(body).length, 1);
-            return { action: 'accept', offer: { ...offer, status: 'accepted' }, review_token: 'same-private-review' };
+            return review('accept');
         }
         if (url.endsWith('/commit/')) {
             assert.equal(body.review_token, 'same-private-review');
             if (++commits === 1) throw new Error('Fictional interrupted response.');
-            return {};
+            return review('accept');
         }
-        return packet();
+        return commits < 2 ? packet() : { ...packet(), response_open: false, offer: review('accept').offer };
     });
     await f.click('Admission offer'); await f.click('Accept offer'); await f.submit();
     assert.equal(f.guard.beforeLeave(), false);
@@ -72,7 +76,7 @@ test('a response arriving after the application closes cannot recreate its confi
     await Promise.resolve();
     assert.equal(f.guard.beforeLeave(), false);
     f.root.isConnected = false;
-    resolve({ action: 'decline', offer: { ...offer, status: 'declined' }, review_token: 'late-review' });
+    resolve(review('decline'));
     await f.flush(); assert.equal(f.button('Confirm'), undefined);
     assert.equal(f.calls.some(call => call[0].endsWith('/commit/')), false);
 });

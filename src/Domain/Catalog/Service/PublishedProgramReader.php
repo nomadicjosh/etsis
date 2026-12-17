@@ -32,22 +32,37 @@ final readonly class PublishedProgramReader
         EntityId $catalog,
         HistoryReadBudget $budget,
     ): ?array {
+        return $this->versions($program, [$catalog->value => $year->value], $budget)[$catalog->value] ?? null;
+    }
+
+    /** @param array<string,string> $catalogs Maps catalog identifiers to their academic years.
+     * @return array<string,array<string,mixed>>
+     */
+    public function versions(EntityId $program, array $catalogs, HistoryReadBudget $budget): array
+    {
+        if (count($catalogs) > 52) {
+            throw new \InvalidArgumentException('Use a bounded program publication page.');
+        }
+        if ($catalogs === []) {
+            return [];
+        }
         $stream = new StreamReference(new ProgramPublicationId($program->value), 'program_publication');
         $root = ProgramPublication::root($stream->aggregateId);
         $cursor = null;
-        $found = null;
+        $found = [];
         do {
             $page = $budget->page($this->history, $stream, $cursor);
             foreach ($page->events as $stored) {
                 $root->acceptHistorical($stored->event);
                 $p = $stored->event->payload();
-                if ($p['version_id'] === $catalog->value) {
-                    if ($p['academic_year_id'] !== $year->value || $found !== null) {
+                $catalog = $p['version_id'];
+                if (isset($catalogs[$catalog])) {
+                    if ($p['academic_year_id'] !== $catalogs[$catalog] || isset($found[$catalog])) {
                         throw new CorruptHistoryException();
                     }
-                    $found = [
+                    $found[$catalog] = [
                         'program_id' => $program->value,
-                        'academic_year_id' => $year->value,
+                        'academic_year_id' => $p['academic_year_id'],
                         'academic_year_code' => $p['academic_year_code'],
                         'catalog_revision' => $p['catalog_revision'],
                         'stream_version' => $stored->event->playhead(),
@@ -58,8 +73,10 @@ final readonly class PublishedProgramReader
             }
             $cursor = $page->nextCursor;
         } while ($cursor !== null);
-        if ($this->definitions->retained($catalog) !== $found) {
-            throw new CorruptHistoryException();
+        foreach (array_keys($catalogs) as $catalog) {
+            if ($this->definitions->retained(new EntityId($catalog)) !== ($found[$catalog] ?? null)) {
+                throw new CorruptHistoryException();
+            }
         }
         return $found;
     }

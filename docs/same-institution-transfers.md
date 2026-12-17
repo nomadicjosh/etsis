@@ -21,6 +21,8 @@ Earlier-history gaps require records review; the evaluator does not invent old a
 
 The accepted amount cannot exceed either the earned source credits or the published receiving-course maximum. A smaller amount may be accepted. Staff must select the receiving grade explicitly; the original passing grade does not automatically select it. The published receiving grade determines its points and GPA eligibility. The selected degree's transfer-GPA rules can still exclude that grade from the degree GPA.
 
+The receiving student can [review the origin of internal credit](student-degree-progress.md#sending-institution-eligibility) without seeing private source references or the staff reason. An earlier recorded review keeps its totals after a later credit adjustment. Refreshing live progress shows the corrected receiving course and term, the retained grade and the revised credit. Staff can distinguish an internal transfer from an unlisted external institution in group and named requirement explanations.
+
 Receiving credit is transfer credit and supplies no institutional residency credit. CEUs remain separate and are not converted to academic credits. The original completion date supplies completion and recency evidence; selecting a later posting term does not make old coursework recent. Existing degree-audit, prerequisite, transcript and approved student-report readers use the verified receiving award under their normal pursuit and transfer rules. A requirement restricted to a particular external sending institution does not treat a known same-institution source as an unknown external college.
 
 A source attempt can have only one receiving evaluation per pursuit, including when that evaluation has been voided. Correct or reinstate the existing case rather than creating another award. For another later pursuit, evaluate the original institutional attempt separately; do not repackage a receiving transfer award as newly earned institutional work.
@@ -40,9 +42,29 @@ Open **View evaluation** to review the retained source evidence and current rece
 - **Correct receiving course** uses the shared published-course review. A replacement cannot have a smaller maximum than the currently accepted amount; first correct the receiving units when needed.
 - **Correct posting term** changes the receiving attribution through the shared reviewed writer. The original completion date and source period cannot be rewritten here.
 
+### Compare receiving awards
+
+Review the current and proposed receiving awards side by side before changing units or grade, voiding or reinstating credit. Check the course, posting term, credits, grade and GPA treatment. A void removes the receiving contribution. When credential wording has changed, compare the current title with the evidence retained at acceptance.
+
+History shows the previous and resulting course and posting term alongside the decision reason and dates. Reopen the case if a later revision interrupts paging. The reader checks the award revision and decision sequence before displaying each page.
+
 Corrections remain available to authorized staff after receiving-pursuit closure; closure prevents new awards. Course and posting-term corrections preserve the accepted source lineage. Corrections that change units or reinstate credit require fresh eligible source evidence and remain capped by the originally retained earned source amount. A source change or revoked credential invalidates an unaccepted evaluation review. It does not automatically rewrite an already accepted receiving award; staff must review that case and record an appropriate independent correction or void.
 
 Every mutation requires a reason, a current review and confirmation. Drafts and review proofs stay in page memory. A stale or expired review must be revised against current evidence. An exact retry of an already accepted operation returns its original result rather than applying it again. **Back to record** returns to the student; the secondary return action returns to the evaluation list or case.
+
+## Recover a receiving decision
+
+Keep the **Receiving decision reference** shown at confirmation. A grant uses its award ULID. A later decision uses the award ULID and operation ULID separated by a slash. If the reply is interrupted, use **Check saved receiving decision** or **Retry original confirmation**. Revision stays locked while the outcome is uncertain.
+
+After a reload, open **Same-institution transfer evaluation** on the receiving program, expand **Find a saved receiving decision**, enter the reference and select **Check saved receiving decision**. Only the original registrar with current student read and transfer management access can recover that receipt. The result shows the recorded credits and grade, void, accepted publication or posting term for that operation. **Open current evaluation** shows subsequent changes separately. Checking a reference records no new decision.
+
+Choose **Compare current receiving award** to see the current course, posting term, earned credits and grade or void beside the saved decision. Retry an interrupted read from the same receipt. The comparison checks the same student, pursuit, receiving award and recorded history position.
+
+## Retry transfer reads
+
+Use **Retry transfer read** to reload the failed page, search, publication list, evaluation or history in place. Check the selected publication and draft before reviewing again. A failed review leaves the draft available for another review while access remains valid. A denied review or mismatched student, pursuit, source, publication, grade treatment, quantity or term clears the private evaluation.
+
+Receiving award pages verify the continuation and the next protected award against the selected pursuit. A cursor from another pursuit cannot open its records.
 
 ## Authority and retained evidence
 

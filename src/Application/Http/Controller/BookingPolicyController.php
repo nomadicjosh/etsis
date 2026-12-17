@@ -25,6 +25,7 @@ final readonly class BookingPolicyController
         return new JsonResponse(match ($action) {
             'view' => $this->service->view(),
             'history' => $this->service->history($f->optionalInteger('before')),
+            'receipt' => $this->service->receipt($f->id('id')),
             'review' => $this->service->review($this->rules($f), $f->integer('version'), $f->bodyText('reason')),
             'save' => $this->service->save($f->id('id'), $this->rules($f), $f->integer('version'),
                 $f->bodyText('reason'), $f->text('review_token', 8192)),

@@ -15,6 +15,13 @@ use Tests\Support\AdvisingUpdatesFixture;
 
 final class AdvisingUpdatesTest extends TestCase
 {
+    private ?\Tests\Support\WorkflowRecoveryFixture $native = null;
+
+    protected function tearDown(): void
+    {
+        $this->native?->close();
+    }
+
     public static function setUpBeforeClass(): void
     {
         require_once dirname(__DIR__) . '/Support/AdvisingUpdatesFixture.php';
@@ -92,10 +99,20 @@ final class AdvisingUpdatesTest extends TestCase
         self::assertNotSame($first['id'], $new['id']);
         self::assertSame('cancelled', $new['status']);
         $at = $f->sis->sql->rows('sis_advising_updates')[0];
-        $f->updates()->read(new EntityId($new['id']), 2);
+        $confirmation = $f->updates()->read(new EntityId($new['id']), 2);
+        self::assertSame([
+            'unread' => false,
+            'notice_id' => $new['id'],
+            'revision' => 2,
+            'status' => 'cancelled',
+            'recorded_at' => $new['recorded_at'],
+            'student_id' => $new['student_id'],
+            'pursuit_id' => $new['pursuit_id'],
+            'checkin_id' => $id->value,
+        ], $confirmation);
         $read = $f->sis->sql->rows('sis_advising_updates')[0];
         self::assertNotSame($at['read_at'], $read['read_at']);
-        $f->updates()->read(new EntityId($new['id']), 2);
+        self::assertSame($confirmation, $f->updates()->read(new EntityId($new['id']), 2));
         self::assertSame($read, $f->sis->sql->rows('sis_advising_updates')[0]);
     }
 
@@ -138,7 +155,11 @@ final class AdvisingUpdatesTest extends TestCase
 
     public function testUnreadAndDatedPagingAreBoundedAndDoNotMarkOrBackfillOnRead(): void
     {
-        $f = new AdvisingUpdatesFixture();
+        if (getenv('ETSIS_WORKFLOW_NATIVE_QUALIFICATION') === '1') {
+            require_once dirname(__DIR__) . '/Support/WorkflowRecoveryFixture.php';
+            $this->native = new \Tests\Support\WorkflowRecoveryFixture();
+        }
+        $f = new AdvisingUpdatesFixture($this->native?->sis);
         for ($i = 0; $i < 23; $i++) {
             $id = EntityId::generate();
             $f->record($id);
@@ -153,8 +174,17 @@ final class AdvisingUpdatesTest extends TestCase
         self::assertNull($next['next']);
         self::assertSame([], array_intersect(array_column($first['items'], 'id'), array_column($next['items'], 'id')));
         self::assertSame($before, $f->sis->sql->rows('sis_advising_updates'));
-        $this->expectException(\InvalidArgumentException::class);
-        $f->updates()->page(after: EntityId::generate());
+        try {
+            $f->updates()->page(after: EntityId::generate());
+            self::fail('An incomplete notice cursor was accepted.');
+        } catch (\InvalidArgumentException) {
+            self::assertSame($before, $f->sis->sql->rows('sis_advising_updates'));
+        }
+        $f->sis->sql->update('sis_advising_checkins', ['sealed_data' => 'Fictional invalid continuation envelope.'], [
+            'id' => $next['items'][0]['checkin_id'],
+        ]);
+        $this->expectException(CorruptHistoryException::class);
+        $f->updates()->page();
     }
 
     public static function failures(): array

@@ -228,7 +228,7 @@ async function fixture(page, options = {}) {
                 recorded_at: '2026-11-16T12:00:00.000000Z', effective_at: i ? '2026-11-16T11:59:59.000000Z' : null,
                 reason: i ? `Fictional action ${i} <script>literal only</script>` : null,
             })).reverse();
-            result = { operation_id: id(4), entry: { operation_id: id(4), type: 'payment', minor: 1000,
+            result = { account_id: id(1), after, operation_id: id(4), entry: { operation_id: id(4), type: 'payment', minor: 1000,
                 currency, reversed: true }, through_position: through, earlier_details_unknown: true,
                 items: history.slice(after, after + 20), next_after: after + 20 < history.length ? after + 20 : null };
             if (linkedRefunds.length) {
@@ -252,6 +252,10 @@ async function fixture(page, options = {}) {
                 { ...history.at(-1), payment_details: { method: 'check', reference: 'FICT-OLD' } },
             ];
             if (options.delayHistory) await options.delayHistory();
+            if (state.historyPage) result = state.historyPage(result);
+        }
+        if (status === 200 && path.endsWith('/refund/review/') && options.recoveryState?.refundReview) {
+            result = options.recoveryState.refundReview(result);
         }
         await route.fulfill({ status, json: result, headers: { 'Cache-Control': 'private, no-store' } });
     });

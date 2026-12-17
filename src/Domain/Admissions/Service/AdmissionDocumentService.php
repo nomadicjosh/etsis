@@ -73,12 +73,18 @@ final readonly class AdmissionDocumentService
     {
         return new AdmissionDocumentContent($this->cipher, $this->storage)->metadata($row);
     }
+    private function hasUploadRoom(EntityId $person, int $retained): bool
+    {
+        return $retained < AdmissionDocumentPolicy::MAX_PER_APPLICATION
+        && $this->documents->retainedCount($person) < AdmissionDocumentPolicy::MAX_PER_PERSON;
+    }
+
     /** @return array<string,mixed> */
     public function listing(EntityId $application, bool $staff): array
     {
         $actor = $this->authorize($application, $staff);
         $rows = $this->documents->forApplication($application);
-        if (count($rows) > 20) {
+        if (count($rows) > AdmissionDocumentPolicy::MAX_PER_APPLICATION) {
             throw new DomainException('This document inventory needs institutional review.');
         }
         $items = [];
@@ -122,15 +128,19 @@ final readonly class AdmissionDocumentService
             }
         }
         $this->authorize($application, $staff, $actor);
+        $enabled = $this->policy->acceptsUploads() && $this->hasUploadRoom($person, count($rows));
         $result = [
             'application_id' => $application->value,
             'channel' => $staff ? 'staff' : 'owner',
-            'enabled' => $this->policy->acceptsUploads(),
+            'enabled' => $enabled,
             'max_bytes' => AdmissionDocumentPolicy::MAX_BYTES,
-            'upload_id' => EntityId::generate()->value,
+            'upload_id' => $enabled ? EntityId::generate()->value : null,
             'can_retain' => $canRetain,
             'items' => $items,
         ];
+        if ($staff) {
+            $result['can_retry_scan'] = $this->policy->acceptsUploads();
+        }
         if ($canRetain) {
             $result['retention_holds'] = $this->holds->listing($application);
         }
@@ -202,10 +212,7 @@ final readonly class AdmissionDocumentService
                 $this->authorize($application, $staff, $actor);
                 return ['id' => $id->value, 'status' => $previous['status']];
             }
-            if (
-                count($this->documents->forApplication($application)) >= 20
-                || $this->documents->retainedCount($route->personId) >= 50
-            ) {
+            if (!$this->hasUploadRoom($route->personId, count($this->documents->forApplication($application)))) {
                 throw new ValidationException([['field' => 'document',
                     'message' => 'Retained document limit reached. Contact admissions before uploading more.']]);
             }

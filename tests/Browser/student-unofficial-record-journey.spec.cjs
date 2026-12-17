@@ -57,6 +57,13 @@ test('private academic records recover a closed read and connect original-pursui
     await expect.poll(() => reads).toBe(1); await page.keyboard.press('Escape'); await expect(modal(page)).toBeHidden();
     g.release(); await page.waitForLoadState('networkidle'); await expect(page.locator('#campus-dialog-body')).toBeEmpty();
     await open(page); await expect(modal(page)).toContainText('Not yet graded');
+    for (const suffix of ['', 'layouts/', 'view/', 'view/?format=pdf']) {
+        const path = '/students/' + s.ids.student + '/transcript/' + suffix;
+        expect((await page.request.get('/portal/api' + path, { headers: staff })).status()).toBe(403);
+        expect((await page.request.get('/sis' + path)).status()).toBe(403);
+    }
+    const staffChoices = await json(page, '/sis/students/' + s.ids.student + '/transcript/layouts/', undefined, staff);
+    expect(staffChoices).toMatchObject({ student_id: s.ids.student, purpose: 'academic', audience: 'staff' });
     const available = await json(page, `/portal/api/students/${s.ids.student}/transcript/layouts/?purpose=academic`);
     expect(available.pursuits).toHaveLength(1); const scope = available.pursuits[0].id;
     const original = await copy(page, false, scope, true); expect(original.href).toContain(`assignment_ids[]=${scope}`);
@@ -97,15 +104,18 @@ test('independent CEU copies preserve an explicit zero then reflect revocation w
         await json(s.office, base + 'confirm/', { command: reviewed.command, review_token: reviewed.review_token }, staff); return reviewed;
     }
     const award = await decide(1000); const awarded = await facts(page); await open(page, true);
-    await expect(modal(page)).toContainText('1 CEUs'); const first = await copy(page, true);
+    await expect(modal(page)).toContainText('Total earned CEUs · 1 CEUs'); const first = await copy(page, true);
+    await expect(modal(page).getByRole('table').first()).toContainText('Current term label');
+    expect(first.text).toContain('Current term label at preparation');
     expect(first.text).toContain(s.ids.course_code); expect(first.text).not.toMatch(/confidential|<dt>GPA|grade_points_milli/);
     await expect(modal(page).getByLabel('Transcript calculation profile', { exact: true })).toHaveCount(0);
     await expect(modal(page).getByLabel('Academic work to include', { exact: true })).toHaveCount(0); expect(await facts(page)).toEqual(awarded);
     const zero = await decide(0); const zeroFacts = await facts(page); await open(page, true);
-    await expect(modal(page)).toContainText('0 CEUs'); expect((await copy(page, true)).text).toContain(s.ids.course_code);
+    await expect(modal(page)).toContainText('Total earned CEUs · 0 CEUs'); expect((await copy(page, true)).text).toContain(s.ids.course_code);
     expect(await facts(page)).toEqual(zeroFacts);
     const revoked = await decide(null); const final = await facts(page); await open(page, true);
     await expect(modal(page)).toContainText('No earned CEU awards are recorded'); const empty = await copy(page, true);
+    await expect(modal(page)).not.toContainText('Total earned CEUs');
     expect(empty.text).not.toContain(s.ids.course_code);
     for (const accepted of [award, zero, revoked]) await json(s.office, base + 'confirm/', { command: accepted.command, review_token: accepted.review_token }, staff);
     expect(await facts(page)).toEqual(final); expect(final.financial_digest).toBe(s.registered.financial_digest); expect(final.credit_id).toBe(s.registered.credit_id);

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Domain\ServiceFee\Service;
 
+use Domain\Admissions\AdmissionApplication;
 use Domain\Audit\Repository\AuditTrail;
 use Domain\Gradebook\ValueObject\PublishedGradeId;
 use Domain\ServiceFee\Repository\ServiceFeeRepository;
@@ -150,7 +151,36 @@ final readonly class FeeClearance
         }
     }
 
-    public function verifiesApplication(
+    /** Owner reads use the original submission target even after a reviewed change of intake. */
+    public function applicationFeeId(
+        AdmissionApplication $application,
+        EntityId $owner,
+        #[\SensitiveParameter] ?array $reference,
+        #[\SensitiveParameter] ?array $submission,
+    ): ?string {
+        if ($reference === null || !isset($submission['program_id'], $submission['entry_term_id'])) {
+            return null;
+        }
+        try {
+            $verified = $this->verifiesApplication(
+                $reference,
+                $application->personId,
+                $owner,
+                $application->id,
+                ['program_id' => $submission['program_id'], 'term_id' => $submission['entry_term_id']],
+            );
+        } catch (
+            \Domain\Shared\EventSourcing\CorruptHistoryException |
+            \Domain\Shared\EventSourcing\HistoryReadLimitException |
+            \Domain\Shared\Exception\RecordNotFoundException |
+            \InvalidArgumentException
+        ) {
+            return null;
+        }
+        return $verified ? $reference['fee_id'] : null;
+    }
+
+    private function verifiesApplication(
         array $reference,
         EntityId $person,
         EntityId $owner,

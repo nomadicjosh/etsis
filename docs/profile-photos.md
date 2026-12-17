@@ -64,6 +64,10 @@ The server retrieves the image with bounded HTTPS, scans and normalizes it, then
 
 ## Import institution photos
 
+Each preview row contains the filename, match outcome and, for a unique match, the person's ID and name. Staff can [check the matched student's directory notice](student-directory-privacy.md#photo-import-matches) separately. The protected server copy retains the information needed to verify each match when the worker runs.
+
+If confirmation is interrupted, **Retry original request** keeps the same review and file locked. Only the matching photo job and count can open import activity. Already processed photos stay processed. For a definite expiration, review the selected file again. After closing the tab, check import activity before submitting a new review.
+
 Open **Import data → Import institution photos**, or the same action under a person's **More** menu. Importing additionally requires `sis:import:manage`.
 
 1. Choose or drop one PNG/JPG or a flat ZIP up to 10 MiB. A ZIP can contain at most 200 photos, with no folders, nested archives, paths, hidden files, encrypted entries, symlinks or duplicate filenames. Expanded content is bounded to 100 MiB, and each image must meet the individual limits.

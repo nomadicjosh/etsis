@@ -22,11 +22,14 @@ final class AdmissionChangeRequest
     }
 
     /** @return list<string> */
-    public static function areas(bool $formSubmission): array
+    public static function areas(bool $formSubmission, bool $hasApplicationFee): array
     {
         $areas = ['program', 'entry_term', 'checklist', 'documents', 'offer'];
         if ($formSubmission) {
             $areas[] = 'answers';
+        }
+        if ($hasApplicationFee) {
+            $areas[] = 'fee';
         }
         return $areas;
     }
@@ -64,7 +67,7 @@ final class AdmissionChangeRequest
         string $at,
     ): self {
         if (
-            !in_array($area, self::areas(true), true) ||
+            !in_array($area, [...self::areas(true, true), 'decision', 'withdrawal', 'matriculation'], true) ||
             $applicationRevision < 0
         ) {
             throw new ValidationException([
@@ -143,7 +146,7 @@ final class AdmissionChangeRequest
                 ),
             );
         }
-        return $receipt["result"];
+        return $this->confirmation($action);
     }
 
     public function finish(
@@ -203,7 +206,17 @@ final class AdmissionChangeRequest
             "application_revision" => $applicationRevision,
             "result" => $result,
         ];
-        return $result;
+        return $this->confirmation($action);
+    }
+
+    private function confirmation(string $action): array
+    {
+        $receipt = $this->data['receipts'][$action];
+        return $receipt['result'] + [
+            'application_id' => $this->data['application_id'],
+            'application_revision' => $receipt['application_revision'],
+            'area' => $this->data['area'],
+        ];
     }
 
     public function facts(): array

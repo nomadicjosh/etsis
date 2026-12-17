@@ -59,17 +59,39 @@ window.createEnrollmentAgreements = function (ui) {
             } catch (error) {throw Object.assign(new Error(L.failed),{status:error.status});}
         });
     }
-    const current = (body,id,minimumVersion = 1,priorTerm = null,successorOf = null) => call(body,endpoint + id + '/', 'GET',undefined,
+    function validHistory(record) {
+        const entries = record.history;
+        if (!Array.isArray(entries) || entries.length < 1 || entries.length > 3 || entries.length !== record.version) return false;
+        let status = null, signed = false;
+        for (const [index, entry] of entries.entries()) {
+            if (entry?.version !== index + 1 || typeof entry.recorded_at !== 'string'
+                || !Number.isFinite(Date.parse(entry.recorded_at))) return false;
+            if (status === null && entry.action === 'assign') status = 'pending';
+            else if (status === 'pending' && entry.action === 'sign') { status = 'signed'; signed = true; }
+            else if (status === 'pending' && entry.action === 'decline') status = 'declined';
+            else if (['pending', 'signed', 'declined'].includes(status) && entry.action === 'withdraw') status = 'withdrawn';
+            else return false;
+        }
+        const signature = record.definition.signature;
+        return record.definition.status === status && (signed ? typeof signature?.name === 'string'
+            && signature.name.trim().length > 0 && typeof signature.recorded_at === 'string'
+            && Number.isFinite(Date.parse(signature.recorded_at)) : signature === null);
+    }
+    const current = (body,id,minimumVersion = 1,priorTerm = null,successorOf = null, saved = null) => call(body,endpoint + id + '/', 'GET',undefined,
         r => r?.id === id && r.channel === (staff ? 'staff' : 'owner') && Number.isSafeInteger(r.version)
             && r.version >= minimumVersion && r.definition?.student_id === subject && published(r.definition.template)
             && typeof r.definition.recipient === 'string' && typeof r.definition.term_label === 'string'
-            && statusValid(r.definition.status) && key(r.definition.term_id)
+            && statusValid(r.definition.status) && key(r.definition.term_id) && validHistory(r)
             && (r.definition.replaces_id == null || key(r.definition.replaces_id) && r.definition.replaces_id !== id)
             && (priorTerm === null || r.definition.term_id === priorTerm && r.definition.status === 'withdrawn')
-            && (r.replacement_id == null || staff && key(r.replacement_id) && r.replacement_id !== id
+            && (r.replacement_id == null || key(r.replacement_id) && r.replacement_id !== id
                 && r.definition.status === 'withdrawn')
             && (successorOf === null || r.definition.replaces_id === successorOf.id
                 && r.definition.term_id === successorOf.term)
+            && (saved === null || r.definition.term_id === saved.term_id
+                && r.definition.template.definition.title === saved.title && r.definition.template.version === saved.template_version
+                && Array.isArray(r.history) && r.history[saved.version - 1]?.action === saved.action
+                && r.history[saved.version - 1]?.recorded_at === saved.recorded_at)
             && (staff || deadlineValid(r.definition.deadline)
                 && actionValid(r.next_action,r.definition.status,r.definition.deadline)));
     const template = (body,id,minimumVersion = 1) => call(body,endpoint + 'templates/' + id + '/', 'GET',undefined,
@@ -146,7 +168,7 @@ window.createEnrollmentAgreements = function (ui) {
             text(new Date(saved.recorded_at).toLocaleString()));
         if (saved.action === 'publish') body.append(text(publicationVersion(saved)), text(availability(saved.active)));
         else body.append(text(saved.term_label), text(publicationVersion({ version: saved.template_version })),
-            text(L.receipt_history), button(body, L.receipt_current, () => show(saved.id, back)));
+            text(L.receipt_history), button(body, L.receipt_current, () => show(saved.id, back, null, null, true, null, saved)));
         body.append(button(body, L.back, back));
         await ready(body);
         if (active(body)) heading.focus();
@@ -313,7 +335,7 @@ window.createEnrollmentAgreements = function (ui) {
             try {
                 const r = await call(body,path + (cursor ? '?after=' + cursor : ''),'GET',undefined,
                     r => page(r) && r.items.length <= 20
-                        && (r.after === undefined || r.after === cursor)
+                        && r.after === cursor
                         && new Set(r.items.map(row => row?.id)).size === r.items.length
                         && r.items.every(row => validateRow(row) && !accepted.has(row.id))
                         && (r.next_after === null || r.items.length > 0 && r.next_after !== cursor && !cursors.has(r.next_after)));
@@ -381,11 +403,11 @@ window.createEnrollmentAgreements = function (ui) {
         const {id,definition:d,replacement_id:next} = original;
         return show(next,() => show(id,back,null,null,true,previous),null,null,true,{id,term:d.term_id});
     }
-    async function show(id,back,observed = null,priorTerm = null,moveFocus = false,successorOf = null) {
+    async function show(id,back,observed = null,priorTerm = null,moveFocus = false,successorOf = null,saved = null) {
         const body = ui.open(L.title);
         const backButton = button(body,priorTerm ? L.back_replacement : successorOf ? L.back_withdrawn : L.back,back);
         body.append(backButton);
-        await reader(body,() => observed || current(body,id,1,priorTerm,successorOf),async (r,host) => {
+        await reader(body,() => observed || current(body,id,saved?.version ?? 1,priorTerm,successorOf,saved),async (r,host) => {
             observed = null;const d = r.definition;
             host.append(text(d.recipient + ' · ' + d.term_label),
                 text(!staff && r.next_action === 'deadline_passed' ? L.deadline_passed : L[d.status]),terms(d));
@@ -403,7 +425,7 @@ window.createEnrollmentAgreements = function (ui) {
             const predecessor = d.replaces_id ? button(body,L.view_original_agreement,() => show(d.replaces_id,
                 () => show(id,back,null,null,true,successorOf),null,d.term_id,true)) : null;
             if (predecessor) host.append(predecessor);
-            const successor = staff && r.replacement_id
+            const successor = r.replacement_id
                 ? button(body,L.view_recorded_replacement,() => openRecordedReplacement(r,back,successorOf)) : null;
             if (successor) host.append(successor);
             const again = fresh => show(id,back,fresh,null,false,successorOf);

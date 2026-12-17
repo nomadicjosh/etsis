@@ -35,15 +35,13 @@ final readonly class PasswordAuthenticationMiddleware implements MiddlewareInter
             || ($this->maintenance->status()->paused() && !$this->maintenanceAccess->permitsLogin($user))
         ) {
             $body = $request->getParsedBody();
-            $continue = is_array($body) && ($body["continue"] ?? null) === "apply";
-            $selection = $continue
-            ? substr(\Application\Http\Security\ApplicationContinuation::query($body), 1) : '';
+            $selection = \Application\Http\Security\PortalContinuation::fields(is_array($body) ? $body : []);
             return new RedirectResponse(
                 "/" .
                     trim($this->config->string("auth.login_route", "login"), "/") .
                     "/" .
                     "?notice=credentials" .
-                    ($continue ? '&' . $selection : ''),
+                    ($selection === [] ? '' : '&' . http_build_query($selection)),
             );
         }
         return $handler->handle($request->withAttribute(AuthenticationMiddleware::AUTH_ATTRIBUTE, $user));

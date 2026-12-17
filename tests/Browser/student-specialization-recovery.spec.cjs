@@ -28,6 +28,14 @@ async function denied(page) {
     );
     await expect(b(page, 'Confirm specialization selection')).toHaveCount(0);
 }
+test('an empty history page for a different position clears the private selection', async ({ page }) => {
+    const f = await fixture(page);
+    await draft(page);
+    f.damage('history', value => ({ ...value, cursor: 'different-history-position', items: [], next_cursor: null }));
+    await b(page, 'Specialization history').click();
+    await denied(page);
+    expect(writes(f)).toEqual([]);
+});
 test('source failure is locally retryable and no upstream private text is displayed', async ({
     page,
 }) => {

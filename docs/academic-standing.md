@@ -31,6 +31,8 @@ Manual selection and nested library returns preserve pending standing dates, opt
 
 ## Recover proposal evidence, calculations and history
 
+Registrar review checks the student and pursuit on each read, including the refresh after confirmation. Term searches must match the search text and cursor. Load evidence must match the selected term and page. History checks the requested page and event context before showing prior decisions. A mismatched response clears the review.
+
 In the selected pursuit's **Academic standing** editor, **Choose proposal term** selects the current institutional GPA's posting term when the applicable policy uses term GPA. Cumulative policies require clearing that selection. **Choose recorded load determination** selects a term and a retained observation; it does not substitute today's registered-credit total. Zero credits and an unclassified observation remain explicit evidence. The independent `sis:load:determine` duty is required for this source.
 
 Term searches keep their raw input and submitted query/page separately. GPA and load term searches keep independent positions; each load term retains its own determination page. Return to standing or reopen a chooser without losing the standing dates, optional policy reference or reason. **Retry standing evidence read** repeats the failed query and page. Manual continuations stop at fifty pages; narrow the term search or reopen standing to start again. There is no automatic bulk history read.
@@ -72,6 +74,8 @@ After a registrar confirms a genuine standing change, the student's linked accou
 Open the workspace or signed-in portal bell, find the standing notice in the combined list, and choose **View academic standing**. The detail verifies the protected determination and shows its retained codes, names and inclusive dates, including past and future periods. Program labels are current. A closed pursuit is identified as historical. An empty determination means that no periods are recorded; it does not imply good standing. This notice does not change registration eligibility, student activity, grades, charges or graduation.
 
 **Back to notifications** returns to the same notification page. Opening a detail marks its displayed revision read; read notices remain until **Delete notification** physically removes the personal notice and read timestamp. Only the latest notice for each pursuit is kept. A later genuine standing change can create another notice, but retrying an already accepted confirmation, reopening a record or replaying its history cannot restore a deleted notice.
+
+Opening or acknowledging a notice verifies the exact standing decision and whether it was a correction. Acknowledgment checks the protected decision again after audit. An unverifiable decision leaves the notice unread.
 
 Notification access is strictly limited to the account linked to the canonical person when the change was accepted. Staff or advisor duties do not grant access to another person's notifications, and replacing the linked account does not transfer old notices. A genuine later decision can notify the new current account. Staff reasons, policy references, proposal calculations and raw events never appear in notification responses or storage. The detail uses the existing owner standing view rather than a second editable record.
 
@@ -183,6 +187,10 @@ and assessment basis. For a decision that used a recorded load, the original loa
 requires current enrollment-load duty. The reason, raw calculation evidence and course rows
 stay protected. **Read current academic standing** loads the current periods separately.
 
+Choose **Compare with current academic standing** to keep the original receipt visible while checking the current periods and version. A later effective date can appear in the comparison while the original date and its evidence stay on the receipt. Retry a temporary read failure from the same receipt. A mismatched pursuit or conflicting version clears the private details.
+
+Both student and registrar receipt views verify the protected standing decision after the required audit. A damaged receipt prevents either view from showing the earlier decision.
+
 ## Remaining policy work
 
 This completes reviewed manual standing, historical corrections, setup, private display, optional transcript annotations with definition selection, and existing reporting. Reviewed GPA proposals, program/academic-level policies and optional selected-load requirements are implemented below. Backdated GPA assessments, further institutional criteria and graduation decisions remain separate work. Current-record term GPA is supported below. Transcript period selection and date presentation are supported below. [Enrollment-load bands and working reviews](enrollment-load.md) remain independent determinations; selecting one as proposal evidence does not make it an official census decision. Standing itself does not change student activity, account access, registration holds, grades, earned credits, enrollment, charges or graduation. Institutions should not rely on this label alone for automated financial-aid, immigration or other eligibility decisions.
@@ -210,11 +218,19 @@ The policy workspace keeps the institutional default, program/academic-level ove
 
 Initial/current policy and definition/target reads offer **Retry standing policy read** for their exact request. A failed comparison offers **Retry standing policy comparison** with the same rules, version and reason. **Refresh policy version** deliberately reads current published evidence while retaining all draft values; review those latest rules before proposing a replacement. Definite refusals disable obsolete confirmations and preserve the draft for another explicit comparison or version refresh. No read or comparison publishes rules.
 
+Program and academic-level search pages verify the requested target type, query and cursor. The next candidate is checked before a continuation is shown. A mismatched page clears the private draft.
+
 **Publish proposal policy** retains the exact publication identity, reviewed rule set, expected version, normalized reason and proof. An uncertain response offers **Retry original request**, locking editing, alternate choices, drawer dismissal and workspace links. The browser validates the original publication identity and next version before acknowledging success. An accepted retry after a later publication returns the original result without restoring old rules. **Review current standing policy** reads current evidence separately, with its own retry; known acceptance does not depend on that optional read. Successful publication consumes the completed draft, while accepted student standing periods retain their earlier evidence.
+
+#### Find a saved standing policy publication
+
+Keep the **Standing policy publication reference** shown in the review. If confirmation is interrupted, **Check saved standing policy publication** reads the original without publishing again. After closing the tab, open **Standing proposal policy** and choose **Find a saved standing policy publication**. Enter the reference to compare the original GPA, load and override rules with the current publication. Returning to the editor restores an unsent draft.
+
+The original publishing account needs the current configuration duty. The lookup verifies the original and current protected operations after audit. It displays the retained rules without the private review reason.
 
 The browser checks bounded rule/override structure, selected identities and source/result agreement. Definition, program and academic-level continuation lists stop at fifty manual pages; refine the search or reopen the policy for further bounded work. Denied or malformed reads/comparisons/receipts clear private drafts and controls. Closing, hiding, replacing or leaving the page retires requests and obsolete controls, including reattached editors or confirmations. A retired reply cannot overwrite a newer workspace. Source errors use translated recovery guidance rather than upstream response text.
 
-The [connected policy recovery qualification](student-browser-qualification.md#standing-proposal-policy-setup-and-publication-recovery-completion-bundle) joins real GPA/load evidence and student standing to lost publication replies, later policies, program-scoped rules, later disablement and actual independent-duty loss. Configuration remains separate from each student's reasoned standing decision. No protected business writer, server API/event/receipt contract, configured institutional data, production grant, schema or journal changes. Student proposal evidence recovery is documented [above](#recover-proposal-evidence-calculations-and-history). Definition maintenance/manual selection recovery is documented [above](#recover-definition-maintenance-and-manual-selection). Broader institutional criteria, long/native histories and institutional/manual acceptance remain separate work.
+The [connected policy recovery qualification](student-browser-qualification.md#standing-proposal-policy-setup-and-publication-recovery-completion-bundle) joins actual GPA and load evidence and student standing to lost publication replies, later policies, program-scoped rules, later disablement and independent-duty loss. The separate lookup uses the retained policy operations. Student proposal evidence recovery is documented in [Recover proposal evidence calculations and history](#recover-proposal-evidence-calculations-and-history). Broader institutional criteria and manual acceptance remain open.
 
 ### Configure program and academic-level overrides
 

@@ -56,7 +56,12 @@ async function fixture(page, action = 'record', owner = false, selected = false)
                     if (owner) { delete copy.private_note; delete copy.owner_changed; }
                     if (s.leakPrivate) copy.private_note = 'Fictional unverified private note.';
                     return s.mismatch ? { ...copy, id: 'another-checkin' } : copy; });
-                return { student_id: s.foreignStudent ? 'other' : 'student', pursuit_id: s.foreignPursuit ? 'other' : 'pursuit', items, new_id: s.newId, can_record: s.canRecord, next_after: body.after ? null : 'older', today: '2026-12-05' };
+                const paged = owner && !body.after && !body.finished && !body.checkin_id && items.length === 1;
+                if (paged) items.unshift(...Array.from({ length: 9 }, (_, i) => ({
+                    ...items[0], id: 'z' + (9 - i), status: 'responded', response: 'Received.', next_step: 'Another check-in.'
+                })));
+                return { finished: s.wrongFilter ? !body.finished : body.finished, after: s.wrongPage ? 'other' : body.after,
+                    selected_id: s.wrongSelection ? null : body.checkin_id ?? null, student_id: s.foreignStudent ? 'other' : 'student', pursuit_id: s.foreignPursuit ? 'other' : 'pursuit', items, new_id: s.newId, can_record: s.canRecord, next_after: s.wrongNext ? 'other' : paged ? items.at(-1).id : null, today: '2026-12-05' };
             } }).mount(document.getElementById('checkins'), '/fictional/checkins/', { student: 'student', pursuit: 'pursuit', owner, portal: owner, selectedCheckIn: selected ? 'original' : null });
         if (!owner) bootstrap.Offcanvas.getOrCreateInstance(document.getElementById('record-drawer')).show();
         window.checkinEditor = mount();

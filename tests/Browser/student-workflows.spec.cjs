@@ -633,9 +633,9 @@ test('owner registration, billing, early drop and re-registration share actual p
     const response = await page.request.get(api, { headers: { Accept: 'application/json' } });
     expect(response.status()).toBe(200);
     const status = await response.json();
-    expect(Object.keys(status).sort()).toEqual(['course_code', 'course_title', 'effective_at', 'enrollment_id',
+    expect(Object.keys(status).sort()).toEqual(['course_code', 'course_title', 'effective_at', 'enrollment_id', 'label_source',
         'section_code', 'status', 'student_id', 'term_code']);
-    expect(status).toMatchObject({ enrollment_id: first.enrollment_id, status: 'dropped' });
+    expect(status).toMatchObject({ enrollment_id: first.enrollment_id, status: 'dropped', label_source: 'accepted' });
     expect((await page.request.get(api, { headers: { Accept: 'application/json', 'X-Fictional-Outsider': '1' } })).status()).toBe(403);
     await page.setViewportSize({ width: 320, height: 800 });
     await page.addStyleTag({ content: 'html { font-size: 200%; }' });
@@ -767,8 +767,11 @@ test('owner registration, billing, early drop and re-registration share actual p
 });
 
 test('an applicant submits, accepts the required offer and becomes the same student before registration', async ({ page }) => {
-    const ids = await start(page, '?applicant=1');
-    await admit(page, ids);
+    const ids = await start(page, '?applicant=1&earlier_programs=1');
+    await page.goto('/portal/apply/?' + new URLSearchParams({ program: ids.program, term: ids.term }));
+    await expect(page.getByLabel('Choose your academic program')).toHaveValue(ids.program);
+    await expect(page.getByLabel('When would you like to begin?')).toHaveValue(ids.term);
+    await admit(page, ids, true);
     await register(page);
     expect(await facts(page)).toMatchObject({ persons: 1, students: 1, credits: 1, balance_minor: 10000 });
 });
@@ -1003,6 +1006,9 @@ test('individual-change recovery preserves a later real drop when retrying an un
     await expect(page.getByRole('dialog')).toBeHidden();
     await expect(page.getByRole('button', { name: 'Drop / withdraw', exact: true })).toHaveCount(0);
     const confirmation = page.getByRole('region', { name: 'Charge outcome at the original section change' });
+    expect(accepted.registered_credits).toEqual({ from_milli: 3000, to_milli: 3000 });
+    await expect(page.locator('[data-enrollment-receipt]')).toContainText(
+        'Original registration carried 3 academic credits. Replacement carried 3.');
     await expect(confirmation).toContainText('Original course-charge credit: $100.00');
     await expect(confirmation).toContainText('Replacement charges: $150.00');
     await expect(confirmation).toContainText('Account change: $50.00');
@@ -1120,11 +1126,23 @@ test('a paid early drop leaves account credit until a separately authorized reco
     const original = { review_token: (await refund.json()).review_token };
     const refunded = await post(page, `${refundPath}/commit/`, original, staff);
     expect(refunded.status()).toBe(200);
+    const refundId = (await refunded.json()).operation_id;
     expect((await facts(page)).balance_minor).toBe(-7500);
+    const historyPath = `${accountPath}/entries/${paymentId}/history/`;
+    expect((await post(page, historyPath, { after: 0 })).status()).toBe(403);
+    const historyResponse = await post(page, historyPath, { after: 0 }, staff);
+    expect(historyResponse.status()).toBe(200);
+    expect(historyResponse.headers()['cache-control']).toContain('no-store');
+    const captured = await historyResponse.json();
+    expect(captured).toMatchObject({ account_id: initial.account_id, operation_id: paymentId, after: 0 });
+    expect(captured.items.map(item => item.operation_id)).toEqual([refundId, paymentId]);
     await register(page);
     expect((await facts(page)).balance_minor).toBe(2500);
     const beforeRetry = await facts(page);
     expect((await post(page, `${refundPath}/commit/`, original, staff)).status()).toBe(200);
+    const reread = await post(page, historyPath, { after: 0, through_position: captured.through_position }, staff);
+    expect(reread.status()).toBe(200);
+    expect(await reread.json()).toEqual(captured);
     expect(await facts(page)).toEqual(beforeRetry);
     await page.goto('/portal/student/accounts/');
     await expect(page.locator('main')).toContainText('$25.00');
@@ -1503,6 +1521,16 @@ async function registerDropPair(page, staffPlan = false) {
     const registered = await facts(page); expect(registered).toMatchObject({ credits: 2, balance_minor: 20000 }); return { ids, registered };
 }
 
+async function reopenRegistrationBatch(office, reference) {
+    await office.goto('/admin/');
+    await office.locator('.workspace-nav-link[data-workspace="registration"]').click();
+    const button = name => office.getByRole('button', { name, exact: true });
+    await button('Register a group').click();
+    await button('Find a completed batch').click();
+    await office.getByLabel('Batch reference', { exact: true }).fill(reference);
+    await button('Check completed batch').press('Enter');
+}
+
 test('registrar grouped drop recovers each original charge outcome without another submission', async ({ page, context }) => {
     const { ids, registered } = await registerDropPair(page, true);
     const office = await context.newPage();
@@ -1617,6 +1645,12 @@ test('registrar grouped drop recovers each original charge outcome without anoth
         await group.getByRole('button', { name: 'Back to grouped drop confirmation', exact: true }).press('Enter');
         await expect(selected).toBeFocused();
     }
+    await reopenRegistrationBatch(office, reference);
+    await group.getByRole('button', { name: 'View original charge outcome for section 1' }).press('Enter');
+    await expect(group).toContainText('The original course charge was reversed.');
+    await office.locator('#record-drawer').getByRole('button', { name: 'Back to grouped drop confirmation', exact: true }).press('Enter');
+    await office.locator('#record-drawer').getByRole('button', { name: 'Back to registration', exact: true }).press('Enter');
+    await expect(office.getByRole('combobox', { name: /^Course section/ })).toBeVisible();
     expect(groupReads).toBe(2);
     expect(writes).toBe(1);
     expect(await facts(page)).toEqual(dropped);
@@ -1888,11 +1922,19 @@ test('student reads and compares retained attendance budgets after a temporary c
     await finder.locator('summary').press('Enter');
     const reference = finder.getByLabel('Budget decision reference');
     await reference.fill(adjustmentReference.toLowerCase());
+    await office.route('**' + base + budget.id + '/', route => route.fulfill({
+        status: 503, json: { error: 'Fictional interrupted current comparison.' },
+    }), { times: 1 });
+    await proceed('Find recorded budget decision');
+    await expect(finder.getByRole('status')).toContainText('could not be verified');
+    await expect(finder).not.toContainText('Original budget decision');
     await proceed('Find recorded budget decision');
     await expect(finder.getByText('Original budget decision', { exact: true })).toBeVisible();
     await expect(finder).toContainText('FICTIONAL.PRIVATE.BUDGET.EVIDENCE');
     await expect(finder).toContainText('$25.50');
-    await expect(finder).not.toContainText('Retired or withdrawn');
+    const current = finder.getByRole('heading', { name: 'Current budget details', exact: true });
+    await expect(current.locator('xpath=following-sibling::section[1]')).toContainText('Retired or withdrawn');
+    await expect(finder.getByText('Available', { exact: true })).toBeVisible();
     await reference.fill(budget.id);
     await reference.press('Enter');
     await expect(finder.getByRole('status')).toContainText('could not be verified');
@@ -1951,8 +1993,9 @@ test('student compares real SAP assessment corrections and a void against retain
     const policyCommands = [], policyReceipts = [];
     async function confirmPolicy(fault = null, schedule = false) {
         await action(schedule ? 'Review program SAP schedule' : 'Review SAP assessment').click();
-        let sent, receipt;
+        let sent, receipt, attempts = 0;
         await office.route('**' + base + 'confirm/', async route => {
+            attempts++;
             const input = JSON.parse(new URLSearchParams(route.request().postData()).get('_workspace_json'));
             if (sent) {
                 expect(input).toEqual(sent);
@@ -1973,12 +2016,13 @@ test('student compares real SAP assessment corrections and a void against retain
         if (fault === 'receipt') {
             await expect(action('Retry original request')).toBeEnabled();
             await expect(drawer.getByLabel(schedule ? 'Program schedule name' : 'SAP policy name', { exact: true })).toBeDisabled();
-            await action('Retry original request').press('Enter');
+            await action('Check saved SAP publication').press('Enter');
         } else if (fault === 'current') {
             await expect(action(schedule ? 'Retry current SAP schedule' : 'Retry current SAP policy')).toBeEnabled();
             await action(schedule ? 'Retry current SAP schedule' : 'Retry current SAP policy').press('Enter');
         }
         await expect(action(schedule ? 'Revise program SAP schedule' : 'Revise SAP policy')).toBeVisible();
+        expect(attempts).toBe(1);
         await office.unroute('**' + base + 'confirm/');
         policyCommands.push(sent);
         policyReceipts.push(receipt);
@@ -2115,6 +2159,28 @@ test('student compares real SAP assessment corrections and a void against retain
     await drawer.getByLabel('Private staff reason', { exact: true }).fill('Fictional policy retirement.');
     expect((await confirmPolicy()).version).toBe(3);
     await expect(drawer.getByText('Retired', { exact: true }).first()).toBeVisible();
+    async function savedPublication(id, operation, kind) {
+        await action('Find a saved SAP publication').click();
+        const input = drawer.getByLabel('SAP publication reference', { exact: true });
+        await expect(input).toBeFocused();
+        await input.fill(operation);
+        const reply = office.waitForResponse('**' + base + id + '/publication-receipt/');
+        await input.press('Enter');
+        const response = await reply;
+        expect(response.status()).toBe(200);
+        expect(response.headers()['cache-control']).toContain('no-store');
+        expect(response.headers()['phpdebugbar-id']).toBeUndefined();
+        const saved = await response.json();
+        expect(saved).toMatchObject({ id, operation_id: operation, version: 1,
+            definition: { kind, active: true }, current: { version: 3, definition: { kind, active: false } } });
+        expect(saved).not.toHaveProperty('reason');
+        await expect(drawer.getByRole('heading', { name: 'Saved SAP publication', exact: true })).toBeFocused();
+        await expect(drawer.getByRole('heading', { name: 'Original publication 1', exact: true })).toBeVisible();
+        await expect(drawer.getByRole('heading', { name: 'Current publication 3', exact: true })).toBeVisible();
+    }
+    await savedPublication(publication.id, policyCommands[0].operation_id, 'policy');
+    await scheduleLibrary();
+    await savedPublication(schedule.id, policyCommands[1].operation_id, 'schedule');
     const afterStaff = await facts(page);
     expect(afterStaff).toEqual({ ...initialFacts, events: initialFacts.events + 9, history_digest: afterStaff.history_digest });
 
@@ -2226,7 +2292,8 @@ test('SAP notice acknowledgment recovers the exact accepted receipt without ackn
             const accepted = await route.fetch();
             expect(accepted.status()).toBe(200);
             receipt = await accepted.json();
-            return route.abort('failed');
+            expect(receipt.operation_id).toBe(original.operation_id);
+            return route.fulfill({ response: accepted, json: { ...receipt, operation_id: '00000000000000000000000099' } });
         }
         expect(command).toEqual(original);
         return route.continue();
@@ -2237,10 +2304,15 @@ test('SAP notice acknowledgment recovers the exact accepted receipt without ackn
     await page.keyboard.press('Escape');
     await expect(modal).toBeVisible();
     await page.route('**' + selected, route => route.fulfill({ status: 409, json: { error: 'Fictional delayed current notice.' } }), { times: 1 });
-    await button('Retry original request').press('Enter');
+    const checked = page.waitForResponse('**' + base + 'receipt/');
+    await button('Check saved SAP action').press('Enter');
+    const saved = await checked;
+    expect(saved.status()).toBe(200);
+    expect(saved.headers()['cache-control']).toContain('no-store');
+    expect(await saved.json()).toEqual(receipt);
     const readAgain = button('Retry current SAP notice');
     await expect(readAgain).toBeEnabled();
-    expect(attempts).toBe(2);
+    expect(attempts).toBe(1);
     await decide(outcomes, { ...decision, id: outcome.id, version: receipt.version });
     const after = await facts(page);
     expect(after).toEqual({ ...before, events: before.events + 2, history_digest: after.history_digest });
@@ -2266,6 +2338,8 @@ test('SAP notice acknowledgment recovers the exact accepted receipt without ackn
     const retried = await post(page, base + 'confirm/', original);
     expect(retried.status()).toBe(200);
     expect(await retried.json()).toEqual(receipt);
+    expect((await post(page, base + 'receipt/', original, { 'X-CSRF-Token': '' })).status()).toBe(403);
+    expect((await post(page, base + 'receipt/', original, { 'X-Fictional-Outsider': '1' })).status()).toBe(403);
     expect(await facts(page)).toEqual(after);
 });
 
@@ -2750,6 +2824,7 @@ test('registrar recovers a saved section change and inspects each exact attempt 
     await expect(drawer).toContainText('The original registration and replacement were saved together.');
     const charges = drawer.getByRole('region', { name: 'Charge outcome at the original section change' });
     async function expectOriginalCharges() {
+        await expect(drawer).toContainText('Original registration carried 3 academic credits. Replacement carried 3.');
         for (const line of [
             'Original course-charge credit: $100.00',
             'Replacement charges: $150.00',
@@ -3012,6 +3087,14 @@ test('registrar schedule recovery checks the saved group and reopens each exact 
         await button('Back to saved schedule').press('Enter');
         await expect(action).toBeFocused();
     }
+    await reopenRegistrationBatch(office, reference);
+    const lookup = button('View registration history for section 1');
+    await lookup.press('Enter');
+    await expect(drawer.locator(`[data-enrollment-history="${receipt.registrations[0].enrollment_id}"]`)).toBeFocused();
+    await button('Back to saved schedule').press('Enter');
+    await expect(lookup).toBeFocused();
+    await button('Back to registration').press('Enter');
+    await expect(drawer.getByRole('combobox', { name: /^Course section/ })).toBeVisible();
     expect(reads).toBe(2);
     expect(writes).toBe(1);
     expect(await facts(page)).toEqual(later);
@@ -3114,7 +3197,7 @@ test('a registrar opens each exact enrollment history from a recovered batch reg
         await drawer.getByRole('combobox', { name: /^Find a student/ }).selectOption(student);
         await button('Add student to group').click();
     }
-    async function checkPrivacy(expected = null, selection = false) {
+    async function checkPrivacy(expected = null, selection = false, numbered = false) {
         const checks = drawer.getByRole('button', { name: /^Check directory privacy for / });
         await expect(checks).toHaveCount(2);
         const read = office.waitForResponse(response => response.url().endsWith('/directory-privacy/'));
@@ -3125,7 +3208,7 @@ test('a registrar opens each exact enrollment history from a recovered batch reg
         const data = await response.json();
         expect([ids.student, ids.occupant_student]).toContain(data.student_id);
         if (expected) expect(data.student_id).toBe(expected);
-        const label = selection ? data.name + ' · ' + data.institutional_id : data.name;
+        const label = numbered ? 'student 1' : selection ? data.name + ' · ' + data.institutional_id : data.name;
         await expect(checks.first()).toHaveAccessibleName('Check directory privacy for ' + label);
         await expect(drawer.getByRole('region', { name: 'Student directory privacy' })).toContainText(data.institutional_id);
         await button('Close privacy notice').press('Enter');
@@ -3181,6 +3264,7 @@ test('a registrar opens each exact enrollment history from a recovered batch reg
     const saved = await receiptRead;
     expect(saved.headers()['cache-control']).toContain('no-store');
     expect(await saved.json()).toEqual(receipt);
+    await checkPrivacy(receipt.registrations[0].student_id, false, true);
     for (const [index, row] of receipt.registrations.entries()) {
         const action = button(`View enrollment history for student ${index + 1}`);
         const historyPath = `/sis/students/${row.student_id}/registration-history/`;
@@ -3450,4 +3534,246 @@ test('campus updates open only the current published article without the broader
     await page.getByRole('button', { name: 'Fictional campus reminder' }).press('Enter');
     await expect(page.getByRole('dialog')).toContainText('Fictional office hours have changed.');
     await expect(page.locator("#campus-dialog")).toBeFocused();
+});
+
+test('1098-T confirmations reopen privately by reference after interrupted owner and office actions', async ({ page }) => {
+    const ids = await start(page, '?tax_forms=1');
+    const office = await page.context().newPage();
+    await office.setExtraHTTPHeaders({ 'X-Fictional-Staff': '1' });
+    const owner = page.getByRole('region', { name: '1098-T requests' });
+    const desk = office.locator('#drawer-body');
+    const button = (panel, name) => panel.getByRole('button', { name, exact: true });
+    const path = '/portal/api/students/' + ids.student + '/tax-form-requests/';
+    const queue = '/sis/tax-form-requests/';
+    const writes = [];
+    async function interrupted(actor, panel, endpoint, action) {
+        await actor.route('**' + endpoint, async route => {
+            writes.push(route.request().url());
+            const response = await route.fetch();
+            expect(response.status()).toBe(200);
+            await route.fulfill({ status: 503, json: {} });
+        }, { times: 1 });
+        await button(panel, action).press('Enter');
+        const pending = panel.locator('[data-tax-check]');
+        const reference = await pending.locator('code').innerText();
+        await actor.route('**/tax-form-requests/receipts/', async route => {
+            const data = await (await route.fetch()).json();
+            expect(data.receipt.id).toBe(reference);
+            data.receipt.year--;
+            await route.fulfill({ json: data });
+        }, { times: 1 });
+        await button(pending, 'Check saved request').press('Enter');
+        await expect(pending.getByText(/No matching confirmation/)).toBeFocused();
+        await expect(button(panel, 'Retry original request')).toBeEnabled();
+        const verified = actor.waitForResponse('**/tax-form-requests/receipts/');
+        await button(pending, 'Check saved request').press('Enter');
+        const response = await verified;
+        expect(response.status()).toBe(200);
+        expect(response.headers()['cache-control']).toContain('no-store');
+        expect(response.headers()['phpdebugbar-id']).toBeUndefined();
+        expect(JSON.stringify(await response.json())).not.toMatch(/institutional_id|person_id|resolved_by|owner_user_id/);
+        await expect(panel.getByText('Request confirmed', { exact: true })).toBeFocused();
+        await expect(panel.getByRole('article')).toContainText(reference);
+        return reference;
+    }
+    await page.goto('/portal/student/accounts/');
+    await button(owner, '1098-T requests').click();
+    const reference = await interrupted(page, owner, path, 'Request a paper copy');
+    await office.goto('/admin/workspace/students/');
+    await workspaceTool(office, '1098-T requests');
+    await button(desk, 'Review request').click();
+    await desk.getByRole('checkbox').check();
+    expect(await interrupted(office, desk, queue + reference + '/', 'Record mailing')).toBe(reference);
+    await page.reload();
+    await button(owner, '1098-T requests').click();
+    await office.reload();
+    await workspaceTool(office, '1098-T requests');
+    for (const panel of [owner, desk]) {
+        await panel.locator('summary').filter({ hasText: /Find (a saved 1098-T request|an outcome I recorded)/ }).press('Enter');
+        const field = panel.getByLabel('1098-T request reference', { exact: true });
+        await field.fill(reference.toLowerCase());
+        await field.press('Enter');
+        await expect(panel.getByText('Saved request status', { exact: true })).toBeFocused();
+        await expect(panel.getByRole('article')).toContainText('Paper copy mailed');
+        await expect(panel).not.toContainText('Institutional ID');
+        await expect(panel.getByRole('checkbox')).toHaveCount(0);
+    }
+    expect((await post(page, path + 'receipts/', { id: reference }, { 'X-CSRF-Token': '' })).status()).toBe(403);
+    expect((await post(page, queue + 'receipts/', { id: reference })).status()).toBe(403);
+    expect(writes).toHaveLength(2);
+});
+
+test('1098-T requests preserve private owner history through lost replies, cancellation and office review', async ({ page }) => {
+    const ids = await start(page, '?tax_forms=1');
+    await requestDirectoryRestriction(page);
+    const before = await facts(page);
+    const route = `/portal/api/students/${ids.student}/tax-form-requests/`;
+    const queue = '/sis/tax-form-requests/';
+    const staff = { 'X-Fictional-Staff': '1', Accept: 'application/json' };
+    const office = await page.context().newPage();
+    await office.setExtraHTTPHeaders({ 'X-Fictional-Staff': '1' });
+    const button = (root, name) => root.getByRole('button', { name, exact: true });
+    const owner = page.getByRole('region', { name: '1098-T requests' });
+    const desk = office.locator('#drawer-body');
+    await page.setViewportSize({ width: 360, height: 800 });
+    await page.goto('/portal/student/accounts/');
+    await button(owner, '1098-T requests').click();
+    await expect(owner.getByText('No requests to show.')).toBeVisible();
+    const sent = [];
+    await page.route('**/tax-form-requests/', async intercept => {
+        const req = intercept.request();
+        if (req.method() !== 'POST') return intercept.continue();
+        sent.push(req.postData());
+        const response = await intercept.fetch();
+        expect(response.status()).toBe(200);
+        expect(response.headers()['cache-control']).toContain('no-store');
+        expect(response.headers()['phpdebugbar-id']).toBeUndefined();
+        if (sent.length === 1) return intercept.fulfill({ status: 503, json: {} });
+        return intercept.fulfill({ response });
+    });
+    await owner.getByLabel('Tax year').fill('2025');
+    await button(owner, 'Request a paper copy').click();
+    await expect(owner.getByLabel('Tax year')).toBeDisabled();
+    await button(owner, 'Retry original request').click();
+    await expect(owner.getByText('Request confirmed')).toBeVisible();
+    expect(sent[1]).toEqual(sent[0]);
+    await button(owner, 'Back to requests').click();
+    await expect(owner.getByRole('article')).toHaveCount(1);
+    const json = async (url, headers = {}) => {
+        const response = await page.request.get(url, { headers: { Accept: 'application/json', ...headers } });
+        expect(response.status()).toBe(200);
+        expect(response.headers()['cache-control']).toContain('no-store');
+        expect(response.headers()['phpdebugbar-id']).toBeUndefined();
+        return response.json();
+    };
+    const copy = (await json(route)).items[0];
+    expect(copy).toMatchObject({ year: 2025, kind: 'copy', student_id: ids.student, status: 'open' });
+    expect(copy).not.toHaveProperty('owner_user_id');
+    expect((await page.request.get(queue, { headers: { Accept: 'application/json' } })).status()).toBe(403);
+    expect((await page.request.get(route, { headers: staff })).status()).toBe(403);
+    expect((await json(queue, staff)).items).toEqual([copy]);
+    const resolution = { student_id: ids.student, year: 2025, kind: 'copy', action: 'mailed' };
+    expect((await post(page, route, { ...resolution, id: copy.id })).status()).toBe(403);
+    expect((await page.request.post(route, { form: { _workspace_json: JSON.stringify({
+        id: copy.id, year: 2025, kind: 'copy', action: 'cancelled',
+    }) }, headers: { Accept: 'application/json' } })).ok()).toBeFalsy();
+    await office.goto('/admin/workspace/students/');
+    await workspaceTool(office, '1098-T requests');
+    await button(desk, 'Review request').click();
+    await expect(desk.getByText(/Institutional ID /)).toBeVisible();
+    await expectDirectoryRestriction(desk);
+    await button(owner, 'Cancel request').click();
+    await expect(owner.getByText(/Cancelled/)).toBeVisible();
+    await desk.getByRole('checkbox').check();
+    await button(desk, 'Record mailing').click();
+    await expect(desk.getByRole('alert')).toContainText('changed');
+    await expect(desk.getByText(/Institutional ID /)).toHaveCount(0);
+    await expect(desk.getByRole('region', { name: 'Student directory privacy' })).toHaveCount(0);
+    await button(owner, 'Back to requests').click();
+    await owner.getByLabel('Tax year').fill('2025');
+    await button(owner, 'Request a correction review').click();
+    await expect(owner.getByText('Request confirmed')).toBeVisible();
+    await button(desk, 'Reload requests').click();
+    await button(desk, 'Review request').click();
+    await desk.getByRole('checkbox').check();
+    await expectDirectoryRestriction(desk);
+    const replies = [];
+    await office.route('**/sis/tax-form-requests/*/', async intercept => {
+        replies.push(intercept.request().postData());
+        const response = await intercept.fetch();
+        expect(response.status()).toBe(200);
+        if (replies.length === 1) {
+            const saved = await response.json();
+            const stale = new Date(Date.parse(saved.requested_at) - 1000).toISOString().replace('.000Z', 'Z');
+            return intercept.fulfill({ response, json: { ...saved, requested_at: stale } });
+        }
+        return intercept.fulfill({ response });
+    });
+    await button(desk, 'Record completed review').click();
+    await expect(button(desk, 'Close and ask student to contact the office')).toBeDisabled();
+    await button(desk, 'Retry original request').press('Enter');
+    await expect(desk.getByText('Request confirmed')).toBeVisible();
+    expect(replies[1]).toBe(replies[0]);
+    await page.reload();
+    await button(owner, '1098-T requests').click();
+    await expect(owner.getByText(/Review completed/)).toBeVisible();
+    await expect(owner.getByRole('article')).toHaveCount(2);
+    expect(await owner.evaluate(el => el.scrollWidth <= el.clientWidth)).toBeTruthy();
+    expect((await json(queue, staff)).items).toEqual([]);
+    const audit = await new AxeBuilder({ page }).include('section[aria-label="1098-T requests"]')
+        .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze();
+    expect(audit.violations.map(item => item.id)).toEqual([]);
+    const after = await facts(page);
+    for (const key of ['persons', 'students', 'balance_minor', 'financial_digest', 'enrollment_id', 'credit_id']) {
+        expect(after[key]).toEqual(before[key]);
+    }
+});
+
+test('1098-T paging retries the selected page and staff refuse a mismatched request', async ({ page }) => {
+    const ids = await start(page, '?tax_forms=1');
+    const path = `/portal/api/students/${ids.student}/tax-form-requests/`;
+    const owner = page.getByRole('region', { name: '1098-T requests' });
+    const button = (root, name) => root.getByRole('button', { name, exact: true });
+    await page.goto('/portal/student/accounts/');
+    for (let year = 2015; year <= 2025; year++) {
+        const data = await (await page.request.get(path, { headers: { Accept: 'application/json' } })).json();
+        const saved = await post(page, path, { id: data.new_id, year, kind: 'copy', action: 'open' });
+        expect(saved.status()).toEqual(200);
+    }
+    await button(owner, '1098-T requests').press('Enter');
+    await expect(owner.getByRole('article')).toHaveCount(10);
+    const pages = [];
+    await page.route('**/tax-form-requests/?after=*', async route => {
+        pages.push(route.request().url());
+        const data = await (await route.fetch()).json();
+        if (pages.length === 1) data.after = null;
+        await route.fulfill({ json: data });
+    });
+    await button(owner, 'Next requests').press('Enter');
+    await expect(owner.getByRole('article')).toHaveCount(0);
+    await button(owner, 'Retry this page').press('Enter');
+    await expect(owner.getByRole('article')).toHaveCount(1);
+    expect(pages[1]).toEqual(pages[0]);
+    await button(owner, 'Previous requests').press('Enter');
+    await expect(owner.getByRole('article')).toHaveCount(10);
+    await button(owner, 'Next requests').press('Enter');
+    await expect(owner.getByRole('heading', { name: '1098-T requests, page 2' })).toBeFocused();
+    expect(pages[2]).toEqual(pages[0]);
+    const office = await page.context().newPage();
+    await office.setExtraHTTPHeaders({ 'X-Fictional-Staff': '1' });
+    await office.goto('/admin/workspace/students/');
+    await workspaceTool(office, '1098-T requests');
+    const desk = office.locator('#drawer-body');
+    await button(desk, 'Next requests').click();
+    await expect(button(desk, 'Review request')).toHaveCount(1);
+    await office.route('**/sis/tax-form-requests/*/', async route => {
+        const data = await (await route.fetch()).json();
+        await route.fulfill({ json: { ...data, student_id: data.person_id, institutional_id: 'WRONG' } });
+    }, { times: 1 });
+    await button(desk, 'Review request').click();
+    await expect(desk.getByRole('alert')).toBeVisible();
+    await expect(desk).not.toContainText('WRONG');
+    await expect(desk.getByRole('checkbox')).toHaveCount(0);
+    await button(desk, 'Retry this page').click();
+    await button(desk, 'Back to requests').press('Enter');
+    await expect(button(desk, 'Review request')).toBeFocused();
+    await expect(desk.getByRole('region', { name: 'Student directory privacy' })).toHaveCount(0);
+    await button(desk, 'Review request').press('Enter');
+    await button(desk, 'Record mailing').click();
+    await expect(desk.getByRole('checkbox')).not.toBeChecked();
+    await desk.getByRole('checkbox').check();
+    await button(desk, 'Record mailing').click();
+    await expect(desk.getByText(/Paper copy mailed/)).toBeVisible();
+    await button(desk, 'Back to requests').press('Enter');
+    await expect(desk.getByRole('heading', { name: '1098-T requests, page 2' })).toBeFocused();
+    await expect(desk).toContainText('No requests to show.');
+    await button(desk, 'Previous requests').press('Enter');
+    await expect(button(desk, 'Review request')).toHaveCount(10);
+    await button(owner, 'Cancel request').press('Enter');
+    await expect(owner.getByText('Request confirmed')).toBeFocused();
+    await button(owner, 'Back to requests').press('Enter');
+    await expect(owner.getByRole('article').getByRole('heading')).toBeFocused();
+    await expect(owner.getByRole('article')).toContainText('Cancelled');
+    await button(owner, 'Reload requests').click();
+    await expect(owner.getByText(/Paper copy mailed/)).toBeVisible();
 });

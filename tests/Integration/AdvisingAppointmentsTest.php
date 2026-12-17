@@ -17,6 +17,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
 use Tests\Support\AdvisingAppointmentsFixture;
+use Tests\Support\WorkflowRecoveryFixture;
 
 final class AdvisingAppointmentsTest extends TestCase
 {
@@ -141,6 +142,17 @@ final class AdvisingAppointmentsTest extends TestCase
         $original = $read('staff', $id);
         self::assertSame($creation, array_intersect_key($original, $creation));
         self::assertNotSame($time->facts(), $original['time']);
+        $comparison = $f->service()->actionReceipt($f->student, $f->pursuit, 'staff', $id, $id, compare: true);
+        $current = $comparison['current'];
+        unset($comparison['current']);
+        self::assertSame($original, $comparison);
+        foreach ($cancelled as $field => $expected) {
+            self::assertSame($expected, $current[$field]);
+        }
+        self::assertSame($time->facts(), $current['time']);
+        self::assertSame([], array_diff(array_keys($current), [
+            'id', 'student_id', 'pursuit_id', 'version', 'status', 'time', 'updated_at',
+        ]));
         $receipt = $read('staff', $reschedule);
         self::assertSame($moved, array_intersect_key($receipt, $moved));
         self::assertSame($time->facts(), $receipt['time']);
@@ -588,5 +600,61 @@ final class AdvisingAppointmentsTest extends TestCase
             ConcurrentModificationException::class
         );
         self::assertSame($f->advisor->value, $f->sis->admissions->person($f->host)->ownerUserId->value);
+    }
+
+    public function testAppointmentHistoryChecksEmptyPageAndLookaheadMembershipAfterItsAudit(): void
+    {
+        require_once dirname(__DIR__) . '/Support/WorkflowRecoveryFixture.php';
+        require_once dirname(__DIR__) . '/Support/AdvisingAppointmentsFixture.php';
+        $recovery = new WorkflowRecoveryFixture();
+        try {
+            $f = new AdvisingAppointmentsFixture($recovery->sis);
+            $first = new EntityId($f->schedule(time: $f->time('2026-08-11T07:00', '2026-08-11T07:30'))['id']);
+            $before = $recovery->facts();
+            $this->rejects(
+                fn() => $f->service($f->audit(fn() => $f->act($first, 'cancel')))
+                    ->listing($f->student, $f->pursuit, 'staff', finished: true),
+                ConcurrentModificationException::class
+            );
+            self::assertSame($before, $recovery->facts());
+            for ($hour = 8; $hour <= 17; $hour++) {
+                $f->schedule(time: $f->time(
+                    sprintf('2026-08-11T%02d:00', $hour),
+                    sprintf('2026-08-11T%02d:30', $hour)
+                ));
+            }
+            $ordered = $f->records->page($f->student, $f->pursuit, null, false, null);
+            $lookahead = new EntityId($ordered[10]->facts()['id']);
+            $before = $recovery->facts();
+            $this->rejects(
+                fn() => $f->service($f->audit(fn() => $f->act($lookahead, 'cancel')))
+                    ->listing($f->student, $f->pursuit, 'staff'),
+                ConcurrentModificationException::class
+            );
+            self::assertSame($before, $recovery->facts());
+            $page = $f->service()->listing($f->student, $f->pursuit, 'staff');
+            $last = $f->service()->listing($f->student, $f->pursuit, 'staff', after: new EntityId($page['next_after']));
+            self::assertCount(10, $page['items']);
+            self::assertSame([$lookahead->value], array_column($last['items'], 'id'));
+            self::assertNull($last['next_after']);
+        } finally {
+            $recovery->close();
+        }
+    }
+
+    public function testAnOwnerReadCannotReturnCancellationAfterTheAppointmentStartsDuringAudit(): void
+    {
+        $f = $this->fixture();
+        $created = new EntityId($f->schedule()['id']);
+        $f->sis->access->actor = $f->owner;
+        $item = $f->records->find($f->student, $f->pursuit, $created);
+        $audit = $f->audit(fn() => $f->sis->clock->time = new DateTimeImmutable($item->facts()['time']['starts_at']));
+        $this->rejects(
+            fn() => $f->service($audit)->listing($f->student, $f->pursuit, 'owner'),
+            ConcurrentModificationException::class
+        );
+        $page = $f->service()->listing($f->student, $f->pursuit, 'owner');
+        self::assertSame($created->value, $page['items'][0]['id']);
+        self::assertFalse($page['items'][0]['can_act']);
     }
 }

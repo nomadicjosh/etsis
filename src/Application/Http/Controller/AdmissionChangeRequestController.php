@@ -24,7 +24,8 @@ final readonly class AdmissionChangeRequestController
             new EntityId($id),
             $mine,
             $f->boolean('finished'),
-            $f->optionalId('after')
+            $f->optionalId('after'),
+            $f->boolean('replies_only')
         ));
     }
 
@@ -36,6 +37,25 @@ final readonly class AdmissionChangeRequestController
     public function staff(ServerRequest $request, string $id): ResponseInterface
     {
         return $this->listing($request, $id, false);
+    }
+
+    public function thread(ServerRequest $request, string $id): ResponseInterface
+    {
+        return $this->readThread($request, $id, false);
+    }
+
+    public function threadMine(ServerRequest $request, string $id): ResponseInterface
+    {
+        return $this->readThread($request, $id, true);
+    }
+
+    private function readThread(#[\SensitiveParameter] ServerRequest $request, string $id, bool $mine): ResponseInterface
+    {
+        return new JsonResponse($this->service->thread(
+            new EntityId($id),
+            FormInput::from($request)->id('request_id'),
+            $mine,
+        ), 200, ['Cache-Control' => 'private, no-store']);
     }
 
     public function receipts(ServerRequest $request, string $id): ResponseInterface

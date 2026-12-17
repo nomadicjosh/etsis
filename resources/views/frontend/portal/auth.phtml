@@ -1,6 +1,6 @@
 <?php
 
-use Application\Http\Security\ApplicationContinuation;
+use Application\Http\Security\PortalContinuation;
 
 use function Codefy\Framework\Helpers\trans;
 use function Codefy\Framework\Helpers\trans_html;
@@ -27,7 +27,8 @@ $authSubmitLabel = match (true) {
     default => trans_html('Login'),
 };
 $applicationSelection ??= [];
-$applicationLoginUrl = $loginUrl . ApplicationContinuation::query(['continue' => 'apply'] + $applicationSelection);
+$continuation ??= [];
+$applicationLoginUrl = $loginUrl . PortalContinuation::query(['continue' => 'apply'] + $applicationSelection);
 $applicationRegisterUrl = '/register/'
     . ($applicationSelection === [] ? '' : '?' . http_build_query($applicationSelection));
 ?>
@@ -73,12 +74,9 @@ $applicationRegisterUrl = '/register/'
                 <?php foreach ($institutionalProviders as $provider): ?>
                     <form method="post" action="/auth/sso/<?= $this->esc($provider) ?>/start/" class="mb-3">
                         <?= $csrfMarkup ?? csrf_field() ?>
-                        <?php if ($continue): ?>
-                            <input type="hidden" name="continue" value="apply" />
-                            <?php foreach ($applicationSelection as $field => $value): ?>
-                                <input type="hidden" name="<?= $this->esc($field) ?>" value="<?= $this->esc($value) ?>" />
-                            <?php endforeach; ?>
-                        <?php endif; ?>
+                        <?php foreach ($continuation as $field => $value): ?>
+                            <input type="hidden" name="<?= $this->esc($field); ?>" value="<?= $this->esc($value); ?>" />
+                        <?php endforeach; ?>
                         <button class="btn campus-button w-100" type="submit" aria-describedby="campus-institutional-help">
                             <?= $provider === 'google' ? trans_html('Continue with Google')
                                 : trans_html('Continue with Microsoft') ?>
@@ -121,12 +119,9 @@ $applicationRegisterUrl = '/register/'
         <?php endif; ?>
         <form method="post" action="<?= $this->esc($url) ?>">
             <?= $csrfMarkup ?? csrf_field() ?>
-            <?php if ($continue): ?>
-                <input type="hidden" name="continue" value="apply" />
-                <?php foreach (($applicationSelection ?? []) as $field => $value): ?>
-                    <input type="hidden" name="<?= $this->esc($field); ?>" value="<?= $this->esc($value); ?>" />
-                <?php endforeach; ?>
-            <?php endif; ?>
+            <?php foreach ($continuation as $field => $value): ?>
+                <input type="hidden" name="<?= $this->esc($field); ?>" value="<?= $this->esc($value); ?>" />
+            <?php endforeach; ?>
             <?php if (!$logout): ?>
                 <div class="mb-4">
                     <label class="form-label" for="campus-email"><?=trans_html('Email address');?></label>

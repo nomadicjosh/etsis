@@ -8,11 +8,14 @@ use Tests\Support\DirectoryPrivacyFixture;
 use Domain\Audit\Repository\AuditTrail;
 use Domain\Person\ValueObject\DirectoryPrivacyChoice;
 use Domain\Person\ValueObject\ReceivedDirectoryPrivacyRequest;
+use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
 use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\Exception\ValidationException;
+use Domain\Shared\ValueObject\DateRange;
 use Domain\Shared\ValueObject\EntityId;
+use Domain\Student\Restriction;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use SisFixture;
@@ -101,6 +104,83 @@ final class ReceivedDirectoryPrivacyTest extends TestCase
         ));
     }
 
+    public function testVerifiedLegacyRequestRetainsTheExactSourceAndCannotUseAnUnrelatedReference(): void
+    {
+        $s = $this->sis;
+        $source = EntityId::generate();
+        $s->restrictions()->create(new Restriction(
+            $source,
+            $this->student->personId,
+            'FERPA',
+            0,
+            new DateRange(new \DateTimeImmutable('2026-08-01'))
+        ), 'Fictional legacy record.');
+        $holds = $s->sql->rows('sis_restrictions');
+        $service = DirectoryPrivacyFixture::staff($s);
+        $fields = $this->fields();
+        self::assertSame([$source->value], $service->context($this->student->id)['legacy_restriction_ids']);
+        try {
+            $service->review($this->student->id, ReceivedDirectoryPrivacyRequest::from(
+                $fields + ['legacy_restriction_id' => EntityId::generate()->value]
+            ));
+            self::fail('An unrelated reference passed review.');
+        } catch (ValidationException) {
+            self::assertNull($service->context($this->student->id)['external']);
+        }
+        $command = ReceivedDirectoryPrivacyRequest::from($fields + ['legacy_restriction_id' => $source->value]);
+        $review = $service->review($this->student->id, $command);
+        self::assertSame($source->value, $review['command']['legacy_restriction_id']);
+        $receipt = $service->confirm($this->student->id, $command, $review['review_token']);
+        self::assertSame($receipt, $service->confirm($this->student->id, $command, $review['review_token']));
+        self::assertSame($source->value, $receipt['legacy_restriction_id']);
+        self::assertSame($source->value, $service->context($this->student->id)['external']['legacy_restriction_id']);
+        $hold = ReceivedDirectoryPrivacyRequest::from(array_replace($this->fields(), [
+            'action' => 'hold_verified',
+            'legacy_restriction_id' => $source->value,
+            'legacy_restriction_revision' => $service->context($this->student->id)['legacy_restriction_revisions'][$source->value],
+            'reason' => 'Fictional archived hold order verifies the original decision.',
+        ]));
+        try {
+            $service->review($this->student->id, ReceivedDirectoryPrivacyRequest::from(array_replace($hold->fields(), [
+                'legacy_restriction_revision' => str_repeat('0', 64),
+            ])));
+            self::fail('A different hold revision passed review.');
+        } catch (ConcurrentModificationException) {
+            self::assertSame([], $service->context($this->student->id)['reviewed_legacy_holds']);
+        }
+        $holdReview = $service->review($this->student->id, $hold);
+        $holdReceipt = $service->confirm($this->student->id, $hold, $holdReview['review_token']);
+        $context = $service->context($this->student->id);
+        self::assertSame('hold_verified', $holdReceipt['action']);
+        self::assertSame([$source->value => '2026-08-09'], $context['reviewed_legacy_holds']);
+        self::assertSame('requested', $context['external']['action']);
+        $original = $service->decisionReceipt($this->student->id, $hold->operation);
+        $voidFields = array_replace($this->fields(), [
+            'action' => 'hold_voided',
+            'received_on' => null,
+            'legacy_restriction_id' => $source->value,
+            'legacy_restriction_revision' => $context['legacy_restriction_revisions'][$source->value],
+            'reason' => 'Fictional evidence was later found to describe a different decision.',
+        ]);
+        try {
+            $service->review($this->student->id, ReceivedDirectoryPrivacyRequest::from(
+                $voidFields
+            ));
+            self::fail('A void passed without the original hold decision reference.');
+        } catch (ValidationException) {
+            self::assertSame([$source->value => '2026-08-09'], $service->context($this->student->id)['reviewed_legacy_holds']);
+        }
+        $void = ReceivedDirectoryPrivacyRequest::from(array_replace($voidFields, [
+            'target_operation_id' => $hold->operation->value,
+        ]));
+        $voidReview = $service->review($this->student->id, $void);
+        $voidReceipt = $service->confirm($this->student->id, $void, $voidReview['review_token']);
+        self::assertSame('hold_voided', $voidReceipt['action']);
+        self::assertSame([], $service->context($this->student->id)['reviewed_legacy_holds']);
+        self::assertSame($original, $service->decisionReceipt($this->student->id, $hold->operation));
+        self::assertSame($holds, $s->sql->rows('sis_restrictions'));
+    }
+
     public function testOnlineAndReceivedChoicesRemainIndependentAcrossInterleavedRequestsAndRescissions(): void
     {
         $s = $this->sis;
@@ -134,6 +214,55 @@ final class ReceivedDirectoryPrivacyTest extends TestCase
         self::assertSame($receipt, $service->confirm($this->student->id, $command, $review['review_token']));
         self::assertSame($before, $this->sis->sql->rows('sis_history_events'));
         self::assertSame('none_recorded', DirectoryPrivacyFixture::owner($this->sis)->view()['external_status']);
+    }
+
+    public function testLegacyHoldReceiptAndRetryVerifyProtectedEvidenceAfterTheirAudit(): void
+    {
+        $s = $this->sis;
+        $student = $this->student->id;
+        $hold = EntityId::generate();
+        $s->restrictions()->create(new Restriction(
+            $hold,
+            $this->student->personId,
+            'FERPA',
+            0,
+            new DateRange(new \DateTimeImmutable('2026-08-01')),
+        ), 'Fictional legacy hold.');
+        $service = DirectoryPrivacyFixture::staff($s);
+        $context = $service->context($student);
+        $command = ReceivedDirectoryPrivacyRequest::from(array_replace($this->fields(context: $context), [
+            'action' => 'hold_verified',
+            'legacy_restriction_id' => $hold->value,
+            'legacy_restriction_revision' => $context['legacy_restriction_revisions'][$hold->value],
+        ]));
+        $review = $service->review($student, $command);
+        $saved = $service->confirm($student, $command, $review['review_token']);
+        $reference = $service->decisionReceipt($student, $command->operation);
+        $facts = \EventStoreFixture::historyDigest($s->sql);
+        $audit = $this->createMock(AuditTrail::class);
+        $audit->expects(self::exactly(2))->method('record')
+            ->with($s->access->actor, 'student.directory_received_receipt_read', $student)
+            ->willReturnCallback(static function () use ($s, $command): void {
+                $s->sql->update(
+                    'sis_history_operations',
+                    ['sealed_receipt' => 'fictional invalid legacy hold receipt'],
+                    ['id' => $command->operation->value],
+                );
+            });
+        $checked = DirectoryPrivacyFixture::staff($s, $audit);
+        foreach ([
+            fn () => $checked->decisionReceipt($student, $command->operation),
+            fn () => $checked->confirm($student, $command, $review['review_token']),
+        ] as $read) {
+            try {
+                $read();
+                self::fail('A damaged legacy hold decision was returned after the required audit.');
+            } catch (CorruptHistoryException) {
+                self::assertSame($facts, \EventStoreFixture::historyDigest($s->sql));
+            }
+        }
+        self::assertSame($reference, $service->decisionReceipt($student, $command->operation));
+        self::assertSame($saved, $service->confirm($student, $command, $review['review_token']));
     }
 
     public function testReceiptLookupReturnsOnlyTheSubmittingRegistrarsReceivedDecision(): void

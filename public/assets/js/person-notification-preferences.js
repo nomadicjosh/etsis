@@ -107,7 +107,17 @@ window.createPersonNotificationPreferences = ({ node, request, labels, player })
         content.append(node('button', { type: 'button', class: 'btn btn-outline-secondary', onclick: () => load() }, text('email_refresh')));
         await load();
     }
-    async function mount(host, endpoint, { expanded = true } = {}) {
+    async function mount(host, endpoint, { person, ownerOnly = false, expanded = true } = {}) {
+        const verify = state => {
+            const values = state?.preferences;
+            if (!person || state?.person_id !== person || typeof state.own !== 'boolean'
+                || ownerOnly && !state.own || !Number.isSafeInteger(state.revision) || state.revision < 0
+                || typeof values?.sound !== 'boolean' || typeof values?.keep_visible !== 'boolean'
+                || !Object.hasOwn(sounds, values.sound_id)) {
+                throw Object.assign(new Error(), { status: 403 });
+            }
+            return state;
+        };
         const open = node('button', { type: 'button', class: 'btn btn-outline-primary' }, icon('sliders'), text('preferences_edit'));
         open.addEventListener('click', () => show());
         const collapse = () => { generation++; player?.stopPreview(); host.replaceChildren(open); open.focus(); };
@@ -116,7 +126,7 @@ window.createPersonNotificationPreferences = ({ node, request, labels, player })
             const status = node('p', { class: 'form-text', role: 'status', tabindex: '-1' }, text('preferences_loading'));
             host.replaceChildren(status);
             try {
-                let state = await request(endpoint);
+                let state = verify(await request(endpoint));
                 if (!host.isConnected || turn !== generation) return;
                 const sound = node('input', { type: 'checkbox', class: 'form-check-input', id: 'person-notification-sound', checked: state.preferences.sound });
                 const keep = node('input', { type: 'checkbox', class: 'form-check-input', id: 'person-notification-keep', checked: state.preferences.keep_visible });
@@ -126,23 +136,43 @@ window.createPersonNotificationPreferences = ({ node, request, labels, player })
                 const test = node('button', { type: 'button', class: 'btn btn-outline-secondary' }, icon('volume-up'), text('test_sound'));
                 const save = node('button', { type: 'submit', class: 'btn btn-primary' }, icon('check2'), text('preferences_save'));
                 const cancel = node('button', { type: 'button', class: 'btn btn-outline-secondary', onclick: collapse }, text('preferences_discard'));
+                const check = node('button', { type: 'button', class: 'btn btn-outline-secondary', hidden: true }, text('preferences_check'));
                 const form = node('form', {}, node('fieldset', { class: 'record-form-section' },
                     node('legend', {}, text('preferences')),
                     node('p', { class: 'form-text' }, text('preferences_help')),
                     node('div', { class: 'form-check mb-3' }, sound, node('label', { for: sound.id, class: 'form-check-label' }, text('sound'))),
                     node('div', { class: 'mb-3' }, node('label', { for: choice.id, class: 'form-label' }, text('sound_choice')), choice),
                     node('div', { class: 'form-check mb-3' }, keep, node('label', { for: keep.id, class: 'form-check-label' }, text('keep_visible')))),
-                    node('div', { class: 'd-flex flex-wrap gap-2' }, test, save, cancel));
+                    node('div', { class: 'd-flex flex-wrap gap-2' }, test, save, check, cancel));
                 const previewStatus = node('p', { class: 'form-text', role: 'status' });
                 const emailHost = node('div');
                 const smsHost = node('div');
+                const active = () => window.privateWorkflowActive(host) && turn === generation && form.isConnected;
                 const deny = () => {
                     generation++; player?.stopPreview();
                     form.remove(); emailHost.replaceChildren(); smsHost.replaceChildren();
                     status.setAttribute('role', 'alert'); status.textContent = text('preferences_failed'); status.focus();
                 };
                 let previewTurn = 0;
+                let pendingSave = null;
                 const stop = () => { previewTurn++; player?.stopPreview(); previewStatus.textContent = ''; test.disabled = false; };
+                const lock = locked => {
+                    for (const control of [sound, keep, choice, test, save]) control.disabled = locked;
+                };
+                const announce = (key, error = false) => {
+                    status.setAttribute('role', error ? 'alert' : 'status');
+                    status.textContent = text(key);
+                    status.focus();
+                };
+                const equal = (left, right) => Object.keys(left).every(key => left[key] === right[key]);
+                const matches = (result, preferences) => result.own === state.own
+                    && result.revision === state.revision + Number(!equal(state.preferences, preferences))
+                    && equal(result.preferences, preferences);
+                const saved = result => {
+                    state = result; pendingSave = null; check.hidden = true; lock(false);
+                    if (result.own) player?.applyPreferences(result.preferences);
+                    announce('preferences_saved');
+                };
                 choice.addEventListener('change', stop); sound.addEventListener('change', stop);
                 test.addEventListener('click', async () => {
                     const preview = ++previewTurn;
@@ -153,26 +183,52 @@ window.createPersonNotificationPreferences = ({ node, request, labels, player })
                     }
                 });
                 form.addEventListener('submit', async event => {
-                    event.preventDefault(); stop();
-                    if (!form.reportValidity()) return;
-                    form.querySelectorAll('button,input,select').forEach(control => { control.disabled = true; });
+                    event.preventDefault();
+                    if (pendingSave || save.disabled || !form.reportValidity()) return;
+                    stop();
+                    lock(true); cancel.disabled = true;
                     status.setAttribute('role', 'status'); status.textContent = text('preferences_saving');
+                    const preferences = {
+                        sound: sound.checked, sound_id: choice.value, keep_visible: keep.checked,
+                    };
                     try {
-                        const result = await request(endpoint, 'POST', { revision: state.revision, preferences: {
-                            sound: sound.checked, sound_id: choice.value, keep_visible: keep.checked,
-                        } });
-                        if (!host.isConnected || turn !== generation) return;
-                        state = result;
-                        if (result.own) player?.applyPreferences(result.preferences);
-                        status.textContent = text('preferences_saved'); status.focus();
+                        const result = verify(await request(endpoint, 'POST', { revision: state.revision, preferences }));
+                        if (!active()) return;
+                        if (!matches(result, preferences)) {
+                            throw Object.assign(new Error(), { status: 403 });
+                        }
+                        saved(result);
                     } catch (error) {
-                        if (!host.isConnected || turn !== generation) return;
-                        status.setAttribute('role', 'alert');
-                        status.textContent = text(error.status === 409 ? 'preferences_changed' : 'preferences_failed');
-                        if ([401, 403].includes(error.status)) deny();
-                        status.focus();
+                        if (!active()) return;
+                        if ([401, 403, 404].includes(error.status)) deny();
+                        else if ([400, 409, 422].includes(error.status)) {
+                            lock(false);
+                            announce(error.status === 409 ? 'preferences_changed' : 'preferences_failed', true);
+                        } else {
+                            pendingSave = preferences; check.hidden = false;
+                            announce('preferences_uncertain', true);
+                        }
                     } finally {
-                        if (host.isConnected && turn === generation) form.querySelectorAll('button,input,select').forEach(control => { control.disabled = false; });
+                        if (active()) cancel.disabled = false;
+                    }
+                });
+                check.addEventListener('click', async () => {
+                    if (!active() || !pendingSave || check.disabled) return;
+                    check.disabled = true;
+                    try {
+                        const current = verify(await request(endpoint));
+                        if (!active()) return;
+                        if (matches(current, pendingSave)) return saved(current);
+                        if (current.own !== state.own) return deny();
+                        const unchanged = current.revision === state.revision && equal(current.preferences, state.preferences);
+                        pendingSave = null; check.hidden = true; lock(!unchanged);
+                        announce(unchanged ? 'preferences_not_applied' : 'preferences_changed', true);
+                    } catch (error) {
+                        if (!active()) return;
+                        if ([401, 403, 404].includes(error.status)) deny();
+                        else announce('preferences_uncertain', true);
+                    } finally {
+                        if (active()) check.disabled = false;
                     }
                 });
                 status.textContent = '';

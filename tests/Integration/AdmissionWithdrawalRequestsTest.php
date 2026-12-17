@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace Tests\Integration;
 
+use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\Exception\ValidationException;
 use Domain\Shared\ValueObject\EntityId;
 use PHPUnit\Framework\TestCase;
@@ -30,6 +32,44 @@ final class AdmissionWithdrawalRequestsTest extends TestCase
         $s = $f->withdrawalService();
         return $s->review($id, 'request', null, 'Fictional private applicant request.', true);
     }
+
+    public function testOfficeQueueChecksTheContinuationWithoutExposingRequestWording(): void
+    {
+        require_once dirname(__DIR__) . '/Support/WorkflowRecoveryFixture.php';
+        $workflow = new \Tests\Support\WorkflowRecoveryFixture();
+        try {
+            $this->assertOfficeQueueChecksContinuation($workflow->sis);
+        } finally {
+            $workflow->close();
+        }
+    }
+
+    private function assertOfficeQueueChecksContinuation(SisFixture $f): void
+    {
+        $service = $f->withdrawalService();
+        $staff = $f->access->actor;
+        $ids = [];
+        for ($index = 0; $index < 21; $index++) {
+            $f->access->actor = $f->user();
+            $person = $f->legacyPerson($f->access->actor, 'Fictional', 'Applicant');
+            $application = $f->legacyApplication($person->id, $f->program, $f->term)->id;
+            $review = $this->request($f, $application);
+            $ids[] = $service->commit($application, $review['review_token'], true)['request_id'];
+        }
+        $f->access->actor = $staff;
+        sort($ids);
+        $page = $service->queue();
+        self::assertSame(array_slice($ids, 0, 20), array_column($page['items'], 'id'));
+        self::assertSame($ids[19], $page['next']);
+        self::assertStringNotContainsString('private applicant request', json_encode($page, JSON_THROW_ON_ERROR));
+        self::assertSame([$ids[20]], array_column($service->queue(new EntityId($ids[19]))['items'], 'id'));
+        $f->sql->update('sis_admission_withdrawal_requests', ['sealed_data' => 'damaged fictional request'], [
+            'id' => $ids[20],
+        ]);
+        $this->expectException(CorruptHistoryException::class);
+        $service->queue();
+    }
+
     public function testApprovalByDefaultKeepsWorkingRequestsOutOfTheJournalUntilApproved(): void
     {
         [$f, $id, $owner] = $this->fixture();
@@ -66,6 +106,54 @@ final class AdmissionWithdrawalRequestsTest extends TestCase
         self::assertSame($sent, $s->commit($id, $review['review_token'], true));
         self::assertSame('Your withdrawal request was approved.', $s->current($id, true)['items'][0]['response']);
     }
+    public function testOnlyTheOriginalActorCanReadTheirConfirmationAfterARequestIsResolved(): void
+    {
+        [$f, $id, $owner] = $this->fixture();
+        $s = $f->withdrawalService();
+        $request = $this->request($f, $id);
+        $sent = $s->commit($id, $request['review_token'], true);
+        $requestId = new EntityId($sent['request_id']);
+        $f->access->actor = $staff = $f->user();
+        $approval = $s->review($id, 'approve', $requestId, 'Fictional private response.', false);
+        $operation = new EntityId($approval['operation_id']);
+        $done = $s->commit($id, $approval['review_token'], false);
+        $events = $f->sql->rows('sis_history_events');
+        $rows = $f->sql->rows('sis_admission_withdrawal_requests');
+        $receipt = $s->receipt($id, $requestId, $operation, false);
+        self::assertSame($done, $receipt['result']);
+        self::assertSame('staff', $receipt['channel']);
+        self::assertStringNotContainsString('private response', json_encode($receipt, JSON_THROW_ON_ERROR));
+        $f->access->actor = $f->user();
+        try {
+            $s->receipt($id, $requestId, $operation, false);
+            self::fail('Another registrar read a private confirmation.');
+        } catch (RecordNotFoundException) {
+            $f->access->actor = $owner;
+        }
+        $receipt = $s->receipt($id, $requestId, $requestId, true, compare: true);
+        self::assertSame('owner', $receipt['channel']);
+        self::assertSame($sent, $receipt['result']);
+        self::assertSame([
+            'request_id' => $requestId->value, 'status' => 'approved', 'version' => 2,
+            'updated_at' => $done['effective_at'],
+        ], $receipt['current']);
+        self::assertSame('withdrawn', $s->current($id, true)['application_status']);
+        foreach ([[$operation, true], [$requestId, false], [EntityId::generate(), true]] as [$op, $mine]) {
+            try {
+                $s->receipt($id, $requestId, $op, $mine);
+                self::fail('The wrong confirmation or channel was accepted.');
+            } catch (RecordNotFoundException) {
+                self::assertSame($rows, $f->sql->rows('sis_admission_withdrawal_requests'));
+            }
+        }
+        self::assertSame($events, $f->sql->rows('sis_history_events'));
+        $f->access->actor = $staff;
+        $f->access->staff = false;
+        $f->access->grants = ['sis:admissions:manage'];
+        $this->expectException(AccessDeniedException::class);
+        $s->receipt($id, $requestId, $operation, false);
+    }
+
     public function testDirectModeUsesTheSameFormalWithdrawalAndNeverChangesAPersonOrExistingStudent(): void
     {
         [$f, $id] = $this->fixture();
@@ -175,17 +263,24 @@ final class AdmissionWithdrawalRequestsTest extends TestCase
     }
     public function testRevokedAuthorityAndRequiredAuditRollBackRequestAndFormalDecisionTogether(): void
     {
-        foreach (['audit', 'permission'] as $failure) {
+        foreach (['audit', 'permission', 'evidence'] as $failure) {
             [$f, $id] = $this->fixture();
             $s = $f->withdrawalService();
             $sent = $s->commit($id, $this->request($f, $id)['review_token'], true);
             $audit = $this->createMock(\Domain\Audit\Repository\AuditTrail::class);
             $audit->expects(self::once())->method('record')->willReturnCallback(static function () use (
                 $f,
-                $failure
+                $failure,
+                $sent
             ): void {
                 if ($failure === 'audit') {
                     throw new \RuntimeException('Fictional audit failure.');
+                }
+                if ($failure === 'evidence') {
+                    $f->sql->update('sis_admission_withdrawal_requests', ['sealed_data' => 'damaged receipt'], [
+                        'id' => $sent['request_id'],
+                    ]);
+                    return;
                 }
                 $f->access->staff = false;
                 $f->access->grants = ['sis:admissions:manage'];
@@ -195,7 +290,10 @@ final class AdmissionWithdrawalRequestsTest extends TestCase
             try {
                 $s->commit($id, $review['review_token'], false);
                 self::fail('An unauthorized or unaudited decision committed.');
-            } catch (\RuntimeException | AccessDeniedException) {
+            } catch (\RuntimeException | AccessDeniedException $exception) {
+                if ($failure === 'evidence') {
+                    self::assertInstanceOf(CorruptHistoryException::class, $exception);
+                }
                 self::assertSame('pending', $f->withdrawalRepository()->pending($id)['status']);
                 self::assertSame('submitted', $f->admissions->application($id)->status->value);
                 self::assertSame([], $f->sql->rows('sis_history_events'));

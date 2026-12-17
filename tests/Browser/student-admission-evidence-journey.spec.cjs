@@ -471,3 +471,34 @@ for (const internal of [false, true]) {
         expect(await next.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0);
     });
 }
+
+test('a full file inventory keeps scan retry and owner receipts without revealing staff files', async ({ page }) => {
+    test.setTimeout(120000);
+    const { application, office, baseline } = await setup(page);
+    await upload(page, 'fictional-refused.pdf', false, true);
+    const path = '/portal/api/applications/' + application + '/documents/';
+    const original = (await json(page, path)).items[0];
+    await office.getByRole('button', { name: 'Documents', exact: true }).click();
+    const picker = files(office).getByLabel('Choose a document', { exact: true });
+    for (let n = 1; n <= 19; n++) {
+        const name = 'fictional-private-' + n + '.pdf';
+        await picker.setInputFiles({ name, mimeType: 'application/pdf', buffer: Buffer.from(PDF) });
+        await files(office).getByRole('button', { name: 'Upload document', exact: true }).click();
+        await expect(files(office).getByRole('article').filter({ hasText: name })).toContainText('Waiting for safety scan');
+    }
+    await expect(picker).toHaveCount(0);
+    await expect(files(office).getByRole('button', { name: 'Retry scan', exact: true })).toHaveCount(19);
+    await files(page).getByRole('button', { name: 'Refresh documents', exact: true }).click();
+    await expect(files(page)).toContainText('New uploads are unavailable.');
+    await expect(files(page)).not.toContainText('fictional-private-');
+    await expect(files(page).getByRole('button', { name: 'Choose a replacement file' })).toHaveCount(0);
+    await expect(files(page).getByLabel('Choose a document')).toHaveCount(0);
+    const lookup = files(page).getByLabel('Saved upload reference', { exact: true });
+    await lookup.fill(original.id);
+    await lookup.press('Enter');
+    await expect(files(page)).toContainText('Upload confirmed');
+    const list = await json(page, path);
+    expect(list).toMatchObject({ enabled: false, upload_id: null, items: [original] });
+    expect(list).not.toHaveProperty('can_retry_scan');
+    expect(await facts(page)).toEqual(baseline);
+});

@@ -64,6 +64,8 @@ If the aid list or a selected package cannot load, choose **Retry aid read** to 
 
 Package detail shows the actual accounting dates once aid is applied to the term account or returned. These dates are separate from the offer's earliest disbursement date and from the dates on which the decisions were recorded. The owner view checks that the dates agree with the recorded status and that the history follows the accepted grant decisions before displaying the package.
 
+Award type and package lists verify the requested page and check the next eligible record against protected history before offering another page. A response for a different page clears the private list.
+
 ## Recover a grant decision
 
 New/revised award types, offers, student acceptance/decline, staff withdrawal, disbursement and return share the reviewed-form recovery used by billing and invoice refunds. After an interrupted response, choose **Retry original request**. The exact proof and original draft stay locked, including award choices/amounts, terms/dates, private funding reference and explicit acknowledgments. Refresh and return are paused. Native drawer/modal closure, owner navigation, replacement dialogs and page departure cannot silently abandon an uncertain confirmation. When the confirmation succeeds but the next read fails, choose **Reload recorded aid decision**. This reads the current award type or package without repeating confirmation. A later package decision stays in effect. The recorded revision must still match the original decision.
@@ -86,7 +88,7 @@ At review, save the **Aid decision reference** privately. If the reply is interr
 
 After closing the tab, open the original term account and choose **Institutional financial aid** → **Find aid decision receipt**. Students can verify their own acceptance or decline. Staff can verify their own offer, withdrawal, disbursement or return while they retain the duties needed for the original action. An award type publication is separate from a package decision.
 
-The receipt shows the original amount, decision and date. Open the package for its current status. For example, a disbursement receipt remains available after a later return. The account must still contain each payment linked to the original award line and the corresponding return when one was recorded. The receipt omits private reasons, funding evidence and liability accounts.
+The receipt shows the original amount, decision and date alongside the status of the same package today. A disbursement receipt can show the original payment alongside a later return. The account must still contain each payment linked to the original award line and the corresponding return when one was recorded. The lookup rechecks the protected receipt and financial source after its audit. It omits private reasons, funding evidence and liability accounts.
 
 ## Research and the federal-aid boundary
 

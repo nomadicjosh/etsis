@@ -38,7 +38,7 @@ async function issueReview(office, title, action = 'Issue offer') {
     await region(office).getByLabel('Reason', { exact: true }).fill('Fictional retained independent office reason.');
     await button(office, 'Review').click(); await expect(button(office, 'Confirm')).toBeEnabled();
 }
-async function recover(page, base) {
+async function recover(page, base, lookup = false) {
     let original, receipt, attempts = 0, failRead = false;
     await page.route(`**${base}`, route => {
         if (failRead) { failRead = false; return route.fulfill({ status: 409, json: { error: 'Fictional interrupted required current read.' } }); }
@@ -55,8 +55,21 @@ async function recover(page, base) {
     await expect(button(page, 'Revise')).toBeDisabled(); await expect(button(page, 'Refresh admission offer')).toBeDisabled();
     const old = page.url(); await page.locator('a[href]').first().dispatchEvent('click'); expect(page.url()).toBe(old);
     expect(await page.evaluate(() => { const event = new Event('beforeunload', { cancelable: true }); dispatchEvent(event); return event.defaultPrevented; })).toBe(true);
-    await page.keyboard.press('Escape'); await expect(retry).toBeVisible(); await retry.press('Enter'); await expect(retry).toBeEnabled(); await retry.press('Enter');
-    await expect(retry).toHaveCount(0); expect(attempts).toBe(3); await page.unroute(`**${base}`); await page.unroute(`**${base}commit/`);
+    await page.keyboard.press('Escape'); await expect(retry).toBeVisible();
+    if (lookup) {
+        const response = page.waitForResponse(r => r.url().endsWith(base + 'receipts/' + receipt.operation_id + '/'));
+        await button(page, 'Check saved offer confirmation').press('Enter');
+        const result = await response;
+        expect(result.status()).toBe(200);
+        expect(result.headers()['cache-control']).toContain('no-store');
+        const saved = await result.json();
+        expect(saved).toMatchObject({ offer_id: receipt.offer.id, status: receipt.offer.status, action: receipt.action });
+        expect(saved).not.toHaveProperty('offer');
+        expect(saved).not.toHaveProperty('reason');
+    } else {
+        await retry.press('Enter'); await expect(retry).toBeEnabled(); await retry.press('Enter');
+    }
+    await expect(retry).toHaveCount(0); expect(attempts).toBe(lookup ? 1 : 3); await page.unroute(`**${base}`); await page.unroute(`**${base}commit/`);
     return { command: original, receipt };
 }
 async function apiIssue(s, title) {
@@ -96,13 +109,17 @@ test('staff issue and owner acceptance recover original proofs through required 
     expect(await facts(page)).toEqual(afterIssue);
     const follow = target => target.getByRole('region', { name: 'Application correction requests', exact: true });
     const question = 'Fictional question about the offer conditions.';
-    await page.getByRole('button', { name: /^Application correction requests/ }).click();
-    await follow(page).getByLabel('What needs attention?', { exact: true }).selectOption('offer');
+    await page.getByRole('button', { name: 'Review admission offer questions', exact: true }).press('Enter');
+    await expect(follow(page).getByLabel('What needs attention?', { exact: true })).toBeFocused();
+    await expect(follow(page).getByLabel('What needs attention?', { exact: true })).toHaveValue('offer');
     await follow(page).getByLabel('Describe the correction you would like', { exact: true }).fill(question);
     await follow(page).getByRole('button', { name: 'Check my admission offer', exact: true }).click();
     await expect(follow(page).getByLabel('Describe the correction you would like', { exact: true })).toHaveValue(question);
     await follow(page).getByRole('button', { name: 'Send request', exact: true }).click();
     await expect(follow(page).getByRole('article')).toContainText(question);
+    await page.getByRole('button', { name: 'Review admission offer questions', exact: true }).press('Enter');
+    await expect(follow(page).getByRole('article').getByRole('heading')).toBeFocused();
+    await expect(follow(page).getByRole('article')).toHaveCount(1);
     expect(await facts(page)).toEqual(afterIssue);
     await s.office.getByRole('button', { name: /^Application correction requests/ }).click();
     const staffQuestion = follow(s.office).getByRole('article').filter({ hasText: question });
@@ -117,7 +134,7 @@ test('staff issue and owner acceptance recover original proofs through required 
     await expect(follow(page)).toContainText(reply);
     expect((await json(page, s.owner)).offer).toMatchObject({ id: issued.receipt.offer.id, status: 'pending' });
     expect(await facts(page)).toEqual(afterIssue);
-    await button(page, 'Accept offer').click(); await button(page, 'Review').click(); const accepted = await recover(page, s.owner);
+    await button(page, 'Accept offer').click(); await button(page, 'Review').click(); const accepted = await recover(page, s.owner, true);
     await expect(region(page)).toContainText('Offer accepted');
     await expect(region(page)).toContainText(
         'Your acceptance is recorded. Contact admissions for the next steps toward creating your student record.',
@@ -137,7 +154,7 @@ test('staff issue and owner acceptance recover original proofs through required 
 });
 test('decline, competing replacement and cancellation retain draft and later history under original offer receipts', async ({ page }) => {
     test.setTimeout(240000); const s = await setup(page), initial = await apiIssue(s, 'Fictional earlier admission offer');
-    await openOwner(page); await button(page, 'Decline offer').click(); await button(page, 'Review').click(); const declined = await recover(page, s.owner);
+    await openOwner(page); await button(page, 'Decline offer').click(); await button(page, 'Review').click(); const declined = await recover(page, s.owner, true);
     await expect(region(page)).toContainText('Offer declined');
     await expect(region(page)).toContainText(
         'Your decline is recorded. Contact admissions if you want to discuss your options.',
@@ -148,8 +165,9 @@ test('decline, competing replacement and cancellation retain draft and later his
     expect((await facts(page)).students).toBe(0);
     const follow = target => target.getByRole('region', { name: 'Application correction requests', exact: true });
     const question = 'Fictional question about whether a replacement offer is available.';
-    await page.getByRole('button', { name: /^Application correction requests/ }).click();
-    await follow(page).getByLabel('What needs attention?', { exact: true }).selectOption('offer');
+    await page.getByRole('button', { name: 'Review admission offer questions', exact: true }).press('Enter');
+    await expect(follow(page).getByLabel('What needs attention?', { exact: true })).toBeFocused();
+    await expect(follow(page).getByLabel('What needs attention?', { exact: true })).toHaveValue('offer');
     await follow(page).getByLabel('Describe the correction you would like', { exact: true }).fill(question);
     await follow(page).getByRole('button', { name: 'Send request', exact: true }).click();
     await expect(follow(page).getByRole('article')).toContainText(question);
@@ -169,7 +187,7 @@ test('decline, competing replacement and cancellation retain draft and later his
     await expect(region(s.office).getByLabel('Letter title', { exact: true })).toHaveValue('Fictional retained replacement title');
     await expect(region(s.office).getByLabel('Response deadline', { exact: true })).toHaveValue('2026-12-31');
     await expect(region(s.office).getByLabel('Reason', { exact: true })).toHaveValue('Fictional retained independent office reason.');
-    await button(s.office, 'Review').click(); const replaced = await recover(s.office, s.base);
+    await button(s.office, 'Review').click(); const replaced = await recover(s.office, s.base, true);
     await expect(reply).toHaveValue('Fictional separate reply about the replacement offer.');
     await request.getByRole('button', { name: 'Reply and close follow-up', exact: true }).click();
     await expect(request).toHaveCount(0);
@@ -180,8 +198,21 @@ test('decline, competing replacement and cancellation retain draft and later his
     await page.request.post('/fixture/admission-return-authority/?offers=1&restore=1'); await officeView(s.office);
     await s.office.getByRole('button', { name: 'Admission offer', exact: true }).click(); await button(s.office, 'Cancel offer').click();
     await region(s.office).getByLabel('Reason', { exact: true }).fill('Fictional independently authorized cancellation.'); await button(s.office, 'Review').click();
-    const cancelled = await recover(s.office, s.base); await openOwner(page); await expect(region(page)).toContainText('Offer cancelled');
+    const cancelled = await recover(s.office, s.base, true); await openOwner(page); await expect(region(page)).toContainText('Offer cancelled');
     await expect(region(page)).toContainText('Contact admissions to ask about a replacement offer.');
+    await region(page).getByText('Find a saved offer confirmation', { exact: true }).click();
+    await region(page).getByLabel('Offer confirmation reference').fill(declined.receipt.operation_id.toLowerCase());
+    await button(page, 'Check saved offer confirmation').press('Enter');
+    const original = region(page).locator('details [role=status]');
+    await expect(original).toBeFocused();
+    await expect(original).toContainText('Offer declined');
+    await expect(original).toContainText(initial.receipt.offer.id);
+    const currentOffer = original.getByRole('heading', { name: 'Current application offer', exact: true })
+        .locator('xpath=following-sibling::p[1]');
+    await expect(currentOffer).toContainText('cancelled');
+    await expect(currentOffer).toContainText(cancelled.receipt.offer.id);
+    await expect(region(page)).not.toContainText('Fictional earlier admission offer');
+    await expect(region(page)).toContainText('Offer cancelled');
     await expect(button(page, 'Accept offer')).toHaveCount(0); expect((await post(s.office, `/sis/applications/${s.application}/matriculate/review/`, { reason: 'Fictional cancelled-offer refusal.' }, staff)).status()).toBe(422);
     await page.getByRole('button', { name: /^Next steps for / }).click();
     const status = page.getByRole('region', { name: 'Current application status', exact: true });
@@ -206,17 +237,39 @@ test('next steps explains an elapsed response deadline while preserving the offe
     await page.getByRole('button', { name: /^Next steps for / }).click();
     const status = page.getByRole('region', { name: 'Current application status', exact: true });
     await expect(status).toContainText('Open your current offer to check its response deadline and available actions.');
+    await expect(status.locator('time')).toHaveAttribute('datetime', original.offer.respond_by);
+    await expect(status).toContainText('Offer response deadline · 2026-08-12 23:59:59 UTC');
     const before = await facts(page);
     expect((await page.request.post('/fixture/advance/?phase=withdrawal')).ok()).toBe(true);
     await page.getByRole('button', { name: 'Reload next steps', exact: true }).click();
     await expect(status).toContainText('The response deadline has passed. Contact admissions to discuss your options.');
-    await button(page, 'Refresh admission offer').click();
+    await expect(status.locator('time')).toHaveAttribute('datetime', original.offer.respond_by);
+    const questions = page.getByRole('button', { name: 'Review admission offer questions', exact: true });
+    await questions.press('Enter');
+    const area = page.getByLabel('What needs attention?', { exact: true });
+    await expect(area).toHaveValue('offer');
+    await area.selectOption('entry_term');
+    const draft = page.getByLabel('Describe the correction you would like', { exact: true });
+    await draft.fill('Fictional unsent entry term question');
+    await questions.press('Enter');
+    await expect(area).toBeFocused();
+    await expect(area).toHaveValue('entry_term');
+    await expect(draft).toHaveValue('Fictional unsent entry term question');
+    await draft.fill('');
+    const shortcut = page.getByRole('button', { name: 'Check this application’s admission offer', exact: true });
+    await shortcut.press('Enter');
+    await expect(region(page).getByRole('heading', { name: 'Admission offer', exact: true })).toBeFocused();
     await expect(button(page, 'Accept offer')).toHaveCount(0);
     expect(await json(page, s.owner)).toMatchObject({ offer: original.offer, response_open: false });
     expect(await facts(page)).toEqual(before);
     const replacement = await apiIssue(s, 'Fictional replacement after the deadline');
     await page.getByRole('button', { name: 'Reload next steps', exact: true }).click();
     await expect(status).toContainText('Open your current offer to check its response deadline and available actions.');
+    await expect(status.locator('time')).toHaveCount(0);
+    await shortcut.press('Enter');
+    await expect(region(page)).toContainText('Fictional replacement after the deadline');
+    await expect(region(page)).not.toContainText('Fictional original letter.');
+    await expect(button(page, 'Accept offer')).toBeVisible();
     expect(await json(page, s.owner)).toMatchObject({ offer: replacement.receipt.offer, response_open: true });
     expect(await json(s.office, s.base + 'commit/', { review_token: issued.review_token }, staff)).toEqual(original);
 });

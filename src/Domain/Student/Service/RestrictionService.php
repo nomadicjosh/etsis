@@ -601,12 +601,12 @@ final readonly class RestrictionService
         return $this->resolveHandoff($id, $token, $actor, true);
     }
 
-    public function findHandoff(EntityId $id, EntityId $operation): array
+    public function findHandoff(EntityId $id, EntityId $operation, bool $compare = false): array
     {
         $actor = $this->handoffActor();
         $this->scope->owner($id);
         $initial = $this->get($id);
-        return $this->transactions->run(function () use ($actor, $operation, $initial): array {
+        return $this->transactions->run(function () use ($actor, $operation, $initial, $compare): array {
             $id = $initial->id;
             $this->repository->lockPerson($initial->personId);
             $this->repository->lock($id);
@@ -619,10 +619,18 @@ final readonly class RestrictionService
             $this->offices->lock($office);
             $this->handoffActor($actor);
             $this->scope->office($office);
-            $record = $this->ledger->handoffRecord($hold, $operation, $actor) ?? throw new RecordNotFoundException();
             $this->audit->record($actor, 'restriction.handoff_receipt_read', $id);
             $this->handoffActor($actor);
             $this->scope->owner($id);
+            $current = $this->get($id);
+            $currentOffice = $this->offices->owner($id);
+            if ($current->personId->value !== $hold->personId->value || $owner !== $currentOffice) {
+                throw new ConcurrentModificationException('Review the hold routing again.');
+            }
+            $record = $this->ledger->handoffRecord($current, $operation, $actor) ?? throw new RecordNotFoundException();
+            if ($compare) {
+                $record['current'] = ['id' => $id->value, 'office_id' => $owner['id'], 'office_name' => $owner['name']];
+            }
             return $record;
         });
     }
@@ -668,6 +676,12 @@ final readonly class RestrictionService
                 }
                 $this->handoffActor($actor);
                 $this->scope->owner($id);
+                if ($readOnly) {
+                    $record = $this->ledger->handoffRecord($this->get($id), $operation, $actor);
+                    if ($record === null || array_intersect_key($record, $result) !== $result) {
+                        throw new RecordNotFoundException();
+                    }
+                }
                 return $result;
             }
             $this->handoffExpiry($ticket);

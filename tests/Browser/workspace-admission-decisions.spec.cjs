@@ -77,8 +77,9 @@ for (const accept of [true, false]) {
                     can_select_evidence: false, can_download: false }] };
             else if (path.endsWith("/decision/review/"))
                 result = {
+                    application_id: app, person_id: person, decision_id: id(3), version: 0,
                     status: outcome,
-                    evidence: accept ? [{ name: "Fictional transcript.pdf" }] : [],
+                    evidence: accept ? [{ id: id(9), version: 3, name: "Fictional transcript.pdf" }] : [],
                     source,
                     person: {
                         given_name: "Fictional",
@@ -90,7 +91,7 @@ for (const accept of [true, false]) {
                 };
             else if (path.endsWith("/decision/commit/")) {
                 status = outcome;
-                result = { status };
+                result = { application_id: app, decision_id: id(3), version: 1, status };
             } else if (path.endsWith("/decision/history/"))
                 result = {
                     application_id: app, current_version: 1, through_version: 2,

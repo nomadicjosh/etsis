@@ -96,9 +96,24 @@ test('application follow-up, retained answer correction, offer and matriculation
     const { application, baseline, office } = await setup(page);
     const base = `/sis/applications/${application}`;
     const oldDecision = await json(office, base + '/decision/review/', { decision: 'accept', reason: 'Fictional earlier review.', documents: [] });
-    await page.getByRole('button', { name: /^Application correction requests/ }).click();
-    await followUp(page).getByLabel('What needs attention?', { exact: true }).selectOption('answers');
+    const steps = page.getByRole('button', { name: /^Next steps for / });
+    await steps.press('Enter');
+    const topic = followUp(page).getByLabel('What needs attention?', { exact: true });
+    for (const [name, area] of [
+        ['Review program questions', 'program'],
+        ['Review entry term questions', 'entry_term'],
+        ['Review application document questions', 'documents'],
+        ['Review submitted answer questions', 'answers'],
+    ]) {
+        await page.getByRole('button', { name, exact: true }).press('Enter');
+        await expect(topic).toBeFocused();
+        await expect(topic).toHaveValue(area);
+    }
     await followUp(page).getByLabel('Describe the correction you would like', { exact: true }).fill('Please reopen my fictional study plans.');
+    await page.getByRole('button', { name: 'Review application document questions' }).press('Enter');
+    await expect(followUp(page)).toContainText('Your unsent request is still on its original topic.');
+    await expect(topic).toHaveValue('answers');
+    await steps.press('Enter');
     const shortcut = followUp(page).getByRole('button', { name: 'Check my submitted answers' });
     await shortcut.press('Enter');
     await expect(answerPanel(page)).toContainText('Fictional original study plans.');
@@ -302,6 +317,19 @@ test('stale follow-up replies refresh with the same draft and owner cancellation
     await expect(guidance.getByRole('heading', { level: 3 })).toBeVisible();
     await followUp(page).getByRole('button', { name: 'Closed requests', exact: true }).click();
     await expect(followUp(page)).toContainText('Closed by admissions'); await expect(followUp(page)).toContainText('Cancelled by applicant');
+    const replies = guidance.getByRole('button', { name: 'Review admissions replies', exact: true });
+    await expect(replies).toBeVisible();
+    await expect(guidance).not.toContainText('Fictional current reply');
+    await followUp(page).getByRole('button', { name: 'Open requests', exact: true }).click();
+    const draft = followUp(page).getByLabel('Describe the correction you would like', { exact: true });
+    await draft.fill('Fictional unsent wording to retain.');
+    await replies.press('Enter');
+    await expect(followUp(page).getByRole('button', { name: 'Admissions replies', exact: true })).toBeFocused();
+    await expect(followUp(page)).toContainText('Fictional current reply remains a separate follow-up.');
+    await expect(followUp(page)).not.toContainText('Cancelled by applicant');
+    await followUp(page).getByRole('button', { name: 'Open requests', exact: true }).click();
+    await expect(draft).toHaveValue('Fictional unsent wording to retain.');
+    await draft.fill('');
     const rows = (await json(page, ownerBase + '?finished=1', undefined, {})).items;
     expect(rows).toHaveLength(2); expect(rows.every(row => row.version === 1)).toBe(true);
     await json(page, ownerBase + 'cancel/', cancelled.command, {}); expect(await facts(page)).toEqual(revised);
@@ -414,6 +442,8 @@ test('follow-up receipts recover lost sends, cancellations and office replies wi
         expect(response.headers()['cache-control']).toContain('no-store');
         expect(response.headers()['phpdebugbar-id']).toBeUndefined();
         const id = lost.command.request_id;
+        expect(lost.accepted).toEqual({ id, application_id: application, area: 'program', status: expected,
+            application_revision: lost.command.application_revision, version: action === 'request' ? 0 : 1 });
         expect(await response.json()).toEqual({ items: [{ request_id: id, application_id: application,
             area: 'program', status: expected, at: expect.any(String) }] });
         await expect(panel).toContainText('Follow-up saved.');
@@ -429,9 +459,35 @@ test('follow-up receipts recover lost sends, cancellations and office replies wi
         await input.press('Enter');
         const response = await reading;
         expect(JSON.parse(new URLSearchParams(response.request().postData()).get('_workspace_json'))).toEqual({ request_id: id });
-        expect((await response.json()).items.map(item => item.status)).toEqual(statuses);
+        const receipts = await response.json();
+        expect(receipts.items.map(item => item.status)).toEqual(statuses);
         await expect(details.getByRole('status')).toBeFocused();
         await expect(details).not.toContainText('Fictional');
+        const read = details.getByRole('button', { name: 'Read this follow-up' });
+        if (statuses.length) {
+            expect(receipts.current).toEqual({ status: statuses.includes('cancelled') ? 'cancelled' : 'closed', version: 1 });
+            await expect(details).toContainText('Current follow-up status');
+            const thread = '**/change-requests/thread/';
+            await actor.route(thread, route => route.abort('failed'), { times: 1 });
+            await read.press('Enter');
+            await expect(details.getByText(/The follow-up could not be loaded/)).toBeFocused();
+            const opened = actor.waitForResponse(thread);
+            await read.press('Enter');
+            const current = await opened;
+            expect(current.status()).toBe(200);
+            expect(current.headers()['cache-control']).toContain('no-store');
+            expect(JSON.stringify(await current.json())).not.toMatch(/owner_user_id|actor_id|intent_hash|receipts/);
+            await expect(details.getByRole('heading')).toBeFocused();
+            if (statuses.includes('cancelled')) {
+                await expect(details).toContainText('Fictional second follow-up.');
+                await expect(details).not.toContainText('Fictional reply.');
+            } else {
+                await expect(details).toContainText('Fictional program follow-up.');
+                await expect(details).toContainText('Fictional reply.');
+            }
+            await input.fill('');
+            await expect(details).not.toContainText('Fictional');
+        } else await expect(read).toHaveCount(0);
         await details.locator('summary').press('Enter');
         await expect(details.locator('input')).toHaveCount(0);
     }
@@ -455,6 +511,9 @@ test('follow-up receipts recover lost sends, cancellations and office replies wi
     await open(office);
     await lookup(office, first, ['closed']);
     await lookup(office, second, []);
+    expect((await post(page, owner + 'thread/', { request_id: second }, { 'X-CSRF-Token': '' })).status()).toBe(403);
+    expect((await post(page, owner + 'thread/', { request_id: first }, { 'X-Fictional-Outsider': '1' })).status()).toBe(403);
+    expect((await post(office, '/sis/applications/' + application + '/change-requests/thread/', { request_id: second })).status()).toBe(403);
     expect((await post(page, owner + 'receipts/', { request_id: second }, { 'X-CSRF-Token': '' })).status()).toBe(403);
     expect((await post(page, owner + 'receipts/', { request_id: first }, { 'X-Fictional-Outsider': '1' })).status()).toBe(403);
     expect(writes).toHaveLength(4);

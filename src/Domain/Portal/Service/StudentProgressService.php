@@ -47,7 +47,12 @@ final readonly class StudentProgressService
             array_slice($rows, 0, 20),
         );
         $this->owner($student, $actor);
-        return ["items" => $items, "next_after" => count($rows) > 20 ? $rows[19]["id"] : null];
+        return [
+            "student_id" => $student->value,
+            "after" => $after?->value,
+            "items" => $items,
+            "next_after" => count($rows) > 20 ? $rows[19]["id"] : null,
+        ];
     }
     /**
      * One owner-selected pursuit, using the existing bounded canonical progress calculation.

@@ -44,6 +44,14 @@ final readonly class SisEnrollmentLoadController
         );
     }
 
+    public function publicationReceipt(ServerRequest $request): ResponseInterface
+    {
+        $form = FormInput::from($request);
+        return new JsonResponse(
+            $this->policies->publicationReceipt($form->requiredNullableId('program_id'), $form->id('operation_id')),
+        );
+    }
+
     public function review(#[\SensitiveParameter] ServerRequest $request): ResponseInterface
     {
         $f = FormInput::from($request);

@@ -9,7 +9,9 @@ use Domain\Shared\ValueObject\EntityId;
 interface CampusRepository
 {
     /** @return list<array<string, mixed>> */
-    public function terms(): array;
+    public function searchTerms(string $code, ?EntityId $after = null): array;
+    /** @return list<array<string, mixed>> */
+    public function terms(?EntityId $include = null): array;
     /** @return list<array<string, mixed>> */
     public function programs(string $search = '', ?EntityId $after = null): array;
     /** @return array{items: list<array<string, mixed>>, next_after: ?string} */

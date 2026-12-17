@@ -10,9 +10,21 @@ window.createWorkspaceHiatus = function (ui) {
         if (!valid) throw Object.assign(new Error(ui.academicWorkLabels.decision_denied), { status: 403 });
         return value;
     }
+    const reference = id => typeof id === 'string' && /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(id);
+    function validPage(value, after) {
+        const rows = value?.items;
+        return value?.after === after && Array.isArray(rows) && rows.length <= 50
+            && rows.every((row, index) => reference(row?.id)
+                && (index ? row.id < rows[index - 1].id : !after || row.id < after))
+            && (value.next_after === null || rows.length === 50 && value.next_after === rows.at(-1).id);
+    }
+    async function amendments(student, id, after = null) {
+        const value = await request(`/sis/students/${student}/hiatuses/${id}/history/`, "POST", after ? { after } : {});
+        return scoped(value, value?.student_id === student && value.hiatus_id === id && validPage(value, after || null));
+    }
     async function historyPage(student, after = null) {
         const value = await request(`/sis/students/${student}/hiatuses/`, "POST", after ? { after } : {});
-        return scoped(value, value?.student?.id === student && Array.isArray(value.items)
+        return scoped(value, value?.student?.id === student && validPage(value, after || null)
             && value.items.every(item => item?.student_id === student));
     }
     async function reviewFor(student, path, data, hiatus = null) {
@@ -80,10 +92,10 @@ window.createWorkspaceHiatus = function (ui) {
         });
         body.append(form);
     }
-    async function pages(container, initial, fetchPage, render, label) {
-        let after = "",
+    async function pages(container, initial, fetchPage, render, label, position = {}) {
+        let after = position.after || "",
             nextAfter = null,
-            stack = [],
+            stack = position.stack || [],
             loading = false;
         const content = node("div"),
             status = node("p", {
@@ -119,7 +131,7 @@ window.createWorkspaceHiatus = function (ui) {
         }
         function show(result) {
             nextAfter = result.next_after;
-            content.replaceChildren(render(result.items));
+            content.replaceChildren(render(result.items, { after, stack }));
             status.textContent = `${result.items.length} records on this page.${nextAfter ? " More are available." : ""}`;
             controls();
         }
@@ -141,12 +153,12 @@ window.createWorkspaceHiatus = function (ui) {
         }
         show(initial);
     }
-    async function page(student) {
+    async function page(student, position = {}) {
         const pendingView = openDrawer("Student hiatus history", "RECORD REVIEW", { pendingPrivacy: true });
         pendingView.append(
             node("p", { role: "status", class: "form-text" }, "Loading record details…"),
         );
-        const result = await decisions.guard(pendingView, () => historyPage(student));
+        const result = await decisions.guard(pendingView, () => historyPage(student, position.after));
         if (!active(pendingView)) return;
         const body = openDrawer("Student hiatus history", "REGISTRAR RECORDS", { studentId: student });
         body.append(
@@ -172,7 +184,7 @@ window.createWorkspaceHiatus = function (ui) {
             panel,
             result,
             after => historyPage(student, after),
-            (rows) =>
+            (rows, cursor) =>
                 rows.length
                     ? grid(
                           ["Type", "From", "Through", "State", "Action"],
@@ -181,13 +193,20 @@ window.createWorkspaceHiatus = function (ui) {
                               item.starts_on,
                               item.ends_on || "Open-ended",
                               badge(item.state),
-                              button("Review hiatus", () => record(student, item.id)),
+                              button("Review hiatus", () => record(student, item.id, null, cursor)),
                           ]),
                           "Student hiatus records",
                       )
                     : node("p", {}, "No hiatus history has been recorded."),
             "hiatus",
+            position,
         );
+        if (position.id && active(panel)) {
+            const index = result.items.findIndex(item => item.id === position.id);
+            const target = panel.querySelectorAll('tbody button')[index] || panel.querySelector('[role="status"]');
+            target.tabIndex = index < 0 ? -1 : 0;
+            target.focus();
+        }
     }
     async function create(student, draft = {}) {
         const body = openDrawer("Record a student hiatus", "DETAILS → REVIEW → CONFIRM", { studentId: student });
@@ -329,6 +348,7 @@ window.createWorkspaceHiatus = function (ui) {
                       "This is a scheduled date. Confirmation records the history only; immediate course and activity changes are unavailable.",
                   ),
         );
+        const dropLabels = JSON.parse(document.getElementById('registration-drop-labels').textContent);
         const rows = reviewed.courses.map((course) => {
             const id = `hiatus-choice-${course.section_id}`;
             const control = node("input", {
@@ -347,8 +367,9 @@ window.createWorkspaceHiatus = function (ui) {
                 course.section_code,
                 course.course_title,
                 course.term_code,
-                node('div', {}, course.drop_policy
-                    ? course.drop_policy.delete_records
+                node('div', {}, course.basis === 'audit' && course.drop_policy
+                    ? window.describeRegistrationDropReview({ basis: course.basis, outcome: course.drop_policy }, dropLabels)
+                    : course.drop_policy ? course.drop_policy.delete_records
                         ? "Remove course · reverse course charge"
                         : `Retain course · grade ${course.drop_policy.grade_code} · keep charge`
                     : course.proposed_status === "D"
@@ -569,7 +590,7 @@ window.createWorkspaceHiatus = function (ui) {
             button("Review saved hiatus", () => record(student, hiatus), "btn-primary"),
         );
     }
-    async function record(student, id) {
+    async function record(student, id, focusEnrollment = null, position = {}) {
         const pendingView = openDrawer("Student hiatus", "RECORD REVIEW", { pendingPrivacy: true });
         pendingView.append(
             node("p", { role: "status", class: "form-text" }, "Loading record details…"),
@@ -581,7 +602,7 @@ window.createWorkspaceHiatus = function (ui) {
         if (!active(pendingView)) return;
         const body = openDrawer(value.label, "STUDENT HIATUS", { studentId: student });
         body.append(
-            button("Back to hiatus history", () => page(student), "btn-link"),
+            button("Back to hiatus history", () => page(student, { ...position, id }), "btn-link"),
             node("p", {}, `${value.starts_on} through ${value.ends_on || "open-ended"}`),
             badge(value.state),
             node(
@@ -603,6 +624,19 @@ window.createWorkspaceHiatus = function (ui) {
                     "Review the recorded course and activity actions below. Older history-only records may still require a separate course review.",
                 ),
             );
+        let restore;
+        function courseCell(change) {
+            const enrollment = change.enrollment_id;
+            if (!reference(enrollment))
+                return change.course_code;
+            const link = button(labels.course_history.replace('{course}', change.course_code)
+                .replace('{term}', change.term_code), () => {
+                if (active(body)) return ui.openHistory(student, enrollment,
+                    () => record(student, id, enrollment, position), { backLabel: labels.back_case });
+            }, 'btn-link text-start');
+            if (enrollment === focusEnrollment) restore = link;
+            return link;
+        }
         if (value.impact)
             body.append(
                 node(
@@ -621,9 +655,11 @@ window.createWorkspaceHiatus = function (ui) {
                         ? grid(
                               ["Course", "Term", "Result", "Effective date"],
                               value.impact.course_changes.map((change) => [
-                                  change.course_code,
+                                  courseCell(change),
                                   change.term_code,
-                                  change.academic_records_removed === true
+                                  change.basis === 'audit'
+                                      ? change.academic_records_removed ? labels.audit_removed : labels.audit_withdrawn
+                                      : change.academic_records_removed === true
                                       ? "Course removed · course charge reversed if present"
                                       : change.grade_code
                                         ? `Retained · grade ${change.grade_code} · course charge kept`
@@ -678,7 +714,7 @@ window.createWorkspaceHiatus = function (ui) {
                                 revision: value.revision,
                                 operation_id: operation.id,
                             }),
-                            () => record(student, id),
+                            () => record(student, id, null, position),
                             { ends_on: value.ends_on || "" },
                             "The previous date and your reason remain in the encrypted amendment history. A changed end date must not overlap another non-voided record of this type.",
                             { studentId: student },
@@ -699,7 +735,7 @@ window.createWorkspaceHiatus = function (ui) {
                                     revision: value.revision,
                                     operation_id: operation.id,
                                 }),
-                                () => record(student, id),
+                                () => record(student, id, null, position),
                                 {},
                                 "Keep this record and its comments as history, marked voided. Create a new record for corrected details. Voiding history does not restore course enrollments or reactivate the student. Review any course, activity or financial corrections separately.",
                                 { studentId: student },
@@ -709,6 +745,7 @@ window.createWorkspaceHiatus = function (ui) {
                     ),
                 ),
             );
+        restore?.focus();
         const financePanel = node("section", {
             class: "record-section",
             "aria-label": "Finance hand-off",
@@ -726,17 +763,12 @@ window.createWorkspaceHiatus = function (ui) {
         );
         body.append(panel);
         if (!active(body)) return;
-        const history = await decisions.guard(body, () => request(
-            `/sis/students/${student}/hiatuses/${id}/history/`, "POST", {},
-        ));
+        const history = await decisions.guard(body, () => amendments(student, id));
         if (!active(panel)) return;
         await pages(
             panel,
             history,
-            (after) =>
-                request(`/sis/students/${student}/hiatuses/${id}/history/`, "POST", {
-                    after,
-                }),
+            after => amendments(student, id, after),
             (rows) =>
                 rows.length
                     ? node(

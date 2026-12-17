@@ -235,7 +235,12 @@ final class HiatusCaseSchema
             if (!is_array($change)) {
                 throw new CorruptHistoryException();
             }
+            $hasBasis = array_key_exists('basis', $change);
+            if ($hasBasis && !in_array($change['basis'], ['standard', 'audit'], true)) {
+                throw new CorruptHistoryException();
+            }
             HiatusFacts::keys($change, [
+                ...$hasBasis ? ['basis'] : [],
                 "enrollment_id",
                 "section_id",
                 "course_code",
@@ -281,12 +286,11 @@ final class HiatusCaseSchema
                 ($change["academic_records_removed"]
                     ? $change["grade_code"] !== null ||
                         $change["course_charge"] === "kept"
-                    : !is_string($change["grade_code"]) ||
-                        preg_match(
-                            '/^[A-Z0-9+.-]{1,12}$/D',
-                            $change["grade_code"],
-                        ) !== 1 ||
-                        $change["course_charge"] !== "kept")
+                    : $change["course_charge"] !== "kept" ||
+                        (($change['basis'] ?? null) === 'audit'
+                            ? $change["grade_code"] !== null
+                            : !is_string($change["grade_code"]) ||
+                                preg_match('/^[A-Z0-9+.-]{1,12}$/D', $change["grade_code"]) !== 1))
             ) {
                 throw new CorruptHistoryException();
             }

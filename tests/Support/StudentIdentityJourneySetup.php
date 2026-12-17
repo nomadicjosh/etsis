@@ -23,7 +23,7 @@ final class StudentIdentityJourneySetup
         );
     }
 
-    public static function create(SisFixture $sis): array
+    public static function create(SisFixture $sis, bool $links = false): array
     {
         $officer = $sis->registrationService()->register(
             EntityId::generate(),
@@ -37,6 +37,7 @@ final class StudentIdentityJourneySetup
         StudentJourneyStaffSetup::grant($sis, [
             'admin:dashboard', 'admin:edit:user', 'sis:person:manage', 'sis:person:assign-id',
             'sis:student:read', 'sis:transcript:manage',
+            ...($links ? ['admin:sso:link'] : []),
         ]);
         return ['checked_authority' => true];
     }

@@ -167,6 +167,35 @@ test('a confirmed resend never presents a pre-confirmation delivery revision',as
     expect(s.errors).toEqual([]);
 });
 
+test('a different attempt in the confirmation reply requires verification of the original resend', async ({ page }) => {
+    const s = await editor(page);
+    await review(page);
+    s.wrongConfirmation = true;
+    const reads = s.calls.filter(call => call.path.includes('/payment-activity/')).length;
+    await button(page, 'Confirm receipt resend').click();
+    await expect(button(page, 'Check receipt resend status')).toBeEnabled();
+    await expect(field(page)).toBeDisabled();
+    expect(s.calls.filter(call => call.path.includes('/payment-activity/'))).toHaveLength(reads);
+    await button(page, 'Check receipt resend status').press('Enter');
+    await expect(root(page)).toContainText('Queued for email');
+    expect(count(s, '/payment-receipts/confirm/')).toBe(1);
+    expect(s.errors).toEqual([]);
+});
+
+test('an accepted resend can retry the current page when its receipt is temporarily absent', async ({ page }) => {
+    const s = await editor(page);
+    await review(page);
+    s.alter = result => ({ ...result, items: result.items.map(row => ({ ...row, receipts: [] })) });
+    await button(page, 'Confirm receipt resend').click();
+    const retry = button(page, 'Retry current payment activity');
+    await expect(retry).toBeEnabled();
+    delete s.alter;
+    await retry.press('Enter');
+    await expect(root(page)).toContainText('Queued for email');
+    expect(count(s, '/payment-receipts/confirm/')).toBe(1);
+    expect(s.errors).toEqual([]);
+});
+
 test('a resend status check verifies one attempt before retrying only the activity read', async ({ page }) => {
     const s = await editor(page);
     await review(page);

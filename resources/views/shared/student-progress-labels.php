@@ -6,6 +6,9 @@ use function Codefy\Framework\Helpers\trans_html;
 
 return [
     'title' => trans_html('Your program pursuits'),
+    'progress_checkins' => trans_html('Review check-ins for this program'),
+    'progress_appointments' => trans_html('Review appointments for this program'),
+    'return_progress' => trans_html('Return to degree progress'),
     'intro' => trans_html(
         'Choose a program to review its retained requirements. '
         . 'A progress review does not certify graduation eligibility.'

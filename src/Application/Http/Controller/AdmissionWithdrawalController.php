@@ -16,6 +16,28 @@ final readonly class AdmissionWithdrawalController
     public function __construct(private AdmissionWithdrawalService $service)
     {
     }
+    public function receipt(ServerRequest $request, string $id, string $requestId, string $operation): ResponseInterface
+    {
+        return new JsonResponse($this->service->receipt(
+            new EntityId($id),
+            new EntityId($requestId),
+            new EntityId($operation),
+            false,
+            ($request->getQueryParams()['compare'] ?? null) === '1',
+        ));
+    }
+
+    public function myReceipt(ServerRequest $request, string $id, string $requestId, string $operation): ResponseInterface
+    {
+        return new JsonResponse($this->service->receipt(
+            new EntityId($id),
+            new EntityId($requestId),
+            new EntityId($operation),
+            true,
+            ($request->getQueryParams()['compare'] ?? null) === '1',
+        ));
+    }
+
     public function current(ServerRequest $request, string $id): ResponseInterface
     {
         return new JsonResponse($this->service->current(

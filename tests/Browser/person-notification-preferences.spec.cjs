@@ -52,6 +52,40 @@ test('editing another person does not apply their sound to the operators browser
     expect(f.errors).toEqual([]);
 });
 
+test('a substituted display preferences read cannot open controls or linked delivery settings', async ({ page }) => {
+    await fixture(page, { portal: true });
+    let deliveryReads = 0;
+    page.on('request', request => {
+        if (/\/notification-preferences\/(email|sms)\//.test(request.url())) deliveryReads++;
+    });
+    await page.route('**/portal/api/notification-preferences/', route => route.fulfill({ json: {
+        person_id: '01K00000000000000000000019', revision: 0, own: true,
+        preferences: { sound: true, sound_id: 'bird', keep_visible: true },
+    } }));
+    await page.goto('/portal/student/profile/');
+    await page.getByRole('button', { name: 'Manage notification preferences', exact: true }).click();
+    await expect(page.getByText('Notification preferences are unavailable. Close and reopen this editor to try again.',
+        { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Save notification preferences', exact: true })).toHaveCount(0);
+    expect(deliveryReads).toBe(0);
+});
+
+test('a substituted preference confirmation clears the editor without applying sound', async ({ page }) => {
+    const f = await fixture(page);
+    await f.open();
+    await page.route('**/sis/people/*/notification-preferences/', route => route.fulfill({ json: {
+        person_id: '01K00000000000000000000019', revision: 1, own: true,
+        preferences: { sound: true, sound_id: 'tone', keep_visible: false },
+    } }));
+    await page.getByLabel('Play notification sounds', { exact: true }).check();
+    await page.getByRole('button', { name: 'Save notification preferences', exact: true }).click();
+    await expect(page.getByText('Notification preferences are unavailable. Close and reopen this editor to try again.',
+        { exact: true })).toBeFocused();
+    await expect(page.getByRole('button', { name: 'Save notification preferences', exact: true })).toHaveCount(0);
+    await emit(page);
+    expect(await page.evaluate(() => window.testTones)).toBe(0);
+});
+
 test('sound preview saves nothing and real feedback stays opt in and rate limited', async ({ page }) => {
     await page.clock.install();
     const f = await fixture(page);

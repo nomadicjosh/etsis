@@ -128,6 +128,31 @@ final class ReportLifecycleTest extends TestCase
         $this->expectException(ValidationException::class);
         $service->configure($id, EntityId::generate(), 1, 'dynamic', null);
     }
+    public function testStaticDownloadRejectsALifecycleChangedDuringItsAudit(): void
+    {
+        $s = new SisFixture();
+        $s->student();
+        $id = $this->report($s);
+        $service = $s->reportLifecycles();
+        $service->configure($id, EntityId::generate(), -1, 'static', null);
+        $before = $service->frozenPage($id, 0);
+        $audit = $this->createMock(\Domain\Audit\Repository\AuditTrail::class);
+        $audit->expects(self::once())->method('record')->willReturnCallback(
+            static function (EntityId $actor, string $action) use ($s, $id): void {
+                self::assertSame('report.static_page_exported', $action);
+                $s->sql->update('sis_report_lifecycles', [
+                    'expires_at' => $s->clock->now()->modify('+1 day')->format(DATE_ATOM),
+                ], ['id' => $id->value]);
+            }
+        );
+        try {
+            $s->reportLifecycles(audit: $audit)->frozenPage($id, 0, export: true);
+            self::fail('A download was returned after its retained report changed.');
+        } catch (ConcurrentModificationException) {
+            self::assertSame($before, $service->frozenPage($id, 0, export: true));
+        }
+    }
+
     public function testTamperedPageFailsWithoutRequeryingCurrentStudentDataOrReturningPartialResults(): void
     {
         $s = new SisFixture();

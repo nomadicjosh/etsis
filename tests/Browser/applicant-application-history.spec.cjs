@@ -32,17 +32,23 @@ async function fixture(page, { history, update = false, form = false } = {}) {
         };
         else if (path === '/portal/api/me/') json = { person: { id: id(5) }, applications, students: [], contact: {}, accounts: [], news: [] };
         else if (path === '/portal/api/admissions-updates/') json = { items: [{ id: id(10), application_id: id(1), revision: 2,
-            unread: true, program_code: 'SCI-UG', program_title: 'Fictional Science', term_code: '26/FA', updated_at: '2026-07-03T10:00:00Z' }], unread_count: 1, next: null };
+            unread: true, program_id: id(6), entry_term_id: id(7), program_code: 'SCI-UG', program_title: 'Fictional Science', term_code: '26/FA', updated_at: '2026-07-03T10:00:00.000000Z' }], unread_count: 1, next: null };
         else if (/^\/portal\/api\/(?:[a-z]+-updates|announcements|registration-open)\/$/.test(path)) {
             json = { items: [], next: null, unread_count: 0 };
         }
-        else if (path.endsWith('/read/')) json = { unread: false };
+        else if (path.endsWith('/read/')) json = { id: id(10), application_id: id(1), revision: 2, unread: false };
         else if (path.endsWith('/next-steps/')) json = { application_id: path.split('/applications/')[1].split('/')[0],
-            application_status: 'submitted', office: 'Admissions', next_step: 'Arrange your fictional transcript.', items: [] };
+            program_id: id(6), entry_term_id: id(7), application_status: 'submitted', office: 'Admissions', next_step: 'Arrange your fictional transcript.', items: [] };
         else if (path.startsWith('/portal/api/profile-update-requests/')) json = { items: [], next_after: null, areas: {} };
         else if (path === '/portal/api/education/') json = { entries: [], version: 0 };
         else if (path.endsWith('/answers/')) json = answers;
         else throw new Error(`Unexpected history fixture request: ${path}`);
+        if (path === '/portal/api/admissions-updates/') {
+            const query = new URL(route.request().url()).searchParams;
+            const at = query.get('after_at');
+            json = { include_read: query.get('include_read') === '1',
+                after: at ? { at, id: query.get('after') } : null, ...json };
+        }
         await route.fulfill({ json, headers: { 'Cache-Control': 'private, no-store' } });
     });
     await page.goto(update ? '/portal/admissions-updates/' : '/portal/apply/');
@@ -51,7 +57,23 @@ async function fixture(page, { history, update = false, form = false } = {}) {
 }
 const trigger = page => page.getByRole('button', { name: 'Application history for ARTS-UG · Fictional Arts · 27/FA', exact: true });
 const detail = page => page.getByRole('region', { name: 'Application history', exact: true });
-const reply = (route, json) => route.fulfill({ json, headers: { 'Cache-Control': 'private, no-store' } });
+const reply = (route, json) => {
+    const url = new URL(route.request().url());
+    const application = url.pathname.split('/applications/')[1].split('/')[0];
+    return route.fulfill({ json: { application_id: application, cursor: url.searchParams.get('cursor'), ...json },
+        headers: { 'Cache-Control': 'private, no-store' } });
+};
+
+test('a private history continuation for a different cursor clears the displayed application', async ({ page }) => {
+    await fixture(page, { history: (route, url) => reply(route, url.search
+        ? packet({ cursor: 'different-cursor', items: [] })
+        : packet({ next_cursor: 'original-cursor' })) });
+    await trigger(page).click();
+    await expect(detail(page)).toContainText('Fictional Science');
+    await page.getByRole('button', { name: 'Next history', exact: true }).click();
+    await expect(detail(page)).toContainText('no longer available to your account');
+    await expect(detail(page)).not.toContainText('Fictional Science');
+});
 
 test('history is on demand, retains failed pages, caches previous pages and reuses next steps', async ({ page }) => {
     let next = 0;

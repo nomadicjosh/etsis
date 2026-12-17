@@ -3,7 +3,12 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const source = fs.readFileSync('public/assets/js/admission-casework.js', 'utf8');
-const notice = { id: 'notice', application_id: 'application', revision: 1, unread: true,
+const scope = {
+    application_id: '01J00000000000000000000001',
+    program_id: '01J00000000000000000000002',
+    entry_term_id: '01J00000000000000000000003',
+};
+const notice = { ...scope, id: '01J00000000000000000000004', revision: 1, unread: true,
     program_code: 'BA.ART', program_title: 'Fictional Arts', term_code: '26/FA', updated_at: '2026-11-17T10:00:00.000000Z' };
 const page = { items: [notice], unread_count: 1, next: null };
 
@@ -28,6 +33,8 @@ function fixture(request, search = '') {
             this.children.forEach(child => { child.parent = null; }); this.children = []; this.text = ''; this.append(...children);
         }
         focus() {}
+        contains(element) { return this === element || this.children.some(child => child.contains(element)); }
+        setAttribute(name, value) { this.attributes[name] = value; }
         addEventListener(type, run) { this.attributes['on' + type] = run; }
         querySelectorAll(selector) {
             const tags = selector.split(',').map(tag => tag.trim());
@@ -64,9 +71,9 @@ test('opening an update fetches current guidance then explicitly acknowledges th
     let acknowledged = false;
     const f = fixture(async (url, method, body) => {
         if (url.startsWith('/portal/api/admissions-updates/?')) return acknowledged ? { ...page, items: [], unread_count: 0 } : page;
-        if (url.endsWith('/next-steps/')) return { application_id: 'application', office: 'Admissions', application_status: 'submitted', next_step: 'Arrange your transcript.', items: [] };
-        assert.equal(url, '/portal/api/admissions-updates/notice/read/');
-        assert.equal(method, 'POST'); assert.equal(body.revision, 1); acknowledged = true; return { unread: false };
+        if (url.endsWith('/next-steps/')) return { ...scope, office: 'Admissions', application_status: 'submitted', next_step: 'Arrange your transcript.', items: [] };
+        assert.equal(url, `/portal/api/admissions-updates/${notice.id}/read/`);
+        assert.equal(method, 'POST'); assert.equal(body.revision, 1); acknowledged = true; return { id: notice.id, application_id: scope.application_id, revision: 1, unread: false };
     });
     await f.flush();
     assert.equal(f.calls.length, 1); // Listing alone never writes read state.
@@ -85,7 +92,7 @@ test('closing the detail before guidance arrives prevents a detached result from
     const opening = f.click('Read update');
     await new Promise(setImmediate);
     await f.click('Close update');
-    resolveGuidance({ application_id: 'application', office: 'Admissions', application_status: 'submitted', next_step: 'Late guidance.', items: [] }); await opening;
+    resolveGuidance({ ...scope, office: 'Admissions', application_status: 'submitted', next_step: 'Late guidance.', items: [] }); await opening;
     assert.equal(f.calls.some(([, method]) => method === 'POST'), false);
     assert.doesNotMatch(f.root.textContent, /Late guidance/);
     assert.deepEqual(f.errors, []);
@@ -94,8 +101,8 @@ test('closing the detail before guidance arrives prevents a detached result from
 test('a newer notice stays unread when the older displayed revision is acknowledged', async () => {
     let lists = 0;
     const f = fixture(async (url, method, body) => {
-        if (url.endsWith('/next-steps/')) return { application_id: 'application', office: '', application_status: 'submitted', next_step: 'Current guidance.', items: [] };
-        if (url.endsWith('/read/')) { assert.equal(body.revision, 1); return { unread: true }; }
+        if (url.endsWith('/next-steps/')) return { ...scope, office: '', application_status: 'submitted', next_step: 'Current guidance.', items: [] };
+        if (url.endsWith('/read/')) { assert.equal(body.revision, 1); return { id: notice.id, application_id: scope.application_id, revision: 1, unread: true }; }
         return ++lists === 1 ? page : { ...page, items: [{ ...notice, revision: 2 }] };
     });
     await f.flush(); await f.click('Read update');
@@ -106,23 +113,23 @@ test('a newer notice stays unread when the older displayed revision is acknowled
 test('a refresh failure after a successful acknowledgement accurately reports the saved read status', async () => {
     let lists = 0;
     const f = fixture(async url => {
-        if (url.endsWith('/next-steps/')) return { application_id: 'application', office: '', application_status: 'submitted', next_step: 'Current guidance.', items: [] };
-        if (url.endsWith('/read/')) return { unread: false };
+        if (url.endsWith('/next-steps/')) return { ...scope, office: '', application_status: 'submitted', next_step: 'Current guidance.', items: [] };
+        if (url.endsWith('/read/')) return { id: notice.id, application_id: scope.application_id, revision: 1, unread: false };
         if (++lists > 1) throw new Error('Fictional connection failure.');
         return page;
     });
     await f.flush(); await f.click('Read update');
     assert.match(f.root.textContent, /Your read status was saved/);
     assert.match(f.root.textContent, /Previous results are still shown/);
-    assert.equal(f.errors.length, 1);
+    assert.equal(f.errors.length, 0);
 });
 
 test('personal deletion posts the displayed revision and removes only the notice from the reader', async () => {
     let deleted = false;
     const f = fixture(async (url, method, body) => {
         if (url.endsWith('/delete/')) {
-            assert.equal(method, 'POST'); assert.equal(JSON.stringify(body), '{"revision":1}');
-            deleted = true; return { deleted: true };
+            assert.equal(method, 'POST'); assert.deepEqual({ ...body }, { application_id: scope.application_id, revision: 1 });
+            deleted = true; return { id: notice.id, application_id: scope.application_id, revision: 1, deleted: true };
         }
         return deleted ? { items: [], unread_count: 0, next: null } : page;
     });
@@ -149,14 +156,14 @@ test('a refused delete clears private cards while a stale delete preserves them 
 test('a successful delete remains clear when refreshing the rest of the list fails', async () => {
     let deleted = false;
     const f = fixture(async url => {
-        if (url.endsWith('/delete/')) { deleted = true; return { deleted: true }; }
+        if (url.endsWith('/delete/')) { deleted = true; return { id: notice.id, application_id: scope.application_id, revision: 1, deleted: true }; }
         if (deleted) throw new Error('Fictional list failure.');
         return page;
     });
     await f.flush(); await f.click('Delete update');
     assert.match(f.root.textContent, /Admission update deleted. Refresh updates/);
     assert.doesNotMatch(f.root.textContent, /Fictional Arts/);
-    assert.equal(f.errors.length, 1);
+    assert.equal(f.errors.length, 0);
 });
 
 test('an exact selected notice resolves owner metadata before current guidance and its read confirmation', async () => {
@@ -164,8 +171,8 @@ test('an exact selected notice resolves owner metadata before current guidance a
     const item = { ...notice, id: selected };
     const f = fixture(async (url, method, body) => {
         if (url.endsWith(`/${selected}/`)) return item;
-        if (url.includes('/next-steps/')) return { application_id: 'application', office: '', application_status: 'submitted', next_step: 'Selected owner guidance.', items: [] };
-        if (url.endsWith('/read/')) { assert.equal(body.revision, 1); return { unread: false }; }
+        if (url.includes('/next-steps/')) return { ...scope, office: '', application_status: 'submitted', next_step: 'Selected owner guidance.', items: [] };
+        if (url.endsWith('/read/')) { assert.equal(body.revision, 1); return { id: selected, application_id: scope.application_id, revision: 1, unread: false }; }
         return { ...page, items: [] };
     }, `?update=${selected}`);
     await f.flush();

@@ -316,7 +316,7 @@ window.createWorkspaceAdvising = function (ui) {
                 child = ui.historyChecks().open('advisors', pursuit, () => {
                     if (!returningAllowed || !child || !window.privateWorkflowActive(child)) return;
                     const returning = handoff; cleanup(); open(student, pursuit, back, returning);
-                }, { onDenied: () => { handoff = null; } });
+                }, { studentId: student, onDenied: () => { handoff = null; } });
                 watcher = new MutationObserver(() => { if (!child.isConnected || !window.privateWorkflowActive(child)) cleanup(); });
                 watcher.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'open'] });
                 window.addEventListener('pagehide', cleanup);
@@ -386,7 +386,7 @@ window.createWorkspaceAdvising = function (ui) {
                 const host = openDrawer(t.title);
                 const section = node('section'); host.append(section);
                 return window.createAdvisingAvailability({ node, request, labels: t }).manage(section,
-                    `/sis/advising-availability/${person.id}/`, { back: () => availability(search, after, stack) });
+                    `/sis/advising-availability/${person.id}/`, { hostPerson: person.id, back: () => availability(search, after, stack) });
             })));
         if (!data.items.length) body.append(node('p', { role: 'status' }, t.no_hosts));
         body.append(node('div', { class: 'inline-actions' },

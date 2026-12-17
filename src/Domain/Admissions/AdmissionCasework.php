@@ -83,7 +83,9 @@ final readonly class AdmissionCasework
         $fields = array_flip(['label', 'instructions', 'needed', 'status', 'due_on']);
         foreach ($this->values['items'] as $item) {
             if ($item['visible']) {
-                $items[] = array_intersect_key($item, $fields);
+                $items[] = array_intersect_key($item, $fields) + [
+                    'reference' => hash('sha256', $this->application->value . ':' . $item['key']),
+                ];
             }
         }
         return ['office' => $this->values['office'], 'next_step' => $this->values['next_step'], 'items' => $items];

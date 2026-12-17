@@ -29,14 +29,17 @@ async function fixture(page, options = {}) {
                 && (scope !== 'mine' || row.id === id(100) && state.assignee === actor)
                 && (scope !== 'unassigned' || row.id === id(100) && !state.assignee)
                 && (status === 'all' || status === 'active' && ['pending', 'ready'].includes(row.status) || status === 'finished' && ['fulfilled', 'cancelled'].includes(row.status) || row.status === status));
-            const result = { items: items.slice(0, 20).map(row => ({ ...row, assignee_name: row.id === id(100) ? state.name : 'Fictional Colleague' })),
+            const result = { scope, status, search: url.searchParams.get('search') || '', after: url.searchParams.get('after') || null,
+                items: items.slice(0, 20).map(row => ({ ...row, assignee_name: row.id === id(100) ? state.name : 'Fictional Colleague' })),
                 next_after: items.length > 20 ? items[19].id : null };
             return route.fulfill({ json: state.alter.page ? state.alter.page(result) : result });
         }
         if (stage === 'search') {
-            const after = url.searchParams.get('after'), search = url.searchParams.get('search') || '';
+            const after = url.searchParams.get('after') || null, search = url.searchParams.get('search') || '';
             const items = search.length < 2 ? [] : colleagues.filter(row => !after || row.id > after);
-            return route.fulfill({ json: { items: items.slice(0, 20), next_after: items.length > 20 ? items[19].id : null, search_required: search.length < 2 } });
+            return route.fulfill({ json: { actor_id: actor, actor_person_id: actorPerson, search, after,
+                items: items.slice(0, 20), next_after: items.length > 20 ? items[19].id : null,
+                search_required: search.length < 2 } });
         }
         if (['current', 'save'].includes(stage)) {
             if (stage === 'save') {

@@ -15,6 +15,14 @@
             const text = value => typeof value === 'string' && value.length <= 2000;
             const minor = value => Number.isSafeInteger(value) && Math.abs(value) <= 2000000000;
             const positive = value => minor(value) && value >= 0;
+            function validAllocations(entry) {
+                const links = entry.refund_allocations;
+                if (links == null) return true;
+                return entry.type === 'refund' && Array.isArray(links) && links.length >= 1 && links.length <= 10
+                    && links.every(link => link && id(link.payment_operation_id) && positive(link.amount_minor) && link.amount_minor > 0)
+                    && new Set(links.map(link => link.payment_operation_id.toUpperCase())).size === links.length
+                    && links.reduce((total, link) => total + link.amount_minor, 0) === entry.minor;
+            }
             function validContext(value) {
                 return value && id(value.payment_id) && Array.isArray(value.students) && value.students.length <= 20
                     && value.students.every(item => item && id(item.id)) && Array.isArray(value.accounts) && value.accounts.length <= 1000
@@ -31,8 +39,7 @@
                         && (item.charge_source_label == null || text(item.charge_source_label))
                         && (item.registration_price == null || text(item.registration_price.name) && positive(item.registration_price.credits_milli)
                             && positive(item.registration_price.rate_minor) && item.registration_price.currency === account.currency)
-                        && (item.refund_allocations == null || Array.isArray(item.refund_allocations) && item.refund_allocations.length <= 10000
-                            && item.refund_allocations.every(link => link && id(link.payment_operation_id) && positive(link.amount_minor))));
+                        && validAllocations(item));
             }
             function validPayment(value) {
                 return value && typeof value.enabled === 'boolean' && (!value.enabled || Array.isArray(value.methods)

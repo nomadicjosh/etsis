@@ -1283,8 +1283,10 @@ test('comparison publication can be confirmed without repeating the command and 
     expect(result.headers()['phpdebugbar-id']).toBeUndefined();
     expect(payload(result.request())).toEqual({ publication_id: command.publication_id });
     expect(await result.json()).toEqual({ status: 'published', publication_id: command.publication_id,
-        rules: command.rules, version: 1 });
+        rules: command.rules, version: 1, current: { publication_id: later.publication_id, version: 2,
+            rules: { rounding: 'floor', decimal_places: 2, cap_at_hundred: false } } });
     await expect(drawer).toContainText('Original publication: version 1');
+    await expect(drawer).toContainText('Current publication: Version 2');
     await expect(drawer).not.toContainText(reason);
     await button('Back to students').press('Enter');
     await expect(office.locator('#record-drawer')).toBeHidden();
@@ -1306,6 +1308,7 @@ test('comparison publication can be confirmed without repeating the command and 
     await check.press('Enter');
     await expect(drawer).toContainText('Original publication: version 1');
     await expect(drawer).toContainText('Half up');
+    await expect(drawer).toContainText('Current publication: Version 2');
     await expect(drawer).not.toContainText(reason);
     await office.setViewportSize({ width: 320, height: 810 });
     expect((await new AxeBuilder({ page: office }).include('#record-drawer')
@@ -1334,7 +1337,7 @@ test('original grade submission receipt survives lost replies, closed tabs and l
         expect(response.status()).toBe(200);
         await route.abort('failed');
     });
-    async function verify(plan, title) {
+    async function verify(plan, title, grade = 'B', status = null) {
         const reply = office.waitForResponse(response => new URL(response.url()).pathname === path);
         await button(check).press('Enter');
         const result = await reply;
@@ -1344,9 +1347,12 @@ test('original grade submission receipt survives lost replies, closed tabs and l
         expect(payload(result.request())).toEqual(body(plan));
         const receipt = await result.json();
         expect(receipt).toMatchObject({ grade_code: plan.grade.code, operation_id: plan.operation_id,
-            action: title === posted ? 'posted' : 'requested' });
+            action: title === posted ? 'posted' : 'requested', current: { grade_code: grade, request_status: status } });
         expect(JSON.stringify(receipt)).not.toMatch(/confidential|review_token|actor_id|reason/);
         await expect(office.getByRole('heading', { name: title, exact: true })).toBeFocused();
+        const current = office.getByRole('region', { name: 'Current academic record', exact: true });
+        await expect(current.getByText(grade, { exact: true })).toBeVisible();
+        if (status) await expect(current.getByText(status[0].toUpperCase() + status.slice(1), { exact: true })).toBeVisible();
     }
     const initial = await gradeReview(state, 'B');
     await button('Confirm final grade').press('Enter');
@@ -1355,7 +1361,7 @@ test('original grade submission receipt survives lost replies, closed tabs and l
     await ownerRecord(page, 'B');
     const correction = await gradeReview(state, 'A', '1.5');
     await button('Submit request').click();
-    await verify(correction, requested);
+    await verify(correction, requested, 'B', 'pending');
     await office.goto('about:blank');
     await requestRecord(reviewer, correction.operation_id);
     await decisionReview(reviewer);
@@ -1377,7 +1383,7 @@ test('original grade submission receipt survives lost replies, closed tabs and l
         const reference = office.getByLabel('Grade submission reference', { exact: true });
         await expect(reference).toBeFocused();
         await reference.fill(plan.operation_id.toLowerCase());
-        await verify(plan, title);
+        await verify(plan, title, 'A', plan === correction ? 'approved' : null);
         if (plan === correction) {
             await expect(office.locator('#drawer-body')).toContainText('1.5');
             expect((await new AxeBuilder({ page: office }).include('#record-drawer')

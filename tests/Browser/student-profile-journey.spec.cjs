@@ -1,6 +1,7 @@
 const { test, expect } = require('@playwright/test');
 const AxeBuilder = require('@axe-core/playwright').default;
 const { start, facts, post, register } = require('./student-workflows-helpers.cjs');
+const { revealRecordAction } = require('./support/workspace-actions.cjs');
 const staff = { 'X-Fictional-Staff': '1' };
 const requests = page => page.getByRole('region', { name: 'Profile update requests', exact: true });
 const addressCard = page => page.locator('[data-address-list] fieldset');
@@ -17,6 +18,114 @@ async function officeView(page) {
     await page.getByRole('button', { name: 'Fictional Browser Student', exact: true }).click();
     await page.getByRole('button', { name: 'Contact information', exact: true }).click();
 }
+
+test('staff profile history checks the selected person and clears previously loaded changes after duty loss', async ({ page }) => {
+    const ids = await start(page, '?profile_updates=1');
+    const office = await page.context().newPage();
+    await office.setExtraHTTPHeaders(staff);
+    const authority = '/fixture/history-check-authority/?duty=audit';
+    expect((await office.request.post(authority + '&restore=1')).ok()).toBe(true);
+    await officeView(office);
+    const contactPath = `/sis/ui/people/${ids.person}/contact/`;
+    const contactSaved = office.waitForResponse(response => response.url().endsWith(contactPath)
+        && response.request().method() === 'POST');
+    await office.getByLabel('Phone number', { exact: true }).fill('5550101111');
+    await office.getByRole('button', { name: 'Save contact information', exact: true }).click();
+    expect((await contactSaved).ok()).toBe(true);
+    await office.goto('/admin/workspace/people/');
+    await office.locator('#directory-search').fill('Fictional');
+    await office.locator('#directory-search').press('Enter');
+    await office.getByRole('button', { name: 'Fictional Browser Student', exact: true }).click();
+    const path = `/sis/ui/people/${ids.person}/history/`;
+    const read = office.waitForResponse(response => response.url().endsWith(path));
+    await (await revealRecordAction(office, 'Profile history')).click();
+    const response = await read;
+    expect(response.status()).toBe(200);
+    expect(response.headers()['cache-control']).toContain('no-store');
+    expect(response.headers()['phpdebugbar-id']).toBeUndefined();
+    expect(await response.json()).toMatchObject({ person_id: ids.person, after: 0 });
+    const changes = office.getByRole('list', { name: 'Recorded profile changes' });
+    await expect(changes).toContainText('Phone number');
+    await expect(changes).not.toContainText('5550101111');
+    expect((await office.request.post(authority)).ok()).toBe(true);
+    await office.getByRole('button', { name: 'Refresh history', exact: true }).click();
+    await expect(office.getByText('Recorded changes are unavailable for this account.')).toBeVisible();
+    await expect(changes.locator('li')).toHaveCount(0);
+});
+
+test('staff contact does not open an editor or student directory notice for a substituted person', async ({ page }) => {
+    const ids = await start(page, '?profile_updates=1');
+    const office = await page.context().newPage();
+    const endpoint = `/sis/ui/people/${ids.person}/contact/`;
+    const current = await read(office, endpoint, staff);
+    expect(current.person_id).toBe(ids.person);
+    await office.route(`**${endpoint}`, route => route.fulfill({ json: {
+        ...current, person_id: '01J00000000000000000000007', phone: '555-010-1234', address: 'Fictional other private address',
+    } }));
+    await officeView(office);
+    const drawer = office.locator('#drawer-body');
+    await expect(drawer.getByRole('alert', { name: '' }).filter({ hasText: 'Student record unavailable' })).toBeVisible();
+    await expect(drawer.getByRole('button', { name: 'Save contact information' })).toHaveCount(0);
+    await expect(drawer).not.toContainText('Fictional other private address');
+});
+
+test('a substituted contact refresh clears staff details after the genuine save', async ({ page }) => {
+    const ids = await start(page, '?profile_updates=1');
+    const office = await page.context().newPage();
+    await officeView(office);
+    const endpoint = `/sis/ui/people/${ids.person}/contact/`;
+    const drawer = office.locator('#drawer-body');
+    await drawer.getByLabel('Preferred name', { exact: true }).fill('Fictional Contact Update');
+    let writes = 0;
+    await office.route(`**${endpoint}`, async route => {
+        if (route.request().method() === 'POST') {
+            writes++;
+            return route.continue();
+        }
+        const real = await route.fetch();
+        const saved = await real.json();
+        expect(saved.person_id).toBe(ids.person);
+        await route.fulfill({ response: real, json: {
+            ...saved, person_id: '01J00000000000000000000007', address: 'Fictional other private address',
+        } });
+    });
+    await drawer.getByRole('button', { name: 'Save contact information', exact: true }).click();
+    await expect(office.locator('#drawer-title')).toHaveText('Student record unavailable');
+    await expect(drawer.getByLabel('Preferred name', { exact: true })).toHaveCount(0);
+    await expect(drawer.getByText('Profile update requests', { exact: true })).toHaveCount(0);
+    await expect(drawer).not.toContainText('Fictional other private address');
+    expect(writes).toBe(1);
+    expect((await read(office, endpoint, staff)).preferred_name).toBe('Fictional Contact Update');
+});
+
+test('the profile editors refuse dated addresses and emergency contact details for another person', async ({ page }) => {
+    const ids = await start(page, '?profile_updates=1');
+    await page.goto('/portal/student/profile/');
+    const office = await page.context().newPage();
+    await officeView(office);
+    const stranger = '01J00000000000000000000007';
+    for (const [browser, prefix, headers, emergencyControl] of [
+        [page, '/portal/api/', {}, 'Manage emergency contacts'],
+        [office, `/sis/ui/people/${ids.person}/`, staff, 'Emergency contacts'],
+    ]) {
+        const addressPath = prefix + 'addresses/';
+        const emergencyPath = prefix + 'emergency-contacts/';
+        const address = await read(browser, addressPath, headers);
+        const emergency = await read(browser, emergencyPath, headers);
+        expect(address.person_id).toBe(ids.person);
+        expect(emergency.person_id).toBe(ids.person);
+        await browser.route(`**${addressPath}`, route => route.fulfill({ json: { ...address,
+            person_id: stranger, earlier_mailing_address: 'Fictional private address for another person' } }));
+        await browser.route(`**${emergencyPath}`, route => route.fulfill({ json: { ...emergency,
+            person_id: stranger, contacts: [{ name: 'Fictional other private contact', phone: '5550123', email: '', relationship: '' }] } }));
+        await browser.getByRole('button', { name: 'Manage addresses', exact: true }).click();
+        await expect(browser.getByText('Dated address details are not available for this account.', { exact: true })).toBeVisible();
+        await expect(browser.getByRole('button', { name: 'Add address', exact: true })).toHaveCount(0);
+        await browser.getByRole('button', { name: emergencyControl, exact: true }).click();
+        await expect(browser.getByText('Emergency contact details are not available for this account.', { exact: true })).toBeVisible();
+        await expect(browser.getByRole('button', { name: 'Add emergency contact', exact: true })).toHaveCount(0);
+    }
+});
 async function setup(page, fixture = '?profile_updates=1') {
     const ids = await start(page, fixture);
     await register(page);
@@ -34,6 +143,40 @@ async function setup(page, fixture = '?profile_updates=1') {
     expect(profile.students).toEqual([{ id: ids.student }]);
     return { ids, registered, office };
 }
+
+test('notification display preferences remain bound to the person selected in the portal tab', async ({ page }) => {
+    const ids = await start(page, '?profile_updates=1');
+    await page.goto('/portal/student/profile/');
+    const endpoint = '/portal/api/notification-preferences/';
+    const baseline = await read(page, endpoint);
+    expect(baseline).toMatchObject({ person_id: ids.person, revision: 0, own: true });
+    const wrongPerson = { 'X-Profile-Person': '01J00000000000000000000007' };
+    const requested = { revision: 0, preferences: { sound: true, sound_id: 'bird', keep_visible: true } };
+    expect((await page.request.get(endpoint, { headers: { Accept: 'application/json', ...wrongPerson } })).status()).toBe(403);
+    expect((await post(page, endpoint, requested, wrongPerson)).status()).toBe(403);
+    expect(await read(page, endpoint)).toEqual(baseline);
+    const saved = await post(page, endpoint, requested, { 'X-Profile-Person': ids.person });
+    expect(saved.status()).toBe(200);
+    expect(await saved.json()).toMatchObject({ person_id: ids.person, revision: 1, preferences: requested.preferences });
+    let writes = 0;
+    await page.route('**/portal/api/notification-preferences/', async route => {
+        if (route.request().method() !== 'POST') return route.continue();
+        writes++;
+        const accepted = await route.fetch();
+        expect(accepted.ok()).toBe(true);
+        await route.abort();
+    });
+    await page.getByRole('button', { name: 'Manage notification preferences', exact: true }).click();
+    await page.getByLabel('Notification sound', { exact: true }).selectOption('piano');
+    await page.getByRole('button', { name: 'Save notification preferences', exact: true }).click();
+    await expect(page.getByLabel('Notification sound', { exact: true })).toBeDisabled();
+    await page.getByRole('button', { name: 'Check saved notification preferences', exact: true }).press('Enter');
+    await expect(page.getByText('Notification preferences saved.', { exact: true })).toBeVisible();
+    await expect(page.getByLabel('Notification sound', { exact: true })).toHaveValue('piano');
+    expect(writes).toBe(1);
+    expect(await read(page, endpoint)).toMatchObject({ person_id: ids.person, revision: 2,
+        preferences: { ...requested.preferences, sound_id: 'piano' } });
+});
 async function lose(page, pattern) {
     const state = { pattern, command: null, accepted: null, lost: false };
     await page.route(pattern, async route => {
@@ -352,6 +495,97 @@ test('profile requests recover original instructions and replies while stale and
         { headers: { Accept: 'application/json', 'X-Fictional-Outsider': '1' } })).status()).toBe(403);
 });
 
+test('owner and staff page finished profile requests with exact retry and separate active replies', async ({ page }) => {
+    test.setTimeout(120000);
+    const { registered, office, ids } = await setup(page);
+    const base = '/sis/ui/people/' + ids.person + '/update-requests/';
+    const references = [];
+    for (let index = 0; index < 11; index++) {
+        const { new_id } = await read(office, base + '?finished=0', staff);
+        references.push(new_id);
+        expect((await post(office, base, { request_id: new_id, area: 'contact',
+            message: 'Fictional earlier request ' + index }, staff)).status()).toBe(200);
+        expect((await post(office, base + new_id + '/resolve/', { action: 'cancel', version: 0,
+            message: 'Fictional earlier cancellation ' + index }, staff)).status()).toBe(200);
+    }
+    references.sort().reverse();
+    await send(office, 'contact');
+    await page.reload();
+    for (const [actor, field] of [[page, 'Update for staff'], [office, 'Resolution note visible to the owner']]) {
+        const panel = requests(actor);
+        const draft = panel.getByLabel(field, { exact: true });
+        await draft.fill('Fictional separate draft.');
+        const action = name => panel.getByRole('button', { name, exact: true });
+        await action('Finished requests').press('Enter');
+        await expect(panel.getByRole('article')).toHaveCount(10);
+        const attempts = [];
+        await actor.route('**/*update-requests/?*after=*', async route => {
+            attempts.push(new URL(route.request().url()).searchParams.get('after'));
+            if (attempts.length === 1) return route.abort('failed');
+            await route.continue();
+        });
+        await action('Older requests').press('Enter');
+        await expect(panel.getByText(/Profile requests could not be loaded/)).toBeFocused();
+        await expect(panel.getByRole('article')).toHaveCount(10);
+        await action('Older requests').press('Enter');
+        await expect(panel.getByRole('heading', { name: 'Finished requests, page 2' })).toBeFocused();
+        await expect(panel.getByRole('article')).toHaveCount(1);
+        await expect(panel.getByRole('article')).toContainText(references[10]);
+        await action('Refresh requests').press('Enter');
+        await expect(action('Refresh requests')).toBeEnabled();
+        expect(attempts).toEqual(Array(3).fill(references[9]));
+        await action('Newer requests').press('Enter');
+        await expect(panel.getByRole('heading', { name: 'Finished requests, page 1' })).toBeFocused();
+        await expect(panel.getByRole('article').first()).toContainText(references[0]);
+        await action('Active requests').press('Enter');
+        await expect(draft).toHaveValue('Fictional separate draft.');
+    }
+    expect(await facts(page)).toEqual(registered);
+});
+
+test('owner and staff keep unsent replies separate when another tab closes and replaces a profile request', async ({ page }) => {
+    const { registered, office } = await setup(page);
+    await send(office, 'contact');
+    await page.reload();
+    const other = await page.context().newPage();
+    await officeView(other);
+    const note = 'Fictional unsent outcome.';
+    const response = 'Fictional unsent response.';
+    await requests(page).getByLabel('Update for staff', { exact: true }).fill(response);
+    await requests(other).getByLabel('Resolution note visible to the owner', { exact: true }).fill(note);
+    await requests(office).getByLabel('Resolution note visible to the owner', { exact: true }).fill('Fictional saved closure.');
+    await requests(office).getByRole('button', { name: 'Save request outcome' }).click();
+    await expect(requests(office)).toContainText('No active profile update requests.');
+    await send(office, 'contact');
+    for (const [actor, message, field] of [[page, response, 'Update for staff'], [other, note, 'Resolution note visible to the owner']]) {
+        const panel = requests(actor);
+        const writes = [];
+        actor.on('request', request => {
+            if (request.method() === 'POST' && request.url().includes('update-requests/')) writes.push(request.method());
+        });
+        await panel.getByRole('button', { name: 'Refresh requests', exact: true }).press('Enter');
+        const draft = panel.getByRole('region', { name: 'Unsent profile request drafts' });
+        await expect(draft).toContainText(message);
+        await expect(panel.getByLabel(field, { exact: true })).toHaveValue('');
+        await panel.getByRole('button', { name: 'Finished requests', exact: true }).press('Enter');
+        await expect(panel).toContainText('Fictional saved closure.');
+        await expect(draft).toContainText(message);
+        const discard = draft.getByRole('button', { name: 'Discard unsent draft' });
+        actor.once('dialog', dialog => dialog.dismiss());
+        await discard.press('Enter');
+        await expect(draft).toContainText(message);
+        actor.once('dialog', dialog => dialog.accept());
+        await discard.press('Enter');
+        await expect(panel.getByText(/Unsent draft discarded/)).toBeFocused();
+        await expect(panel).not.toContainText(message);
+        await expect(panel).toContainText('Fictional saved closure.');
+        await panel.getByRole('button', { name: 'Active requests', exact: true }).press('Enter');
+        await expect(panel.getByLabel(field, { exact: true })).toHaveValue('');
+        expect(writes).toEqual([]);
+    }
+    expect(await facts(page)).toEqual(registered);
+});
+
 test('staff and owner recover their own profile request actions after lost replies and closure', async ({ page }) => {
     test.setTimeout(180000);
     const { ids, registered, office } = await setup(page);
@@ -400,7 +634,9 @@ test('staff and owner recover their own profile request actions after lost repli
         await input.press('Enter');
         const items = (await (await response).json()).items;
         expect(items.map(item => item.action)).toEqual(actions);
+        expect(items.every(item => item.current.status === 'closed' && item.current.version === 2)).toBe(true);
         await expect(finder).toContainText(reference);
+        await expect(finder).toContainText('Current request status · Closed');
         await expect(finder).not.toContainText('Fictional');
         await expect(panel.getByRole('article')).toHaveCount(0);
         return finder;

@@ -13,7 +13,7 @@ interface AdmissionWithdrawalRepository
     public function find(EntityId $id): ?array;
     public function pending(EntityId $application): ?array;
     /** @return list<array<string,mixed>> */
-    public function page(EntityId $application, ?EntityId $after = null): array;
+    public function page(EntityId $application, ?EntityId $owner, ?EntityId $after = null): array;
     /** @return list<array<string,mixed>> */
     public function queue(?EntityId $after = null): array;
     /** Under the person/application lock and caller's transaction. */

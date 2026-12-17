@@ -56,6 +56,34 @@ for (const kind of ['list', 'progress', 'advisors', 'standing', 'checkinList', '
         await expect(root(page)).toContainText('private details have been cleared'); await expect(selected(page)).toBeHidden(); await expect(root(page)).not.toContainText('Fictional Arts'); await expect(root(page)).not.toContainText('PRIVATE'); expect(f.errors).toEqual([]);
     });
 }
+for (const damage of ['progress.scope', 'standing.student', 'standing.pursuit', 'standing.status', 'advisors.student', 'advisors.pursuit', 'advisors.status']) {
+    test(`${damage} mismatch clears the selected program even when another panel finishes later`, async ({ page }) => {
+        const f = await fixture(page);
+        const late = damage.startsWith('progress') ? 'standing' : 'progress';
+        await page.evaluate(({ damage, late }) => {
+            studentProgressState.damage = damage;
+            studentProgressState.pause(late);
+        }, { damage, late });
+        await review(page).click();
+        await expect(root(page)).toContainText('private details have been cleared');
+        await page.evaluate(late => studentProgressState.release[late](), late);
+        await expect(selected(page)).toBeHidden();
+        await expect(root(page)).not.toContainText('Fictional');
+        expect(f.errors).toEqual([]);
+    });
+}
+for (const damage of ['list.student', 'list.page', 'list.last']) {
+    test(`${damage} mismatch on More clears prior program choices and selected details`, async ({ page }) => {
+        await fixture(page);
+        await review(page).click();
+        await expect(selected(page)).toContainText('Fictional degree 11');
+        await page.evaluate(value => { studentProgressState.damage = value; }, damage);
+        await page.getByRole('button', { name: 'More program pursuits', exact: true }).click();
+        await expect(root(page)).toContainText('private details have been cleared');
+        await expect(selected(page)).toBeHidden();
+        await expect(review(page)).toHaveCount(0);
+    });
+}
 for (const damage of ['identity', 'duplicate', 'cursor', 'overflow', 'progress', 'advisors', 'standing']) {
     test(`${damage}: malformed source clears instead of opening a different academic context`, async ({ page }) => {
         await fixture(page); await page.evaluate(value => { studentProgressState.damage = value; }, damage);
@@ -154,4 +182,31 @@ test('an old pursuit read cannot alter a freshly opened owner workspace', async 
 test('a current-list return without the selected pursuit restores focus to refresh', async ({ page }) => {
     await fixture(page); await review(page).click(); await page.evaluate(() => { studentProgressState.empty = true; });
     await page.getByRole('button', { name: 'Back to program pursuits', exact: true }).click(); await expect(refresh(page)).toBeFocused(); await expect(root(page)).toContainText('No program pursuit is available');
+});
+
+test('degree progress returns to an open appointment draft and retires the shortcut after a pursuit change', async ({ page }) => {
+    const f = await fixture(page);
+    await review(page).click();
+    const link = selected(page).getByRole('button', { name: 'Review appointments for this program' });
+    const back = selected(page).getByRole('button', { name: 'Return to degree progress' });
+    await link.press('Enter');
+    await expect(back).toBeFocused();
+    await page.getByRole('button', { name: 'Cancel appointment', exact: true }).click();
+    const reason = page.getByLabel('Appointment details or reason visible to the student', { exact: true });
+    await reason.fill('Fictional unfinished cancellation for this program.');
+    await back.press('Enter');
+    await expect(link).toBeFocused();
+    await link.press('Enter');
+    await expect(reason).toHaveValue('Fictional unfinished cancellation for this program.');
+    await expect(back).toBeFocused();
+    const reads = () => page.evaluate(() => studentProgressState.calls.filter(item => item.stage === 'appointmentList').length);
+    expect(await reads()).toBe(1);
+    await page.evaluate(() => { window.oldAppointmentLink = document.activeElement; });
+    page.once('dialog', dialog => dialog.accept());
+    await review(page, 12).click();
+    await expect(back).toHaveCount(0);
+    await expect(reason).toHaveCount(0);
+    await page.evaluate(() => oldAppointmentLink.click());
+    expect(await reads()).toBe(1);
+    expect(f.errors).toEqual([]);
 });

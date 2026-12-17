@@ -22,6 +22,7 @@ window.createWorkspaceCourseDrops = function (ui) {
     function showReceipt(receipt, back, focusHistory = false, announce = false) {
         const result = (receipt.academic_records_removed
             ? dropLabels.staff_removed
+            : receipt.basis === 'audit' ? dropLabels.audit_withdrawn
             : dropLabels.staff_withdrawn.replace('{grade}', receipt.grade_code)) + ' '
             + window.describeRegistrationDropCharge(receipt, dropLabels, ui.money);
         if (announce) notify(result);
@@ -284,14 +285,11 @@ window.createWorkspaceCourseDrops = function (ui) {
             const h = node("h3", { tabindex: "-1" }, text);
             return h;
         };
-        async function history() {
+        function history() {
             const currentView = ++view;
-            const result = await receipts.guard(() => request(path + "history/"));
-            if (!active || !receipts.active() || currentView !== view)
-                return;
             const title = heading("Policy history");
             const entries = node("div");
-            const count = node("p", { role: "status", "aria-live": "polite" });
+            const count = node("p", { role: "status", "aria-live": "polite", tabindex: "-1" });
             let shown = 0;
             function append(page) {
                 for (const item of page.items) {
@@ -333,30 +331,43 @@ window.createWorkspaceCourseDrops = function (ui) {
                     ? `${shown} retained publication${shown === 1 ? "" : "s"}.`
                     : "No retained publications yet.";
             }
-            let cursor = result.next_cursor;
-            const more = button("Load more", async () => {
-                const next = await receipts.guard(() =>
-                    request(path + "history/?cursor=" + encodeURIComponent(cursor)));
-                if (
-                    !active ||
-                    !receipts.active() ||
-                    currentView !== view
-                )
-                    return;
-                append(next);
-                cursor = next.next_cursor;
-                more.hidden = !cursor;
-            });
-            append(result);
-            more.hidden = !cursor;
+            let cursor = null, through = null;
+            const more = button("Load more", load);
+            const retry = button(receipts.historyLabels.retry, load);
+            more.hidden = retry.hidden = true;
+            async function load() {
+                more.disabled = retry.disabled = true;
+                try {
+                    const page = await receipts.guard(async () => receipts.verifyHistory(
+                        await request(path + "history/" + (cursor === null ? "" : "?cursor=" + encodeURIComponent(cursor))),
+                        { term_id: term.id, section_id: offering?.id ?? null }, cursor, through, shown,
+                    ));
+                    if (!active || !receipts.active() || currentView !== view) return;
+                    append(page);
+                    cursor = page.next_cursor;
+                    through = page.through_version;
+                    more.hidden = cursor === null;
+                    retry.hidden = true;
+                } catch (error) {
+                    if (!active || !receipts.active() || currentView !== view) return;
+                    count.textContent = receipts.historyLabels.unavailable;
+                    more.hidden = true;
+                    retry.hidden = false;
+                    count.focus();
+                } finally {
+                    more.disabled = retry.disabled = false;
+                }
+            }
             body.replaceChildren(
                 title,
                 count,
                 entries,
                 more,
+                retry,
                 button("Back to policy", edit),
             );
             title.focus();
+            return load();
         }
         body.append(
             periods,
@@ -430,5 +441,5 @@ window.createWorkspaceCourseDrops = function (ui) {
         dropChargeEvidence: receipt => node('p', { class: 'text-break' },
             window.describeRegistrationDropCharge(receipt, dropLabels, ui.money)),
         open: (title, student) => openDrawer(title, 'REGISTRATION', { studentId: student }), prefix: '/sis/drop-plans/' });
-    return { review, findReceipt, policy, plan: plans.start, recoverPlan: plans.recover };
+    return { review, findReceipt, policy, plan: plans.start, recoverPlan: plans.recover, showSavedDrops: plans.showSaved };
 };

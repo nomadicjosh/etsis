@@ -10,6 +10,7 @@ use Domain\Admissions\Repository\AdmissionsRepository;
 use Domain\Audit\Repository\AuditTrail;
 use Domain\Person\Repository\PersonAccountRepository;
 use Domain\Registration\Repository\RegistrationUpdatesRepository;
+use Domain\Registration\Waitlist\SectionWaitlist;
 use Domain\Registration\Waitlist\WaitlistLedger;
 use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\Exception\AccessDeniedException;
@@ -64,6 +65,14 @@ final readonly class RegistrationUpdatesService
             $afterAt,
             $after,
         );
+        $budget = WaitlistLedger::budget();
+        $waitlists = [];
+        foreach ($rows as $row) {
+            $section = $row['section_id'];
+            $waitlists[$section] ??= $this->waitlists->load(new EntityId($section), $budget);
+            $this->verifyOutcome($row, $person->id, $waitlists[$section]);
+        }
+        $budget->checkTime();
         $more = count($rows) > 20;
         $rows = array_slice($rows, 0, 20);
         $items = array_map(
@@ -92,6 +101,20 @@ final readonly class RegistrationUpdatesService
                 ]
                 : null,
         ];
+    }
+
+    private function verifyOutcome(array $row, EntityId $person, SectionWaitlist $waitlist): void
+    {
+        $receipt = $waitlist->receipt(new EntityId($row['operation_id']));
+        $entry = $waitlist->entries()[$row['entry_id']] ?? null;
+        if (
+            $row['person_id'] !== $person->value || $receipt === null || $entry === null
+            || $receipt['version'] !== (int) $row['revision'] || $receipt['entry_id'] !== $row['entry_id']
+            || $receipt['action'] !== $row['status'] || $entry['student_id'] !== $row['student_id']
+            || $entry['person_id'] !== $person->value || $entry['status'] !== $row['status']
+        ) {
+            throw new CorruptHistoryException();
+        }
     }
 
     private function person(EntityId $actor): \Domain\Person\Person
@@ -184,24 +207,9 @@ final readonly class RegistrationUpdatesService
                     "Reload the current registration update.",
                 );
             }
-            $root = $this->waitlists->load(
-                new EntityId($row["section_id"]),
-                WaitlistLedger::budget(),
-            );
-            $receipt = $root->receipt(new EntityId($row["operation_id"]));
-            $entry = $root->entries()[$row["entry_id"]] ?? null;
-            if (
-                $receipt === null ||
-                $entry === null ||
-                $receipt["version"] !== $revision ||
-                $receipt["entry_id"] !== $row["entry_id"] ||
-                $receipt["action"] !== $row["status"] ||
-                $entry["student_id"] !== $row["student_id"] ||
-                $entry["person_id"] !== $row["person_id"] ||
-                $entry["status"] !== $row["status"]
-            ) {
-                throw new CorruptHistoryException();
-            }
+            $section = new EntityId($row['section_id']);
+            $budget = WaitlistLedger::budget(coordinated: true);
+            $this->verifyOutcome($row, $person->id, $this->waitlists->load($section, $budget));
             $student = new EntityId($row["student_id"]);
             if ($this->admissions->student($student)->personId->value !== $person->id->value) {
                 throw new AccessDeniedException();
@@ -218,6 +226,7 @@ final readonly class RegistrationUpdatesService
                     $notice,
                 );
                 $row["read_at"] = $at;
+                $this->verifyOutcome($row, $person->id, $this->waitlists->load($section, $budget));
             }
             $currentPerson = $this->person($actor);
             if (

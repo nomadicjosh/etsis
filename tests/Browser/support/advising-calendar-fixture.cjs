@@ -57,6 +57,9 @@ async function fixture(page, channel = 'owner', options = {}) {
             if (s.damage === 'overflow') result.items = Array.from({ length: 101 }, (_, n) => ({ ...item, id: id(n + 100) }));
             return result;
         };
+        const time = { start: '2026-08-11T13:00', end: '2026-08-11T13:30', timezone: 'UTC',
+            starts_at: '2026-08-11T13:00:00Z', ends_at: '2026-08-11T13:30:00Z' };
+        const at = '2026-08-10T12:00:00Z';
         const request = async (url, method, body, signal) => {
             const stage = url.endsWith('/export/') ? 'export' : url.endsWith('/list/') ? 'list' : 'calendar';
             s.calls.push({ stage, url, body: structuredClone(body) });
@@ -64,9 +67,9 @@ async function fixture(page, channel = 'owner', options = {}) {
             let result;
             if (stage === 'calendar') result = calendar(body);
             else if (stage === 'export') result = { revision: body.revision, calendar: 'BEGIN:VCALENDAR\r\nVERSION:2.0\r\nEND:VCALENDAR\r\n' };
-            else result = { student_id: id(1), pursuit_id: id(2), new_id: id(30), next_after: null, can_schedule: false, can_book: false, hosts: [], timezone: 'UTC', items: [{ id: body.appointment_id, version: 0,
-                status: 'scheduled', time: { start: '2026-08-11T13:00', end: '2026-08-11T13:30', timezone: 'UTC' }, host_name: 'Fictional advisor', message: 'Fictional private appointment instructions.',
-                new_operation: id(40), can_act: false, can_reschedule: false, can_correct: false, cancel_only: channel === 'owner', changes: [] }] };
+            else result = { student_id: id(1), pursuit_id: id(2), finished: body.finished, after: body.after, selected_id: body.appointment_id, new_id: id(30), next_after: null, can_schedule: false, can_book: false, hosts: [], timezone: 'UTC', items: [{ id: body.appointment_id, version: 0,
+                status: 'scheduled', time, created_at: at, updated_at: at, host_name: 'Fictional advisor', message: 'Fictional private appointment instructions.',
+                new_operation: id(40), can_act: false, can_reschedule: false, can_correct: false, cancel_only: channel === 'owner', changes: [{ action: 'schedule', time, at, message: 'Fictional appointment.' }] }] };
             if (gate) {
                 if (signal && !s.ignoreAbort) await Promise.race([gate, new Promise((resolve, reject) => signal.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')), { once: true }))]);
                 else await gate;

@@ -318,6 +318,7 @@ final class SisFixture
 
     public function enrollmentLoad(
         ?\Domain\Advising\Service\AdvisorProgressAccess $advisors = null,
+        ?\Domain\Audit\Repository\AuditTrail $audit = null,
     ): \Domain\Student\Service\EnrollmentLoadService {
         $advisors ??= new class implements \Domain\Advising\Service\AdvisorProgressAccess {
             public function requireAdvisor(EntityId $student, EntityId $pursuit): EntityId
@@ -338,7 +339,7 @@ final class SisFixture
             $advisors,
             $this->access,
             $this->transactions,
-            $this->audit,
+            $audit ?? $this->audit,
             $this->clock,
         );
     }

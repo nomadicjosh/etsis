@@ -16,7 +16,7 @@ async function fixture(page,options={}) {
         calls.push({path,body,csrf:request.headers()['x-csrf-token']});
         let data;
         if(path==='/portal/api/student-links/') data={students:options.noStudent?[]:[{id:student}]};
-        else if(path.endsWith('/degree-programs/')) data={items:[{id:body.after?id(44):pursuit,program_code:body.after?'DUAL':'BSCS',program_title:'Computing <script>fictional</script>',term_code:'26/FA',status:'active',catalog_year:'2026-2027'}],next_after:options.morePrograms&&!body.after?pursuit:null};
+        else if(path.endsWith('/degree-programs/')) data={student_id:student,after:body.after,items:[{id:body.after?id(44):pursuit,program_code:body.after?'DUAL':'BSCS',program_title:'Computing <script>fictional</script>',term_code:'26/FA',status:'active',catalog_year:'2026-2027'}],next_after:options.morePrograms&&!body.after?pursuit:null};
         else if(path==='/portal/api/notification-preferences/') data={desktop:false,sound:false,sound_file:'',volume:50};
         else if (noticePaths.includes(path)) data={items:[],next_after:null};
         else if(path.endsWith('/standing/')) data={items:options.standing || [],as_of:'2026-08-10'};
@@ -39,6 +39,23 @@ async function fixture(page,options={}) {
                 records:Array.from({length:21},(_,index)=>({course_code:index===20?'LAST.101':'MATH.101',course_title:'Retained work <b>fictional</b>',term_code:'26/FA',term_label_retained:true,academic_state:index===0?'awaiting_grade':'completed',placement:'not_used',credit:'included',cumulative_gpa:'included',overall_gpa:'undetermined'})),
             };
         } else throw new Error(`Unexpected private request ${path}`);
+        if (options.contributions && data.allocation) {
+            data.gpa.cumulative.quality_points_milli = 12000;
+            data.gpa.overall = { ready: true, milli: null, credits_milli: 0, quality_points_milli: 0 };
+            data.records.forEach((row, index) => {
+                row.credit = index === 0 ? 'in_progress' : index === 20 ? 'included' : 'repeat_not_selected';
+                row.cumulative_gpa = index === 0 ? 'in_progress' : [1, 2].includes(index)
+                    ? 'equivalent_gpa_alternative' : 'repeat_not_selected';
+            });
+        }
+        if (options.residency && data.allocation) {
+            data.minimums.push({ key: 'min_resident_milli', required_milli: 3000,
+                actual_minimum_milli: 0, actual_maximum_milli: 3000, status: 'unknown' });
+            Object.assign(data.records[0], { attempted_milli: 1500, placement: 'unplaced' });
+            Object.assign(data.records[1], { credit_type: 'institutional', placement: 'proposed' });
+            data.records[2].credit_type = 'transfer';
+            for (const index of [1, 2]) data.records[index].credit = 'undetermined';
+        }
         if (options.requirementGradeFloors && data.allocation) data.allocation.groups[0].requirement_grade_floors=options.requirementGradeFloors;
         if (options.requirementOrigins && data.allocation) data.allocation.groups[0].requirement_origins=options.requirementOrigins;
         if (options.groupEligibility && data.allocation) data.allocation.groups[0].work_eligibility = options.groupEligibility;
@@ -78,7 +95,7 @@ async function fixture(page,options={}) {
         }
         if (options.courseRuleChecks && data.allocation) {
             data.allocation.groups[0].course_rule_checks = data.records.map((_, index) => ({
-                requirement: 2,
+                requirement: index === 1 ? 3 : 2,
                 record_index: index,
                 outcome: ['matches', 'does_not_match', 'unknown'][index % 3],
             }));
@@ -94,6 +111,14 @@ async function fixture(page,options={}) {
                 })),
             }));
             data.records[1].grade_state='awaiting_grade';data.records[1].retained_grade=null;data.records[1].recorded_earned_milli=0;
+            if (options.internalTransfer) {
+                const attempts = data.allocation.groups[0].course_review[0].attempts;
+                for (const index of [4, 5]) {
+                    attempts[index].status = 'transfer_institution_excluded';
+                    data.records[index].credit_type = 'transfer';
+                }
+                data.records[4].transfer_source = 'same_institution';
+            }
             data.records[2].retained_grade={code:'D',points_milli:1000,grading_publication_retained:true};
         }
         if (path.includes(`/programs/${id(44)}/`) && data.context) data.context.name = 'Second selected program';
@@ -155,10 +180,25 @@ async function fixture(page,options={}) {
             { code: 'LING', title: 'Retained Linguistics <department>', school: { code: 'LANG', title: 'Retained Languages <college>' } },
             { code: 'HIST', title: 'Retained History', school: null },
         ];
+        if (options.completionOrdering && data.records) {
+            data.policy = { attempt_order: 'completion_date', repeat_gpa: 'latest_eligible' };
+            Object.assign(data.records[1], { completed_on: '2026-05-16', ordering_on: '2026-05-16', overall_gpa: 'repeat_not_selected' });
+            Object.assign(data.records[2], { completed_on: '2026-06-17', ordering_on: '2026-06-17', overall_gpa: 'included' });
+        }
         if (options.calculationBlockers && data.records) {
             data.issues = [{component:'overall',code:'chronology_unknown'}];
-            data.policy = {attempt_order:'academic_period'};
-            data.records.forEach(record => { record.overall_gpa = 'chronology_unknown'; });
+            data.policy = {attempt_order:'academic_period', repeat_gpa:'latest_eligible'};
+            data.records.forEach((record, index) => {
+                    record.overall_gpa = 'chronology_unknown';
+                    record.ordering_on = index === 0 ? '2026-01-12' : null;
+                    record.completed_on = '2026-05-16';
+                });
+        }
+        const selected = path.split('/')[6];
+        if (path.endsWith('/degree-progress/')) {
+            data.review_scope = require('node:crypto').createHash('sha256').update(`degree-progress:${student}:${selected}`).digest('hex');
+        } else if (path.endsWith('/standing/') || path.endsWith('/advisors/')) {
+            Object.assign(data, { student_id: student, pursuit_id: selected, pursuit_status: 'active' });
         }
         await route.fulfill({json:data,headers:{'Cache-Control':'private, no-store'}});
     });
@@ -295,7 +335,11 @@ test('a slower earlier pursuit response cannot replace the latest selected progr
 
 
 test('saved course rule checks page locally and keep keyboard focus', async ({ page }) => {
-    const f = await fixture(page, { courseRuleChecks: true });
+    const f = await fixture(page, {
+        courseRuleChecks: true,
+        requirementGradeFloors: [{ requirement: 2, minimum_points_milli: 2675 }],
+        requirementOrigins: [{ requirement: 2, credit_origin: 'institutional' }],
+    });
     await page.getByRole('button', { name: 'Review progress · BSCS · 26/FA', exact: true }).click();
     await page.getByText('Course-group details', { exact: true }).press('Enter');
     const toggle = page.getByText('Saved course rule checks', { exact: true });
@@ -317,6 +361,21 @@ test('saved course rule checks page locally and keep keyboard focus', async ({ p
     await accessible(page);
     await checks.getByRole('button', { name: 'Previous course rule checks', exact: true }).press('Enter');
     await expect(checks.getByRole('status')).toBeFocused();
+    await expect(checks.getByRole('status')).toHaveText('Checks 1–20 of 21');
+    const card = checks.getByRole('combobox', { name: 'Filter checks by requirement' });
+    const result = checks.getByRole('combobox', { name: 'Filter checks by course match' });
+    await result.selectOption('unknown');
+    await expect(checks.getByRole('listitem')).toHaveCount(7);
+    await expect(checks).toContainText('LAST.101');
+    await expect(checks).toContainText('Required credit origin is institutional · Minimum grade points: 2.675');
+    await card.selectOption('3');
+    await expect(checks.getByRole('status')).toHaveText('No checks match these filters.');
+    await expect(checks.getByRole('listitem')).toHaveCount(0);
+    await result.selectOption('does_not_match');
+    await expect(checks.getByRole('listitem')).toHaveCount(1);
+    await expect(checks).not.toContainText('Minimum grade points: 2.675');
+    await checks.getByRole('button', { name: 'Clear course check filters' }).press('Enter');
+    await expect(card).toBeFocused();
     await expect(checks.getByRole('status')).toHaveText('Checks 1–20 of 21');
     expect(f.calls.filter(call => call.path.endsWith('/degree-progress/'))).toHaveLength(1);
     expect(f.errors).toEqual([]);
@@ -424,7 +483,11 @@ test("portal explains verified unchanged grading without relabeling its accepted
 test("portal named-course review explains unmet work without a partial placement or another request", async ({
     page,
 }) => {
-    const f = await fixture(page, { evidence: "ties", namedCourseReview: true });
+    const f = await fixture(page, {
+        evidence: 'ties', namedCourseReview: true,
+        groupEligibility: { credit_origin: 'any', max_age_months_at_pursuit_start: 60 },
+        recencyContext: { pursuit_started_on: '2026-08-31', earliest_completion_on: '2021-08-31' },
+    });
     await page.getByRole("button", { name: "Review progress · BSCS · 26/FA", exact: true }).click();
     await page.locator("summary").filter({ hasText: "Course-group details" }).click();
     const summary = page.locator("summary").filter({ hasText: "Named-course review" }),
@@ -436,6 +499,7 @@ test("portal named-course review explains unmet work without a partial placement
     await expect(named).toContainText("Course option");
     await expect(named).toContainText("Course requirement waived. No earned credit is created");
     await named.locator("summary").filter({ hasText: "12 matching attempts" }).click();
+    await expect(named).toContainText('Earliest completion at pursuit start is 2021-08-31');
     await expect(named).toContainText("Recorded grade: A · 4 grade points");
     await expect(named).toContainText("Awaiting a final grade");
     await expect(named).toContainText("Recorded grade: D · 1 grade points");
@@ -610,6 +674,9 @@ test("student calculation blockers expose captured coursework with accessible lo
     await expect(page.getByRole('heading',{name:'Why calculations need review'})).toBeVisible();
     await expect(page.getByRole('heading',{name:'Overall GPA: Repeat dates need review'})).toBeVisible();
     await page.getByText('Affected coursework (21)',{exact:true}).click();
+    const evidence = page.getByText('Completion date: 2026-05-16', { exact: true }).locator('..');
+    await expect(evidence.first()).toContainText('Period start for repeat GPA: 2026-01-12');
+    await expect(evidence.nth(1)).toContainText('Period start for repeat GPA is missing.');
     await page.getByRole('button',{name:'More affected records'}).click();
     await expect(page.getByRole('status').filter({hasText:'Showing affected records 21–21'})).toBeFocused();
     await expect(page.getByRole('heading',{name:'LAST.101 · Retained work <b>fictional</b>'})).toBeVisible();
@@ -854,4 +921,118 @@ test('owner program responsibility stays visible in degree cards and their captu
     await accessible(page);
     expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0);
     expect(f.errors).toEqual([]);
+});
+
+test('repeat GPA identifies completion dates only on attempts compared for the latest grade', async ({ page }) => {
+    const f = await fixture(page, { completionOrdering: true });
+    await page.getByRole('button', { name: 'Review progress · BSCS · 26/FA', exact: true }).click();
+    await page.getByText('Credit/GPA treatment and pending work', { exact: true }).click();
+    const rows = page.getByRole('row').filter({ hasText: 'Completion date for repeat GPA' });
+    await expect(rows).toHaveCount(2);
+    await expect(rows.first()).toContainText('Completion date for repeat GPA: 2026-05-16');
+    await expect(rows.first()).toContainText('Another eligible repeat supplies the contribution');
+    await expect(rows.last()).toContainText('Completion date for repeat GPA: 2026-06-17');
+    expect(f.errors).toEqual([]);
+});
+
+test('a sending-institution restriction distinguishes an internal award from an unlisted outside institution', async ({ page }) => {
+    const f = await fixture(page, { evidence: 'ties', namedCourseReview: true, internalTransfer: true });
+    await page.getByRole('button', { name: 'Review progress · BSCS · 26/FA', exact: true }).click();
+    await page.locator('summary').filter({ hasText: 'Course-group details' }).click();
+    const summary = page.locator('summary').filter({ hasText: 'Named-course review' });
+    await summary.click();
+    const named = summary.locator('..');
+    await named.locator('summary').filter({ hasText: '12 matching attempts' }).click();
+    await expect(named.getByText(/^Transfer from another program at this institution/)).toHaveCount(1);
+    await expect(named.getByText(/This group requires a listed sending institution/)).toHaveCount(1);
+    await expect(named.getByText('The retained sending institution is not listed for this group.', { exact: true })).toHaveCount(1);
+    expect(f.errors).toEqual([]);
+});
+
+test('residency review keeps uncertain credit origins and ranges visible across pages', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 900 });
+    const f = await fixture(page, { residency: true });
+    await page.getByRole('button', { name: 'Review progress · BSCS · 26/FA', exact: true }).click();
+    const review = page.getByRole('button', { name: 'Review coursework for residency' });
+    await expect(review).toBeVisible();
+    const before = f.calls.length;
+    await expect(page.getByText(/institutional credit range crosses/).first()).toBeVisible();
+    await review.press('Enter');
+    await expect(page.getByRole('heading', { name: 'Recorded work in this review' })).toBeFocused();
+    await expect(page.getByRole('cell', { name: 'Institutional work', exact: true })).toBeVisible();
+    await expect(page.getByRole('cell', { name: /Transfer credit supplies no/ })).toBeVisible();
+    await expect(page.getByRole('cell', { name: 'Credit origin needs review' })).toHaveCount(18);
+    await accessible(page);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await page.getByRole('button', { name: 'More progress records' }).press('Enter');
+    await page.getByRole('button', { name: 'Return to the residency minimum' }).press('Enter');
+    await expect(review).toBeFocused();
+    await review.press('Space');
+    await expect(page.getByRole('cell', { name: /LAST.101/ })).toBeVisible();
+    expect(f.calls).toHaveLength(before);
+    expect(f.errors).toEqual([]);
+});
+
+test('earned credit gaps and filters use only the current review and preserve the chosen evidence', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 900 });
+    const f = await fixture(page, { residency: true });
+    await page.getByRole('button', { name: 'Review progress · BSCS · 26/FA', exact: true }).click();
+    await expect(page.getByText('Remaining earned credits needed for this minimum: 117.', { exact: false })).toBeVisible();
+    const before = f.calls.length;
+    const review = page.getByRole('button', { name: 'Review coursework for residency' });
+    await review.press('Enter');
+    const filter = page.getByRole('combobox', { name: 'Filter recorded work' });
+    await page.getByRole('button', { name: 'More progress records' }).press('Enter');
+    await filter.focus();
+    await filter.selectOption('pending');
+    await expect(filter).toBeFocused();
+    await expect(page.getByText('Showing 1–1 of 1 records', { exact: true })).toBeVisible();
+    await expect(page.getByRole('cell', { name: '1.5', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Previous progress records' })).toHaveCount(0);
+    await filter.selectOption('placed');
+    await expect(page.getByRole('cell', { name: 'In the proposed plan', exact: true })).toBeVisible();
+    await filter.selectOption('transfer');
+    await expect(page.getByRole('cell', { name: /Transfer credit supplies no/ })).toBeVisible();
+    await page.getByRole('button', { name: 'Return to the residency minimum' }).press('Enter');
+    await review.press('Enter');
+    await expect(filter).toHaveValue('transfer');
+    await filter.selectOption('unused');
+    await expect(page.getByRole('cell', { name: 'Unused in the proposed plan' })).toHaveCount(19);
+    await accessible(page);
+    expect(f.calls).toHaveLength(before);
+    expect(f.errors).toEqual([]);
+});
+
+test('minimums open separate contributing attempts and tied alternatives then restore the work page', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 900 });
+    const f = await fixture(page, { contributions: true });
+    const control = name => page.getByRole('button', { name, exact: true });
+    await control('Review progress · BSCS · 26/FA').click();
+    const earned = control('Review earned credit contributions');
+    await expect(earned).toBeVisible();
+    await expect(page.getByText(/Cumulative GPA uses institutional work only. 3 GPA credits · 12 quality points/)).toBeVisible();
+    await expect(page.getByText(/No eligible GPA credits were recorded. A GPA has not been established/)).toBeVisible();
+    const reads = f.calls.length;
+    await expect(control('Review overall GPA contributions')).toHaveCount(0);
+    await earned.press('Enter');
+    const filter = page.getByRole('combobox', { name: 'Filter recorded work' });
+    await expect(filter).toHaveValue('credit');
+    await expect(page.getByText('Showing 1–1 of 1 records')).toBeFocused();
+    await expect(page.getByRole('cell', { name: /LAST.101/ })).toBeVisible();
+    await control('Return to earned credits and restore the previous work list').press('Enter');
+    await expect(earned).toBeFocused();
+    await control('More progress records').press('Enter');
+    const gpa = control('Review cumulative GPA contributions');
+    await gpa.press('Enter');
+    await expect(filter).toHaveValue('cumulative_gpa');
+    await expect(page.getByText('Showing 1–2 of 2 records')).toBeFocused();
+    await expect(page.getByRole('cell', { name: /Equivalent repeat alternative/ })).toHaveCount(2);
+    await expect(page.getByText(/Each tied set contributes once/)).toBeVisible();
+    await control('Return to cumulative GPA and restore the previous work list').press('Enter');
+    await expect(gpa).toBeFocused();
+    await expect(filter).toHaveValue('all');
+    await expect(page.getByText('Showing 21–21 of 21 records')).toBeVisible();
+    expect(f.calls).toHaveLength(reads);
+    expect(f.errors).toEqual([]);
+    await accessible(page);
 });

@@ -92,7 +92,10 @@ final readonly class PhotoImportService
         }
         $preview = ["ready" => $ready, "plan" => $plan, "review_token" => null];
         if (!$ready) {
-            return $preview;
+            if ($this->authorize()->value !== $actor->value) {
+                throw new ConcurrentModificationException();
+            }
+            return self::summary($preview);
         }
         return $this->transactions->run(function () use (
             $actor,
@@ -144,8 +147,22 @@ final readonly class PhotoImportService
             if ($this->authorize()->value !== $actor->value) {
                 throw new ConcurrentModificationException();
             }
-            return $result;
+            return self::summary($result);
         });
+    }
+
+    /** Keep the complete plan in the encrypted worker artifact only. */
+    private static function summary(array $preview): array
+    {
+        $preview['plan'] = array_map(static fn(array $row): array => [
+            'filename' => $row['filename'],
+            'issue' => $row['issue'],
+            'basis' => $row['basis'] === null ? null : [
+                'person_id' => $row['basis']['person_id'],
+                'person_label' => $row['basis']['person_label'],
+            ],
+        ], $preview['plan']);
+        return $preview;
     }
 
     public function process(

@@ -19,13 +19,14 @@ for (const [target, title, idField] of [['subject', 'Subject', 'subject_id'], ['
                 result = {
                     headers: ['External ID', 'Code', 'Title'], samples: [['ref-1', 'MATH', 'Mathematics']], row_count: 1,
                     errors: [], ready: mapped && approved, review_token: mapped && approved ? 'fictional-proof' : null,
+                    job_id: mapped && approved ? identity : null, target,
                     summary: { create: 0, link: approved ? 1 : 0, match: mapped && !approved ? 1 : 0, conflict: 0, omitted: 0, skip: 0 },
                     plan: mapped ? [{ row: 2, external_id: 'ref-1', code: 'MATH', title: 'Mathematics', [idField]: identity,
                         [`matched_${target}`]: { id: identity, code: 'MATH', title: 'Mathematics', active: true },
                         action: approved ? 'link' : 'match', message: 'Approve linking the matching reference.', source_references: {}, references: {}, reference_errors: [] }] : [],
                 };
             }
-            if (path === '/sis/imports/commit/') result = { imported: 0, linked: 1, omitted: 0, skipped: 0, total: 1 };
+            if (path === '/sis/imports/commit/') result = { id: identity, target, state: 'queued', total: 1 };
             await route.fulfill({ json: result });
         });
         await page.goto('/admin/');

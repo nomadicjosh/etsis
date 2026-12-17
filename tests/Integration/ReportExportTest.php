@@ -11,9 +11,8 @@ use Domain\Finance\Enum\EntryType;
 use Domain\Finance\StudentAccount;
 use Domain\Finance\ValueObject\AccountId;
 use Domain\Finance\ValueObject\Money;
-use Domain\Person\Service\DirectoryPrivacyLedger;
-use Domain\Person\Service\DirectoryPrivacyService;
 use Domain\Person\ValueObject\DirectoryPrivacyChoice;
+use Domain\Person\ValueObject\ReceivedDirectoryPrivacyRequest;
 use Domain\Reporting\Repository\ReportExportCapture;
 use Domain\Reporting\Service\RelationalReportService;
 use Domain\Reporting\Service\ReportExportRetention;
@@ -25,27 +24,34 @@ use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
 use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\Exception\ValidationException;
+use Domain\Shared\ValueObject\DateRange;
 use Domain\Shared\ValueObject\EntityId;
+use Domain\Student\Restriction;
 use EventStoreFixture;
-use Infrastructure\Identity\RandomInstitutionalIdGenerator;
-use Infrastructure\Persistence\Repository\SqlPersonAccountRepository;
-use Infrastructure\Persistence\Repository\SqlPersonProfileRepository;
 use Infrastructure\Persistence\Repository\SqlRelationalReportRepository;
 use Infrastructure\Persistence\Repository\SqlReportExportRepository;
 use Infrastructure\Persistence\Repository\SqlReportLifecycleRepository;
 use Infrastructure\Persistence\Repository\SqlReportRepository;
-use Infrastructure\Persistence\Repository\SqlStudentRecordRepository;
+use Infrastructure\Persistence\Repository\SqlRestrictionRepository;
 use Infrastructure\Reporting\SqlRelationalReportSource;
 use Infrastructure\Reporting\SqlReportExportCapture;
 use Infrastructure\Reporting\SqlReportResultReader;
 use PHPUnit\Framework\TestCase;
 use SisFixture;
+use Tests\Support\DirectoryPrivacyFixture;
 
 final class ReportExportTest extends TestCase
 {
+    private ?\Tests\Support\WorkflowRecoveryFixture $native = null;
+
     public static function setUpBeforeClass(): void
     {
         require_once dirname(__DIR__) . '/Support/SisFixture.php';
+    }
+
+    protected function tearDown(): void
+    {
+        $this->native?->close();
     }
 
     private function builder(SisFixture $s): SqlReportExportCapture
@@ -603,8 +609,26 @@ final class ReportExportTest extends TestCase
 
     public function testCompleteStudentExportCarriesOnlySelectedColumnsAcrossAnOwnerPrivacyChoice(): void
     {
-        $s = new SisFixture();
+        require_once dirname(__DIR__) . '/Support/DirectoryPrivacyFixture.php';
+        if (getenv('ETSIS_WORKFLOW_NATIVE_QUALIFICATION') === '1') {
+            require_once dirname(__DIR__) . '/Support/WorkflowRecoveryFixture.php';
+            $this->native = new \Tests\Support\WorkflowRecoveryFixture();
+        }
+        $s = $this->native?->sis ?? new SisFixture();
         $student = $s->student();
+        $verified = $s->student();
+        $pending = $s->student();
+        $verifiedHold = EntityId::generate();
+        $pendingHold = EntityId::generate();
+        $holds = new SqlRestrictionRepository($s->sql);
+        $dates = new DateRange($s->clock->now()->modify('-1 day'));
+        $holds->add(new Restriction($verifiedHold, $verified->personId, 'FERPA', 0, $dates));
+        $holds->add(new Restriction($pendingHold, $pending->personId, 'FERPA', 0, $dates));
+        $s->transactions->run(static function () use ($s): void {
+            for ($index = 0; $index < 510; $index++) {
+                $s->student();
+            }
+        });
         $staff = $s->access->actor;
         $report = $this->report($s);
         $service = $this->service($s);
@@ -612,19 +636,7 @@ final class ReportExportTest extends TestCase
         $service->request($report, $job, 0);
 
         $s->access->actor = $s->admissions->person($student->personId)->ownerUserId;
-        $privacy = new DirectoryPrivacyService(
-            new SqlPersonAccountRepository($s->sql, $s->admissions, new RandomInstitutionalIdGenerator()),
-            $s->admissions,
-            new SqlPersonProfileRepository($s->sql),
-            new SqlStudentRecordRepository($s->sql),
-            $s->profileLedger(),
-            $s->restrictionLedger(),
-            new DirectoryPrivacyLedger(EventStoreFixture::history($s->connection->queryBuilder())),
-            $s->access,
-            $s->transactions,
-            $s->audit,
-            $s->clock,
-        );
+        $privacy = DirectoryPrivacyFixture::owner($s);
         $view = $privacy->view();
         $choice = new DirectoryPrivacyChoice(
             $student->personId,
@@ -638,17 +650,40 @@ final class ReportExportTest extends TestCase
         );
         self::assertSame('requested', $privacy->choose($choice)['action']);
         $s->access->actor = $staff;
+        $received = DirectoryPrivacyFixture::staff($s);
+        $context = $received->context($verified->id);
+        $evidence = 'Fictional private directory restriction evidence.';
+        $command = ReceivedDirectoryPrivacyRequest::from(array_intersect_key($context, array_flip([
+            'person_id', 'student_id', 'identity_version', 'version', 'operation_id', 'revision',
+        ])) + [
+            'action' => 'hold_verified', 'received_on' => $context['today'], 'target_operation_id' => null,
+            'method' => 'paper', 'evidence_reference' => $evidence, 'verified' => true,
+            'policy_reference' => 'Fictional institutional directory policy.', 'reason' => 'Fictional reviewed evidence.',
+            'legacy_restriction_id' => $verifiedHold->value,
+            'legacy_restriction_revision' => $context['legacy_restriction_revisions'][$verifiedHold->value],
+        ]);
+        $review = $received->review($verified->id, $command);
+        self::assertSame('hold_verified', $received->confirm($verified->id, $command, $review['review_token'])['action']);
+        self::assertSame([], $received->context($verified->id)['pending_legacy_holds']);
         $history = $this->history($s);
 
         self::assertSame(1, $service->work(true)['ready']);
         $csv = implode('', $service->download($report, $job)->chunks);
-        $rows = explode("\n", trim($csv));
-        self::assertCount(2, $rows);
-        self::assertSame(['Student ID', "'=Name"], str_getcsv($rows[0], escape: ''));
-        self::assertSame([
-            $s->sql->rows('sis_person_identifiers')[0]['institutional_id'],
-            'Alex Example',
-        ], str_getcsv($rows[1], escape: ''));
+        $rows = array_map(static fn(string $line): array => str_getcsv($line, escape: ''), explode("\n", trim($csv)));
+        self::assertSame(['Student ID', "'=Name"], array_shift($rows));
+        self::assertCount(513, $rows);
+        self::assertSame([2], array_values(array_unique(array_map(count(...), $rows))));
+        $identifiers = array_column($s->sql->rows('sis_person_identifiers'), 'institutional_id');
+        $downloaded = array_column($rows, 0);
+        sort($identifiers, SORT_STRING);
+        sort($downloaded, SORT_STRING);
+        self::assertSame($identifiers, $downloaded);
+        $restricted = $s->admissions->person($student->personId)->institutionalId->value;
+        self::assertContains([$restricted, 'Alex Example'], $rows);
+        self::assertStringNotContainsString($evidence, $csv);
+        self::assertStringNotContainsString($verifiedHold->value, $csv);
+        self::assertStringNotContainsString($pendingHold->value, $csv);
+        self::assertSame([$pendingHold->value], $received->context($pending->id)['pending_legacy_holds']);
         self::assertSame($history, $this->history($s));
     }
 
@@ -721,6 +756,32 @@ final class ReportExportTest extends TestCase
         self::assertSame([], $s->sql->rows('sis_report_export_chunks'));
         $this->expectException(ConcurrentModificationException::class);
         $service->request($report, EntityId::generate(), 0);
+    }
+
+    public function testDownloadRechecksPrivateJobOwnershipAfterAudit(): void
+    {
+        $s = new SisFixture();
+        $s->student();
+        $report = $this->report($s);
+        $service = $this->service($s);
+        $job = EntityId::generate();
+        $service->request($report, $job, 0);
+        self::assertSame(1, $service->work(true)['ready']);
+        $other = $s->user();
+        $before = $s->sql->rows('sis_report_exports');
+        $audit = $this->createMock(AuditTrail::class);
+        $audit->expects(self::once())->method('record')->willReturnCallback(
+            static function () use ($s, $job, $other): void {
+                $s->sql->update('sis_report_exports', ['actor_id' => $other->value], ['id' => $job->value]);
+            }
+        );
+        try {
+            $this->service($s, audit: $audit)->download($report, $job);
+            self::fail('A download returned after its private job changed owners.');
+        } catch (AccessDeniedException) {
+            self::assertSame($before, $s->sql->rows('sis_report_exports'));
+            self::assertStringContainsString('Alex Example', implode('', $service->download($report, $job)->chunks));
+        }
     }
 
     public function testCancellationDuringCaptureCannotPublishOrRestoreTheDownload(): void

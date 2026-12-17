@@ -110,6 +110,15 @@
                     const query = cursor ? `?${new URLSearchParams({ cursor })}` : '';
                     const data = await request(`/portal/api/applications/${active}/history/${query}`);
                     if (!alive(ticket)) return;
+                    if (data?.application_id !== active || data.cursor !== cursor
+                        || !Array.isArray(data.items) || data.items.length > 10
+                        || (data.next_cursor !== null && (typeof data.next_cursor !== 'string'
+                            || !data.next_cursor || data.next_cursor === cursor
+                            || (!refresh && pages.some(page => page.cursor === data.next_cursor))))) {
+                        pages = []; snapshot = null; content.replaceChildren(); navigation.replaceChildren();
+                        status.textContent = text('denied');
+                        return;
+                    }
                     if (refresh) { pages = [data]; index = 0; snapshot = data; }
                     else { pages.push(data); index = pages.length - 1; }
                     render(); status.textContent = text('ready');

@@ -161,19 +161,23 @@ final readonly class AidController
 
     public function receipt(ServerRequest $request, string $account): ResponseInterface
     {
+        $input = FormInput::from($request);
         return $this->json(['receipt' => $this->service->packageReceipt(
             new EntityId($account),
-            FormInput::from($request)->id('operation_id'),
-            'staff'
+            $input->id('operation_id'),
+            'staff',
+            $input->optionalBoolean('compare') ?? false,
         )]);
     }
 
     public function ownerReceipt(ServerRequest $request, string $account): ResponseInterface
     {
+        $input = FormInput::from($request);
         return $this->json(['receipt' => $this->service->packageReceipt(
             new EntityId($account),
-            FormInput::from($request)->id('operation_id'),
-            'owner'
+            $input->id('operation_id'),
+            'owner',
+            $input->optionalBoolean('compare') ?? false,
         )]);
     }
 

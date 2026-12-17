@@ -474,6 +474,8 @@ for (const status of ['verified', 'limited']) {
     test(`selected transfer credit ${status} check returns to its award`, async ({page}) => {
         const {calls, errors} = await fixture(page, {support: true, checkStatus: status});
         await recordAction(page, 'Check selected academic history');
+    await expect(page.getByRole('region', { name: 'Student directory privacy', exact: true }))
+        .toContainText('FERPA directory restriction recorded');
         await expect(page.getByRole('heading', {name: 'Selected academic record', exact: true})).toBeVisible();
         expect(calls.some(c => c.path.endsWith('/run/'))).toBe(false);
         const run = page.getByRole('button', {name: 'Run history check', exact: true});
@@ -501,6 +503,8 @@ test('selected transfer credit check discards late results after returning to th
     const held = new Promise(resolve => {release = resolve;});
     const {errors} = await fixture(page, {support: true, delayCheck: async () => {requested(); await held;}});
     await recordAction(page, 'Check selected academic history');
+    await expect(page.getByRole('region', { name: 'Student directory privacy', exact: true }))
+        .toContainText('FERPA directory restriction recorded');
     await page.getByRole('button', {name: 'Run history check', exact: true}).click();
     await pending;
     await page.getByRole('button', {name: 'Back to record', exact: true}).click();
@@ -514,12 +518,15 @@ test('selected transfer credit check discards late results after returning to th
 test('selected transfer credit check clears results after permission loss', async ({page}) => {
     const {errors} = await fixture(page, {support: true});
     await recordAction(page, 'Check selected academic history');
+    await expect(page.getByRole('region', { name: 'Student directory privacy', exact: true }))
+        .toContainText('FERPA directory restriction recorded');
     await page.getByRole('button', {name: 'Run history check', exact: true}).click();
     const result = page.getByRole('region', {name: 'Current check result', exact: true});
     await expect(result).toContainText('Support reference:');
     await page.route('**/history-checks/**', r => r.fulfill({status: 403, json: {error: 'Current support duty is required.'}}));
     await page.getByRole('button', {name: 'Refresh previous checks', exact: true}).click();
     await expect(result).toHaveCount(0);
+    await expect(page.locator('#drawer-body')).not.toContainText('Selected fictional student');
     await expect(page.getByRole('region', {name: 'Previous history checks', exact: true})).toHaveCount(0);
     expect(errors).toEqual([]);
 });
@@ -637,4 +644,50 @@ test('an uncertain correction with no accepted receipt can still retry its origi
     expect(writes[0].data).toEqual(writes[1].data);
     expect(f.operations.size).toBe(1);
     expect(f.errors).toEqual([]);
+});
+
+for (const [label, path, mismatch] of [
+    ['Correction history', 'history/', { student_id: id(67) }],
+    ['Course definition history', 'accepted-course/history/', { award_id: id(67) }],
+    ['Academic history', 'source-period/history/', { cursor: 'another-page' }],
+]) test(label + ' clears mismatched history and private details', async ({ page }) => {
+    const f = await fixture(page, { legacy: true });
+    await page.route('**' + f.endpoint + path, route => route.fulfill({ json: {
+        student_id: id(41), award_id: id(42), after: null, cursor: null, earlier_history_unknown: false,
+        items: path === 'history/' ? [...f.operations.values()] : [{ action: 'award', recorded_at: '2026-01-15',
+            course_code: 'EXT.102', course_title: 'Unrelated title' }],
+        next_after: null, next_cursor: null, ...mismatch,
+    } }));
+    await recordAction(page, label);
+    const body = page.locator('#drawer-body');
+    await expect(body.locator('#drawer-error')).toBeFocused();
+    await expect(body).not.toContainText('Earlier fictional receipt');
+    await expect(body).not.toContainText('Unrelated title');
+    await expect(body.getByRole('table')).toHaveCount(0);
+    await expect(body.getByRole('button', { name: 'Retry transfer history page' })).toHaveCount(0);
+});
+
+test('an interrupted older correction page retries its original position and returns to the latest page', async ({ page }) => {
+    const f = await fixture(page, { legacy: true });
+    const first = { ...f.operations.get(id(55)), operation_id: id(56), version: 2, reason: 'Newer reason' };
+    const reads = [];
+    await page.route('**' + f.endpoint + 'history/', route => {
+        const { after } = JSON.parse(route.request().postDataJSON()._workspace_json);
+        reads.push(after);
+        if (reads.length === 2) return route.fulfill({ status: 503, json: { error: 'Private failure details' } });
+        return route.fulfill({ json: { student_id: id(41), award_id: id(42), after,
+            items: after ? [...f.operations.values()] : [first], next_after: after ? null : first.operation_id } });
+    });
+    await recordAction(page, 'Correction history');
+    const body = page.locator('#drawer-body');
+    await body.getByRole('button', { name: 'Next correction page' }).press('Enter');
+    await expect(body.getByRole('alert')).toBeFocused();
+    await expect(body).not.toContainText('Newer reason');
+    await expect(body).not.toContainText('Private failure details');
+    await body.getByRole('button', { name: 'Retry transfer history page' }).press('Enter');
+    await expect(body).toContainText('Earlier fictional receipt');
+    await expect(body).toContainText('After this decision');
+    await body.getByRole('button', { name: 'Previous correction page' }).press('Enter');
+    await expect(body).toContainText('Newer reason');
+    expect(reads).toEqual([null, id(56), id(56), null]);
 });

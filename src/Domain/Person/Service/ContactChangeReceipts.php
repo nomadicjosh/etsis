@@ -5,12 +5,14 @@ declare(strict_types=1);
 namespace Domain\Person\Service;
 
 use Domain\Audit\Repository\AuditTrail;
+use Domain\Person\Person;
 use Domain\Person\Repository\AddressBookRepository;
 use Domain\Person\Repository\EmergencyContactsRepository;
 use Domain\Person\Repository\PersonContactRepository;
 use Domain\Person\Repository\PersonProfileRepository;
 use Domain\Person\ValueObject\AddressBook;
 use Domain\Person\ValueObject\EmergencyContacts;
+use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\Persistence\UnitOfWork;
 use Domain\Shared\ValueObject\EntityId;
 use InvalidArgumentException;
@@ -60,23 +62,36 @@ final readonly class ContactChangeReceipts
             }
             $this->rows->lock($person);
             $current = $this->authorization->person($actor, $person, $staff);
-            $emergency = $area === 'emergency';
-            $receipt = $this->history->contactChange(
-                $current,
-                $actor,
-                $area,
-                $version,
-                $emergency ? null : $this->contacts->current($person),
-                $emergency ? null : $this->addresses->current($person),
-                $emergency ? $this->emergency->current($person) : null,
-                $intent,
-            );
+            $receipt = $this->verifiedReceipt($current, $actor, $area, $version, $intent);
             if ($receipt !== null) {
                 $this->audit->record($actor, 'person.contact_change_receipt', $person);
             }
-            $this->authorization->person($actor, $person, $staff);
+            $current = $this->authorization->person($actor, $person, $staff);
+            if ($receipt !== null && $this->verifiedReceipt($current, $actor, $area, $version, $intent) !== $receipt) {
+                throw new CorruptHistoryException();
+            }
             return $receipt;
         });
+    }
+
+    private function verifiedReceipt(
+        Person $person,
+        EntityId $actor,
+        string $area,
+        int $version,
+        ?string $intent,
+    ): ?array {
+        $emergency = $area === 'emergency';
+        return $this->history->contactChange(
+            $person,
+            $actor,
+            $area,
+            $version,
+            $emergency ? null : $this->contacts->current($person->id),
+            $emergency ? null : $this->addresses->current($person->id),
+            $emergency ? $this->emergency->current($person->id) : null,
+            $intent,
+        );
     }
 
     private function intent(string $area, int $version, #[\SensitiveParameter] array $data): string

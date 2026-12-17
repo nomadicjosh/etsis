@@ -8,7 +8,7 @@
         document.addEventListener('hidden.bs.offcanvas', event => { if (event.target.id === 'record-drawer') leave(); });
         async function open(person, back) {
             leave(); const ticket = generation;
-            const host = openDrawer(l.title);
+            const host = openDrawer(l.title, undefined, { skipPrivacy: true });
             const current = () => {
                 const drawer = host.closest('.offcanvas');
                 return ticket === generation && host.isConnected
@@ -17,15 +17,24 @@
             const status = node('p', { role: 'status', tabindex: '-1', class: 'text-break' });
             const content = node('div', { class: 'text-break' });
             const refresh = node('button', { type: 'button', class: 'btn btn-outline-secondary mb-3', onclick: () => load() }, l.refresh);
-            const backButton = node('button', { type: 'button', class: 'btn btn-outline-secondary mb-3 ms-2', onclick: () => { leave(); back(); } }, l.back);
+            const backButton = node('button', { type: 'button', class: 'btn btn-outline-secondary mb-3 ms-2', onclick: () => { if (current() && !locked) { leave(); back(); } } }, l.back);
             host.append(node('p', {}, l.help), node('p', {}, l.readiness), refresh, backButton, status, content);
-            let pending = null, busy = false;
+            let pending = null, busy = false, locked = false;
+            function lockConfirmation(value) {
+                locked = value;
+                host.toggleAttribute('data-private-confirmation-pending', value);
+                refresh.disabled = backButton.disabled = value;
+                content.querySelectorAll('button[data-binding-revise], button[data-binding-recover]').forEach(control => {
+                    control.disabled = value;
+                });
+            }
             cleanup = () => { pending = null; content.querySelectorAll('input, textarea').forEach(el => { el.value = ''; }); content.replaceChildren(); };
             const path = `/sis/ui/people/${encodeURIComponent(person)}/institutional-identities/`;
             function announce(message, focus = true) { status.textContent = message; if (focus && current()) status.focus(); }
             function error(error, uncertain = false) {
-                if ([401, 403].includes(error.status)) { pending = null; content.replaceChildren(); announce(l.denied); }
-                else if ([409, 422].includes(error.status)) { pending = null; content.replaceChildren(); announce(l.stale); }
+                if ([400, 401, 403, 404, 409, 410, 422].includes(error.status)) ui.clearPrivacy(host);
+                if ([401, 403, 404].includes(error.status)) { pending = null; content.replaceChildren(); announce(l.denied); }
+                else if ([400, 409, 410, 422].includes(error.status)) { pending = null; content.replaceChildren(); announce(l.stale); }
                 else announce(uncertain ? l.uncertain : l.failed);
             }
             function field(form, name, label, type = 'text', help = '') {
@@ -63,7 +72,7 @@
                 const reviewArea = node('div', { class: 'mt-3' }); article.append(reviewArea);
                 form.addEventListener('submit', async event => {
                     event.preventDefault();
-                    if (busy || !current() || !form.reportValidity()) return;
+                    if (busy || !current() || pending || !content.contains(form) || !form.reportValidity()) return;
                     const command = { version: context.version, reason: reason.value.trim(), identity: {
                         provider: row.provider, action: row.linked ? 'unlinked' : 'linked',
                         subject: row.linked ? null : row.provider === 'microsoft' ? subject.value.trim().toLowerCase() : subject.value.trim(),
@@ -83,8 +92,8 @@
                         form.hidden = true;
                         const title = node('h4', { class: 'h6', tabindex: '-1' }, l.reviewed);
                         const confirm = node('button', { type: 'button', class: 'btn btn-primary', onclick: () => commit(confirm) }, l.confirm);
-                        const revise = node('button', { type: 'button', class: 'btn btn-outline-secondary ms-2', onclick: () => {
-                            if (busy) return; pending = null; reviewArea.replaceChildren(); form.hidden = false;
+                        const revise = node('button', { type: 'button', 'data-binding-revise': '', class: 'btn btn-outline-secondary ms-2', onclick: () => {
+                            if (busy || locked || !current() || !content.contains(reviewArea)) return; pending = null; reviewArea.replaceChildren(); form.hidden = false;
                             content.querySelectorAll('form fieldset').forEach(element => { element.disabled = false; });
                             verified.checked = false; reviewButton.focus();
                         } }, l.revise);
@@ -99,8 +108,8 @@
                 return article;
             }
             async function commit(button) {
-                if (busy || !current() || !pending) return;
-                busy = true; button.disabled = true; refresh.disabled = true;
+                if (busy || !current() || !pending || !content.contains(button)) return;
+                busy = true; button.disabled = true; lockConfirmation(true);
                 const command = pending;
                 try {
                     const result = await request(path + 'confirm/', 'POST', command);
@@ -112,11 +121,19 @@
                 } catch (e) {
                     if (!current()) return;
                     error(e, true);
-                    if (![401, 403, 409, 422].includes(e.status)) button.textContent = l.retry;
-                } finally { busy = false; refresh.disabled = false; button.disabled = false; }
+                    if (pending) button.textContent = l.retry;
+                } finally {
+                    busy = false;
+                    if (current()) {
+                        lockConfirmation(pending !== null);
+                        button.disabled = false;
+                        if (pending) button.focus();
+                    }
+                }
             }
             async function load() {
-                if (busy || !current()) return;
+                if (busy || locked || !current()) return;
+                ui.clearPrivacy(host);
                 pending = null; busy = true; refresh.disabled = true; content.replaceChildren(); announce(l.loading, false);
                 try {
                     const context = await request(path);
@@ -126,12 +143,13 @@
                         || !Array.isArray(context.providers) || context.providers.length !== 2
                         || new Set(context.providers.map(row => row.provider)).size !== 2
                         || context.providers.some(row => !['google', 'microsoft'].includes(row.provider))) throw new Error('Invalid identity context.');
+                    ui.bindPrivacy(host, person);
                     if (!context.sign_in_enabled) content.append(node('p', {}, l.disabled));
                     content.append(node('h2', { class: 'h5' }, context.name), node('p', {}, context.institutional_id),
                         node('p', {}, `${l.sis_email}: ${context.email}`), ...context.providers.map(row => providerCard(context, row)));
                     if (context.can_recover === true) content.append(node('button', {
-                        type: 'button', class: 'btn btn-outline-secondary', onclick: () => {
-                            if (busy || !current()) return; leave(); ui.recover(person);
+                        type: 'button', 'data-binding-recover': '', class: 'btn btn-outline-secondary', onclick: () => {
+                            if (busy || locked || !current()) return; leave(); ui.recover(person);
                         },
                     }, l.recover));
                     announce('', false);

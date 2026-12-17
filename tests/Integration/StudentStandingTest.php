@@ -6,6 +6,7 @@ namespace Tests\Integration;
 
 use Domain\Advising\Service\AdvisorProgressAccess;
 use Domain\Audit\Repository\AuditTrail;
+use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
 use Domain\Shared\Exception\RecordNotFoundException;
@@ -116,7 +117,13 @@ final class StudentStandingTest extends TestCase
         );
         self::assertSame($review["rows"], $framework->rows());
         self::assertSame($result, $this->commit($service, $student->id, $p, $review));
-        self::assertSame($review["reason"], $service->timeline($student->id, $p)["items"][0]["reason"]);
+        $history = $service->timeline($student->id, $p);
+        foreach ([$service->view($student->id, $p), $review, $history] as $response) {
+            self::assertSame($student->id->value, $response['student_id']);
+            self::assertSame($p->value, $response['pursuit_id']);
+        }
+        self::assertNull($history['cursor']);
+        self::assertSame($review['reason'], $history['items'][0]['reason']);
     }
 
     public function testSavedDecisionReturnsOnlyTheSubmittingRegistrarsOriginalPeriods(): void
@@ -151,6 +158,47 @@ final class StudentStandingTest extends TestCase
         $s->access->actor = EntityId::generate();
         $this->expectException(RecordNotFoundException::class);
         $service->decisionReceipt($student, $pursuit, $reference);
+    }
+
+    public function testOwnerAndStaffStandingReceiptsCheckProtectedEvidenceAfterAudit(): void
+    {
+        $s = new SisFixture();
+        $student = $s->student();
+        $pursuit = $this->pursuit($s, $student->id);
+        $service = $this->service($s);
+        $definition = $service->saveDefinition(null, 'ADV', 'Fictional advising', true, null, EntityId::generate());
+        $review = $this->review($service, $student->id, $pursuit, [$this->row($definition)]);
+        $this->commit($service, $student->id, $pursuit, $review);
+        $this->commit($service, $student->id, $pursuit, $this->review($service, $student->id, $pursuit, []));
+        $reference = new EntityId($review['operation_id']);
+        $digest = \EventStoreFixture::historyDigest($s->sql);
+        $audit = $this->createMock(AuditTrail::class);
+        $audit->expects(self::exactly(2))->method('record')
+            ->willReturnCallback(static function () use ($s, $reference): void {
+                $s->sql->update(
+                    'sis_history_operations',
+                    ['sealed_receipt' => 'fictional invalid standing receipt'],
+                    ['id' => $reference->value],
+                );
+            });
+        $checked = $this->service($s, $audit);
+        try {
+            $checked->decisionReceipt($student->id, $pursuit, $reference);
+            self::fail('Staff received a standing decision whose protected evidence changed during audit.');
+        } catch (CorruptHistoryException) {
+            self::assertSame($digest, \EventStoreFixture::historyDigest($s->sql));
+        }
+        $s->access->staff = false;
+        $s->access->actor = $s->admissions->person($student->personId)->ownerUserId;
+        try {
+            $checked->ownerDecision($student->id, $pursuit, $reference);
+            self::fail('The owner received a standing decision whose protected evidence changed during audit.');
+        } catch (CorruptHistoryException) {
+            self::assertSame($digest, \EventStoreFixture::historyDigest($s->sql));
+        }
+        $saved = $service->ownerDecision($student->id, $pursuit, $reference);
+        self::assertSame($reference->value, $saved['operation_id']);
+        self::assertSame([], $service->read($student->id, $pursuit)['items']);
     }
 
     public function testOwnerReadPreservesAcceptedLabelsAndWithholdsReasonsAndPolicyReferences(): void
@@ -193,6 +241,55 @@ final class StudentStandingTest extends TestCase
         $s->access->staff = true;
         $this->expectException(AccessDeniedException::class);
         $service->read($student->id, $p);
+    }
+
+    public function testAdvisorStandingReadRefusesProjectionDamageDuringItsAudit(): void
+    {
+        require_once dirname(__DIR__) . '/Support/WorkflowRecoveryFixture.php';
+        $workflow = new \Tests\Support\WorkflowRecoveryFixture();
+        try {
+            $s = $workflow->sis;
+            $student = $s->student()->id;
+            $pursuit = $this->pursuit($s, $student);
+            $standing = $this->service($s);
+            $definition = $standing->saveDefinition(
+                null,
+                'PROB',
+                'Fictional standing',
+                true,
+                null,
+                EntityId::generate(),
+            );
+            $review = $this->review($standing, $student, $pursuit, [$this->row($definition)]);
+            $this->commit($standing, $student, $pursuit, $review);
+            $advisor = $this->createStub(AdvisorProgressAccess::class);
+            $advisor->method('requireAdvisor')->willReturn($s->access->actor);
+            $audit = $this->createMock(AuditTrail::class);
+            $audit->expects(self::once())->method('record')->with($s->access->actor, 'advising.standing_read', $student)
+                ->willReturnCallback(static function (
+                    EntityId $actor,
+                    string $action,
+                    EntityId $subject,
+                ) use (
+                    $s,
+                    $pursuit,
+                ): void {
+                    $s->audit->record($actor, $action, $subject);
+                    $s->sql->update('sis_student_standing', ['title' => 'Damaged fictional standing'], [
+                        'pursuit_id' => $pursuit->value,
+                    ]);
+                });
+            $before = $s->sql->rows('sis_student_standing');
+            try {
+                $this->service($s, $audit, $advisor)->read($student, $pursuit, true);
+                self::fail('The advisor received standing after its evidence changed during audit.');
+            } catch (CorruptHistoryException) {
+                self::assertSame($before, $s->sql->rows('sis_student_standing'));
+                self::assertSame([], $s->sql->rows('sis_audit', ['action' => 'advising.standing_read']));
+            }
+        } finally {
+            $workflow->close();
+        }
     }
 
     public function testDatesAreInclusiveAndPeriodsMustNotOverlap(): void

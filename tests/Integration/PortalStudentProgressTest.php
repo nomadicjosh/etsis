@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+namespace Tests\Integration;
+
 require_once dirname(__DIR__) . "/Support/StudentRequirementsFixture.php";
 
 use Domain\DegreeAudit\Service\DegreeProgressReader;
@@ -13,6 +15,7 @@ use Domain\Student\StudentProgram;
 use Infrastructure\Persistence\Repository\SqlCampusRepository;
 use Infrastructure\Persistence\Repository\SqlStudentRecordRepository;
 use PHPUnit\Framework\TestCase;
+use StudentRequirementsFixture;
 
 final class PortalStudentProgressTest extends TestCase
 {
@@ -53,7 +56,11 @@ final class PortalStudentProgressTest extends TestCase
             );
         }
         $page = $this->service->programs($this->f->student);
+        self::assertSame($this->f->student->value, $page['student_id']);
+        self::assertArrayHasKey('after', $page);
+        self::assertNull($page['after']);
         self::assertCount(20, $page["items"]);
+        self::assertSame($page["items"][19]["id"], $page["next_after"]);
         self::assertNotNull($page["next_after"]);
         self::assertSame(
             [
@@ -68,6 +75,7 @@ final class PortalStudentProgressTest extends TestCase
             array_keys($page["items"][0]),
         );
         $next = $this->service->programs($this->f->student, new EntityId($page["next_after"]));
+        self::assertSame($page["next_after"], $next["after"]);
         self::assertCount(2, $next["items"]);
         self::assertNull($next["next_after"]);
         self::assertSame(
@@ -84,7 +92,11 @@ final class PortalStudentProgressTest extends TestCase
             ->willReturn(["status" => "needs_selection"]);
         $controller = new \Application\Http\Controller\PortalStudentProgressController($this->service);
         $response = $controller->review($this->f->student->value, $this->f->assignment->value);
-        self::assertSame(["status" => "needs_selection"], json_decode((string) $response->getBody(), true));
+        $data = json_decode((string) $response->getBody(), true, flags: JSON_THROW_ON_ERROR);
+        self::assertSame([
+            'review_scope' => hash('sha256', "degree-progress:{$this->f->student}:{$this->f->assignment}"),
+            'status' => 'needs_selection',
+        ], $data);
     }
     public function testStaffAuthorityCannotBypassPortalOwnership(): void
     {

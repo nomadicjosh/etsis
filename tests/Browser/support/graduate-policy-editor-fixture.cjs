@@ -12,7 +12,7 @@ async function fixture(page,options={}){
         const request=route.request(),path=new URL(request.url()).pathname,data=request.postData()?JSON.parse(new URLSearchParams(request.postData()).get('_workspace_json')):null;
         const phase=path.endsWith('/levels/')?'levels':path.endsWith('/review/')?'review':path.endsWith('/publish/')?'publish':'read';
         calls.push({phase,data,csrf:request.headers()['x-csrf-token']});let result=current(),status=faults.get(phase);faults.delete(phase);
-        if(phase==='levels'){const matches=choices.filter(row=>(!data.after||row.id>data.after)&&(!data.search||`${row.code} ${row.title}`.includes(data.search))).sort((a,b)=>a.id.localeCompare(b.id));result={items:matches.slice(0,20),next_after:matches.length>20?matches[19].id:null};}
+        if(phase==='levels'){const matches=choices.filter(row=>(!data.after||row.id>data.after)&&(!data.search||`${row.code} ${row.title}`.includes(data.search))).sort((a,b)=>a.id.localeCompare(b.id));result={search:data.search,after:data.after??null,items:matches.slice(0,20),next_after:matches.length>20?matches[19].id:null};}
         if(phase==='review'){
             if(data.version!==source.version&&!status)status=409;
             result={...structuredClone(data),reason:data.reason.replace(/^[ \t\n\r\0\v]+|[ \t\n\r\0\v]+$/g,''),publication_id:id(++counter),review_token:`fictional-policy-proof-${counter}`};

@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Tests\Integration;
 
+use Domain\Audit\Repository\AuditTrail;
+use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\ValueObject\EntityId;
 use Domain\Finance\ValueObject\LedgerSchema;
 use PHPUnit\Framework\TestCase;
@@ -74,6 +76,41 @@ final class SapPolicyTest extends TestCase
         self::assertSame(2, $r['definition']['policy']['version']);
         self::assertSame(2000, $r['definition']['result']['progression']['minimum_gpa_milli']);
         self::assertSame($before['selection'], $r['definition']['selection']);
+    }
+
+    public function testSavedPolicyAndScheduleReceiptsVerifyTheOriginalAndLaterPublications(): void
+    {
+        $fixture = $this->fixture();
+        $sis = $fixture->sap->aid->g->sis;
+        $service = $fixture->sap->service;
+        $policy = $fixture->sap->policy;
+        $schedule = $fixture->schedule;
+        $originalPolicy = $service->show($policy)['history'][0];
+        $originalSchedule = $service->show($schedule)['history'][0];
+        $fixture->sap->save($schedule, 1, null, array_replace($fixture->scheduleInput, ['active' => false]));
+        foreach ([[$policy, $originalPolicy], [$schedule, $originalSchedule]] as [$id, $original]) {
+            $reference = new EntityId($original['operation_id']);
+            $receipt = $service->publicationReceipt($id, $reference);
+            self::assertSame($original['definition'], $receipt['definition']);
+            self::assertSame(1, $receipt['version']);
+            self::assertSame(2, $receipt['current']['version']);
+            self::assertArrayNotHasKey('reason', $receipt);
+            $audit = $this->createMock(AuditTrail::class);
+            $audit->expects(self::once())->method('record')->with($sis->access->actor, 'sap_assessment.publication_receipt_read', $id)
+                ->willReturnCallback(static function () use ($sis, $reference): void {
+                    $sis->sql->update(
+                        'sis_history_operations',
+                        ['sealed_receipt' => 'fictional invalid SAP publication receipt'],
+                        ['id' => $reference->value],
+                    );
+                });
+            try {
+                $fixture->sap->make($audit)->publicationReceipt($id, $reference);
+                self::fail('Lookup returned the SAP publication after its protected evidence changed.');
+            } catch (CorruptHistoryException) {
+                self::assertSame($receipt, $service->publicationReceipt($id, $reference));
+            }
+        }
     }
 
     public function testInclusiveScheduleBoundariesMatchExactlyOnePeriodAndOverlapsAreRefused(): void

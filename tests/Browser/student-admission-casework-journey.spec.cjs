@@ -29,7 +29,7 @@ async function setup(page, presets = false, readStudents = false) {
     const office = await page.context().newPage(); office.on('pageerror', e => errors.push(e.message)); await office.setExtraHTTPHeaders(staff); await officeView(office);
     const colleagues = await json(office, '/sis/admissions/assignees/?search=Fictional', undefined, staff);
     expect(colleagues.items.length).toBeGreaterThan(0);
-    expect(Object.keys(colleagues.items[0])).toEqual(['id', 'given_name', 'family_name', 'institutional_id']);
+    expect(Object.keys(colleagues.items[0])).toEqual(['id', 'person_id', 'given_name', 'family_name', 'institutional_id']);
     await work(office).getByRole('button', { name: 'Add item', exact: true }).click();
     await work(office).getByLabel('Item', { exact: true }).fill('Fictional institution-reviewed requirement');
     await work(office).getByLabel('Instructions', { exact: true }).fill('Fictional public instructions for this application.');
@@ -84,23 +84,93 @@ async function finish(page, s) {
     await guidance(page).getByRole('button', { name: 'Reload next steps', exact: true }).click();
     await expect(guidance(page)).toContainText('Matriculation complete');
     const registration = guidance(page).getByRole('link', { name: 'Check registration options', exact: true });
-    await expect(registration).toHaveAttribute('href', '/portal/student/registration/');
+    const destination = '/portal/student/registration/?term=' + s.ids.term;
+    await expect(registration).toHaveAttribute('href', destination);
+    await page.route(`**/applications/${s.application}/next-steps/`, async route => {
+        const data = await (await route.fetch()).json();
+        await route.fulfill({ json: { ...data, registration_term_id: s.ids.program } });
+    }, { times: 1 });
+    await guidance(page).getByRole('button', { name: 'Reload next steps' }).click();
+    await expect(guidance(page)).toContainText('could not verify the entry term');
+    await expect(registration).toHaveCount(0);
+    await guidance(page).getByRole('button', { name: 'Reload next steps' }).click();
+    await expect(registration).toHaveAttribute('href', destination);
     await registration.press('Enter');
-    await expect(page).toHaveURL('/portal/student/registration/');
     expect((await facts(page)).credits).toBe(0);
-    await register(page);
+    await register(page, s.ids.term);
     const current = await facts(page); expect(current).toMatchObject({ persons: 2, students: 1, credits: 1, balance_minor: 10000 }); return current;
 }
+test('a lost admissions deletion can be retried without removing a replacement update or changing the application', async ({ page }) => {
+    const s = await setup(page, false, true);
+    const saved = await recover(s.office, `**${s.base}casework/`, `**${s.base}casework/`, 'Save casework');
+    const endpoint = '/portal/api/admissions-updates/';
+    const notice = (await json(page, endpoint)).items.find(item => item.application_id === s.application);
+    const writes = [];
+    await page.route(`**${endpoint}${notice.id}/delete/`, async route => {
+        writes.push(JSON.parse(new URLSearchParams(route.request().postData()).get('_workspace_json')));
+        if (writes.length > 1) return route.continue();
+        const response = await route.fetch();
+        expect(response.status()).toBe(200);
+        await route.abort('failed');
+    });
+    await page.goto('/portal/admissions-updates/');
+    await page.getByRole('button', { name: 'Delete update', exact: true }).click();
+    await expect(page.getByText(/Deletion could not be confirmed/)).toBeFocused();
+    expect((await json(page, endpoint)).items).toEqual([]);
+    const command = { ...saved.command, version: 1, claim: 'keep',
+        values: { ...saved.command.values, next_step: 'Fictional new instructions after deletion.' } };
+    await json(s.office, s.base + 'casework/', command, staff);
+    const replacement = (await json(page, endpoint)).items[0];
+    expect(replacement.id).not.toBe(notice.id);
+    await page.getByRole('button', { name: 'Retry deleting this update', exact: true }).press('Enter');
+    await expect(page.getByText('Admission update deleted.', { exact: true })).toBeFocused();
+    expect(writes).toEqual(Array(2).fill({ application_id: s.application, revision: notice.revision }));
+    expect((await json(page, endpoint)).items).toEqual([replacement]);
+    expect(await facts(page)).toEqual(s.baseline);
+});
+
 test('uncertain casework reaches private owner guidance, completed readiness, fresh admission and charged registration while older working retries remain superseded', async ({ page }) => {
     test.setTimeout(180000); const s = await setup(page, false, true);
     const saved = await recover(s.office, `**${s.base}casework/`, `**${s.base}casework/`, 'Save casework');
     expect((await json(s.office, s.base + 'casework/', undefined, staff)).case.version).toBe(1); expect(await facts(page)).toEqual(s.baseline);
     const before = await json(page, '/portal/api/admissions-updates/'); await json(s.office, s.base + 'casework/', saved.command, staff);
     expect(await json(page, '/portal/api/admissions-updates/')).toEqual(before);
+    const updateNotice = before.items.find(item => item.application_id === s.application);
+    const readPath = '/portal/api/admissions-updates/' + updateNotice.id + '/read/';
+    const writes = [];
+    await page.route('**' + readPath, async route => {
+        writes.push(JSON.parse(new URLSearchParams(route.request().postData()).get('_workspace_json')));
+        if (writes.length > 1) return route.continue();
+        const saved = await route.fetch(); expect(saved.status()).toBe(200);
+        await route.abort('failed');
+    });
     await page.goto('/portal/admissions-updates/');
-    await page.getByRole('button', { name: 'Read update', exact: true }).first().click();
+    const readUpdate = page.getByRole('button', { name: 'Read update', exact: true }).first();
     const detail = page.getByRole('region', { name: 'Admissions update details' });
+    for (const field of ['program_id', 'entry_term_id']) {
+        await page.route(`**/applications/${s.application}/next-steps/`, async route => {
+            const data = await (await route.fetch()).json();
+            expect(data[field]).toBe(updateNotice[field]);
+            await route.fulfill({ json: { ...data, [field]: s.application } });
+        }, { times: 1 });
+        await readUpdate.press('Enter');
+        await expect(detail.getByRole('alert')).toBeFocused();
+        await expect(detail).toContainText('Choose Refresh updates');
+        await expect(detail).not.toContainText('Fictional owner handoff');
+        await expect(detail.getByRole('link', { name: 'View application' })).toHaveCount(0);
+        expect(writes).toEqual([]);
+        expect(await json(page, '/portal/api/admissions-updates/')).toEqual(before);
+        const reloaded = page.waitForResponse(response => response.url().includes('/admissions-updates/?include_read='));
+        await page.getByRole('button', { name: 'Refresh updates', exact: true }).press('Enter');
+        await reloaded;
+        await expect(detail).toBeHidden();
+    }
+    await readUpdate.press('Enter');
+    await expect(detail).toContainText('read status could not be confirmed');
+    await detail.getByRole('button', { name: 'Try again', exact: true }).press('Enter');
     await expect(detail).toContainText('Update marked read');
+    expect(writes).toEqual(Array(2).fill({ application_id: s.application, revision: updateNotice.revision }));
+    expect((await json(page, '/portal/api/admissions-updates/')).unread_count).toBe(0);
     const specific = page.waitForResponse('**/portal/api/applications/?application=' + s.application);
     await detail.getByRole('link', { name: 'View application', exact: true }).press('Enter');
     const selected = await (await specific).json();
@@ -262,4 +332,47 @@ test('genuine follow-up pages recover their exact cursor and selected case befor
     const replied = office.waitForResponse(r => new URL(r.url()).pathname === path && r.status() === 200); release(); await replied;
     await expect(office.locator('[data-admission-queue-row]')).toHaveCount(0);
     expect(await facts(page)).toEqual(registered); expect(s.errors).toEqual([]);
+});
+
+test('applicant follows the current required checklist item until the office records receipt', async ({ page }) => {
+    const s = await setup(page);
+    const route = '/portal/api/applications/' + s.application + '/next-steps/';
+    const { today } = await json(page, route);
+    const office = work(s.office);
+    await office.getByLabel('Progress', { exact: true }).selectOption('pending');
+    await office.getByLabel('Due on', { exact: true }).fill(today);
+    const save = async () => {
+        const response = s.office.waitForResponse(r => r.url().endsWith(s.base + 'casework/') && r.request().method() === 'POST');
+        await office.getByRole('button', { name: 'Save casework', exact: true }).click();
+        expect((await response).ok()).toBe(true);
+    };
+    await save();
+    await page.getByRole('button', { name: /^Next steps for / }).press('Enter');
+    const owner = guidance(page);
+    await expect(owner).toContainText('due today (' + today + ')');
+    const next = owner.getByRole('button', { name: /^Review pending item:/ });
+    await next.press('Enter');
+    await expect(owner.getByRole('heading', { name: 'Fictional institution-reviewed requirement' })).toBeFocused();
+    await owner.getByRole('button', { name: 'Return to pending requirements' }).press('Enter');
+    await expect(next).toBeFocused();
+    await owner.getByRole('button', { name: 'Review checklist questions' }).press('Enter');
+    const topic = page.getByLabel('What needs attention?', { exact: true });
+    await expect(topic).toBeFocused();
+    await expect(topic).toHaveValue('checklist');
+    await next.press('Enter');
+    const reviewed = (await json(page, route)).items.find(item => item.label === 'Fictional institution-reviewed requirement');
+    await office.locator('details > summary').filter({ hasText: 'Fictional institution-reviewed requirement' }).click();
+    await office.getByLabel('Progress', { exact: true }).selectOption('received');
+    await save();
+    await owner.getByRole('button', { name: 'Reload next steps' }).press('Enter');
+    await expect(owner).toContainText('Admissions marked this item received.');
+    await expect(next).toHaveCount(0);
+    await expect(owner.getByRole('heading', { name: 'Fictional institution-reviewed requirement' })).toBeFocused();
+    const received = (await json(page, route)).items.find(item => item.label === reviewed.label);
+    expect(received).toMatchObject({ reference: reviewed.reference, status: 'received' });
+    expect(received).not.toHaveProperty('key');
+    await expect(owner).not.toContainText('restricted checklist review');
+    expect((await json(page, route)).application_status).toBe('submitted');
+    expect(await facts(page)).toEqual(s.baseline);
+    expect(s.errors).toEqual([]);
 });

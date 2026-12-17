@@ -137,3 +137,143 @@ for (const flow of flows) {
         expect(f.errors).toEqual([]);
     });
 }
+
+for (const flow of flows.slice(1)) {
+    for (const mismatch of [false, true]) {
+        test(`${flow.kind} checks an interrupted correction without a second write and ${mismatch ? 'clears mismatched facts' : 'opens the verified award'}`, async ({ page }) => {
+            const f = await fixture(page);
+            await prepare(page, flow);
+            f.state.failure.current = 503;
+            await button(page, flow.confirm).click();
+            await expect(button(page, 'Retry original confirmation')).toBeEnabled();
+            const course = flow.kind === 'course';
+            const operation = id(course ? 93 : 90);
+            const path = '**' + f.endpoint + 'corrections/' + operation + '/';
+            const result = {
+                operation_id: operation, student_id: id(41), award_id: id(42), recorded_at: '2026-08-10T18:00:00Z',
+                ...course ? { action: 'course_accepted', course_id: id(46), course_version_id: id(mismatch ? 52 : 51),
+                    course_code: 'MATH.101', course_title: 'Reviewed Algebra' }
+                    : { action: 'dates_recorded', term_id: null, term_code: null,
+                        academic_on: mismatch ? null : '2026-01-12', completed_on: '2026-05-01' },
+            };
+            f.state.failure = {};
+            await page.route(path, route => route.fulfill({ json: result }));
+            await page.route(path, route => route.fulfill({ status: 404, json: {} }), { times: 1 });
+            const check = button(page, 'Check saved correction');
+            await check.press('Enter');
+            await expect(body(page)).toContainText('The original receipt could not be loaded.');
+            await expect(button(page, flow.revise)).toBeDisabled();
+            await check.press('Enter');
+            await expect(body(page)).toContainText(mismatch ? 'Private review details have been cleared.' : 'Current award');
+            expect(f.calls.filter(call => call.path === f.endpoint + flow.write)).toHaveLength(1);
+            expect(f.errors).toEqual([]);
+        });
+    }
+}
+
+test('a changed transfer reference discards late evidence and clears mismatched private results', async ({ page }) => {
+    const f = await fixture(page);
+    const find = page.getByText('Find an original transfer correction', { exact: true });
+    await find.click();
+    const input = page.getByLabel('Original confirmation reference', { exact: true });
+    const check = button(page, 'Check saved correction');
+    const saved = { operation_id: id(93), student_id: id(41), award_id: id(42), recorded_at: '2026-08-10T18:00:00Z',
+        action: 'course_replaced', course_id: id(46), course_version_id: id(51),
+        course_code: 'MATH.101', course_title: 'Original <b>title</b>' };
+    let release;
+    const gate = new Promise(resolve => { release = resolve; });
+    await page.route('**' + f.endpoint + 'corrections/*/', async route => {
+        const path = route.request().url();
+        if (path.endsWith(id(91) + '/')) await gate;
+        const json = path.endsWith(id(93) + '/') ? saved : { ...saved, student_id: id(42), operation_id: id(92) };
+        await route.fulfill({ json });
+    });
+    await input.fill(id(91));
+    const request = page.waitForRequest('**/corrections/' + id(91) + '/');
+    await check.press('Enter'); await request;
+    await input.fill(id(93)); await check.press('Enter');
+    await expect(body(page)).toContainText('Original <b>title</b>');
+    const old = page.waitForResponse('**/corrections/' + id(91) + '/');
+    release(); await old;
+    await page.setViewportSize({ width: 320, height: 900 });
+    await expect(body(page)).toContainText('Original <b>title</b>');
+    expect((await new AxeBuilder({ page }).include('#record-drawer')
+        .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
+    expect(await body(page).evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    await find.click(); await expect(input).toHaveValue('');
+    await find.click(); await input.fill(id(92)); await check.press('Enter');
+    await expect(input).toHaveCount(0);
+    await expect(body(page)).not.toContainText('Original <b>title</b>');
+    await expect(body(page)).not.toContainText('Alex Example');
+    expect(f.errors).toEqual([]);
+});
+
+for (const mode of ['substituted credit', 'late comparison']) {
+    test('original transfer comparison protects the selected receipt · ' + mode, async ({ page }) => {
+        const f = await fixture(page);
+        const reference = id(93);
+        await page.route('**' + f.endpoint + 'corrections/' + reference + '/', route => route.fulfill({ json: {
+            operation_id: reference, student_id: id(41), award_id: id(42), recorded_at: '2026-08-10T18:00:00Z',
+            action: 'dates_recorded', academic_on: '2026-01-12', completed_on: '2026-05-10',
+        } }));
+        let release;
+        const wait = new Promise(resolve => { release = resolve; });
+        await page.route('**' + f.endpoint, async route => {
+            if (mode === 'late comparison') await wait;
+            return route.fulfill({ json: {
+                id: id(42), student_id: id(41), source_kind: 'external',
+                credit: { id: mode === 'substituted credit' ? id(49) : id(47) },
+                academic_on: '2026-01-12', completed_on: '2026-05-13', term_code: '26/FA',
+            } });
+        });
+        const finder = page.getByText('Find an original transfer correction', { exact: true });
+        await finder.click();
+        await page.getByLabel('Original confirmation reference', { exact: true }).fill(reference);
+        await button(page, 'Check saved correction').press('Enter');
+        await expect(body(page)).toContainText('2026-05-10');
+        await button(page, 'Compare with the current transfer award').press('Enter');
+        if (mode === 'substituted credit') {
+            await expect(body(page)).toContainText('This task needs additional access');
+            await expect(body(page)).not.toContainText('2026-05-10');
+            await expect(body(page)).not.toContainText('2026-05-13');
+        } else {
+            await expect(body(page).getByRole('region', { name: 'Latest transfer award facts' })).toContainText('Refreshing');
+            await finder.click();
+            const finished = page.waitForResponse('**' + f.endpoint);
+            release();
+            await (await finished).finished();
+            await expect(body(page)).not.toContainText('2026-05-13');
+            await expect(body(page).getByRole('region', { name: 'Latest transfer award facts' })).toHaveCount(0);
+        }
+        expect(f.errors).toEqual([]);
+    });
+}
+
+for (const [action, original, expected] of [
+    ['amend', { credits_milli: 1500, grade_code: 'B' }, 'Award voided'],
+    ['course_replaced', { course_id: id(45), course_version_id: id(49), course_code: 'OLD.101', course_title: 'Earlier course' }, id(51)],
+    ['posting_term_changed', { academic_on: null, completed_on: '2026-05-10', term_id: id(56), term_code: '26/FA' }, '27/SP'],
+]) {
+    test('transfer comparison shows current facts for ' + action, async ({ page }) => {
+        const f = await fixture(page);
+        const reference = id(93);
+        await page.route('**' + f.endpoint + 'corrections/' + reference + '/', route => route.fulfill({ json: {
+            operation_id: reference, student_id: id(41), award_id: id(42), recorded_at: '2026-08-10T18:00:00Z',
+            action, ...original,
+        } }));
+        await page.route('**' + f.endpoint, route => route.fulfill({ json: {
+            id: id(42), student_id: id(41), source_kind: 'external', course_version_id: id(51),
+            credit: { id: id(47), status: 'V', completed_milli: 0, course_code: 'NEW.101', course_title: 'Later course' },
+            grade_code: null, academic_on: null, completed_on: '2026-05-13', term_code: '27/SP',
+        } }));
+        await page.getByText('Find an original transfer correction', { exact: true }).click();
+        await page.getByLabel('Original confirmation reference', { exact: true }).fill(reference);
+        await button(page, 'Check saved correction').press('Enter');
+        await button(page, 'Compare with the current transfer award').press('Enter');
+        const comparison = body(page).getByRole('region', { name: 'Latest transfer award facts', exact: true });
+        await expect(comparison.getByRole('heading')).toBeFocused();
+        await expect(comparison).toContainText(expected);
+        await expect(body(page)).toContainText(reference);
+        expect(f.errors).toEqual([]);
+    });
+}

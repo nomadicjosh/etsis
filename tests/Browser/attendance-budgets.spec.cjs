@@ -101,6 +101,10 @@ async function fixture(page, portal = false, standard = false, need = false) {
         if (!portal && path.includes('/attendance-budgets/') && u.searchParams.has('account_id')) {
             Object.assign(result, { account_id: account.id, student_id: account.student_id, term_id: account.term_id, currency: account.currency });
         }
+        if (path.endsWith('/attendance-budgets/')) {
+            result.after = u.searchParams.get('after') || null;
+            result.choices = u.searchParams.get('choices') === '1';
+        }
         if (state.alter && path.startsWith('/sis/attendance-budgets/')) state.alter(result);
         await route.fulfill({ json: result, headers: { 'Cache-Control': 'private, no-store' } });
     });

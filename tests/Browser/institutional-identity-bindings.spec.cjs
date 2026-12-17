@@ -89,7 +89,15 @@ test('uncertain identity confirmation retries exactly the original command and d
     const f = await fixture(page, { uncertain: true }); await review(page);
     await expect(panel(page).getByRole('article', { name: 'Microsoft 365' }).getByRole('button', { name: 'Review identity link' })).toBeDisabled();
     await google(page).getByRole('button', { name: 'Confirm this decision' }).click();
-    await google(page).getByRole('button', { name: 'Retry the same confirmation' }).click();
+    const retry = google(page).getByRole('button', { name: 'Retry the same confirmation' });
+    await expect(retry).toBeFocused();
+    for (const name of ['Back to person record', 'Refresh identity links', 'Revise']) {
+        await expect(panel(page).getByRole('button', { name, exact: true })).toBeDisabled();
+    }
+    await page.keyboard.press('Escape');
+    await expect(panel(page)).toBeVisible();
+    await retry.press('Enter');
+    await expect(panel(page).getByRole('button', { name: 'Refresh identity links' })).toBeEnabled();
     await expect(panel(page).getByRole('status')).toContainText('This decision was accepted.');
     const commands = f.posts.filter(row => row.path.endsWith('/confirm/')).map(row => row.data);
     expect(commands).toHaveLength(2); expect(commands[0]).toEqual(commands[1]);

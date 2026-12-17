@@ -52,6 +52,9 @@ async function fixture(page) {
             result = { cards: [], intake: [], pipeline: [], queue: [] };
         else if (path === "/sis/admissions/follow-ups/")
             result = {
+                scope: url.searchParams.get('scope'),
+                due: url.searchParams.get('due') === '1',
+                after: url.searchParams.get('after'),
                 items: Array.from({ length: url.searchParams.has('after') ? 1 : 20 }, (_, n) => (
                     {
                         id: id(url.searchParams.has('after') ? 2 : 100 - n),

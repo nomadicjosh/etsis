@@ -36,17 +36,21 @@ async function fixture(page, mode, options = {}) {
         else if (path.includes('/decision/') && path.endsWith('/review/')) {
             if (options.delay === 'review') await held;
             if (options.denyReview) return route.fulfill({ status: 403, json: { message: 'Fictional review denial.' } });
-            json = { status: mode.target, before: { status: mode.initial, history_recorded: true },
+            json = { application_id: id(1), person_id: options.damage === 'person' ? id(4) : id(2),
+                decision_id: id(20 + ++reviews), version: 0, status: mode.target,
+                before: { status: mode.initial, history_recorded: true },
                 source: { program_code: 'FICT', program_title: 'Fictional program', entry_term_code: '26/FA', submission: null },
                 person: { given_name: 'Fictional', family_name: 'Applicant', institutional_id: 'F-123' },
                 checklist: { required: true, ready: true, needed: 1, complete: 1, not_needed: 0, pending: [] },
-                evidence: [{ name: 'Fictional evidence.pdf' }], effective_on: '2026-08-10', review_token: `fictional-outcome-${++reviews}` };
+                evidence: data.documents.map(item => ({ ...item,
+                    version: options.damage === 'evidence' ? item.version + 1 : item.version, name: 'Fictional evidence.pdf' })),
+                effective_on: '2026-08-10', review_token: `fictional-outcome-${reviews}` };
         } else if (path.includes('/decision/') && path.endsWith('/commit/')) {
             commits++;
             if (commits === 1 && options.commitFailure) return route.fulfill({ status: options.commitFailure, json: { message: 'Fictional confirmation failure.' } });
             status = mode.target;
             if (options.delay === 'commit') await held;
-            json = { status };
+            json = { application_id: id(1), decision_id: options.damage === 'receipt' ? id(4) : id(20 + reviews), version: 1, status };
         }
         await route.fulfill({ json, headers: { 'Cache-Control': 'private, no-store' } });
     });
@@ -61,6 +65,21 @@ async function fixture(page, mode, options = {}) {
 }
 const writes = f => f.posted.filter(item => item.path.endsWith('/commit/'));
 const currentReads = f => f.reads.filter(path => /^\/sis\/applications\/[^/]+\/review\/$/.test(path));
+for (const field of ['person', 'evidence', 'receipt']) {
+    test('an admissions outcome refuses mismatched ' + field, async ({ page }) => {
+        const mode = modes[0], f = await fixture(page, mode, { damage: field });
+        await page.getByRole('button', { name: reviewLabel(mode), exact: true }).click();
+        if (field === 'receipt') await page.getByRole('button', { name: mode.confirm, exact: true }).press('Enter');
+        const drawer = page.locator('#drawer-body');
+        await expect(drawer).toContainText('Private workflow details have been cleared');
+        await expect(drawer).not.toContainText('Fictional protected reason');
+        await expect(drawer).not.toContainText('Fictional evidence.pdf');
+        await expect(page.getByRole('button', { name: mode.confirm, exact: true })).toHaveCount(0);
+        expect(writes(f)).toHaveLength(field === 'receipt' ? 1 : 0);
+        expect(currentReads(f)).toHaveLength(1);
+        expect(f.errors).toEqual([]);
+    });
+}
 for (const [index, mode] of modes.entries()) {
     for (const phase of ['command', 'current read']) test(`${mode.name} ${phase} outage keeps the reason, evidence and exact original proof`, async ({ page }) => {
         const f = await fixture(page, mode, phase === 'command' ? { commitFailure: 503 } : { readFailure: 503 });

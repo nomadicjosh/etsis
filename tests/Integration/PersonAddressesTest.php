@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Integration;
 
 use CampusFixture;
+use Domain\Audit\Repository\AuditTrail;
 use Domain\Person\ValueObject\AddressBook;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
@@ -26,6 +27,78 @@ final class PersonAddressesTest extends TestCase
             'locality' => 'Example town', 'region' => 'MA', 'postal_code' => '00123', 'country_code' => 'US',
             'valid_from' => $from, 'valid_until' => $until];
     }
+
+    public function testEachContactReceiptRechecksCurrentEvidenceAfterAudit(): void
+    {
+        $c = new CampusFixture();
+        $s = $c->sis;
+        $person = $s->student()->personId;
+        $c->contacts->save('Fictional name', '001234', 'Fictional original address', 0);
+        $c->addresses->save([$this->row('home')], 0);
+        $c->emergency->save([['name' => 'Fictional emergency contact', 'phone' => '001234']], 0);
+        $c->contacts->save('Fictional later name', '001234', 'Fictional original address', 1);
+        $table = '';
+        $key = ['person_id' => $person->value];
+        $audit = $this->createMock(AuditTrail::class);
+        $audit->expects(self::exactly(3))->method('record')->willReturnCallback(
+            static function () use ($s, &$table, $key): void {
+                $s->sql->update($table, ['version' => 999], $key);
+            },
+        );
+        $changed = new CampusFixture($s, profileAudit: $audit);
+        $tables = [
+            'contact' => 'sis_portal_contacts',
+            'addresses' => 'sis_person_addresses',
+            'emergency' => 'sis_person_emergency_contacts',
+        ];
+        foreach ($tables as $area => $table) {
+            $original = $c->contactReceipts->find($person, false, $area, 1);
+            $before = $s->sql->one($table, $key);
+            self::assertNotNull($original);
+            try {
+                $changed->contactReceipts->find($person, false, $area, 1);
+                self::fail('The requested contact receipt accepted a change during its audit.');
+            } catch (CorruptHistoryException) {
+                self::assertSame($before, $s->sql->one($table, $key));
+                self::assertSame($original, $c->contactReceipts->find($person, false, $area, 1));
+            }
+        }
+        self::assertSame('Fictional later name', $c->contacts->view($person)['preferred_name']);
+    }
+
+    public function testEachContactSaveRollsBackEvidenceChangedDuringAudit(): void
+    {
+        $original = new CampusFixture();
+        $s = $original->sis;
+        $person = $s->student()->personId;
+        $table = '';
+        $audit = $this->createMock(AuditTrail::class);
+        $audit->expects(self::exactly(3))->method('record')->willReturnCallback(
+            static function () use ($s, $person, &$table): void {
+                $s->sql->update($table, ['version' => 999], ['person_id' => $person->value]);
+            },
+        );
+        $c = new CampusFixture($s, profileAudit: $audit);
+        $contacts = [['name' => 'Fictional contact', 'phone' => '001234']];
+        $saves = [
+            'sis_portal_contacts' => static fn () => $c->contacts->save('Fictional', '001234', 'Earlier mailing address', 0),
+            'sis_person_addresses' => fn () => $c->addresses->save([$this->row()], 0),
+            'sis_person_emergency_contacts' => static fn () => $c->emergency->save($contacts, 0),
+        ];
+        foreach ($saves as $table => $save) {
+            try {
+                $save();
+                self::fail('A contact save accepted a projection changed during its audit.');
+            } catch (CorruptHistoryException) {
+                self::assertSame([], $s->sql->rows($table));
+                self::assertSame([], $s->sql->rows('sis_history_events'));
+                self::assertSame([], $s->sql->rows('sis_history_operations'));
+            }
+        }
+        $original->addresses->save([$this->row()], 0);
+        self::assertSame(1, $original->contactReceipts->find($person, false, 'addresses', 1)['version']);
+    }
+
     public function testReceiptsExcludeAutomaticMailingChangesAndVerifyTheOriginalContactOrder(): void
     {
         $c = new CampusFixture();

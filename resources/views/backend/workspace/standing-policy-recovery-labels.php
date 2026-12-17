@@ -14,6 +14,15 @@ return [
     'fresh' => trans('The standing proposal policy changed. Refresh its evidence and compare again.'),
     'pending' => trans('Resolve the original standing policy publication before changing or leaving this workflow.'),
     'current' => trans('Review current standing policy'),
+    'find_receipt' => trans('Find a saved standing policy publication'),
+    'check_receipt' => trans('Check saved standing policy publication'),
+    'open_receipt' => trans('Open saved standing publication'),
+    'receipt_title' => trans('Saved standing policy publication'),
+    'reference' => trans('Standing policy publication reference'),
+    'invalid_reference' => trans('Enter a valid standing policy publication reference.'),
+    'missing_receipt' => trans('No saved standing policy publication matches this reference.'),
+    'original_version' => trans('Original publication {version}'),
+    'current_version' => trans('Current publication {version}'),
     'return_failed' => trans('The policy was published. Reopen the standing policy to read current evidence.'),
     'original' => trans(
         'Publication {version} confirms the original instruction. Later policies may already exist. '

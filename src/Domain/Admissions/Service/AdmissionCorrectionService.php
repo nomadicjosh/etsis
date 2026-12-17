@@ -63,13 +63,14 @@ final readonly class AdmissionCorrectionService
             $source = $this->context->source($a);
             $files = $this->evidence->capture($a, $documents);
             $person = $this->admissions->person($a->personId);
+            $operation = EntityId::generate()->value;
             $token = $this->cipher->seal(
                 json_encode(
                     [
                         "purpose" => "admission-correction.v1",
                         "application" => $a->id->value,
                         "actor" => $actor->value,
-                        "operation" => EntityId::generate()->value,
+                        "operation" => $operation,
                         "accept" => $accept,
                         "evidence" => $files,
                         "checklist" => AdmissionChecklistProof::digest($checklist),
@@ -83,6 +84,10 @@ final readonly class AdmissionCorrectionService
             $answersReview = $this->ledger->answerReview($a);
             $this->authorize($actor);
             return [
+                "application_id" => $a->id->value,
+                "person_id" => $a->personId->value,
+                "decision_id" => $operation,
+                "version" => $a->version,
                 "before" => $this->ledger->current($a),
                 "status" => $accept ? "accepted" : "rejected",
                 "source" => AdmissionDecisionSchema::displaySource($source),
@@ -94,7 +99,7 @@ final readonly class AdmissionCorrectionService
                     "family_name" => $person->familyName,
                     "institutional_id" => $person->institutionalId->value,
                 ],
-                "evidence" => \Domain\Admissions\ValueObject\AdmissionEvidence::display($files),
+                "evidence" => \Domain\Admissions\ValueObject\AdmissionEvidence::display($files, includeSelection: true),
                 "review_token" => $token,
             ];
         });

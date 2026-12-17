@@ -30,11 +30,23 @@ GPA is compared at the supported three-decimal threshold precision without round
 
 An approved reduction shows the effective minimum and the original **published minimum** from the selected version. A later draft or publication cannot replace those displayed facts. Minimum exceptions remain specific to the approved degree version and pursuit; publishing another degree does not silently copy an exception.
 
+For an exact earned-credit shortfall, the card subtracts earned credits from the effective minimum. A recorded review or graduation evaluation uses the figures captured for that review. Missing totals and ranges do not produce an exact shortfall. Pending grades do not predict future earned credit.
+
 When the institutional credit range crosses the residency minimum, the comparison explains why the result needs review. If even the upper bound falls short, it shows the smallest possible shortfall. An unavailable range identifies missing evidence. Staff, students and readers of saved reviews see these explanations from the same reported values.
+
+The earned credit, cumulative GPA and overall GPA cards link to contributing work when the review has an exact total and supporting records. A tied repeat can show multiple records for one contribution. Use the return button to restore your previous work filter and page. These controls use the open review.
+
+For each GPA with verified inputs, compare GPA credits with quality points. The cumulative GPA uses institutional attempts. The overall GPA follows the retained transfer rules. A review with no GPA credits explains why the GPA is unavailable. A recorded review keeps the original figures after a grade correction.
+
+When a residency minimum and recorded work are present, **Review coursework for residency** opens the local work table and focuses its heading. Compare **Credit origin** with **Credit treatment**. An institutional attempt can be pending or excluded by repeat rules. Missing origin stays in review. **Return to the residency minimum** moves focus back without reloading or losing the current page. The minimum retains the range when tied attempts leave the contribution unresolved.
+
+In **Credit/GPA treatment and pending work**, use **Filter recorded work** to inspect pending grades, unused completed work, proposed placements and alternatives, other outcomes or credit origin. Each available choice shows its count. The table separates attempted credits, recorded earned credits and proposed placement. A change starts on the first page of matching work. Returning from the residency minimum retains the selected filter and page within the same review. Filtering uses the records already loaded and leaves the minimums unchanged.
 
 Minimum checks are independent components. A known cumulative GPA can be displayed alongside an unavailable overall GPA or earned-credit total. Supported [shared-course shortages](student-course-placement.md#shared-course-shortages) now identify competing groups directly in this same review; the detailed group view reuses those explanations without another input request. There is no aggregate “eligible to graduate” result. Meeting these minimums does not establish course-group, specialization, residency-policy or final award completion.
 
 ## Why calculations need review
+
+When the retained GPA rule selects the latest eligible attempt, **Credit/GPA treatment and pending work** and the staff contribution cards identify the date used to compare each competing attempt. **Affected coursework** distinguishes an absent period start from a known completion date. An original section publication keeps its own start even if the schedule later changes. Under completion ordering, an attributed completion correction can change the comparison. An unrelated posting date or grade correction cannot supply a missing date.
 
 Staff degree/specialization reviews, temporary audit results and owner-only portal progress share a **Why calculations need review** section. It separates earned-credit, cumulative-GPA and overall-GPA blockers: missing retained calculation choices, unknown grade definitions, unknown or differing grading publications, missing repeat-ordering choices/dates, ambiguous repeat weights and numeric limits. A missing actual completion date and a missing source-period start have different guidance under the retained ordering choice. No current default, local posting-term label or correction timestamp fills a historical gap.
 
@@ -129,7 +141,7 @@ selected group. Each entry identifies the recorded course and requirement number
 term and grade when retained. The result shows a match, an exclusion, or missing course information.
 The check uses the publication attached to that attempt. Two attempts at the same course can have
 different results. Grade, credit, repeat and placement checks still apply independently.
-The list pages within the opened review. Saved rule definitions and internal identities stay private.
+Filter the list by requirement, course match or both. Choose **Missing information** to find checks that need registrar review. Each check shows recorded grade points and credit origin when known, with any retained card minimum and origin restriction. **Clear course check filters** restores the full list. Paging and filtering use the opened review. Saved rule definitions and internal identities stay private.
 
 **Refresh degree progress** requests a fresh review after registration, grade or approval changes. A grade correction changes refreshed current calculations; it does not mutate a previously returned snapshot. The snapshots are not retained audit evidence and must not be reused for a later command as if the student were still locked.
 
@@ -145,6 +157,8 @@ publication**. Select the verified publication, enter the reason and supporting 
 confirm the reviewed acceptance. A new progress review uses the accepted reference. The earlier
 grade, enrollment, and financial decisions remain recorded. If the evidence cannot establish
 the earlier publication, the work remains unresolved.
+
+In **Named-course review**, expand the matching attempts. Each approved attempt distinguishes a substitute course from an accepted publication of the same course. The comparison uses the actual course references retained with the work and requirement. An approval can apply even when a grade or other requirement still prevents placement.
 
 When the work already identifies a different publication of the same course, authorized staff
 can open **Degree requirements → Student exceptions → Approve an exception → Accept course
@@ -175,7 +189,9 @@ private.
 
 ## Find sections for a missing named course
 
-In an active owned pursuit, **Course-group details → Named-course review** offers **Plan registration for …** and **Find sections for …** for an unwaived named course with no matching recorded attempt. The first opens the signed-in registration planner filtered to that exact course. The second opens public course discovery. Similar course codes do not supply substitute results. Course options remain choices; neither link instructs the student to take every named option. Closed pursuits, waived courses and courses with matching work receive neither link.
+In an active owned pursuit, **Course-group details → Named-course review** offers **Plan registration for …** and **Find sections for …** for an unwaived named course with no matching recorded attempt. The first opens the signed-in registration planner filtered to that exact course. The second opens public course discovery. Similar course codes do not supply substitute results. Course options remain choices; neither link instructs the student to take every named option. Closed pursuits and waived courses receive neither link.
+
+When a plan is infeasible and every matching attempt is nonpassing or below the applicable grade minimum, the original course links are also available. This includes an approved substitute below a card minimum. The student sees a reminder to check grade and repeat rules with an advisor. An unresolved grade, pending attempt or eligible match suppresses this additional guidance. A corrected qualifying grade removes the prompt on refresh. This does not approve a repeat or change earned credit.
 
 An **Approved alternative** appears beside its named requirement with the label from the approved
 publication. Before taking that course in the selected active pursuit, students can plan registration
@@ -220,7 +236,13 @@ Private, CSRF-protected POST routes:
 
 Ownership and assignment scope are verified before and after the read. Broad staff/super authority does not bypass portal ownership; staff review other students through the authorized workspace. Routes retain private/no-store responses and debug suppression. No provider call, browser storage, academic write, new grant or migration is introduced.
 
+## Return from advising to degree progress
+
+After opening a program review, choose **Review check-ins for this program** or **Review appointments for this program**. Each opens the existing advising panel for the selected pursuit. **Return to degree progress** puts keyboard focus back on the shortcut. You can revisit an unfinished response or appointment change without discarding the draft. Switching programs still checks for unsaved work.
+
 ## Recover owned pursuits and private program views
+
+Each page must match the student and requested cursor. A continuation must point to the last pursuit returned. The portal checks the student, pursuit and active or closed status before showing advisors or standing. A degree report carries a SHA-256 digest of the requested student and pursuit so the browser can match the report without adding either raw identifier to it. The server verifies ownership independently. A mismatch clears the whole selection, including any other panels still loading. Choose **Refresh program pursuits** to start again.
 
 **Degree progress** loads the signed-in student's pursuit choices before requesting any academic review. **More program pursuits** appends another twenty-row page; the browser keeps a window of at most five loaded pages, with **Previous program pursuits** for earlier choices. **Refresh program pursuits** starts a fresh list. Failed list reads expose **Retry program pursuit read** for the exact uncommitted cursor. Earlier choices stay disabled until that read recovers. A return from a selected program reloads its source page and restores focus to its Review button, or Refresh if the pursuit no longer appears; repeated failed returns retain that focus target.
 
@@ -326,6 +348,8 @@ The public program catalog explains code/title pairs from its separately chosen 
 
 ## Coursework origin and completion eligibility
 
+In **Named-course review**, expand a matching attempt to compare its actual completion date with the group's inclusive window, required pursuit start or earliest completion under an age rule. The review uses the retained dates for that calculation. A missing completion date stays unavailable even if a posting term is known. **Saved course rule checks** also shows these dates for the selected work.
+
 Group cards and **Inspect group** now show the selected publication's credit-origin rule and optional inclusive completion window. The student portal displays the same policy without internal publication/record identifiers or staff reasons. Both institutional and transfer work are allowed by default. A group-specific exclusion does not remove earned credit from the independent overall total or prevent the record from meeting another eligible group.
 
 **Named-course review**, academic-work requirement matches and saved-rule allocation distinguish a different credit origin, completion before/after the permitted dates, an unavailable recorded origin and an unknown actual completion date. An approved substitute is checked using its actual supporting award/attempt. Grade/publication compatibility, approved component routing, sharing and repeat treatment continue to apply separately. These origin/date rules create no grade, credit, waiver or graduation decision.
@@ -383,9 +407,13 @@ proofs, or hidden historical coursework.
 
 After recording, open the dated review from **Recorded progress reviews**. Students use **Portal → Degree progress → Recorded reviews · program · term** for their own pursuits. The same retained summary shows component labels and requirement versions, minimum comparisons, GPA results and group coverage counts as observed on the review date. It identifies unknown earlier history. The recorded date follows the institution's clock, with its original timezone preserved in protected event context; recording timestamps remain separately available. The listing uses five-row pages and displays actual recording times, not inferred submission or graduation dates.
 
+Choose **Compare with current degree progress** on the saved review. It checks the same pursuit and displays the placement outcome and academic-record count for the saved and current calculations. If current progress needs review, the saved result remains visible. Retry a temporary failure from the same review. Changed registration, grades or requirements can affect the current calculation.
+
 If a page or saved review does not load, **Retry recorded progress read** retries that exact page or review. **Back to recorded reviews** checks access again, reloads the page you came from and returns keyboard focus to the review you opened. Use **Previous recorded reviews** to step back one page or **First page** to start over. If the review is no longer on the reloaded page, the screen explains the change. The screen verifies the selected student and pursuit on both reads, the cursor on the list, and the reference on the saved review. Lost access or a mismatch clears the private details.
 
 The connected degree-exception test records six reviews through the application, interrupts a continuation and a saved-review read, and verifies that the student can retry both, return to the same row and move back to the newer page. An unrelated account is refused, and the review reads leave academic and financial facts unchanged.
+
+Opening a saved review verifies its original operation receipt and protected observation after the access audit. The list also verifies the sixth review before offering a continuation. If the receipt, observation, or selected student's identity cannot be verified, the read stops without showing a saved result.
 
 The ordinary staff and owner readers intentionally withhold individual historical coursework, source/publication identities, private reasons and raw requirement grammar. This prevents early-removed coursework from reappearing through another reader. The underlying protected snapshot retains the full evaluated basis for controlled reproduction. A later grade, completion-date correction, early drop, exception or curriculum selection does not rewrite the recorded observation. Open **Degree progress** or **Combined curriculum progress** separately for a fresh current calculation; recording never automatically replaces an earlier review.
 
@@ -403,6 +431,8 @@ The check compares the accepted observation with its protected event and support
 **Back to record** returns to that exact saved review and checks read access again. The summary regains keyboard focus, and **Back to recorded reviews** remains available. A support result is an observation at the stated time, not a continuing guarantee; only a minimized restricted support receipt and access audit are saved. No individual historical coursework or private staff reason appears in the support result.
 
 ## Sending-institution eligibility
+
+Students can identify credit transferred from another program at the same institution in **Credit/GPA treatment and pending work**, supporting work, repeat evidence and named-course review. The label explains why it adds no residency credit. A named-course restriction can exclude this work without implying an unlisted outside institution. Live source labels and repeat dates are display details. Recorded calculations remain reproducible without those annotations.
 
 A published course group may list permitted sending institutions for transfer work. Staff and student group cards show the retained codes and names. A list restricts transfer placement in that group; institutional work follows the separate origin rule. An empty or absent list imposes no sending-institution restriction. Named courses, saved eligibility rules and approved substitutes all use the same check.
 
@@ -448,6 +478,8 @@ The same gates apply to named courses, substitutions, saved-rule matches, select
 Use [Graduation & credentials](graduation-and-credentials.md) from the student’s program record for eligibility review, individual or group conferral, corrections and revocation. A progress result or recorded progress review never confers a credential by itself. Students can read their own credentials from Degree progress in the portal. In credential decision history, **View recorded evaluation** opens the selected original graduation eligibility summary, including retained component versions, minimums and course-group placement. Later corrections and current progress do not rewrite it. This separately audited graduation reader reuses the recorded-summary renderer; it does not fetch or recalculate current academic work.
 
 ## Exceptions in a saved review
+
+**Why approved coursework still needed review or did not qualify** groups unsuccessful checks by approval type and reason in saved progress and graduation evaluations. A check compares one attempt carrying a substitution or publication approval with one named requirement. One attempt can appear more than once. Only actual placements count toward the placement totals. If a later grade correction resolves a shortfall, review current progress separately. The earlier evaluation keeps its original reasons.
 
 A group can require three credits even when a registrar waives its only named course. The
 waiver removes that course obligation. It grants no credits and leaves the quantity requirement

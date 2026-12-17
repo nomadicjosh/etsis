@@ -101,12 +101,17 @@ final readonly class SisGraduationController
         ), 200, ['Cache-Control' => 'private, no-store']);
     }
 
-    public function credentialDecisionReceipt(string $student, string $assignment, string $reference): ResponseInterface
-    {
+    public function credentialDecisionReceipt(
+        ServerRequest $request,
+        string $student,
+        string $assignment,
+        string $reference,
+    ): ResponseInterface {
         return new JsonResponse($this->service->credentialDecisionReceipt(
             new EntityId($student),
             new EntityId($assignment),
             new EntityId($reference),
+            compare: ($request->getQueryParams()['compare'] ?? null) === '1',
         ), 200, ['Cache-Control' => 'private, no-store']);
     }
 

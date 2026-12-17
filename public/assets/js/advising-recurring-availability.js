@@ -2,12 +2,12 @@
 (() => {
     'use strict';
     let sequence = 0;
-    window.mountAdvisingRecurringAvailability = ({ root: container, node, request, labels: t, endpoint, timezone, portal = false, back, onDenied = null }) => {
+    window.mountAdvisingRecurringAvailability = ({ root: container, node, request, labels: t, endpoint, hostPerson, timezone, portal = false, back, onDenied = null }) => {
         const root = node('section', { class: 'advising-recurring', 'aria-label': t.recurring });
         const status = node('p', { id: `recurring-status-${++sequence}`, role: 'status', 'aria-live': 'polite', 'aria-atomic': 'true', tabindex: '-1', class: 'form-text text-break' });
         const output = node('div');
         let epoch = 0, busy = false, disposed = false, denied = false, draft = null, reviewed = null, pending = null, refused = false, detailPacket = null;
-        let listing = { after: null, stack: [] }, listPacket = null;
+        let listing = { after: null, stack: [] }, listPacket = null, failedList = null;
         const reasons = new Map();
         const live = () => !disposed && !denied && window.privateWorkflowActive(root);
         const valid = ticket => live() && ticket === epoch;
@@ -20,7 +20,14 @@
             }); return control;
         };
         const retry = button(t.retry, () => send(), 'arrow-clockwise');
-        root.append(node('h4', { class: 'h5' }, t.recurring), status, retry, output); container.append(root);
+        const retryList = button(t.recurring_retry_list, () => {
+            if (failedList) return list(failedList.target, failedList.editing, failedList.discard);
+        }, 'arrow-clockwise');
+        const returnToAvailability = button(t.back_availability, () => {
+            if (beforeLeave()) { exit(); back(); }
+        }, 'arrow-left');
+        output.append(returnToAvailability);
+        root.append(node('h4', { class: 'h5' }, t.recurring), status, retry, retryList, output); container.append(root);
         const dirty = () => !!draft || [...reasons.values()].some(reason => reason.trim());
         function beforeLeave() {
             if (!live()) return true;
@@ -33,9 +40,10 @@
             root.querySelectorAll('input,textarea,select').forEach(control => { control.disabled = !!pending || control.closest('[data-recurring-unavailable]') !== null; });
             if (refused) output.querySelector('[data-recurring-confirm]')?.setAttribute('disabled', '');
             retry.hidden = !pending; retry.disabled = busy; root.toggleAttribute('data-private-confirmation-pending', !!pending);
+            retryList.hidden = !failedList || !!pending;
         }
         function deny() {
-            denied = true; epoch++; pending = null; reviewed = null; draft = null; reasons.clear(); detailPacket = null; listPacket = null;
+            denied = true; epoch++; pending = null; reviewed = null; draft = null; reasons.clear(); detailPacket = null; listPacket = null; failedList = null;
             root.replaceChildren(status); root.removeAttribute('data-private-confirmation-pending'); announce('denied');
             try { onDenied?.(); } catch { /* Private details have already been cleared. */ }
         }
@@ -56,7 +64,7 @@
                 distinct(data.remaining_ids) && data.remaining_ids.every(id => data.windows.some(window => window.id === id && window.status === 'open')) &&
                 data.windows.every(window => ['open', 'closed'].includes(window.status) && (window.close_reason === null || typeof window.close_reason === 'string'));
         }
-        async function read(path, body, accept, key = 'recurring_load_failed') {
+        async function read(path, body, accept, key = 'recurring_load_failed', onFailure = null) {
             if (!live() || busy || pending) return;
             const ticket = ++epoch; busy = true; sync(); status.textContent = t.recurring_loading; status.setAttribute('role', 'status');
             try {
@@ -65,19 +73,23 @@
                 if (accept(data) === false) { deny(); return; }
             } catch (error) {
                 if (!valid(ticket)) return;
-                if ([401, 403, 404].includes(error.status)) deny(); else announce(key);
+                if ([401, 403, 404].includes(error.status)) deny();
+                else { onFailure?.(); announce(key); }
             } finally { busy = false; if (live()) sync(); }
         }
         async function list(target = listing, editing = false, discard = false) {
+            if (!live() || busy || pending) return;
+            failedList = null;
             await read('series-list/', { after: target.after }, data => {
-                if (!data || !Array.isArray(data.items) || data.items.length > 10 || typeof data.can_create !== 'boolean' ||
+                if (!data || data.host_person_id !== hostPerson || data.after !== target.after
+                    || !Array.isArray(data.items) || data.items.length > 10 || typeof data.can_create !== 'boolean' ||
                     !(data.next_after === null || typeof data.next_after === 'string') || new Set(data.items.map(item => item?.id)).size !== data.items.length ||
                     !data.items.every(item => item && typeof item.id === 'string' && typeof item.from === 'string' && typeof item.through === 'string' &&
                         Number.isInteger(item.count) && item.count >= 1 && item.count <= 20 && ['open', 'closed'].includes(item.status))) return false;
                 listing = { ...target, stack: [...target.stack] }; listPacket = data; detailPacket = null; reviewed = null; refused = false;
                 if (discard) { draft = null; reasons.clear(); }
                 if (editing) edit(); else drawList(); return true;
-            });
+            }, 'recurring_load_failed', () => { failedList = { target, editing, discard }; });
         }
         const actions = (...items) => node('div', { class: 'd-flex flex-wrap gap-2 mb-3' }, ...items);
         const timeList = windows => node('ol', { class: 'list-group list-group-numbered mb-3' }, ...windows.map(window => node('li', { class: 'list-group-item text-break bg-white' },
@@ -86,7 +98,7 @@
         function drawList() {
             output.replaceChildren(node('p', { class: 'form-text' }, t.recurring_intro), actions(
                 ...(listPacket.can_create ? [button(t.add_recurring, () => edit(), 'calendar2-plus', true)] : []), button(t.refresh_recurring, () => list(), 'arrow-clockwise'),
-                button(t.back_availability, () => { if (beforeLeave()) { exit(); back(); } }, 'arrow-left')));
+                returnToAvailability));
             for (const item of listPacket.items) output.append(node('article', { class: 'border rounded bg-white p-3 mb-3 text-break' }, node('h5', { class: 'h6' }, `${item.from} – ${item.through}`),
                 node('p', {}, `${t.window_count}: ${item.count} · ${t.series_status[item.status]}`), button(t.view_recurring, () => detail(item.id), 'calendar2-week')));
             if (!listPacket.items.length) output.append(node('p', {}, t.no_recurring));
@@ -234,7 +246,7 @@
         const navigation = event => { if (pending && live() && event.target.closest?.('button, a[href], input, select') && !root.contains(event.target)) { event.preventDefault(); event.stopImmediatePropagation(); announce('recurring_pending'); } };
         const unloading = event => { if (live() && (pending || dirty())) { event.preventDefault(); event.returnValue = ''; } };
         function exit() {
-            disposed = true; epoch++; pending = null; reviewed = null; draft = null; reasons.clear(); detailPacket = null; listPacket = null; root.replaceChildren(); root.removeAttribute('data-private-confirmation-pending');
+            disposed = true; epoch++; pending = null; reviewed = null; draft = null; reasons.clear(); detailPacket = null; listPacket = null; failedList = null; root.replaceChildren(); root.removeAttribute('data-private-confirmation-pending');
             observer.disconnect(); document.removeEventListener('click', navigation, true); window.removeEventListener('beforeunload', unloading); window.removeEventListener('pagehide', exit);
         }
         const observer = new MutationObserver(() => { if (!root.isConnected) exit(); }); observer.observe(document.body, { childList: true, subtree: true });

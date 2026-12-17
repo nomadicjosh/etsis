@@ -33,12 +33,13 @@ for (const historical of [false, true]) test(`registrar ${historical ? 'corrects
         else if (path === `/sis/students/${student}/programs/`) result = { items: [{ id: pursuit,
             program_id: program, program_code: 'BS.CS', program_title: 'Fictional computing', term_code: '26/FA',
             status: historical ? 'closed' : 'active', is_primary: true }], next_after: null };
-        else if (path.endsWith('/standing/')) result = { rows, revision, editable: true, known_history: !!rows.length,
+        else if (path.endsWith('/standing/')) result = { student_id: student, pursuit_id: pursuit, rows, revision, editable: true, known_history: !!rows.length,
             program: { id: program, code: 'BS.CS', title: 'Fictional computing' }, status: historical ? 'closed' : 'active', historical_correction: historical };
-        else if (path.endsWith('/standing/review/')) result = { operation_id: id(30), revision: data.revision,
+        else if (path.endsWith('/standing/review/')) result = { student_id: student, pursuit_id: pursuit, operation_id: id(30), revision: data.revision,
             rows: data.rows, before: rows, after: data.rows, reason: data.reason, historical_evidence: data.historical_evidence, review_token: 'fictional-standing-proof' };
         else if (path.endsWith('/standing/commit/')) { rows = data.rows; revision = 'b'.repeat(64); result = { status: 'updated', operation_id: data.operation_id, version: 1 }; }
-        else if (path.endsWith('/standing/history/')) result = { items: [{ version: 1, rows, reason: 'Fictional retained decision.', recorded_at: '2026-08-10T17:00:00Z' }], next_cursor: null };
+        else if (path.endsWith('/standing/history/')) result = { student_id: student, pursuit_id: pursuit,
+            cursor: data.cursor, items: [{ kind: historical ? 'historical_correction' : 'determination', version: 1, rows, reason: 'Fictional retained decision.', recorded_at: '2026-08-10T17:00:00Z' }], next_cursor: null };
         else if (path.endsWith('/degree-requirements/progress/')) result = { status: 'needs_selection' };
         await route.fulfill({ json: result, headers: { 'Cache-Control': 'private, no-store' } });
     });

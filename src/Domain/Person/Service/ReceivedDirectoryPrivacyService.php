@@ -51,6 +51,15 @@ final readonly class ReceivedDirectoryPrivacyService
             $this->verify($actor, $state, $budget);
             $external = $state['root']->external();
             $input = $external?->event->payload()['input'];
+            $sourceRevisions = $state['legacy']['directory_hold_revisions'];
+            $reviewed = [];
+            $reviewedOperations = [];
+            foreach ($state['root']->reviewedLegacyHolds() as $id => $review) {
+                if ($review['revision'] !== null && ($sourceRevisions[$id] ?? null) === $review['revision']) {
+                    $reviewed[$id] = $review['received_on'];
+                    $reviewedOperations[$id] = $review['operation'];
+                }
+            }
             return [
                 'person_id' => $state['person']->id->value, 'student_id' => $state['student']->value,
                 'name' => $state['person']->givenName . ' ' . $state['person']->familyName,
@@ -61,9 +70,18 @@ final readonly class ReceivedDirectoryPrivacyService
                 'online_status' => $state['root']->online()?->event->payload()['action'] ?? 'none_recorded',
                 'legacy_review_required' => $state['legacy']['review_required'],
                 'legacy_status' => $state['legacy']['status'],
+                'legacy_restriction_ids' => $state['legacy']['directory_hold_ids'],
+                'legacy_restriction_revisions' => $sourceRevisions,
+                'legacy_restriction_dates' => $state['legacy']['directory_hold_dates'],
+                'reviewed_legacy_holds' => $reviewed,
+                'reviewed_legacy_operations' => $reviewedOperations,
+                'pending_legacy_holds' => array_values(array_diff(
+                    $state['legacy']['pending_directory_holds'],
+                    array_keys($reviewed)
+                )),
                 'external' => $input === null ? null : array_intersect_key($input, array_flip([
                     'operation_id', 'action', 'received_on', 'method',
-                    'evidence_reference', 'policy_reference', 'reason',
+                    'evidence_reference', 'policy_reference', 'reason', 'legacy_restriction_id',
                 ])) + ['recorded_at' => $external->context->effectiveAt?->format(DATE_ATOM)],
             ];
         });
@@ -87,9 +105,9 @@ final readonly class ReceivedDirectoryPrivacyService
             ) {
                 throw new RecordNotFoundException(trans('Saved received privacy decision not found.'));
             }
-            $this->choices->verifyOperation($reference);
             $this->audit->record($actor, 'student.directory_received_receipt_read', $student);
             $this->verify($actor, $state, $budget);
+            $this->choices->verifyOperation($reference);
             $input = $receipt->event->payload()['input'];
             return DirectoryPrivacyLedger::receivedReceipt($receipt) + [
                 'received_on' => $input['received_on'],
@@ -162,6 +180,7 @@ final readonly class ReceivedDirectoryPrivacyService
                 );
                 $this->audit->record($actor, 'student.directory_received_receipt_read', $student);
                 $this->verify($actor, $state, $budget);
+                $this->choices->verifyOperation($command->operation);
                 return DirectoryPrivacyLedger::receivedReceipt($receipt);
             }
             $intent = $command->intent($actor, $state['person']->ownerUserId);
@@ -190,6 +209,7 @@ final readonly class ReceivedDirectoryPrivacyService
             }
             $state['root'] = $accepted;
             $this->verify($actor, $state, $budget);
+            $this->choices->verifyOperation($command->operation);
             return DirectoryPrivacyLedger::receivedReceipt($receipt);
         });
     }
@@ -209,11 +229,28 @@ final readonly class ReceivedDirectoryPrivacyService
             throw new ConcurrentModificationException(trans('Privacy records changed. Refresh and review again.'));
         }
         if (
+            $command->legacyRestriction !== null
+            && !in_array($command->legacyRestriction->value, $state['legacy']['directory_hold_ids'], true)
+        ) {
+            throw new ValidationException([['field' => 'legacy_restriction_id', 'message' => trans(
+                'Choose a legacy directory restriction from this student’s current review.'
+            )]]);
+        }
+        if (
+            in_array($command->action, ['hold_verified', 'hold_voided'], true) && (
+                $command->legacyRestrictionRevision === null
+                || $command->legacyRestrictionRevision
+                    !== ($state['legacy']['directory_hold_revisions'][$command->legacyRestriction->value] ?? null)
+            )
+        ) {
+            throw new ConcurrentModificationException(trans('The legacy restriction changed. Review its evidence again.'));
+        }
+        if (
             !$state['root']->permitsReceived($command)
             || ($command->receivedOn !== null && $command->receivedOn > $state['on']->format('Y-m-d'))
         ) {
             throw new ValidationException([['field' => 'action', 'message' => trans(
-                'Select an available request action and actual receipt date. Review the current record.'
+                'Select an available action and the actual receipt or hold decision date. Review the current record.'
             )]]);
         }
     }

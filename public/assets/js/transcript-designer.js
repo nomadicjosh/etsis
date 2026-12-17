@@ -8,23 +8,75 @@ window.createTranscriptDesigner = function (ui) {
         type: 'button', class: `btn ${style} text-start text-break mw-100`, onclick: event => task(fn, event.currentTarget),
     }, node('i', { class: `bi bi-${glyph} me-2`, 'aria-hidden': 'true' }), label);
     const message = () => node('p', { role: 'status', class: 'form-text' });
+    const identifier = value => typeof value === 'string' && /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(value);
+    async function receipt(id, operation) {
+        const saved = await request(base + id + '/receipt/', 'POST', { operation_id: operation });
+        if (saved?.id !== id || saved.operation_id !== operation || !identifier(saved.event_id)
+            || !Number.isSafeInteger(saved.version) || saved.version < 1 || typeof saved.definition?.label !== 'string') {
+            throw new Error(l.publication_missing);
+        }
+        return saved;
+    }
     async function list(after = null) {
-        const page = await request(`${base}${after ? `?after=${encodeURIComponent(after)}` : ''}`);
         const body = openDrawer(l.title);
+        const controls = window.createPrivateDecisionControls({ node, task, root: body, status: message() });
+        const page = await controls.guard(async () => {
+            const result = await request(base + (after ? '?after=' + encodeURIComponent(after) : ''));
+            if (result?.after !== after || !Array.isArray(result.items)
+                || result.items.some(item => !identifier(item?.id))) {
+                throw Object.assign(new Error(l.load_error), { status: 403 });
+            }
+            return result;
+        });
+        if (!window.privateWorkflowActive(body) || !page) return;
         body.append(node('p', { class: 'form-text' }, l.intro), action(l.create, () => edit(null, page.defaults), 'plus-lg'));
         if (!page.items.length) body.append(node('p', { class: 'my-3' }, l.empty));
         page.items.forEach(item => body.append(node('section', { class: 'record-section bg-white border rounded-3 p-3 my-3' },
             node('h3', { class: 'h5' }, item.definition.label),
             node('p', { class: 'form-text' }, `${item.definition.code} · ${l[item.definition.purpose]} · ${l[item.definition.copies]} · ${item.definition.active ? l.active : l.retired}`),
-            action(l.open, () => record(item.id)))));
+            action(l.open, () => record(item.id, after)))));
         if (page.next) body.append(action(l.more, () => list(page.next), 'chevron-right'));
     }
-    async function record(id) {
-        const r = await request(`${base}${id}/`);
-        const body = openDrawer(r.definition.label);
-        body.append(action(l.back, () => list(), 'arrow-left'),
+    async function record(id, after = null, original = null) {
+        const body = openDrawer(l.title);
+        const controls = window.createPrivateDecisionControls({ node, task, root: body, status: message() });
+        const r = await controls.guard(async () => {
+            const result = await request(base + id + '/');
+            if (result?.id !== id || !Array.isArray(result.history) || typeof result.definition?.label !== 'string') {
+                throw Object.assign(new Error(l.load_error), { status: 403 });
+            }
+            return result;
+        });
+        if (!window.privateWorkflowActive(body) || !r) return;
+        const finder = node('form', { class: 'my-3' });
+        const reference = node('input', { class: 'form-control', required: true, maxlength: 26 });
+        const answer = message();
+        finder.append(node('label', { class: 'form-label d-block' }, l.publication_reference, reference),
+            node('button', { type: 'submit', class: 'btn btn-outline-primary mt-2' }, l.publication_check), answer);
+        let lookup = 0;
+        reference.addEventListener('input', () => { lookup++; answer.replaceChildren(); });
+        finder.addEventListener('submit', event => {
+            event.preventDefault();
+            const operation = reference.value.trim().toUpperCase(), current = ++lookup;
+            return task(() => controls.guard(async () => {
+                try {
+                    if (!identifier(operation)) throw new Error(l.publication_missing);
+                    const saved = await receipt(id, operation);
+                    if (window.privateWorkflowActive(body) && current === lookup) {
+                        answer.textContent = [l.publication_found, l.version + ' ' + saved.version, saved.definition.label].join(' · ');
+                    }
+                } catch (error) {
+                    if ([401, 403].includes(error.status)) throw error;
+                    if (window.privateWorkflowActive(body) && current === lookup) answer.textContent = l.publication_missing;
+                }
+            }), event.submitter);
+        });
+        body.append(action(l.back, () => list(after), 'arrow-left'),
+            node('h3', { class: 'h5' }, r.definition.label),
+            ...(original && original.version !== r.version
+                ? [node('p', { role: 'status' }, l.publication_found + ' · ' + l.version + ' ' + original.version)] : []),
             node('p', { class: 'form-text' }, `${r.definition.code} · ${l.version} ${r.version}`),
-            action(l.revise, () => edit(r, r.definition), 'pencil-square'),
+            action(l.revise, () => edit(r, r.definition, after), 'pencil-square'), finder,
             node('h3', { class: 'h5 mt-4' }, l.history));
         [...r.history].reverse().forEach(v => body.append(node('section', { class: 'record-section bg-white border rounded-3 p-3 mb-3' },
             node('strong', {}, `${l.version} ${v.version} · ${v.definition.label}`),
@@ -38,22 +90,23 @@ window.createTranscriptDesigner = function (ui) {
         document.body.append(link); link.click(); link.remove();
         setTimeout(() => URL.revokeObjectURL(url), 1000);
     }
-    async function edit(record, initial) {
+    async function edit(record, initial, after = null) {
         const d = clone(initial); let reviewed = null;
         const body = openDrawer(record ? l.revise : l.create);
         const status = message(), form = node('form', { class: 'mt-3' });
+        const controls = window.createPrivateDecisionControls({ node, task, root: body, status });
+        controls.protect(undefined, { navigation: true });
         const preview = node('div', { class: 'mt-3' });
-        const publish = action(l.publish, async () => {
-            if (!reviewed) return;
-            const p = reviewed.proposal;
-            const saved = await request(`${base}confirm/`, 'POST', { ...p, operation_id: reviewed.operation_id, review_token: reviewed.review_token });
-            if (body.isConnected) await openRecord(saved.id);
-        }, 'check2-circle', 'btn-primary');
+        const confirmation = node('div');
+        const publish = action(l.publish, () => {}, 'check2-circle', 'btn-primary');
         publish.disabled = true;
         function invalidate() {
-            reviewed = null; publish.disabled = true; preview.replaceChildren(); status.textContent = l.unsaved;
+            if (controls.pending) return;
+            reviewed = null; confirmation.replaceChildren(publish); preview.replaceChildren(); status.textContent = l.unsaved;
         }
-        body.append(action(record ? l.back_record : l.back, () => record ? openRecord(record.id) : list(), 'arrow-left'));
+        const back = action(record ? l.back_record : l.back,
+            () => record ? openRecord(record.id, after) : list(after), 'arrow-left');
+        body.append(back);
         const fields = node('div', { class: 'row g-3' });
         function field(key, label, type = 'text', options = null, parent = fields, source = d) {
             const id = `transcript-design-${key}`;
@@ -91,21 +144,45 @@ window.createTranscriptDesigner = function (ui) {
         }
         const levelList = node('div', { class: 'd-flex flex-wrap gap-2 my-2' });
         const search = node('input', { id: 'transcript-level-search', type: 'search', class: 'form-control', maxlength: 80 });
-        const lookup = async (after = null) => {
-            const p = await request(`${base}levels/?search=${encodeURIComponent(search.value)}${after ? `&after=${encodeURIComponent(after)}` : ''}`);
-            if (!body.isConnected) return;
-            if (!after) levelList.replaceChildren();
-            p.items.filter(v => v.active).forEach(v => {
-                const b = action(`${v.code} · ${v.title}`, () => {
-                    if (!d.levels.some(level => level.id === v.id) && d.levels.length < 32) {
-                        d.levels.push({ id: v.id, code: v.code, title: v.title }); selection(); invalidate();
+        const levelStatus = message(), levelActions = node('div', { class: 'd-flex gap-2 flex-wrap' });
+        let levelRead = 0;
+        search.addEventListener('input', () => {
+            levelRead++; levelList.replaceChildren(); levelActions.replaceChildren(); levelStatus.textContent = '';
+        });
+        const lookup = async (query = search.value.trim(), after = null) => {
+            const current = ++levelRead;
+            if (after === null) levelList.replaceChildren();
+            levelActions.replaceChildren();
+            levelStatus.textContent = '';
+            try {
+                const p = await controls.guard(async () => {
+                    const data = await request(base + 'levels/?' + new URLSearchParams({ search: query, after: after || '' }));
+                    if (data?.search !== query || data.after !== after || !Array.isArray(data.items)
+                        || data.items.some(item => !identifier(item?.id) || typeof item.active !== 'boolean')
+                        || (data.next !== null && (!identifier(data.next) || data.next === after))) {
+                        throw Object.assign(new Error(l.level_unavailable), { status: 403 });
                     }
-                }, 'plus-lg'); levelList.append(b);
-            });
-            if (p.next) levelList.append(action(l.more, async () => { await lookup(p.next); }, 'chevron-right'));
+                    return data;
+                });
+                if (!p || !window.privateWorkflowActive(body) || current !== levelRead) return;
+                p.items.filter(item => item.active).forEach(item => {
+                    const choice = action(item.code + ' · ' + item.title, () => {
+                        if (window.privateWorkflowActive(body) && choice.isConnected && !controls.pending
+                            && !d.levels.some(level => level.id === item.id) && d.levels.length < 32) {
+                            d.levels.push({ id: item.id, code: item.code, title: item.title }); selection(); invalidate();
+                        }
+                    }, 'plus-lg');
+                    levelList.append(choice);
+                });
+                if (p.next) levelActions.append(action(l.more, () => lookup(query, p.next), 'chevron-right'));
+            } catch (error) {
+                if (!window.privateWorkflowActive(body) || current !== levelRead || [401, 403].includes(error.status)) return;
+                levelStatus.textContent = l.level_unavailable;
+                levelActions.append(action(l.level_retry, () => lookup(query, after), 'arrow-clockwise'));
+            }
         };
         basics.append(node('label', { for: search.id, class: 'form-label mt-3' }, l.levels), search,
-            action(l.search, () => lookup(), 'search'), selected, levelList);
+            action(l.search, () => lookup(), 'search'), selected, levelStatus, levelList, levelActions);
         selection();
         const style = node('div', { class: 'row g-3' });
         field('font', l.font, 'select', [['sans', l.sans], ['serif', l.serif], ['mono', l.mono]], style, d.style);
@@ -146,11 +223,42 @@ window.createTranscriptDesigner = function (ui) {
             if (!form.reportValidity()) return;
             const input = { id: record?.id ?? null, version: record?.version ?? 0, definition: clone(d), reason: reason.value.trim() };
             const signature = JSON.stringify(input);
-            const r = await request(`${base}review/`, 'POST', input);
-            if (!body.isConnected || signature !== JSON.stringify({ ...input, definition: d, reason: reason.value.trim() })) return;
-            reviewed = r; publish.disabled = false; status.textContent = l.reviewed;
+            const r = await controls.guard(() => request(base + 'review/', 'POST', input));
+            if (!window.privateWorkflowActive(body) || !r || controls.pending
+                || signature !== JSON.stringify({ ...input, definition: d, reason: reason.value.trim() })) return;
+            const p = r.proposal;
+            if (!identifier(r.operation_id) || !identifier(p?.id) || (input.id && p.id !== input.id)
+                || p.version !== input.version || p.reason !== input.reason || !r.review_token) {
+                throw new Error(l.publication_missing);
+            }
+            reviewed = r; status.textContent = l.reviewed;
             const frame = node('iframe', { title: l.preview, sandbox: '', class: 'w-100 border rounded', style: 'height: 32rem', srcdoc: r.preview_html });
             preview.replaceChildren(node('h3', { class: 'h5' }, l.preview), frame);
+            confirmation.replaceChildren(node('p', { class: 'text-break' }, l.publication_reference + ' · ' + r.operation_id));
+            const checked = saved => {
+                if (saved?.id !== p.id || saved.version !== p.version + 1 || !identifier(saved.event_id)) {
+                    throw new Error(l.publication_missing);
+                }
+                return saved;
+            };
+            controls.mount(confirmation, {
+                label: l.publish, revise: [back, review],
+                beforeConfirm: () => reviewed === r,
+                commit: async () => {
+                    form.inert = transfer.inert = true;
+                    try {
+                        return checked(await request(base + 'confirm/', 'POST', {
+                            ...p, operation_id: r.operation_id, review_token: r.review_token,
+                        }));
+                    } catch (error) {
+                        if ([400, 409, 410, 422].includes(error.status)) form.inert = transfer.inert = false;
+                        throw error;
+                    }
+                },
+                checkSaved: { label: l.publication_check, failed: l.publication_missing,
+                    read: async () => checked(await receipt(p.id, r.operation_id)) },
+                saved: saved => openRecord(saved.id, after, saved),
+            });
         }, 'eye');
         const file = node('input', { id: 'transcript-design-import', type: 'file', class: 'form-control', accept: '.json,application/json' });
         file.addEventListener('change', () => task(async () => {
@@ -171,8 +279,9 @@ window.createTranscriptDesigner = function (ui) {
         const transfer = node('section', { class: 'record-section bg-white border rounded-3 p-3 mt-3' }, node('h3', { class: 'h5' }, l.transfer),
             node('p', { class: 'form-text' }, l.import_hint), node('label', { for: file.id, class: 'form-label' }, l.import), file,
             action(l.export, () => download(d), 'download'));
-        body.append(form, status, preview, node('div', { class: 'd-flex flex-wrap gap-2 mt-3' }, review, publish), transfer);
+        confirmation.append(publish);
+        body.append(form, status, preview, node('div', { class: 'd-flex flex-wrap gap-2 mt-3' }, review, confirmation), transfer);
     }
-    const openRecord = id => record(id);
+    const openRecord = (id, after, original) => record(id, after, original);
     return { list };
 };

@@ -18,7 +18,7 @@ async function reflow(page, preview) {
     await accessible(page);
 }
 
-async function imports(page, delayed = false) {
+async function imports(page, delayed = false, stagedTarget = 'course') {
     const state = { calls: [], errors: [] };
     let release;
     const pending = new Promise(resolve => { release = resolve; });
@@ -34,7 +34,7 @@ async function imports(page, delayed = false) {
             result = {
                 headers: ['External ID', 'Code', 'Title', 'Credits'],
                 samples: [['fictional-1', 'MATH.101', 'Fictional Algebra <img>', '3']], row_count: 1,
-                ready: true, errors: [], review_token: 'fictional-review',
+                ready: true, errors: [], review_token: 'fictional-review', job_id: id, target: stagedTarget,
                 summary: { create: 1, link: 0, skip: 0, omitted: 0, match: 0, conflict: 0 },
                 plan: [{ row: 2, external_id: 'fictional-1', code: 'MATH.101', title: 'Fictional Algebra <img>',
                     credits_milli: 3000, action: 'create', message: 'Create an inactive draft.' }],
@@ -74,6 +74,15 @@ test('mapping examples follow selected columns and review actions precede the ro
     expect(state.calls.some(path => path === '/sis/imports/commit/')).toBe(false);
     expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0);
     expect(state.errors).toEqual([]);
+});
+
+test('a review for another catalog destination clears reviewed rows before confirmation', async ({ page }) => {
+    const state = await imports(page, false, 'program');
+    await page.getByRole('button', { name: 'Review import', exact: true }).click();
+    await expect(page.locator('#workspace-alert')).toContainText('This task needs additional access.');
+    await expect(page.locator('#import-commit')).toBeDisabled();
+    await expect(page.getByRole('table', { name: 'Reviewed course import rows', exact: true })).toHaveCount(0);
+    expect(state.calls).not.toContain('/sis/imports/commit/');
 });
 
 test('a late import inspection does not move focus away from another workspace', async ({ page }) => {
@@ -243,7 +252,8 @@ test('new website links use the same structured editor and save a draft without 
     await expect(page.locator('#record-drawer')).not.toHaveClass(/show/u);
     expect(state.calls.find(call => call.path === '/sis/portal/editor/').data).toEqual({
         kind: 'link', code: 'fictional-link', title: 'Fictional campus link',
-        content: 'https://example.invalid/fictional-campus/', audience: 'campus', content_format: 'plain', audience_roles: [],
+        content: 'https://example.invalid/fictional-campus/', audience: 'campus', content_format: 'plain',
+        audience_roles: [], audience_programs: [],
     });
     expect(state.publications()).toHaveLength(0);
     expect(state.errors).toEqual([]);
@@ -304,13 +314,14 @@ test('program imports share mapping, dependency setup and explicit links without
             result = { headers: ['External ID', 'Program code', 'Program title', 'Program description', 'Campus/site code'],
                 samples: [['new', 'BA.ENG', 'Fictional English <img>', 'Fictional <b>description</b>', 'MAIN']], row_count: 2,
                 ready: !!Object.keys(data.mapping).length && linked, errors: [], review_token: linked ? 'fictional-program-import' : null,
+                job_id: linked ? id : null, target: 'program',
                 summary: { create: 1, link: linked ? 1 : 0, skip: 0, omitted: 0, match: linked ? 0 : 1, conflict: 0 },
                 plan: [{ row: 2, external_id: 'new', code: 'BA.ENG', title: 'Fictional English <img>', action: 'create', program_id: null,
                     description: 'Fictional <b>description</b>', description_mapped: true, message: 'Create a working program definition.',
                     source_references: { campus: 'MAIN' }, references: { campus: { id, code: 'MAIN', title: 'Fictional campus' } } },
                 { row: 3, external_id: 'link', code: 'BS.CS', title: 'Computing', action: linked ? 'link' : 'match', program_id: id,
                     matched_program: { id, code: 'BS.CS', title: 'Computing' }, message: 'Approve the existing program link.' }] };
-        } else if (path === '/sis/imports/commit/') result = { imported: 1, linked: 1, skipped: 0, omitted: 0, total: 2 };
+        } else if (path === '/sis/imports/commit/') result = { id, target: 'program', state: 'queued', total: 2 };
         else if (path === '/sis/catalog/classifications/campus/page/') result = { items: [{ id, code: 'MAIN', title: 'Fictional campus', active: true }], next_after: null };
         await route.fulfill({ json: result, headers: { 'Cache-Control': 'private, no-store' } });
     });
@@ -440,7 +451,8 @@ test('tiptap preserves retained HTML and literal plain text while rejecting unsa
     await expect(editor.locator('script,img,iframe')).toHaveCount(0);
     // Wait for the final editor mount before setting the clipboard insertion point.
     await expect(page.getByRole('button', { name: 'Save draft', exact: true })).toBeVisible();
-    await editor.press('ControlOrMeta+End');
+    await editor.getByText('Retained list item', { exact: true }).click();
+    await page.keyboard.press('End');
     await editor.evaluate(element=>{
         const clipboardData=new DataTransfer();
         clipboardData.setData('text/html','<p>Safe pasted <em>word</em><a href="javascript:window.editorAttack=1">bad link</a><img src="https://example.invalid/pasted-tracker" onerror="window.editorAttack=1"></p>');

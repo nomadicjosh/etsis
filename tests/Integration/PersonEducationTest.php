@@ -9,11 +9,13 @@ use Domain\Audit\Repository\AuditTrail;
 use Domain\Person\Repository\PersonProfileRepository;
 use Domain\Person\Service\EducationBackgroundService;
 use Domain\Person\Service\PersonProfileAccess;
+use Domain\Person\Service\ProfileLedger;
 use Domain\Person\ValueObject\EducationBackground;
 use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
 use Domain\Shared\Exception\ValidationException;
+use Domain\Shared\ValueObject\DerivedIdentity;
 use PHPUnit\Framework\TestCase;
 
 final class PersonEducationTest extends TestCase
@@ -103,6 +105,42 @@ final class PersonEducationTest extends TestCase
         $f->access->grants = ['sis:person:manage'];
         $this->expectException(AccessDeniedException::class);
         $c->education->receipt($person, 2);
+    }
+
+    public function testEducationReceiptRefusesEvidenceChangedDuringItsAudit(): void
+    {
+        $c = new CampusFixture();
+        $f = $c->sis;
+        $person = $f->student()->personId;
+        $entry = $this->entry();
+        $reason = 'Fictional original education details.';
+        $c->education->save([$entry], 0, $reason);
+        $original = $c->education->receipt(null, 1);
+        $intent = ProfileLedger::intent([
+            0, EducationBackground::fromInput([$entry], 1)->facts(), 'details_updated', '', $reason, false,
+        ]);
+        $operation = DerivedIdentity::from(
+            $person,
+            'person.education:' . $f->access->actor->value . ':' . $intent,
+        )->value;
+        self::assertNotEmpty($f->sql->rows('sis_history_operations', ['id' => $operation]));
+        $entry['major'] = 'Fictional later correction';
+        $c->education->save([$entry], 1, 'Fictional correction.');
+        $operations = $f->sql->rows('sis_history_operations');
+        $audit = $this->createMock(AuditTrail::class);
+        $audit->expects(self::once())->method('record')->willReturnCallback(
+            static function () use ($f, $operation): void {
+                $f->sql->execute('DELETE FROM sis_history_operations WHERE id = ?', [$operation]);
+            },
+        );
+        try {
+            $this->service($c, $audit)->receipt(null, 1);
+            self::fail('The education receipt accepted evidence removed during its audit.');
+        } catch (CorruptHistoryException) {
+            self::assertSame($operations, $f->sql->rows('sis_history_operations'));
+            self::assertSame($original, $c->education->receipt(null, 1));
+            self::assertSame('Fictional later correction', $c->education->view($person)['entries'][0]['major']);
+        }
     }
 
     public function testOwnerCorrectionCycleRetainsOriginalFactsAndOnlyChangedEntriesNeedReviewAgain(): void
@@ -259,6 +297,28 @@ final class PersonEducationTest extends TestCase
         $tables = ['sis_history_events', 'sis_history_streams', 'sis_history_operations', 'sis_person_education'];
         foreach ($tables as $table) {
             self::assertSame([], $f->sql->rows($table));
+        }
+    }
+
+    public function testEducationConfirmationRollsBackWhenTheAuditChangesTheSavedProjection(): void
+    {
+        $c = new CampusFixture();
+        $f = $c->sis;
+        $person = $f->student()->personId;
+        $audit = $this->createMock(AuditTrail::class);
+        $audit->expects(self::once())->method('record')->willReturnCallback(static function () use ($f, $person): void {
+            $f->sql->update('sis_person_education', ['version' => 999], ['person_id' => $person->value]);
+        });
+        try {
+            $this->service($c, $audit)->save([$this->entry()], 0, 'Fictional original entry.');
+            self::fail('The education confirmation accepted an inconsistent projection.');
+        } catch (CorruptHistoryException) {
+            $tables = ['sis_person_education', 'sis_history_events', 'sis_history_streams', 'sis_history_operations'];
+            foreach ($tables as $table) {
+                self::assertSame([], $f->sql->rows($table));
+            }
+            self::assertSame(1, $c->education->save([$this->entry()], 0, 'Fictional original entry.'));
+            self::assertSame(1, $c->education->receipt(null, 1)['version']);
         }
     }
 

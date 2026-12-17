@@ -144,7 +144,11 @@ when you were looking at older receipts.
 
 When an online checkout has a matching posted payment, **View posted payment in statement** opens the current statement and focuses the exact payment entry. Returning reloads the original activity page and focuses that payment’s action if it is still available.
 
+In the staff account drawer, a refund review must match the entered total, payment references and shares. If the review returns different allocations, the confirmation stays unavailable and the draft stays in place for another review.
+
 On **View statement**, a payment with recorded refunds shows **Current refunds linked to this receipt**. The payment detail opened from an individual refund shows both that refund’s share and the current total. The total follows the receipt through recorded payment corrections. A tuition or withdrawal credit affects the account balance and appears separately from a cash refund.
+
+For example, a $15 refund can allocate $5 to one payment and $10 to another. If a later $3 refund uses the first payment, the original allocation still shows $5 and the current linked total shows $8. The statement requires distinct payment references and positive shares that add up to the recorded refund.
 
 **Student portal → Student accounts** now mounts its account overview before requesting the private owner context. First-load and later refresh failures offer **Retry account overview**. **Refresh balances and accounts** obtains current owned membership and authoritative balances; removed accounts leave no usable retained action. Invoices load independently after that context is verified, so an invoice-list failure does not hide account actions. Balances remain separate by account and currency. Zero is a current balance, and a negative balance remains an account credit requiring separate cash-refund review.
 

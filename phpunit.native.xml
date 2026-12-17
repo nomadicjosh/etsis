@@ -6,6 +6,8 @@
     </php>
     <testsuites>
         <testsuite name="Isolated native workflow qualification">
+            <file>tests/Integration/GradebookEnrollmentUpgradeTest.php</file>
+            <file>tests/Integration/GradeCertificationTest.php</file>
             <file>tests/Integration/RegistrationConcurrencyTest.php</file>
             <file>tests/Integration/WorkflowRecoveryTest.php</file>
             <file>tests/Integration/AcademicAdmissionsRecoveryTest.php</file>
@@ -18,6 +20,9 @@
             <file>tests/Integration/PrivacyAgreementRecoveryTest.php</file>
             <file>tests/Integration/RemovedAttemptArchiveTest.php</file>
             <file>tests/Integration/ArchivedCeuAwardTest.php</file>
+            <file>tests/Integration/AcademicWorkPursuitTest.php</file>
+            <file>tests/Integration/EnrollmentReinstatementTest.php</file>
+            <file>tests/Integration/TuitionCapRecoveryTest.php</file>
         </testsuite>
     </testsuites>
 </phpunit>

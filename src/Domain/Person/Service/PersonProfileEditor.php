@@ -9,6 +9,7 @@ use Domain\Audit\Repository\AuditTrail;
 use Domain\Person\Person;
 use Domain\Person\Repository\PersonProfileRepository;
 use Domain\Person\ValueObject\ProfileCorrectionReason;
+use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
 use Domain\Shared\Persistence\UnitOfWork;
@@ -83,8 +84,18 @@ final readonly class PersonProfileEditor
             if ($receipt !== null) {
                 $this->audit->record($actor, 'person.profile_correction_receipt', $id);
             }
-            if ($this->access->requirePermission('sis:person:manage')->value !== $actor->value) {
-                throw new AccessDeniedException('The profile editor changed.');
+            $verified = $this->people->person($id);
+            if (
+                $verified->ownerUserId?->value !== $owner->value
+                || $this->access->requirePermission('sis:person:manage')->value !== $actor->value
+            ) {
+                throw new AccessDeniedException('The profile editor or linked account changed.');
+            }
+            if (
+                $receipt !== null &&
+                $this->history->profileCorrection($verified, $actor, $version, $intent) !== $receipt
+            ) {
+                throw new CorruptHistoryException();
             }
             return $receipt;
         });

@@ -1,6 +1,19 @@
 /* Private registration changes retain their original command until its result is known. */
+window.describeRegistrationDropReview = (plan, labels) => {
+    const outcome = plan.outcome;
+    if (plan.basis === 'audit') return outcome.delete_records ? labels.audit_early : labels.audit_late;
+    return outcome.delete_records ? labels.early : labels.late.replace('{grade}', outcome.grade_code)
+        .replace('{gpa}', outcome.counts_gpa ? labels.included : labels.excluded);
+};
 window.validRegistrationDropCharge = receipt => receipt && typeof receipt.academic_records_removed === 'boolean'
+    && ['standard', 'audit'].includes(receipt.basis ?? 'standard')
+    && (receipt.basis !== 'audit' || receipt.academic_records_removed || receipt.grade_code === 'AU/W')
     && receipt.cash_refund_issued === false
+    && (receipt.tuition_refund == null || receipt.withdrawal_credit == null
+        && /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(receipt.tuition_refund.id)
+        && Number.isSafeInteger(receipt.tuition_refund.minor) && receipt.tuition_refund.minor >= 0
+        && receipt.tuition_refund.status === (receipt.tuition_refund.minor ? 'pending' : 'not_due')
+        && /^[A-Z]{3}$/.test(receipt.tuition_refund.currency))
     && (receipt.academic_records_removed ? ['reversed', 'none'].includes(receipt.course_charge) : receipt.course_charge === 'kept')
     && (receipt.withdrawal_credit == null || !receipt.academic_records_removed
         && Number.isSafeInteger(receipt.withdrawal_credit.minor) && receipt.withdrawal_credit.minor >= 0
@@ -10,8 +23,23 @@ window.describeRegistrationDropCharge = (receipt, labels, money) => [
     labels[`drop_charge_${receipt.course_charge}`],
     ...(receipt.withdrawal_credit?.minor > 0 ? [labels.drop_charge_credit
         .replace('{amount}', money(receipt.withdrawal_credit.minor, receipt.withdrawal_credit.currency))] : []),
+    ...(receipt.tuition_refund ? [receipt.tuition_refund.minor === 0 ? labels.drop_no_proposal
+        : labels.drop_proposal.replace('{amount}', money(receipt.tuition_refund.minor, receipt.tuition_refund.currency))] : []),
     labels.drop_no_cash_refund,
 ].join(' ');
+window.validSectionChangeQuantity = value => Number.isSafeInteger(value) && value >= 0 && value <= 999999;
+window.validSavedSectionChangeCredits = (receipt, expected = null) => {
+    const credits = receipt.registered_credits;
+    if (credits === undefined) return expected === null;
+    return credits !== null && (credits.from_milli === null || window.validSectionChangeQuantity(credits.from_milli))
+        && window.validSectionChangeQuantity(credits.to_milli)
+        && (!expected || credits.from_milli === expected.from_milli && credits.to_milli === expected.to_milli);
+};
+window.describeSavedSectionChangeCredits = ({ registered_credits: credits }, labels) => {
+    if (!credits) return labels.saved_credits_unknown;
+    return (credits.from_milli === null ? labels.saved_original_unknown
+        : labels.saved_credits.replace('{from}', credits.from_milli / 1000)).replace('{to}', credits.to_milli / 1000);
+};
 window.validSavedSectionChangeCharges = financial => financial && /^[A-Z]{3}$/.test(financial.currency ?? '')
     && [financial.credit_minor, financial.new_charge_minor, financial.net_change_minor].every(Number.isSafeInteger)
     && financial.credit_minor >= 0 && financial.new_charge_minor >= 0;
@@ -98,7 +126,8 @@ window.createRegistrationChangeSession = function (ui, title) {
             if (!current(turn)) return;
             if ([401, 403, 404].includes(error.status)) deny();
             else if (error.status === 409 && options.conflict) announce(options.conflict, true);
-            else announce([400, 409, 410, 422].includes(error.status) ? L.fresh : L.read_failed, true);
+            else announce(options.reviewIssue?.(error)
+                || ([400, 409, 410, 422].includes(error.status) ? L.fresh : L.read_failed), true);
             return;
         } finally { if (current(turn)) refresh.disabled = false; }
         if (!current(turn)) return;
@@ -225,6 +254,7 @@ window.createRegistrationDrop = function (ui) {
         const s = session, { node, request } = ui;
         const valid = plan => plan && plan.student_id === student && plan.section_id === section && plan.enrollment_id === enrollment
             && id(plan.operation_id) && /^[a-f0-9]{64}$/.test(plan.revision) && Number.isSafeInteger(plan.version) && plan.version >= 0
+            && ['standard', 'audit'].includes(plan.basis ?? 'standard')
             && date(plan.effective_on) && ['section_code', 'given_name', 'family_name', 'institutional_id'].every(key => text(plan[key]))
             && plan.outcome && typeof plan.outcome.delete_records === 'boolean' && date(plan.outcome.grace_ends_on)
             && text(plan.outcome.term_code) && typeof plan.outcome.counts_gpa === 'boolean'
@@ -241,11 +271,15 @@ window.createRegistrationDrop = function (ui) {
                 student_id: student, section_id: section, enrollment_id: enrollment,
             }),
             valid, blocked: plan => plan.corequisites?.blocked,
+            binding: plan => ({ basis: plan.basis ?? 'standard', removed: plan.outcome.delete_records,
+                grade: plan.basis === 'audit' ? 'AU/W' : plan.outcome.grade_code }),
             command: plan => Object.fromEntries(['student_id', 'section_id', 'enrollment_id', 'version', 'operation_id', 'revision', 'effective_on'].map(key => [key, plan[key]])),
             submit: command => request(ui.commitPath, 'POST', command),
             receipt: command => request(ui.receiptPath(command.operation_id)),
             authorized: () => ui.authorized(student),
-            validReceipt: (receipt, command) => receipt && receipt.operation_id === command.operation_id && receipt.student_id === student
+            validReceipt: (receipt, command, reviewed) => receipt && receipt.operation_id === command.operation_id && receipt.student_id === student
+                && (receipt.basis ?? 'standard') === reviewed.basis && receipt.academic_records_removed === reviewed.removed
+                && (reviewed.removed || receipt.grade_code === reviewed.grade)
                 && receipt.section_id === section && receipt.enrollment_id === command.enrollment_id && receipt.effective_on === command.effective_on
                 && window.validRegistrationDropCharge(receipt)
                 && (receipt.academic_records_removed || text(receipt.grade_code) && receipt.grade_code.length > 0),
@@ -253,7 +287,7 @@ window.createRegistrationDrop = function (ui) {
                 node('h3', { class: 'h5' }, `${plan.section_code} · ${plan.outcome.term_code}`),
                 node('p', {}, `${plan.given_name} ${plan.family_name} · ${plan.institutional_id}`),
                 node('p', {}, D.dates.replace('{effective}', plan.effective_on).replace('{deadline}', plan.outcome.grace_ends_on)),
-                node('p', { class: 'alert alert-info' }, plan.outcome.delete_records ? D.early : D.late.replace('{grade}', plan.outcome.grade_code).replace('{gpa}', plan.outcome.counts_gpa ? D.included : D.excluded)),
+                node('p', { class: 'alert alert-info' }, window.describeRegistrationDropReview(plan, D)),
                 node('p', { class: 'form-text' }, L.drop_effects),
                 ...(ui.lookupByReference && !plan.corequisites?.blocked ? [node('section', { 'aria-label': L.drop_reference },
                     node('h3', { class: 'h6' }, L.drop_reference),
@@ -306,7 +340,9 @@ window.createSectionChange = function (ui) {
         const s = session;
         const selection = { student_id: student, from_section_id: from, from_enrollment_id: enrollment };
         let view = { search: '', after: null, stack: [] };
-        const validChoices = (data, source) => data && data.from_enrollment_id === enrollment && text(data.from_code) && date(data.grace_ends_on)
+        const validChoices = (data, source) => data?.student_id === student && data.from_section_id === from
+            && data.from_enrollment_id === enrollment && data.search === source.search && data.after === source.after
+            && text(data.from_code) && date(data.grace_ends_on)
             && Array.isArray(data.items) && data.items.length <= 20
             && (data.next_after == null || id(data.next_after) && data.next_after !== source.after && !source.stack.includes(data.next_after) && data.items.length > 0)
             && new Set(data.items.map(row => row?.id)).size === data.items.length
@@ -366,6 +402,8 @@ window.createSectionChange = function (ui) {
             }
             void read();
         }
+        const quantity = window.validSectionChangeQuantity;
+        const proposed = data => data.target.students[0].credits_milli ?? data.target.section.credits_milli;
         function review(to, creditsMilli) {
             const command = { ...selection, to_section_id: to, credits_milli: creditsMilli };
             return s.review({
@@ -378,23 +416,30 @@ window.createSectionChange = function (ui) {
                     && integer(data.target.section.credits_milli) && integer(data.target.section.seats_remaining)
                     && Array.isArray(data.target.students) && data.target.students.length === 1
                     && data.target.students[0]?.id === student && Array.isArray(data.target.students[0].issues)
+                    && (data.from.registered_milli === null || quantity(data.from.registered_milli))
+                    && quantity(proposed(data)) && (creditsMilli === null || data.target.students[0].credits_milli === creditsMilli)
                     && data.target.students[0].issues.length <= 100 && financial(data.financial) && typeof data.can_confirm === 'boolean'
                     && id(data.operation_id) && /^[a-f0-9]{64}$/.test(data.revision)
                     && typeof data.review_token === 'string' && data.review_token.length > 0 && data.review_token.length <= 20000,
                 blocked: data => !data.can_confirm,
                 command: data => ({ ...command, operation_id: data.operation_id, revision: data.revision, review_token: data.review_token }),
-                binding: data => data.from.enrollment_id,
+                binding: data => ({ enrollment: data.from.enrollment_id, from_milli: data.from.registered_milli,
+                    to_milli: proposed(data) }),
                 submit: proof => request(baseUrl + 'commit/', 'POST', proof),
                 checkReceipt: readReceipt ? proof => readReceipt(proof.operation_id) : null,
                 checkLabel: L.change_check,
                 checkingLabel: L.owner_change_loading,
                 checkFailed: L.change_check_uncertain,
                 validReceipt: (data, proof, source) => data && data.change_id === proof.operation_id && data.student_id === student
-                    && data.from_section_id === from && data.to_section_id === to && data.removed_enrollment_id === source && id(data.enrollment_id)
+                    && data.from_section_id === from && data.to_section_id === to && data.removed_enrollment_id === source.enrollment && id(data.enrollment_id)
+                    && window.validSavedSectionChangeCredits(data, source)
                     && data.removed_enrollment_id !== data.enrollment_id && date(data.effective_on) && data.cash_refund_issued === false
                     && financial(data.financial) && data.financial.new_charge_minor !== null && data.financial.net_change_minor !== null,
                 present: data => [
                     node('p', {}, L.change_summary.replace('{from}', data.from.code).replace('{to}', data.target.section.code).replace('{effective}', data.from.effective_on)),
+                    node('p', { class: 'fw-semibold' }, (data.from.registered_milli === null
+                        ? L.change_credits_unknown : L.change_credits.replace('{from}', data.from.registered_milli / 1000))
+                        .replace('{to}', proposed(data) / 1000)),
                     presenter.registration(data.target, money),
                     node('div', { class: 'alert alert-info' },
                         node('p', {}, L.credit.replace('{amount}', money(data.financial.credit_minor, data.financial.currency))),

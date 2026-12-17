@@ -3,7 +3,22 @@ window.createAdmissionOutcome = function (ui) {
     'use strict';
     const { node, request, task, notify, openDrawer, buildForm, formData, labels: L, onReturn, onComplete } = ui;
     const active = window.privateWorkflowActive;
+    const reference = value => typeof value === 'string' && /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(value);
+    const label = value => typeof value === 'string' && value.length > 0;
     const text = (key, values = {}) => L[key].replace(/\{([a-z_]+)\}/g, (_, name) => String(values[name] ?? ''));
+    function verify(value, matches) {
+        if (!matches(value)) throw Object.assign(new Error(), { status: 403 });
+        return value;
+    }
+    function matchesEvidence(evidence, selected) {
+        if (!Array.isArray(evidence) || evidence.length !== selected.length) return false;
+        const expected = new Map(selected.map(item => [item.id, item.version]));
+        for (const file of evidence) {
+            if (!label(file?.name) || !expected.has(file.id) || expected.get(file.id) !== file.version) return false;
+            expected.delete(file.id);
+        }
+        return expected.size === 0;
+    }
     const button = (label, run) => {
         const control = node('button', { type: 'button', class: 'btn btn-outline-secondary' }, label);
         control.addEventListener('click', () => task(run)); return control;
@@ -17,7 +32,7 @@ window.createAdmissionOutcome = function (ui) {
         };
         drawer?.addEventListener('hide.bs.offcanvas', leaving);
     }
-    async function open(application, accept, preset = {}, previous = null) {
+    async function open(application, person, accept, preset = {}, previous = null) {
         const correction = previous !== null;
         const base = `/sis/applications/${application}/decision/${correction ? 'correction/' : ''}`;
         const body = openDrawer(text(correction ? 'correction_title' : accept ? 'accept_title' : 'reject_title'),
@@ -56,17 +71,24 @@ window.createAdmissionOutcome = function (ui) {
                     const data = { ...formData(form, fields), documents: selected };
                     const submitted = form; busy = true; controls.disabled = true;
                     try {
-                        const preview = await decisions.guard(() => request(base + 'review/', 'POST', {
-                            ...data, decision: accept ? 'accept' : 'reject',
-                        }));
+                        const preview = await decisions.guard(async () => {
+                            const response = await request(base + 'review/', 'POST', { ...data, decision: accept ? 'accept' : 'reject' });
+                            return !active(submitted) ? response : verify(response, value => value?.application_id === application
+                                && value.person_id === person && reference(value.decision_id) && Number.isSafeInteger(value.version)
+                                && value.version >= 0 && value.status === (accept ? 'accepted' : 'rejected')
+                                && (!correction || value.before?.status === previous)
+                                && ['given_name', 'family_name', 'institutional_id'].every(key => label(value.person?.[key]))
+                                && ['program_code', 'program_title', 'entry_term_code'].every(key => label(value.source?.[key]))
+                                && label(value.review_token) && matchesEvidence(value.evidence, selected));
+                        });
                         if (!active(submitted)) return;
-                        confirm(application, accept, data, previous, base, preview, documents);
+                        confirm(application, person, accept, data, previous, base, preview, documents);
                     } finally { busy = false; if (active(submitted)) controls.disabled = false; }
                 }, review);
             });
         } finally { busy = false; }
     }
-    function confirm(application, accept, data, previous, base, preview, documents) {
+    function confirm(application, person, accept, data, previous, base, preview, documents) {
         const correction = previous !== null;
         const label = text(correction ? 'correction_confirm' : accept ? 'accept_confirm' : 'reject_confirm');
         const body = openDrawer(correction ? text('correction_confirm_title') : label,
@@ -79,7 +101,7 @@ window.createAdmissionOutcome = function (ui) {
         body.append(button(text('back'), () => leave() && onReturn()), content);
         protect(body, leave);
         const revise = button(text(correction ? 'correction_revise' : 'decision_revise'), () =>
-            !decisions.pending && !denied && open(application, accept, data, previous));
+            !decisions.pending && !denied && open(application, person, accept, data, previous));
         const heading = node('h3', { tabindex: '-1' }, correction ? `${preview.before.status} → ${preview.status}`
             : `${preview.person.given_name} ${preview.person.family_name} · ${preview.status}`);
         content.append(status, revise, heading,
@@ -103,9 +125,13 @@ window.createAdmissionOutcome = function (ui) {
         documents.summary(content, preview.evidence ?? null);
         decisions.mount(content, { label, revise: [revise],
             commit: async () => {
-                await request(base + 'commit/', 'POST', { review_token: preview.review_token });
+                const accepted = await request(base + 'commit/', 'POST', { review_token: preview.review_token });
                 if (!active(content)) return null;
-                return request(`/sis/applications/${application}/review/`);
+                verify(accepted, value => value?.application_id === application && value.decision_id === preview.decision_id
+                    && value.version === preview.version + 1 && value.status === preview.status);
+                const current = await request(`/sis/applications/${application}/review/`);
+                return !active(content) ? null : verify(current,
+                    value => value?.application?.id?.value === application && value.person?.id?.value === person);
             }, saved: async observed => {
                 if (!active(content)) return;
                 data = null; notify(text(correction ? 'correction_saved' : 'decision_saved')); await onComplete(observed);

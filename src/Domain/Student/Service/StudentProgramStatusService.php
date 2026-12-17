@@ -138,11 +138,11 @@ final readonly class StudentProgramStatusService
         }
         return $this->transactions->run(function () use ($student, $id, $actor, $operation, $p): array {
             [$s, $assignment] = $this->lock($student, $id, $actor);
-            $receipt = $this->ledger->receipt($assignment, $operation, $actor);
+            $receipt = $this->ledger->statusReceipt($assignment, $operation, $actor);
             if ($receipt !== null) {
                 return $receipt + ["student_id" => $student->value, "person_id" => $s->personId->value];
             }
-            $this->primaryPrograms->verify($s);
+            $primaryVersion = $this->primaryPrograms->verify($s);
             $version = $this->ledger->verify($assignment);
             if (
                 $p["expires"] < $this->clock->now()->getTimestamp() ||
@@ -159,6 +159,14 @@ final readonly class StudentProgramStatusService
                 $p["status"] === "active" ? "student.program_reopened" : "student.program_closed",
                 $student,
             );
+            [$current, $pursuit] = $this->checkReceipt($s, $assignment, $actor, $operation, $result);
+            if (
+                $p["expires"] < $this->clock->now()->getTimestamp() ||
+                $this->ledger->verify($pursuit) !== $result['version'] ||
+                $this->primaryPrograms->verify($current) !== $primaryVersion
+            ) {
+                throw new ConcurrentModificationException("The program decision changed. Review it again.");
+            }
             return $result + ["student_id" => $student->value, "person_id" => $s->personId->value];
         });
     }
@@ -176,15 +184,30 @@ final readonly class StudentProgramStatusService
                 return null;
             }
             $this->audit->record($actor, 'student.program_status_receipt_read', $student);
-            if (
-                $this->access->requirePermission('sis:registration:manage')->value !== $actor->value
-                || $this->access->requirePermission('sis:student:read')->value !== $actor->value
-                || $this->admissions->student($student)->personId->value !== $s->personId->value
-            ) {
+            if ($this->access->requirePermission('sis:student:read')->value !== $actor->value) {
                 throw new AccessDeniedException();
             }
+            $this->checkReceipt($s, $assignment, $actor, $operation, $saved);
             return $saved + ['student_id' => $student->value, 'person_id' => $s->personId->value];
         });
+    }
+
+    /** @return array{Student,StudentProgram} */
+    private function checkReceipt(
+        Student $student,
+        StudentProgram $assignment,
+        EntityId $actor,
+        EntityId $operation,
+        array $expected,
+    ): array {
+        [$current, $pursuit] = $this->lock($student->id, $assignment->id, $actor);
+        if ($current->personId->value !== $student->personId->value) {
+            throw new AccessDeniedException();
+        }
+        if ($this->ledger->statusReceipt($pursuit, $operation, $actor) !== $expected) {
+            throw new ConcurrentModificationException("The recorded program status changed.");
+        }
+        return [$current, $pursuit];
     }
 
     /** @return array<string,mixed> */
@@ -192,7 +215,12 @@ final readonly class StudentProgramStatusService
     {
         $actor = $this->access->requirePermission("sis:registration:manage");
         return $this->transactions->run(function () use ($student, $id, $cursor, $actor): array {
+            [$before] = $this->lock($student, $id, $actor);
+            $this->audit->record($actor, "student.program_status_history_read", $id);
             [$s, $p] = $this->lock($student, $id, $actor);
+            if ($s->personId->value !== $before->personId->value) {
+                throw new AccessDeniedException();
+            }
             $primary = $this->primaryPrograms->documentContext(
                 $s,
                 new \Domain\Shared\EventSourcing\HistoryReadBudget()
@@ -200,7 +228,6 @@ final readonly class StudentProgramStatusService
             $page = $this->ledger->timeline($p, $cursor);
             $program = $this->students->program($p->programId);
             $term = $this->students->term($p->entryTermId);
-            $this->audit->record($actor, "student.program_status_history_read", $id);
             if ($this->access->requirePermission("sis:registration:manage")->value !== $actor->value) {
                 throw new AccessDeniedException("The program decision actor changed.");
             }

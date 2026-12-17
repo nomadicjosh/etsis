@@ -305,3 +305,65 @@ test('education revisions verify an interrupted owner save and staff review afte
     expect((await json(page, endpoint)).entries[0].major).toBe('Music');
     expect(await facts(page)).toEqual(after);
 });
+
+test('an accepted education save waits for the correct current revision and can recover by checking the original receipt', async ({ page }) => {
+    const { ids } = await setup(page);
+    const endpoint = '/portal/api/education/';
+    const stale = await json(page, endpoint);
+    expect(stale).toMatchObject({ person_id: ids.person, version: 0 });
+    await add(page, 'Fictional College');
+    let writes = 0, returnedStale = false;
+    await page.route('**/portal/api/education/', async route => {
+        if (route.request().method() === 'POST') {
+            writes++;
+            return route.continue();
+        }
+        if (writes && !returnedStale) {
+            returnedStale = true;
+            return route.fulfill({ json: stale });
+        }
+        await route.continue();
+    });
+    await editor(page).getByRole('button', { name: 'Save background', exact: true }).click();
+    const check = editor(page).getByRole('button', { name: 'Check saved education action', exact: true });
+    await expect(check).toBeEnabled();
+    await check.click();
+    await expect(editor(page)).toContainText('Education revision · 1');
+    await expect(editor(page)).toContainText('Fictional College');
+    expect(writes).toBe(1);
+    expect(returnedStale).toBe(true);
+    await page.unroute('**/portal/api/education/');
+    const saved = await json(page, endpoint);
+    const afterSave = await facts(page);
+    const formatOnly = saved.entries.map(({ review_status, feedback, ...entry }) => ({ ...entry, institution: ' Fictional College ' }));
+    expect(await json(page, endpoint, { entries: formatOnly, version: 1, reason: 'Fictional formatting change.' }))
+        .toEqual({ status: 'saved', version: 1 });
+    const wrongPerson = { 'X-Profile-Person': '01J00000000000000000000007' };
+    expect((await page.request.get(endpoint, { headers: wrongPerson })).status()).toBe(403);
+    expect((await post(page, endpoint, { entries: [], version: 1, reason: 'Fictional stale tab.' }, wrongPerson)).status()).toBe(403);
+    expect((await post(page, endpoint + 'receipt/', { version: 1 }, wrongPerson)).status()).toBe(403);
+    expect(await json(page, endpoint)).toEqual(saved);
+    expect(await facts(page)).toEqual(afterSave);
+});
+
+test('a browser response for another person clears education details for both owner and staff', async ({ page }) => {
+    const { ids } = await setup(page);
+    await page.getByRole('button', { name: 'Close institutions', exact: true }).click();
+    const injectOtherPerson = async browser => browser.route('**/education/', async route => {
+        const real = await route.fetch();
+        const snapshot = await real.json();
+        expect(snapshot.person_id).toBe(ids.person);
+        await route.fulfill({ response: real, json: { ...snapshot, person_id: '01J00000000000000000000007',
+            entries: [{ key: 'other', institution: 'Fictional other private college' }] } });
+    });
+    await injectOtherPerson(page);
+    await page.getByRole('button', { name: 'Institutions attended', exact: true }).click();
+    const office = await page.context().newPage();
+    await injectOtherPerson(office);
+    await officeView(office, false);
+    for (const browser of [page, office]) {
+        await expect(editor(browser).getByRole('alert')).toHaveText('Educational background is not available for this account.');
+        await expect(editor(browser)).not.toContainText('Fictional other private college');
+        await expect(editor(browser).getByRole('button', { name: 'Add institution' })).toHaveCount(0);
+    }
+});

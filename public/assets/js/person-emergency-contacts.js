@@ -3,6 +3,7 @@
     'use strict';
     let sequence = 0;
     const openings = new WeakMap();
+    const id = value => typeof value === 'string' && /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(value);
     const keys = { name: 191, relationship: 80, phone: 60, email: 191 };
     const validList = (record, minimum = 0) => Number.isSafeInteger(record?.version) && record.version >= minimum
         && Array.isArray(record.contacts) && record.contacts.length <= 5 && record.contacts.every(contact =>
@@ -14,6 +15,12 @@
             const ticket = {};
             openings.set(container, ticket);
             const live = () => openings.get(container) === ticket && window.privateWorkflowActive(container);
+            const verify = (record, minimum = 0) => {
+                if (!id(receipts?.person) || record?.person_id !== receipts.person || !validList(record, minimum)) {
+                    throw Object.assign(new Error(), { status: 403 });
+                }
+                return record;
+            };
             const readStatus = node('p', { role: 'status', tabindex: '-1' }, L.loading);
             container.replaceChildren(readStatus);
             readStatus.focus();
@@ -22,9 +29,8 @@
             }, label);
             let record;
             try {
-                record = await request(endpoint);
+                record = verify(await request(endpoint));
                 if (!live()) return;
-                if (!validList(record)) throw Object.assign(new Error(), { status: 403 });
             } catch (error) {
                 if (!live()) return;
                 const denied = [401, 403, 404].includes(error.status);
@@ -104,7 +110,7 @@
                     try {
                         const current = await request(endpoint);
                         if (!live() || !form.contains(feedback)) return;
-                        if (!validList(current, record.version)) throw Object.assign(new Error(), { status: 403 });
+                        verify(current, record.version);
                         const keep = draft => {
                             if (!conflict || comparing || !form.contains(feedback)) return;
                             contacts = draft ? read() : current.contacts.map(contact => ({ ...contact }));
@@ -148,9 +154,7 @@
                 writer.submit({ contacts: read(), version: record.version }, save, async (original, checking) => {
                     if (!checking) await request(endpoint, 'POST', original);
                     try {
-                        const current = await request(endpoint);
-                        if (!validList(current, original.version + (checking ? 1 : 0))) throw Object.assign(new Error(), { status: 403 });
-                        return current;
+                        return verify(await request(endpoint), original.version + (checking ? 1 : 0));
                     } catch (error) {
                         if (![401, 403, 404].includes(error.status)) throw Object.assign(new Error(), { status: 503 });
                         throw error;

@@ -38,6 +38,10 @@ Review and confirm with a private publication reason. Any form edit invalidates 
 
 If a confirmation reply is lost, **Retry original request** recovers the exact schedule publication. Once accepted, **Retry current SAP schedule** rereads it without publishing again. **Refresh program SAP schedule** checks the actual schedule after a refusal. It preserves the draft dates and entries when the same schedule is current, but staff must reselect a changed policy that was not already retained by the schedule. If another staff member has revised the schedule, refresh opens that publication instead. Losing policy-management authority clears the private form.
 
+### Find a saved SAP publication
+
+Keep the **SAP publication reference** shown during policy or schedule review. After a lost reply, choose **Check saved SAP publication** to verify it without submitting again. After closing the tab, reopen the same SAP policy or program schedule and choose **Find a saved SAP publication**. The receipt compares the original and current rules or periods, including a retirement. The submitting account must still have policy-management authority. The read verifies protected evidence after audit and preserves the policy selection on each recorded student assessment.
+
 There is one schedule per program. Each period can apply to everyone in the program or to the explicit categories below. Demographic, special-program and other category types remain outside automatic matching.
 
 ## Match catalog cohorts and recorded load categories
@@ -71,6 +75,8 @@ The server matches the completed period's retained end date and configured categ
 On **Correct SAP assessment**, **Keep this assessment’s original selection** is the default when it has one. It retains the exact original schedule, policy publication and actual selection date, including after retirement. Supply fresh assessment review evidence and a reason. Alternatively, deliberately match the current schedule or choose a publication manually. Every previous selection remains in history. A mistaken-record void keeps the original facts; an accepted request retry returns the original receipt without recalculating or restoring an earlier state.
 
 The student's private assessment shows the applied progression band and selection date/window. It omits schedule identifiers, publication event identifiers, matching hashes and private reasons. Students cannot publish schedules or invoke the staff matching endpoint.
+
+Assessment and outcome lists verify the extra record that controls the next page as well as the displayed records. If evidence changes during the read audit, the page stops without exposing an unverified result. The staff pursuit chooser verifies the assignment after the audit.
 
 ## Access, history and installation
 

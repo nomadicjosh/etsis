@@ -10,6 +10,7 @@ return [
     'allow_choice' => trans('Allow each student to choose credits within the published range'),
     'original_choice' => trans('Originally selected academic credits'),
     'student_choice' => trans('Academic credits for this registration'),
+    'restore_waitlist_credits' => trans('Use waitlist credits ({credits})'),
     'choice_review' => trans(
         'Choose credits, then refresh the review to calculate fees before confirming. '
         . 'Editing credits requires a new review.',

@@ -66,11 +66,11 @@ test('original response recovery displays a newer letter without repeating the e
     const s = await fixture(page); await draft(page, 'accept', 'Accept offer', false); await review(page);
     await page.evaluate(() => { window.offerState.lost = true; }); await button(page, 'Confirm').click(); const retry = button(page, 'Retry original request');
     await expect(retry).toBeEnabled(); await page.evaluate(() => {
-        window.offerState.data.offer = { ...window.offerState.data.offer, id: 'newer-letter', title: 'Fictional newer replacement', status: 'pending' };
+        window.offerState.data.offer = { ...window.offerState.data.offer, id: '4'.repeat(26), title: 'Fictional newer replacement', status: 'pending' };
         window.offerState.data.response_open = true;
     });
     await retry.press('Enter'); await expect(retry).toHaveCount(0); await expect(region(page)).toContainText('Fictional newer replacement');
-    await expect(region(page)).toContainText('Offer pending'); expect(await page.evaluate(() => window.offerState.data.offer.id)).toBe('newer-letter');
+    await expect(region(page)).toContainText('Offer pending'); expect(await page.evaluate(() => window.offerState.data.offer.id)).toBe('4'.repeat(26));
     expect(await page.evaluate(() => window.offerState.accepted.length)).toBe(1); expect(s.errors).toEqual([]);
 });
 for (const staff of [false, true]) for (const stage of ['review', 'commit', 'current']) test(`${staff ? 'staff' : 'owner'} late ${stage} cannot restore a replaced offer or start another read`, async ({ page }) => {
@@ -156,6 +156,86 @@ for (const [field, value] of [['application_id', 'different-application'], ['cha
         await expect(region(page)).not.toContainText('Fictional private offer wording.');
         await expect(button(page, 'Review')).toHaveCount(0);
         await expect(button(page, 'Accept offer')).toHaveCount(0);
+        expect(s.errors).toEqual([]);
+    });
+}
+
+for (const [staff, action, label] of actions) {
+    test(`${staff ? 'staff' : 'owner'} checks a saved ${action} without resubmitting`, async ({ page }) => {
+        const s = await fixture(page, action, staff);
+        await draft(page, action, label, staff); await review(page);
+        await page.evaluate(() => { window.offerState.lost = true; window.offerState.faults.current = 404; });
+        await button(page, 'Confirm').click();
+        const check = button(page, 'Check saved offer confirmation');
+        await check.press('Enter');
+        await expect(region(page)).toContainText('The offer confirmation could not be verified');
+        await expect(button(page, 'Revise')).toBeDisabled();
+        await page.evaluate(() => { window.offerState.faults = {}; });
+        await check.press('Enter');
+        await expect(button(page, 'Retry original request')).toHaveCount(0);
+        await expect(region(page)).toContainText('Offer ' + ({ accept: 'accepted', decline: 'declined',
+            cancel: 'cancelled', issue: 'pending' })[action]);
+        expect(await calls(page, 'commit')).toHaveLength(1);
+        expect(s.errors).toEqual([]);
+    });
+}
+for (const key of ['channel', 'application_id', 'operation_id', 'offer_id']) {
+    test(`a wrong ${key} clears an offer receipt and letter`, async ({ page }) => {
+        const s = await fixture(page);
+        await draft(page, 'accept', 'Accept offer', false); await review(page);
+        await page.evaluate(key => { window.offerState.lost = true; window.offerState.receiptOverride = { [key]: '5'.repeat(26) }; }, key);
+        await button(page, 'Confirm').click();
+        await button(page, 'Check saved offer confirmation').press('Enter');
+        await expect(region(page)).toContainText('Private workflow details have been cleared');
+        await expect(region(page)).not.toContainText('Fictional private offer wording');
+        expect(await calls(page, 'commit')).toHaveLength(1);
+        expect(s.errors).toEqual([]);
+    });
+}
+
+test('a saved offer finder verifies current application scope and allows a later cancellation', async ({ page }) => {
+    const s = await fixture(page);
+    await draft(page, 'accept', 'Accept offer', false);
+    await review(page);
+    await button(page, 'Confirm').click();
+    await region(page).getByText('Find a saved offer confirmation', { exact: true }).click();
+    const operation = await page.evaluate(() => {
+        window.offerState.data.offer.status = 'cancelled';
+        return Object.values(window.offerState.reviews)[0].operation_id;
+    });
+    await region(page).getByLabel('Offer confirmation reference').fill(operation);
+    await button(page, 'Check saved offer confirmation').press('Enter');
+    await expect(region(page).getByRole('heading', { name: 'Current application offer', exact: true })
+        .locator('xpath=following-sibling::p[1]')).toContainText('cancelled');
+    await page.evaluate(() => {
+        window.offerState.receiptOverride = {
+            current: { application_id: 'another-application', offer_id: '4'.repeat(26), status: 'accepted' },
+        };
+    });
+    await button(page, 'Check saved offer confirmation').press('Enter');
+    await expect(region(page)).toContainText('Private workflow details have been cleared');
+    await expect(region(page)).not.toContainText('Fictional private offer wording');
+    expect(await calls(page, 'commit')).toHaveLength(1);
+    expect(s.errors).toEqual([]);
+});
+
+for (const [staff, action, label] of actions.filter(([, action]) => action !== 'issue')) {
+    test(`${label} cannot carry a response or reason onto a replacement letter`, async ({ page }) => {
+        const s = await fixture(page, action, staff);
+        await draft(page, action, label, staff);
+        await review(page);
+        await page.evaluate(() => {
+            Object.assign(window.offerState.data.offer, { id: '4'.repeat(26), title: 'Replacement letter' });
+        });
+        await button(page, 'Revise').press('Enter');
+        await expect(region(page)).toContainText('Read the current letter before choosing a new action.');
+        await expect(region(page)).toContainText('Replacement letter');
+        await expect(button(page, 'Confirm')).toHaveCount(0);
+        await expect(button(page, 'Review')).toHaveCount(0);
+        await expect(region(page).getByRole('textbox')).toHaveCount(0);
+        await button(page, label).press('Enter');
+        if (staff) await expect(region(page).getByRole('textbox')).toHaveValue('');
+        expect(await calls(page, 'commit')).toHaveLength(0);
         expect(s.errors).toEqual([]);
     });
 }

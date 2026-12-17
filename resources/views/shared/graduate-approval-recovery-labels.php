@@ -5,6 +5,13 @@ declare(strict_types=1);
 use function Codefy\Framework\Helpers\trans;
 
 return [
+    'Compare current graduate approvals' => trans('Compare current graduate approvals'),
+    'Current graduate approvals' => trans('Current graduate approvals'),
+    'Advisor approval is on file.' => trans('Advisor approval is on file.'),
+    'No advisor approval is on file.' => trans('No advisor approval is on file.'),
+    'Registrar approval is on file.' => trans('Registrar approval is on file.'),
+    'No registrar approval is on file.' => trans('No registrar approval is on file.'),
+    'Current approvals could not be read. Check the same pursuit again.' => trans('Current approvals could not be read. Check the same pursuit again.'),
     'receipt_reference' => trans('Graduate decision reference'),
     'receipt_find' => trans('Find graduate decision receipt'),
     'receipt_title' => trans('Original graduate decision'),

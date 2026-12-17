@@ -114,16 +114,23 @@ final readonly class TranscriptWorklistService
         $actor = $this->actor();
         $person = $this->person($actor);
         $search = $this->search($search);
+        $scope = [
+            'actor_id' => $actor->value,
+            'actor_person_id' => $person->value,
+            'search' => $search,
+            'after' => $after?->value,
+        ];
         if (mb_strlen($search) < 2) {
-            return ["items" => [], "next_after" => null, "search_required" => true];
+            $this->stableActor($actor, $person);
+            return $scope + ["items" => [], "next_after" => null, "search_required" => true];
         }
         $rows = $this->permissions->eligibleAccounts(self::DUTIES, $search, $after);
-        $this->stableActor($actor, $person);
         if ($rows !== $this->permissions->eligibleAccounts(self::DUTIES, $search, $after)) {
             throw new ConcurrentModificationException(trans_html("Eligible colleagues changed. Search again."));
         }
+        $this->stableActor($actor, $person);
         $page = array_slice($rows, 0, 20);
-        return [
+        return $scope + [
             "items" => $page,
             "next_after" => count($rows) > 20 ? $page[19]["id"] : null,
             "search_required" => false,
@@ -166,14 +173,21 @@ final readonly class TranscriptWorklistService
             );
         }
         unset($row);
-        $this->stableActor($actor, $person);
         if (
             $rows !== $this->work->page($actor, $person, $scope, $status, $search, $after) ||
             $eligible !== $this->eligible($users)
         ) {
             throw new ConcurrentModificationException(trans_html("The transcript worklist changed. Reload it."));
         }
-        return ["items" => $page, "next_after" => count($rows) > 20 ? $page[19]["id"] : null];
+        $this->stableActor($actor, $person);
+        return [
+            "scope" => $scope,
+            "status" => $status,
+            "search" => $search,
+            "after" => $after?->value,
+            "items" => $page,
+            "next_after" => count($rows) > 20 ? $page[19]["id"] : null,
+        ];
     }
     /** @param list<string> $users At most one twenty-row queue page. */
     private function eligible(array $users): array
@@ -213,10 +227,10 @@ final readonly class TranscriptWorklistService
         $row = $this->work->request($request);
         $assignment = $this->work->assignment($request);
         $result = $this->describe($row, $assignment, $actor, $person);
-        $this->stableActor($actor, $person);
         if ($this->work->request($request) !== $row || $this->work->assignment($request) !== $assignment) {
             throw new ConcurrentModificationException(trans_html("The transcript assignment changed. Reload it."));
         }
+        $this->stableActor($actor, $person);
         return $result;
     }
 

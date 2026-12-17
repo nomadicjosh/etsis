@@ -72,6 +72,9 @@ return static function (Psr7Router $router): void {
     $router
         ->post('/sis/people/photos/import/review/', [$photos, 'importReview'])
         ->name('sis.people.photos.import');
+    $router
+        ->map(['GET'], '/sis/people/{id}/photo-import/directory-privacy/', [$photos, 'importPrivacy'])
+        ->name('sis.people.photos.import.privacy');
     /** @var Psr7Router&Mappable $router */
     $websiteForms = \Application\Http\Controller\WebsiteFormController::class;
     $newsletters = \Application\Http\Controller\NewsletterController::class;

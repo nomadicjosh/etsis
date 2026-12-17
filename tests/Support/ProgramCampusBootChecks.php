@@ -8,7 +8,8 @@ $campusFixture = new \Tests\Support\ProgramCampusFixture();
 $httpSis = $campusFixture->sis;
 $kernel->bootstrap();
 require __DIR__ . '/SisHttpFixture.php';
-$base = '/sis/sections/' . $campusFixture->target->section->id->value . '/eligible-programs/';
+$section = $campusFixture->target->section->id->value;
+$base = '/sis/sections/' . $section . '/eligible-programs/';
 $campusPost = static function (string $path, array $data, int $status = 200) use ($teachingPost): array {
     $response = $teachingPost($path, $data);
     if ($response->getStatusCode() !== $status) {
@@ -18,12 +19,16 @@ $campusPost = static function (string $path, array $data, int $status = 200) use
 };
 $before = EventStoreFixture::historyDigest($sis->sql);
 $current = $campusPost($base . 'current/', []);
-if (!$current['require_program_campus']) {
+if (!$current['require_program_campus'] || $current['section_id'] !== $section) {
     throw new RuntimeException('The saved campus rule was not returned.');
+}
+$choices = $campusPost($base . 'choices/', ['search' => ' Fictional ']);
+if ($choices['section_id'] !== $section || $choices['search'] !== 'Fictional' || $choices['after'] !== null) {
+    throw new RuntimeException('The program choices lost their section, search or cursor.');
 }
 $disabled = $campusPost($base . 'save/', ['program_ids' => [],
     'require_program_campus' => false, 'revision' => $current['revision']]);
-if ($disabled['require_program_campus'] || $disabled['revision'] === $current['revision']) {
+if ($disabled['require_program_campus'] || $disabled['revision'] === $current['revision'] || $disabled['section_id'] !== $section) {
     throw new RuntimeException('The campus rule did not participate in draft revisioning.');
 }
 $campusPost($base . 'save/', ['program_ids' => [], 'require_program_campus' => true,

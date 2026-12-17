@@ -14,12 +14,13 @@
         : node('div');
     window.createAdvisingAvailability = ({ node, request, labels: t }) => {
         return {
-            manage(container, endpoint, { portal = false, back = null } = {}) {
+            manage(container, endpoint, { portal = false, back = null, hostPerson = null } = {}) {
                 const root = node('section', { class: 'advising-availability', 'aria-label': t.title });
                 const controls = node('div', { class: 'd-flex flex-wrap gap-2 mb-3' }), editor = node('div'), output = node('div'), recurringHost = node('div');
                 const status = node('p', { role: 'status', 'aria-live': 'polite', 'aria-atomic': 'true', tabindex: '-1', id: `availability-status-${++sequence}`, class: 'form-text text-break' });
                 const fields = node('fieldset', { class: 'border-0 p-0 m-0' }, node('legend', { class: 'visually-hidden' }, t.title), editor, output);
                 let view = { finished: false, after: null, stack: [] }, packet = null, creation = null, pending = null, refused = null;
+                let failedPage = null;
                 let busy = false, needsRefresh = false, disposed = false, denied = false, generation = 0, recurringEditor = null;
                 const reasons = new Map();
                 const active = () => !disposed && window.privateWorkflowActive(root);
@@ -40,7 +41,8 @@
                     return (recurringEditor?.beforeLeave() ?? true) && (!dirty() || window.confirm(t.availability_leave));
                 }
                 const returnControl = back ? button(t.back_advisors, () => { if (beforeLeave()) { exit(); back(); } }, 'arrow-left') : null;
-                const refresh = button(t.refresh, () => load(view), 'arrow-clockwise');
+                const refresh = button(t.refresh, () => failedPage
+                    ? load(failedPage.target, null, failedPage.discardDrafts) : load(view), 'arrow-clockwise');
                 const switcher = button(t.finished, () => changePage({ finished: !view.finished, after: null, stack: [] }), 'archive');
                 const previous = button(t.previous, () => changePage({ ...view, after: view.stack.at(-1), stack: view.stack.slice(0, -1) }), 'arrow-left');
                 const more = button(t.more, () => changePage({ ...view, after: packet.next_after, stack: [...view.stack, view.after] }));
@@ -54,7 +56,7 @@
                     creation = null; reasons.clear(); refused = null; controls.hidden = fields.hidden = true; status.textContent = '';
                     editor.replaceChildren(); output.replaceChildren();
                     recurringEditor = window.mountAdvisingRecurringAvailability({ root: recurringHost, node, request, labels: t,
-                        endpoint, timezone: packet.timezone, portal, onDenied: deny,
+                        endpoint, hostPerson: packet.host_person_id, timezone: packet.timezone, portal, onDenied: deny,
                         back: async () => { recurringEditor = null; recurringHost.replaceChildren(); controls.hidden = fields.hidden = false; await load(view); recurring.focus(); } });
                 }, 'calendar2-week');
                 const retry = button(t.retry, () => send(), 'arrow-clockwise');
@@ -62,21 +64,26 @@
                 root.append(node('h3', { class: 'h5' }, t.title), node('p', { class: 'form-text' }, t.intro), controls, status, retry, fields, recurringHost); container.append(root);
                 function sync() {
                     if (!live()) return;
-                    fields.disabled = busy || !!pending || needsRefresh;
-                    controls.querySelectorAll('button').forEach(control => { control.disabled = busy || !!pending || needsRefresh; });
+                    fields.disabled = busy || !!pending || needsRefresh || !!failedPage;
+                    controls.querySelectorAll('button').forEach(control => {
+                        control.disabled = busy || !!pending || needsRefresh || (!!failedPage && control !== returnControl);
+                    });
                     refresh.disabled = busy || !!pending; switcher.lastChild.textContent = view.finished ? t.upcoming : t.finished;
                     previous.hidden = !view.stack.length; more.hidden = !packet?.next_after; add.hidden = !packet?.can_create || !!creation;
                     retry.hidden = !pending; retry.disabled = busy; root.toggleAttribute('data-private-confirmation-pending', !!pending);
                 }
                 function deny() {
-                    denied = true; generation++; creation = null; reasons.clear(); pending = null; packet = null; refused = null;
+                    denied = true; generation++; creation = null; reasons.clear(); pending = null; packet = null; refused = null; failedPage = null;
                     root.replaceChildren(...(returnControl ? [returnControl] : []), status); root.removeAttribute('data-private-confirmation-pending');
                     if (returnControl) returnControl.disabled = false;
                     announce('denied');
                 }
-                function valid(data) {
-                    const time = value => value && ['start', 'end', 'timezone'].every(key => typeof value[key] === 'string');
-                    return data && Array.isArray(data.items) && data.items.length <= 10 && new Set(data.items.map(item => item?.id)).size === data.items.length &&
+                function valid(data, target) {
+                    const time = window.advisingTime;
+                    return data && data.finished === target.finished && data.after === target.after &&
+                        /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/i.test(data.host_person_id ?? '') &&
+                        data.host_person_id === (hostPerson ?? packet?.host_person_id ?? data.host_person_id) &&
+                        Array.isArray(data.items) && data.items.length <= 10 && new Set(data.items.map(item => item?.id)).size === data.items.length &&
                         typeof data.host_name === 'string' && typeof data.new_id === 'string' && typeof data.timezone === 'string' && typeof data.can_create === 'boolean' &&
                         (data.next_after === null || typeof data.next_after === 'string') && data.items.every(item => item && typeof item.id === 'string' &&
                             ['open', 'closed'].includes(item.status) && Number.isSafeInteger(item.version) && item.version >= 0 && time(item.time) &&
@@ -90,7 +97,8 @@
                     try {
                         const data = await request(endpoint + 'list/', 'POST', { finished: target.finished, after: target.after });
                         if (!current(ticket)) return;
-                        if (!valid(data)) { deny(); return; }
+                        if (!valid(data, target)) { deny(); return; }
+                        failedPage = null;
                         if (accepted) {
                             pending = null; refused = null;
                             if (accepted.kind === 'create') creation = null; else reasons.delete(accepted.body.window_id);
@@ -104,11 +112,15 @@
                         else if (refused) announce('availability_retained'); else status.textContent = '';
                     } catch (error) {
                         if (!current(ticket)) return;
-                        if ([401, 403, 404].includes(error.status)) deny(); else announce(accepted ? 'availability_current_failed' : 'availability_load_failed');
+                        if ([401, 403, 404].includes(error.status)) deny();
+                        else {
+                            if (!accepted) failedPage = { target, discardDrafts };
+                            announce(accepted ? 'availability_current_failed' : 'availability_load_failed');
+                        }
                     } finally { busy = false; if (current(ticket)) sync(); }
                 }
                 function capture(kind, body, source) {
-                    if (!live() || busy || pending || needsRefresh || packet !== source) return;
+                    if (!live() || busy || pending || needsRefresh || failedPage || packet !== source) return;
                     pending = { kind, path: kind === 'create' ? 'create/' : 'close/', body: structuredClone(body),
                         target: kind === 'create' ? { finished: false, after: null, stack: [] } : { ...view, stack: [...view.stack] } };
                     sync(); void send();
@@ -200,7 +212,7 @@
                 const navigation = event => { if (live() && pending && event.target.closest?.('button, a[href], input, select') && !root.contains(event.target)) { event.preventDefault(); event.stopImmediatePropagation(); announce('availability_pending'); } };
                 const unloading = event => { if (live() && (pending || dirty())) { event.preventDefault(); event.returnValue = ''; } };
                 function exit() {
-                    disposed = true; generation++; creation = null; reasons.clear(); pending = null; packet = null; refused = null; root.replaceChildren(); root.removeAttribute('data-private-confirmation-pending');
+                    disposed = true; generation++; creation = null; reasons.clear(); pending = null; packet = null; refused = null; failedPage = null; root.replaceChildren(); root.removeAttribute('data-private-confirmation-pending');
                     observer.disconnect(); surface?.removeEventListener('hide.bs.offcanvas', hiding); surface?.removeEventListener('hide.bs.modal', hiding); surface?.removeEventListener('cancel', cancelling, true);
                     document.removeEventListener('click', navigation, true); window.removeEventListener('beforeunload', unloading); window.removeEventListener('pagehide', exit);
                 }
@@ -261,14 +273,33 @@
                     if (returnControl) returnControl.disabled = false;
                     announce('denied');
                 }
-                const time = value => value && ['start', 'end', 'timezone'].every(key => typeof value[key] === 'string');
-                const windowValid = value => value && typeof value.id === 'string' && Number.isSafeInteger(value.version) && value.version >= 0 && time(value.time) && typeof value.message === 'string';
+                const time = window.advisingTime;
+                const subject = endpoint.match(/^\/portal\/api\/students\/([^/]+)\/programs\/([^/]+)\/appointments\/$/);
+                const matchesSubject = data => subject && data?.student_id === subject[1] && data.pursuit_id === subject[2];
+                const minutes = value => Number(value.slice(11, 13)) * 60 + Number(value.slice(14));
                 function valid(data, query) {
-                    return data && Array.isArray(data.hosts) && data.hosts.length <= 50 && data.hosts.every(item => item && typeof item.id === 'string' && typeof item.name === 'string') &&
-                        new Set(data.hosts.map(item => item.id)).size === data.hosts.length && typeof data.today === 'string' && typeof data.timezone === 'string' && typeof data.new_id === 'string' &&
-                        Array.isArray(data.windows) && data.windows.length <= 50 && new Set(data.windows.map(item => item?.id)).size === data.windows.length && data.windows.every(windowValid) &&
-                        Array.isArray(data.slots) && data.slots.length <= 48 && data.slots.every(time) && new Set(data.slots.map(item => item.start)).size === data.slots.length &&
-                        (!query.window_id || windowValid(data.window) && data.window.id === query.window_id);
+                    if (!matchesSubject(data) || data.host_person_id !== (query.window_id ? host.value : query.host_person_id ?? null)
+                        || data.date !== (query.window_id ? date.value : query.date ?? null)
+                        || !Array.isArray(data.hosts) || data.hosts.length > 50
+                        || !data.hosts.every(item => item && typeof item.id === 'string' && typeof item.name === 'string')
+                        || new Set(data.hosts.map(item => item.id)).size !== data.hosts.length
+                        || !window.advisingInstant(data.today + 'T00:00:00Z') || typeof data.timezone !== 'string'
+                        || !referenceValid(data.new_id) || !Array.isArray(data.windows) || data.windows.length > 20
+                        || !Array.isArray(data.slots) || data.slots.length > 48) return false;
+                    const windowValid = item => item && referenceValid(item.id) && item.version === 0
+                        && time(item.time) && item.time.timezone === data.timezone && item.time.start.slice(0, 10) === data.date
+                        && Number.isSafeInteger(item.slot_minutes) && item.slot_minutes >= 5 && item.slot_minutes <= 120
+                        && (minutes(item.time.end) - minutes(item.time.start)) % item.slot_minutes === 0
+                        && typeof item.message === 'string';
+                    if (!query.window_id) return !data.window && !data.slots.length && data.windows.every(windowValid)
+                        && new Set(data.windows.map(item => item.id)).size === data.windows.length;
+                    const offer = data.window;
+                    return !data.windows.length && windowValid(offer) && offer.id === query.window_id
+                        && data.slots.every((slot, index) => time(slot) && slot.timezone === data.timezone
+                            && slot.start >= offer.time.start && slot.end <= offer.time.end
+                            && (!index || slot.start >= data.slots[index - 1].end)
+                            && minutes(slot.end) - minutes(slot.start) === offer.slot_minutes
+                            && (minutes(slot.start) - minutes(offer.time.start)) % offer.slot_minutes === 0);
                 }
                 function policy(data) {
                     policyInfo.replaceChildren(window.advisingBookingPolicySummary(node, t, data.booking_policy));
@@ -342,7 +373,12 @@
                     if (!live() || busy || !pending) return;
                     const original = pending, ticket = generation; busy = true; sync(); status.textContent = t.booking_saving; status.setAttribute('role', 'status');
                     let accepted = false;
-                    try { await request(endpoint + 'book/', 'POST', original); if (current(ticket)) accepted = true; }
+                    try {
+                        const result = await request(endpoint + 'book/', 'POST', original);
+                        if (!current(ticket)) return;
+                        accepted = result?.id === original.appointment_id && result.status === 'scheduled' && result.version === 0;
+                        if (!accepted) announce('booking_uncertain');
+                    }
                     catch (error) {
                         if (!current(ticket)) return;
                         if ([401, 403, 404].includes(error.status)) { deny(); return; }
@@ -353,12 +389,11 @@
                 }
                 const referenceValid = value => typeof value === 'string' && /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(value);
                 async function receipt(reference, original = null) {
-                    const subject = endpoint.match(/^\/portal\/api\/students\/([^/]+)\/programs\/([^/]+)\/appointments\/$/);
                     const data = await request(endpoint + `booking-receipts/${reference}/`);
-                    if (!subject || data?.student_id !== subject[1] || data.pursuit_id !== subject[2] || data.id !== reference
+                    if (!matchesSubject(data) || data.id !== reference
                         || data.status !== 'scheduled' || data.version !== 0 || !time(data.time)
                         || !referenceValid(data.window_id) || data.window_version !== 0
-                        || typeof data.recorded_at !== 'string' || !Number.isFinite(Date.parse(data.recorded_at))
+                        || !window.advisingInstant(data.recorded_at)
                         || original && (data.window_id !== original.window_id || data.window_version !== original.window_version
                             || data.time.start !== original.start || data.time.end !== choice?.slot.end
                             || data.time.timezone !== choice?.slot.timezone))
@@ -412,8 +447,11 @@
                         const data = await request(endpoint + 'list/', 'POST', { appointment_id: original.appointment_id });
                         if (!current(ticket)) return;
                         const item = data?.items?.[0];
-                        if (!Array.isArray(data?.items) || data.items.length !== 1 || item?.id !== original.appointment_id || !time(item.time) ||
-                            !Object.hasOwn(t.appointment_status, item.status) || typeof item.message !== 'string' || typeof item.host_name !== 'string') { deny(); return; }
+                        if (!matchesSubject(data) || data.selected_id !== original.appointment_id || data.next_after !== null
+                            || data.after !== null || data.finished !== false || !Array.isArray(data.items)
+                            || data.items.length !== 1 || item?.id !== original.appointment_id || !time(item.time) ||
+                            !(saved?.time ?? choice?.slot)
+                            || !window.advisingAppointmentHistory(item, saved?.time ?? choice.slot, saved?.recorded_at) || typeof item.message !== 'string' || typeof item.host_name !== 'string') { deny(); return; }
                         pending = null; choice = null; selected = null; needsRefresh = false; ready = false; controls.hidden = true; refresh.hidden = true; policyInfo.replaceChildren();
                         output.replaceChildren(...(saved ? [receiptCard(saved)] : []), node('section', { class: 'border rounded bg-white p-3 text-break', 'aria-label': t.current_appointment }, node('h4', { class: 'h6' }, t.current_appointment),
                             node('p', {}, item.host_name), node('p', {}, `${item.time.start.replace('T', ' ')} – ${item.time.end.slice(11)} · ${item.time.timezone}`),

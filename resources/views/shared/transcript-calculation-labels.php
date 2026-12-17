@@ -35,6 +35,7 @@ return [
     'find' => trans('Find levels'),
     'more' => trans('Load more levels'),
     'unknown_level' => trans('Unavailable academic-level reference'),
+    'level_reference' => trans('Academic-level reference'),
     'level_selected' => trans('Selected academic levels'),
     'empty' => trans('No calculation profiles have been published.'),
     'credit' => trans('Earned credit for repeated courses'),
@@ -93,6 +94,15 @@ return [
     ),
     'reason_required' => trans('Enter a reason for this calculation publication.'),
     'reference' => trans('Original publication reference'),
+    'find_receipt' => trans('Find a saved calculation publication'),
+    'check_receipt' => trans('Check saved calculation publication'),
+    'receipt_unconfirmed' => trans(
+        'The saved calculation publication could not be verified. Check the reference and try again.'
+    ),
+    'saved_publication' => trans('Saved calculation publication'),
+    'original_profiles' => trans('Original publication {version}'),
+    'current_profiles' => trans('Current publication {version}'),
+    'back_draft' => trans('Return to calculation policy setup'),
     'duplicate_code' => trans('Choose a distinct code for each calculation profile.'),
     'choose' => trans('Choose explicitly'),
     'posted' => trans('Posted-attempt summary'),

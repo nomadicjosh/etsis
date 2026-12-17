@@ -28,7 +28,7 @@ final readonly class PersonEmergencyContactsController
         $person = $this->people->findByUser($this->access->authenticatedUserId())
         ?? throw new AccessDeniedException('The account needs its person record.');
         $expected = FormInput::profileOwner($request) ?? $person->id;
-        return new JsonResponse($this->service->view($expected));
+        return new JsonResponse(['person_id' => $expected->value] + $this->service->view($expected));
     }
     public function saveMine(ServerRequest $request): ResponseInterface
     {
@@ -38,7 +38,8 @@ final readonly class PersonEmergencyContactsController
     }
     public function staff(string $id): ResponseInterface
     {
-        return new JsonResponse($this->service->staffView(new EntityId($id)));
+        $person = new EntityId($id);
+        return new JsonResponse(['person_id' => $person->value] + $this->service->staffView($person));
     }
     public function saveStaff(ServerRequest $request, string $id): ResponseInterface
     {

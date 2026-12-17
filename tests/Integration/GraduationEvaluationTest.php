@@ -156,6 +156,41 @@ final class GraduationEvaluationTest extends TestCase
         self::assertSame($before, $after);
     }
 
+    public function testChangedAndRevokedAwardsKeepTheExactConferralEvaluationAcrossHistoryPages(): void
+    {
+        $f = new GraduationFixture();
+        $student = $f->curriculum->student;
+        $pursuit = $f->curriculum->assignment;
+        $f->confirm($f->review());
+        $f->confirm($f->review());
+        $f->confirm($f->review('confer'));
+        for ($i = 1; $i <= 8; $i++) {
+            $f->confirm($f->review('correct', ['title' => 'Fictional title ' . $i, 'honors' => '']));
+        }
+        $f->confirm($f->review('revoke'));
+        $first = $f->service->timeline($student, $pursuit, 'staff');
+        $last = $f->service->timeline($student, $pursuit, 'staff', $first['next_cursor']);
+        self::assertSame(['correct', 'revoke'], array_column($last['items'], 'action'));
+        self::assertSame([2, 2], array_column($last['items'], 'evaluation_version'));
+        $f->sis->access->staff = false;
+        $f->sis->access->grants = ['sis:student:read'];
+        $limited = $f->service->timeline($student, $pursuit, 'staff', $first['next_cursor']);
+        self::assertSame([null, null], array_column($limited['items'], 'evaluation_version'));
+    }
+
+    public function testLosingEvaluationAccessDuringTheHistoryAuditWithholdsLinks(): void
+    {
+        $f = new GraduationFixture();
+        $f->confirm($f->review());
+        $audit = $this->createStub(AuditTrail::class);
+        $audit->method('record')->willReturnCallback(static function () use ($f): void {
+            $f->sis->access->staff = false;
+            $f->sis->access->grants = ['sis:student:read'];
+        });
+        $this->expectException(AccessDeniedException::class);
+        $f->service($audit)->timeline($f->curriculum->student, $f->curriculum->assignment, 'staff');
+    }
+
     public function testEachDecisionRetainsItsOwnOutcomeAndClearanceConfirmations(): void
     {
         $f = new GraduationFixture();
@@ -336,12 +371,16 @@ final class GraduationEvaluationTest extends TestCase
 
     public function testRequiredAuditFailureAndRoutingTamperingRollBackReads(): void
     {
-        foreach (['failure', 'routing', 'permission', 'append'] as $mode) {
+        foreach (['failure', 'routing', 'permission', 'append', 'receipt'] as $mode) {
             $f = new GraduationFixture();
-            $f->confirm($f->review());
-            $audit = new class ($f, $mode) implements AuditTrail {
-                public function __construct(private GraduationFixture $fixture, private string $mode)
-                {
+            $review = $f->review();
+            $f->confirm($review);
+            $audit = new class ($f, $mode, $review['operation_id']) implements AuditTrail {
+                public function __construct(
+                    private GraduationFixture $fixture,
+                    private string $mode,
+                    private string $operation,
+                ) {
                 }
                 public function record(EntityId $actor, string $action, EntityId $subject): void
                 {
@@ -354,6 +393,11 @@ final class GraduationEvaluationTest extends TestCase
                         ),
                         'permission' => $this->fixture->sis->access->staff = false,
                         'append' => $this->fixture->confirm($this->fixture->review()),
+                        'receipt' => $this->fixture->sis->sql->update(
+                            'sis_history_operations',
+                            ['sealed_receipt' => 'fictional invalid graduation evaluation receipt'],
+                            ['id' => $this->operation],
+                        ),
                     };
                 }
                 public function forSubject(EntityId $subject): array
@@ -368,7 +412,7 @@ final class GraduationEvaluationTest extends TestCase
             } catch (\RuntimeException $exception) {
                 self::assertSame(match ($mode) {
                     'failure' => \RuntimeException::class,
-                    'routing' => CorruptHistoryException::class,
+                    'routing', 'receipt' => CorruptHistoryException::class,
                     'permission' => AccessDeniedException::class,
                     'append' => \Domain\Shared\Exception\ConcurrentModificationException::class,
                 }, $exception::class);

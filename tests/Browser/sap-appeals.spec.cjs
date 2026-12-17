@@ -39,6 +39,9 @@ async function fixture(page, phase = 'initial', staff = false) {
         if (path === '/sis/ui/data/students/') result.items = [student];
         if (path === `/sis/students/${student.id}/record/`) result = { ...student, person_id: id(10), primary_program: program, entry_term: term };
         if (['/portal/api/me/', '/portal/api/student-links/'].includes(path)) result = { person: { id: id(10), given_name: 'Alex', family_name: 'Example', institutional_id: 'FICT.001' }, contact: {}, students: [student], applications: [], restrictions: [], accounts: [], transcript_requests: [], news: [] };
+        if (path === `/portal/api/students/${student.id}/degree-programs/`) {
+            result = { student_id: student.id, after: null, items: [], next_after: null };
+        }
         if (path.includes('/sap-assessments/')) {
             if (path.endsWith('/choices/')) result.items = [term, period, summer];
             else result.items = staff ? [{ id: id(12), version: s.assessmentVersion ?? 1, definition: { kind: 'student', student_id: student.id, voided: false, term: period, program, name: 'Fictional current assessment', pursuit_id: id(5),
@@ -57,13 +60,19 @@ async function fixture(page, phase = 'initial', staff = false) {
                 s.action = action; result = { proposal: { id: id(6), version: d.version, definition: action }, operation_id: id(22), review_token: 'fictional-appeal-proof' };
             } else if (path.endsWith('/confirm/')) {
                 if (s.stale) { s.stale = false; return route.fulfill({ status: 409, json: { error: 'Fictional stale review.' } }); }
+                if (s.confirmed?.input === JSON.stringify(d)) return route.fulfill({ json: s.confirmed.result });
                 ++s.version;
                 if (d.kind === 'appeal_submitted') { s.phase = 'pending'; s.story = { why_failed: d.why_failed, what_changed: d.what_changed }; }
                 if (d.kind === 'appeal_decided') { s.phase = d.approved ? 'offered' : 'denied'; s.offerPlan = s.action.plan; }
                 if (d.kind === 'appeal_withdrawn') s.phase = 'withdrawn';
                 if (d.kind === 'plan_agreed') { s.phase = d.accept ? 'active' : 'denied'; if (d.accept) s.plan = { ...(s.offerPlan || plan), id: id(20), accepted_version: s.version, status: 'active' }; }
                 if (d.kind === 'plan_reviewed') s.phase = 'continued';
-                result = { id: id(6), version: s.version };
+                result = { id: id(6), version: s.version, operation_id: d.operation_id };
+                s.confirmed = { input: JSON.stringify(d), result };
+                if (s.wrongOperation) result = { ...result, operation_id: id(99) };
+            } else if (path.endsWith('/receipt/')) {
+                if (s.confirmed?.input !== JSON.stringify(d)) return route.fulfill({ status: 409, json: {} });
+                result = s.confirmed.result;
             } else if (path.endsWith(`/${id(6)}/`)) {
                 if (s.currentFault) return route.fulfill({ status: s.currentFault, json: { error: 'Fictional status unavailable.' } });
                 result = record();
@@ -89,6 +98,24 @@ test('owner submits actual explanations and can withdraw a pending appeal', asyn
     await page.getByRole('button', { name: 'Withdraw pending appeal', exact: true }).click(); await accept(page);
     await expect(page.getByText('Withdrawn', { exact: true })).toBeVisible();
     expect(s.calls.filter(c => c.path.endsWith('/confirm/')).every(c => c.csrf)).toBe(true); expect(s.errors).toEqual([]);
+});
+
+test('an appeal confirmation with a different operation recovers from the original receipt without a second submission', async ({ page }) => {
+    const s = await fixture(page);
+    await page.getByRole('button', { name: 'Submit SAP appeal', exact: true }).click();
+    await page.getByLabel('Why progress requirements were not met', { exact: true }).fill('Fictional earlier difficulty.');
+    await page.getByLabel('What has changed and how progress can improve', { exact: true }).fill('Fictional updated study arrangement.');
+    s.wrongOperation = true;
+    await accept(page);
+    const retry = page.getByRole('button', { name: 'Retry original request', exact: true });
+    await expect(retry).toBeEnabled();
+    await expect(page.getByText('Pending review', { exact: true })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Check saved SAP action', exact: true }).press('Enter');
+    await expect(page.getByText('Pending review', { exact: true })).toBeVisible();
+    const commands = s.calls.filter(call => call.path.endsWith('/confirm/')).map(call => call.data);
+    expect(commands).toHaveLength(1);
+    expect(s.calls.find(call => call.path.endsWith('/receipt/')).data).toEqual(commands[0]);
+    expect(s.errors).toEqual([]);
 });
 test('staff publishes an explicit feasible plan offer and owner consent remains pending', async ({ page }) => {
     const s = await fixture(page, 'pending', true); await page.getByRole('button', { name: 'Review student appeal', exact: true }).click();

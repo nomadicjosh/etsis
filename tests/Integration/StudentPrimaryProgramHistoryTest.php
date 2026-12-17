@@ -178,6 +178,71 @@ final class StudentPrimaryProgramHistoryTest extends TestCase
         $this->expectException(ConcurrentModificationException::class);
         $f->primaryProgramService()->commit($p->studentId, $p->id, $stale["review_token"]);
     }
+    public function testPrimaryReceiptRejectsDamagedEvidenceAfterAuditAndPreservesTheLaterSelection(): void
+    {
+        $f = new SisFixture();
+        $first = $this->pursuit($f);
+        $second = $this->pursuit($f, $first->studentId);
+        $saved = $this->select($f, $first);
+        $this->select($f, $second);
+        $reference = new EntityId($saved['operation_id']);
+        $audit = $this->createMock(AuditTrail::class);
+        $audit->expects(self::once())->method('record')
+            ->with($f->access->actor, 'student.program_primary_receipt_read', $first->studentId)
+            ->willReturnCallback(static function () use ($f, $reference): void {
+                $f->sql->update(
+                    'sis_history_operations',
+                    ['sealed_receipt' => 'fictional invalid primary program receipt'],
+                    ['id' => $reference->value],
+                );
+            });
+        try {
+            $f->primaryProgramService($audit)->receipt($first->studentId, $reference);
+            self::fail('A damaged primary program receipt was returned after the required audit.');
+        } catch (CorruptHistoryException) {
+            self::assertSame($saved, $f->primaryProgramService()->receipt($first->studentId, $reference));
+            self::assertSame($second->id->value, $this->initial($f, $second)->id->value);
+        }
+    }
+
+    public function testPrimaryConfirmationRefusesAnOperationDamagedDuringAudit(): void
+    {
+        require_once dirname(__DIR__) . '/Support/WorkflowRecoveryFixture.php';
+        $fixture = new \Tests\Support\WorkflowRecoveryFixture();
+        try {
+            $f = $fixture->sis;
+            $p = $this->pursuit($f);
+            $initial = $this->initial($f, $p);
+            $review = $this->review($f, $p);
+            $audit = $this->createMock(AuditTrail::class);
+            $audit->expects(self::once())->method('record')
+                ->with($f->access->actor, 'student.primary_program_changed', $p->studentId)
+                ->willReturnCallback(static function () use ($f, $review): void {
+                    $f->sql->update(
+                        'sis_history_operations',
+                        ['sealed_receipt' => 'fictional invalid primary selection'],
+                        ['id' => $review['operation_id']]
+                    );
+                });
+            try {
+                $f->primaryProgramService($audit)->commit($p->studentId, $p->id, $review['review_token']);
+                self::fail('A damaged primary change was returned.');
+            } catch (CorruptHistoryException) {
+                self::assertSame($initial->id->value, $this->initial($f, $p)->id->value);
+                self::assertNull($f->primaryProgramService()->receipt(
+                    $p->studentId,
+                    new EntityId($review['operation_id'])
+                ));
+            }
+            $selected = $f->primaryProgramService()->commit($p->studentId, $p->id, $review['review_token']);
+            $this->select($f, $initial);
+            self::assertSame($selected, $f->primaryProgramService()->commit($p->studentId, $p->id, $review['review_token']));
+            self::assertSame($initial->id->value, $this->initial($f, $p)->id->value);
+        } finally {
+            $fixture->close();
+        }
+    }
+
     public function testHistoryRetainsLabelsWhenTheCurrentProgramIsRenamed(): void
     {
         $f = new SisFixture();

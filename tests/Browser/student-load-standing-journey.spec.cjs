@@ -105,6 +105,9 @@ test('recorded load and GPA standing survive registered-credit correction while 
     test.setTimeout(180000);
     const state = await setup(page), { office, base, ids } = state, before = await facts(page);
     await loadReview(office); await expect(office.locator('#drawer-body')).toContainText('3 registered credits · Fictional full time');
+    const classification = office.getByText('How your enrollment load is classified', { exact: true });
+    await classification.press('Enter');
+    await expect(office.locator('#drawer-body')).toContainText('This is the highest band in the current policy.');
     await loadProof(office);
     const first = await interrupted(office, '**/load/record-confirm/', 'Confirm load determination', 'Back to determination editing');
     const loads = await json(office, base + '/load/determinations/', { term_id: ids.term });
@@ -118,6 +121,8 @@ test('recorded load and GPA standing survive registered-credit correction while 
     const credits = await interrupted(office, '**/registered-credits/confirm/', 'Confirm registered-credit correction', 'Revise correction');
     await office.getByRole('button', { name: 'Refresh enrollment load', exact: true }).click();
     await expect(office.locator('#drawer-body')).toContainText('1.5 registered credits · Fictional part time');
+    await classification.press('Enter');
+    await expect(office.locator('#drawer-body')).toContainText('Your current total is 1.5 credits below that threshold.');
     const afterCredits = await facts(page); expect(preserved(afterCredits)).toEqual(preserved(before));
     const progress = await json(office, base + '/standing/propose/', { load_id: originalLoad.id });
     expect(progress).toMatchObject({ gpa_milli: 4000, gpa_credits_milli: 3000 });
@@ -558,6 +563,9 @@ test('owner load terms and retained history recover independently after genuine 
     await page.getByRole('button', { name: /^27\/FA ·/ }).click();
     const root = page.getByRole('region', { name: 'Enrollment load', exact: true });
     await expect(root).toContainText('1.5 registered credits · Fictional part time');
+    await root.getByText('How your enrollment load is classified', { exact: true }).press('Enter');
+    await expect(root).toContainText('The next band, Fictional full time, starts at 3 credits.');
+    await expect(root).toContainText('Your current total is 1.5 credits below that threshold.');
     let histories = 0;
     await page.route('**/portal/api/students/*/programs/*/load/determinations/', route => ++histories === 1
         ? route.fulfill({ status: 503, json: { error: 'Fictional retained-history outage.' } }) : route.continue());
@@ -590,6 +598,24 @@ test('owner load terms and retained history recover independently after genuine 
     await expect(root.getByRole('heading', { name: 'Original load determination · 27/FA' })).toBeFocused();
     await expect(root).toContainText('3 credits · Fictional full time');
     await expect(root).not.toContainText('1.5 credits · Fictional part time');
+    const currentReview = ownerBase + 'review/';
+    await page.route('**' + currentReview, route => route.fulfill({
+        status: 503, json: { error: 'Fictional temporary working review outage.' },
+    }), { times: 1 });
+    const compare = root.getByRole('button', { name: 'Compare with current registration', exact: true });
+    await compare.press('Enter');
+    await expect(root.getByRole('alert')).toContainText('Try the comparison again.');
+    await expect(root).toContainText('3 credits · Fictional full time');
+    const comparisonRead = page.waitForResponse('**' + currentReview);
+    await compare.press('Enter');
+    const current = await comparisonRead;
+    expect(current.status()).toBe(200);
+    expect(current.headers()['cache-control']).toContain('no-store');
+    expect(await current.json()).toMatchObject({ student_id: ids.student, pursuit_id: state.pursuit, credits_milli: 1500 });
+    await expect(root.getByText('Compare with the working review', { exact: true })).toBeFocused();
+    await expect(root).toContainText('Credits: 3 · Fictional full time');
+    await expect(root).toContainText('Credits: 1.5 · Fictional part time');
+    await expect(root).toContainText('The working review shows 1.5 fewer credits.');
     await root.getByRole('button', { name: 'Return to recorded determinations', exact: true }).press('Enter');
     await expect(finder).toBeFocused();
     await page.getByRole('button', { name: 'Back to current load review', exact: true }).click();
@@ -662,8 +688,9 @@ test('institution policy recovery preserves a later publication and distinct ear
         reason: interim.reason, review_token: interim.review_token, policy_selection: null });
     const later = await publishPolicy(office, null, policyBands(2000), 'Fictional later independently approved institutional policy.');
     const afterLater = await facts(page); expect(preserved(afterLater)).toEqual(preserved(before));
-    await retry.press('Enter'); await expect(office.locator('#drawer-body')).toContainText(`Publication ${accepted.version} confirms the original instruction.`);
-    expect(attempts).toBe(2); expect(await json(office, policyBase + 'publish/', original)).toEqual(accepted); expect(await facts(page)).toEqual(afterLater);
+    await office.getByRole('button', { name: 'Check saved load policy publication', exact: true }).press('Enter');
+    await expect(office.locator('#drawer-body')).toContainText(`Publication ${accepted.version} confirms the original instruction.`);
+    expect(attempts).toBe(1); expect(await json(office, policyBase + 'publish/', original)).toEqual(accepted); expect(await facts(page)).toEqual(afterLater);
     await office.getByRole('button', { name: 'Review current policy', exact: true }).click();
     await expect(office.getByRole('group', { name: 'Band 2', exact: true }).getByLabel('Minimum credits', { exact: true })).toHaveValue('2');
     expect((await json(office, policyBase + 'view/', { program_id: null })).state.position).toBe(later.version);
@@ -674,6 +701,46 @@ test('institution policy recovery preserves a later publication and distinct ear
     expect(owner).toMatchObject({ credits_milli: 3000, classification: { code: 'FULL' } });
     expect(JSON.stringify(owner)).not.toMatch(/Fictional first separately|Fictional later independently|review_token/);
     expect(await json(office, base + '/standing/propose/', { load_id: retained.id })).toMatchObject({ gpa_milli: 4000, gpa_credits_milli: 3000 });
+    expect(await facts(page)).toEqual(afterLater);
+    await office.close();
+    const reopened = await page.context().newPage();
+    await reopened.setExtraHTTPHeaders(staff);
+    await policyOffice(reopened);
+    await reopened.getByLabel('Reason for change', { exact: true }).fill('Fictional unsent policy draft.');
+    await reopened.getByRole('button', { name: 'Find a saved load policy publication', exact: true }).click();
+    const reference = reopened.getByLabel('Publication reference', { exact: true });
+    await expect(reference).toBeFocused();
+    await reference.fill(accepted.operation_id);
+    let lookups = 0;
+    await reopened.route('**/enrollment-load/policy/receipt/', async route => {
+        const body = JSON.parse(new URLSearchParams(route.request().postData()).get('_workspace_json'));
+        expect(body).toEqual({ program_id: null, operation_id: accepted.operation_id });
+        if (++lookups === 1) return route.fulfill({ status: 503, json: { error: 'Fictional interrupted read.' } });
+        await route.continue();
+    });
+    await reference.press('Enter');
+    await expect(reopened.getByRole('alert')).toContainText('Load-policy evidence could not be loaded');
+    const savedResponse = reopened.waitForResponse('**/enrollment-load/policy/receipt/');
+    await reopened.getByRole('button', { name: 'Retry load-policy read', exact: true }).press('Enter');
+    const captured = await savedResponse;
+    expect(captured.headers()['cache-control']).toContain('no-store');
+    expect(captured.headers()['phpdebugbar-id']).toBeUndefined();
+    const saved = await captured.json();
+    expect(saved).toMatchObject({
+        program_id: null, operation_id: accepted.operation_id, version: accepted.version,
+        definition: policyBands(4000), current: { position: later.version, definition: policyBands(2000) },
+    });
+    expect(saved).not.toHaveProperty('reason');
+    await expect(reopened.getByRole('heading', { name: 'Saved load policy publication', exact: true })).toBeFocused();
+    await expect(reopened.getByRole('heading', { name: 'Original publication ' + accepted.version, exact: true })).toBeVisible();
+    await expect(reopened.getByRole('heading', { name: 'Current publication ' + later.version, exact: true })).toBeVisible();
+    const accessibility = await new AxeBuilder({ page: reopened }).include('#record-drawer')
+        .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze();
+    expect(accessibility.violations).toEqual([]);
+    expect(lookups).toBe(2);
+    await reopened.getByRole('button', { name: 'Back to editing', exact: true }).click();
+    await expect(reopened.getByLabel('Reason for change', { exact: true })).toHaveValue('Fictional unsent policy draft.');
+    await json(reopened, policyBase + 'receipt/', { program_id: null, operation_id: accepted.operation_id }, {}, 403);
     expect(await facts(page)).toEqual(afterLater);
 });
 
@@ -786,8 +853,9 @@ test('standing policy original recovery preserves a later publication and the or
     const rules = (await json(office, standingPolicyBase, {})).rules; rules.bands[1].minimum_gpa_milli = 3800;
     const later = await publishStandingPolicy(office, rules, 'Fictional later independently approved standing threshold.');
     const afterLater = await facts(page); expect(preserved(afterLater)).toEqual(preserved(before));
-    await retry.press('Enter'); await expect(office.locator('#drawer-body')).toContainText(`Publication ${accepted.version} confirms the original instruction.`);
-    expect(attempts).toBe(2); expect(await json(office, standingPolicyBase + 'publish/', original)).toEqual(accepted); expect(await facts(page)).toEqual(afterLater);
+    await office.getByRole('button', { name: 'Check saved standing policy publication', exact: true }).press('Enter');
+    await expect(office.locator('#drawer-body')).toContainText(`Publication ${accepted.version} confirms the original instruction.`);
+    expect(attempts).toBe(1); expect(await json(office, standingPolicyBase + 'publish/', original)).toEqual(accepted); expect(await facts(page)).toEqual(afterLater);
     await office.getByRole('button', { name: 'Review current standing policy', exact: true }).click();
     await expect(office.getByLabel('GPA floor', { exact: true }).nth(1)).toHaveValue('3.800');
     expect((await json(office, standingPolicyBase, {})).version).toBe(later.version);
@@ -796,6 +864,31 @@ test('standing policy original recovery preserves a later publication and the or
     expect(future).toMatchObject({ gpa_milli: 4000, gpa_credits_milli: 3000, policy_version: later.version, standing: { title: 'Fictional good standing' } });
     const owner = await json(page, `/portal/api/students/${ids.student}/programs/${state.pursuit}/standing/`, {}, {});
     expect(owner.items[0].title).toBe('Fictional good standing'); expect(JSON.stringify(owner)).not.toMatch(/policy_publication_id|Fictional first reviewed|Fictional later independently|review_token/);
+    expect(await facts(page)).toEqual(afterLater);
+    await office.close();
+    const reopened = await page.context().newPage();
+    await reopened.setExtraHTTPHeaders(staff);
+    await standingPolicyOffice(reopened);
+    await reopened.getByLabel('Reason for policy publication', { exact: true }).fill('Fictional unsent standing draft.');
+    await reopened.getByRole('button', { name: 'Find a saved standing policy publication', exact: true }).click();
+    const reference = reopened.getByLabel('Standing policy publication reference', { exact: true });
+    await expect(reference).toBeFocused();
+    await reference.fill(accepted.publication_id);
+    const response = reopened.waitForResponse('**/proposal-policy/receipt/');
+    await reference.press('Enter');
+    const savedResponse = await response;
+    expect(savedResponse.headers()['cache-control']).toContain('no-store');
+    expect(savedResponse.headers()['phpdebugbar-id']).toBeUndefined();
+    const saved = await savedResponse.json();
+    expect(saved).toMatchObject({
+        publication_id: accepted.publication_id, version: accepted.version, rules: original.rules,
+        current: { publication_id: later.publication_id, version: later.version, rules },
+    });
+    expect(saved).not.toHaveProperty('reason');
+    await expect(reopened.getByRole('heading', { name: 'Saved standing policy publication', exact: true })).toBeFocused();
+    await expect(reopened.getByRole('heading', { name: 'Original publication ' + accepted.version, exact: true })).toBeVisible();
+    await expect(reopened.getByRole('heading', { name: 'Current publication ' + later.version, exact: true })).toBeVisible();
+    await json(reopened, standingPolicyBase + 'receipt/', { publication_id: accepted.publication_id }, {}, 403);
     expect(await facts(page)).toEqual(afterLater);
 });
 
@@ -1001,6 +1094,19 @@ test('standing receipts reopen without resubmission and separate the accepted da
     const timeline = await json(office, base + '/standing/history/', { cursor: null });
     expect(savedDecision.recorded_at).toBe(timeline.items.find(item => item.version === savedDecision.version).recorded_at);
     await expect(drawer.getByText(/^Decision recorded /)).toBeVisible();
+    const comparison = drawer.getByRole('region', { name: 'Current standing periods', exact: true });
+    await office.route('**' + base + '/standing/', route => route.fulfill({ status: 503, json: {} }), { times: 1 });
+    await drawer.getByRole('button', { name: 'Compare with current academic standing', exact: true }).press('Enter');
+    await expect(comparison.getByRole('alert')).toContainText('Try the comparison again.');
+    await expect(drawer).toContainText(original.rows[0].starts_on);
+    const read = office.waitForResponse(response => response.url().endsWith(base + '/standing/') && response.request().method() === 'GET');
+    await drawer.getByRole('button', { name: 'Compare with current academic standing', exact: true }).press('Enter');
+    const comparisonResponse = await read;
+    expect(comparisonResponse.status()).toBe(200);
+    expect(comparisonResponse.headers()['cache-control']).toContain('no-store');
+    await expect(comparison.getByRole('heading')).toBeFocused();
+    await expect(comparison).toContainText('2027-08-22');
+    await expect(drawer).toContainText(original.rows[0].starts_on);
     await office.setViewportSize({ width: 320, height: 900 });
     expect(await drawer.evaluate(element => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
     const accessibility = await new AxeBuilder({ page: office }).include('#record-drawer')

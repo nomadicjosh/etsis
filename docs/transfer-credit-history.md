@@ -8,6 +8,8 @@ New transfer awards, reasoned credit/grade amendments, voids and reinstatements 
 
 Posted awards keep correction and course/academic-details review actions above the current award values. **More** groups **Correction history**, **Course definition history**, **Academic history** and **Void this award**. A void still requires its reason, proposed-outcome review and explicit confirmation. A voided award offers **Reinstate this award** directly. These controls use the retained award context and do not change catalog equivalencies.
 
+Each history page checks the student, award and requested position. **Retry transfer history page** reopens the same position after a temporary interruption. A mismatch clears the private view. Correction comparisons show the values immediately before and after that decision, even when later decisions changed the award again. The course and academic histories omit private correction reasons.
+
 Use **Transfers → Equivalencies → Review award** or the connected award action on a student's transcript. Initial award entry reviews the equivalency, sending institution, completion date, received grade rank and posting term, and requires an explicitly selected [accepted course publication](transfer-course-publications.md). Preparation supplies a confirmation reference. An exact accepted retry by its original actor returns the original credit reference, preserving later changes and voids. A new confirmation cannot duplicate a reserved original or corrected completion identity. Changing a voided award still requires explicit reinstatement.
 
 New awards and corrections require both `sis:transfer:manage` and `sis:student:read`. Catalog management, ordinary staff membership and teaching authority do not imply these registrar duties. Review credits/grade or a void/reinstatement, supply the reason and effective date, then confirm. The effective date defaults to today and must be between the external course's completion date and today. It expresses when the correction applies; it does not claim that the institution knew the decision before its recorded timestamp.
@@ -23,12 +25,20 @@ A new credit/grade correction, void, reinstatement, accepted-course correction o
 The confirmation screens distinguish three outcomes:
 
 - **Changed record or review:** the rejected confirmation cannot be submitted again. Choose **Change correction**, **Revise details** or **Revise accepted course** to load the current award and preserve the entered reason, dates, quantities or selected course/publication for a fresh review.
-- **Uncertain result:** **Retry original confirmation** sends the exact original operation/proof. Editing, **Review current award**, workspace/task navigation, Escape and close stay locked until confirmation and its current award read are known. A failed current read after an accepted save, including a current-read conflict, preserves this same recovery. Credit/grade corrections also offer **Check saved correction** and show the original confirmation reference. Receipt recovery also requires a successful current award read. A missing receipt leaves the original retry available; it does not establish that the command succeeded or failed.
+- **Uncertain result:** **Retry original confirmation** sends the exact original operation/proof. Editing, **Review current award**, workspace/task navigation, Escape and close stay locked until confirmation and its current award read are known. A failed current read after an accepted save, including a current-read conflict, preserves this same recovery. Credit, grade, course, date and posting-term reviews also offer **Check saved correction** and show the original confirmation reference. Receipt recovery also requires a successful current award read. A missing receipt leaves the original retry available; it does not establish that the command succeeded or failed.
 - **Access lost or record unavailable:** private review details are cleared. Late replies cannot reopen a closed drawer or replace another review.
 
 Fresh revision reads the actual current award before replacing the comparison. A failed refresh preserves the refused comparison and draft; a successful one carries the entered values into the new editor without a second intervening context read. Review fields are locked while the preview is pending. Changed inputs or external task replacement discard the pending preview, and delayed accepted replies do not start another private read after their task is gone. Drafts and proofs stay in page memory and use the existing translated transfer recovery labels.
 
 These checks cover the seven selected correction actions. They do not add a transfer-award policy, alter repeat calculations, restore removed institutional attempts or certify initial-award/native/institutional acceptance. Institutional repeat, transfer-conversion and academic-career policy work remains separate from this correction-completion increment.
+
+## Find an original transfer correction
+
+Open **Review award** for the posted external award and expand **Find an original transfer correction**. Enter the **Original confirmation reference** from the review and select **Check saved correction**. A registrar with both current duties can reopen their own recorded correction after closing the tab. Each lookup uses the selected student and award and checks the original operation and actor in protected history.
+
+The result shows the recorded amendment, void, reinstatement, publication, source dates or posting-term change. **Current award** stays separate, including when a later decision supersedes the one displayed. A failed lookup does not establish whether the write succeeded. Check the reference before retrying. Earlier observations and missing history are outside this lookup.
+
+Choose **Compare with the current transfer award** to check the same award beside its original correction. A date correction shows the current source dates and posting term. A credit or grade correction shows the current award status and credits. A course correction shows the current retained course publication. Retry an unavailable comparison from the same receipt. A response for a different award or credit clears the private details.
 
 ## Connected void, reinstatement and source corrections
 
@@ -106,6 +116,8 @@ The genuine award decision captures institutional course code/transcript title, 
 Later edits to reference labels, equivalency settings or grading scales do not rewrite that decision. Replay calculates amended earned units and credit-weighted quality points from the selected retained grade facts. Current-source reference screens remain editable under their existing permissions; the posted-award screen identifies its retained source details. New awards retain the explicitly selected published course/classification definition and verified credit-version index. Earlier awards remain unbound where that evidence was not recorded; a label snapshot does not establish an uncaptured earlier publication. See [accepted course publications](transfer-course-publications.md).
 
 **Correction history** remains a bounded registrar-only view with newest academic revisions first. Journal-backed entries obtain before/after facts, reason, effective time and actor from verified replay, rather than another stored copy of those academic facts. Ordinary student reads and Report Studio cannot access raw streams or protected reasons. Previously prepared/issued transcript documents remain unchanged; a changed academic projection invalidates a stale prepared document for delivery under the existing fulfillment checks. Existing enrollments and charges are preserved.
+
+Every page verifies the requested award's continuation receipt and the first correction on the next page. The read checks the award and receipt index again after the required audit. A changed source stops the page and rolls back the read audit.
 
 ## Older awards and saved receipts
 

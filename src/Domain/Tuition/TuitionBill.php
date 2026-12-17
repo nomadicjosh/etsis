@@ -367,6 +367,35 @@ final class TuitionBill extends EventSourcedAggregate
     {
         return $this->knownCourses[$id] ?? throw new CorruptHistoryException();
     }
+    /** Reconstruct the capped quote using the enrollment snapshot from issuance. */
+    public function invoiceTuitionCap(string $id): ?array
+    {
+        $credits = array_sum(array_column($this->invoiceCourses($id), 'credits_milli'));
+        $calculation = TuitionSchema::calculation($this->data['snapshot']['definition'], $credits);
+        $cap = $calculation['bracket']['cap_minor'] ?? null;
+        if ($cap === null) {
+            return null;
+        }
+        $covered = 0;
+        foreach ($this->data['invoices'] as $invoiceId => $invoice) {
+            $lines = array_column($invoice['lines'], 'quoted_minor', 'key');
+            $quote = $lines['tuition'] ?? 0;
+            if ($invoiceId === $id) {
+                if ($quote !== max(0, $calculation['quote_minor'] - $covered)) {
+                    throw new CorruptHistoryException();
+                }
+                return $quote === 0 ? null : [
+                    'uncapped_minor' => $calculation['bracket']['flat_minor'] + $calculation['variable_minor'],
+                    'cap_minor' => $cap,
+                    'quote_minor' => $calculation['quote_minor'],
+                    'covered_minor' => $covered,
+                ];
+            }
+            $covered += $quote;
+        }
+        throw new CorruptHistoryException();
+    }
+
     public function invoiceCourses(string $id): array
     {
         return $this->invoiceCourses[$id] ?? throw new CorruptHistoryException();
@@ -380,6 +409,44 @@ final class TuitionBill extends EventSourcedAggregate
     public function state(): array
     {
         return $this->data;
+    }
+
+    public function tuitionEvidence(): array
+    {
+        $credits = $this->pending()['credits_milli'];
+        $quote = TuitionSchema::amount($this->data['snapshot']['definition'], $credits);
+        return [
+            'version' => $this->playhead(),
+            'credits_milli' => $credits,
+            'quote_minor' => $quote,
+        ] + $this->invoicedTuition();
+    }
+
+    /** Original tuition only. Later credits and payments belong to the account ledger. */
+    public function invoicedTuition(): array
+    {
+        $invoiced = $increases = $reductions = 0;
+        foreach ($this->data['invoices'] as $invoice) {
+            foreach ($invoice['lines'] as $line) {
+                if ($line['key'] !== 'tuition') {
+                    continue;
+                }
+                $invoiced += $line['minor'];
+                $difference = $line['minor'] - $line['quoted_minor'];
+                $increases += max(0, $difference);
+                $reductions += max(0, -$difference);
+            }
+        }
+        $covered = $this->data['covered']['tuition'] ?? 0;
+        if ($covered + $increases - $reductions !== $invoiced) {
+            throw new CorruptHistoryException();
+        }
+        return [
+            'covered_minor' => $covered,
+            'increases_minor' => $increases,
+            'reductions_minor' => $reductions,
+            'invoiced_minor' => $invoiced,
+        ];
     }
 
     public function pending(): array

@@ -76,7 +76,7 @@ final readonly class ApplicantApplicationHistoryService
                 $items[] = $view;
             }
             $submission = $timeline['submission'];
-            $result = ['current' => $current,
+            $result = ['application_id' => $a->id->value, 'cursor' => $cursor, 'current' => $current,
                 'original' => $submission === null ? null : $this->source($submission['source'])
                     + ['effective_at' => $submission['effective_at'], 'recorded_at' => $submission['recorded_at']],
                 'earlier_history_unknown' => $timeline['earlier_history_unknown'],

@@ -328,3 +328,37 @@ test('a generated ID survives an interrupted response and a later manual change 
     expect(await facts(page)).toMatchObject({ persons: original.persons, students: original.students,
         enrollment_id: original.enrollment_id, credit_id: original.credit_id, financial_digest: original.financial_digest });
 });
+
+test('institutional identity links show the current student notice and clear it on account authority loss', async ({ page }) => {
+    const ids = await start(page, '?identity=1&identity_links=1');
+    await page.goto('/portal/student/profile/');
+    const choice = page.getByRole('region', { name: 'Your directory-information choice', exact: true });
+    await choice.getByRole('button', { name: 'Request directory restriction', exact: true }).click();
+    await choice.getByRole('checkbox').check();
+    await choice.getByRole('button', { name: 'Confirm directory restriction', exact: true }).click();
+    await expect(choice).toContainText('Your online directory-information restriction is recorded.');
+    const before = await facts(page);
+    const office = await page.context().newPage();
+    await office.setExtraHTTPHeaders(staff);
+    await office.goto('/admin/workspace/people/');
+    await office.locator('#directory-search').fill('Fictional');
+    await office.locator('#directory-search').press('Enter');
+    await office.getByRole('button', { name: 'Fictional Browser Student', exact: true }).click();
+    const body = office.locator('#drawer-body');
+    const privacy = body.getByRole('region', { name: 'Student directory privacy' });
+    await expect(privacy).toContainText('FERPA directory restriction recorded');
+    const { recordAction } = require('./support/workspace-actions.cjs');
+    const notice = office.waitForResponse(response => response.url().endsWith(
+        `/sis/students/${ids.student}/directory-privacy/?person_id=${ids.person}`));
+    await recordAction(office, 'Institutional identity links');
+    await expect(body.getByRole('article', { name: 'Google Workspace' })).toBeVisible();
+    expect((await notice).status()).toBe(200);
+    await expect(privacy).toContainText('FERPA directory restriction recorded');
+    await page.request.post('/fixture/identity-account-authority/');
+    await body.getByRole('button', { name: 'Refresh identity links' }).press('Enter');
+    await expect(body).toContainText('Access is no longer available');
+    await expect(privacy).toHaveCount(0);
+    await expect(body).not.toContainText('Fictional Browser Student');
+    await expect(body.getByRole('article')).toHaveCount(0);
+    expect(await facts(page)).toEqual(before);
+});

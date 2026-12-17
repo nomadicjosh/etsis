@@ -93,6 +93,7 @@ final readonly class SisEarnedCeuController
             new EntityId($section),
             new EntityId($enrollment),
             new EntityId($operation),
+            compare: ($request->getQueryParams()['compare'] ?? null) === '1',
         ));
     }
 

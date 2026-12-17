@@ -53,7 +53,8 @@ final readonly class AdmissionProgramCorrectionService
         return $this->transactions->run(function () use ($actor, $route): array {
             $a = $this->lock($route, $actor);
             $person = $this->admissions->person($a->personId);
-            $result = ['current' => $this->admissions->program($a->programId), 'status' => $a->status->value,
+            $result = ['application_id' => $a->id->value, 'person_id' => $a->personId->value, 'version' => $a->version,
+                'current' => $this->admissions->program($a->programId), 'status' => $a->status->value,
                 'person' => ['given_name' => $person->givenName, 'family_name' => $person->familyName,
                     'institutional_id' => $person->institutionalId->value],
                 'program_form' => $this->programForm($a),
@@ -79,7 +80,8 @@ final readonly class AdmissionProgramCorrectionService
             $a = $this->lock($route, $actor);
             $this->awaitingDecision($a);
             $submission = $this->context->submission($a->id);
-            $rows = $this->admissions->programChoices(trim($search), $a->programId, $after);
+            $query = trim($search);
+            $rows = $this->admissions->programChoices($query, $a->programId, $after);
             $more = count($rows) > 20;
             $rows = array_slice($rows, 0, 20);
             $programForm = $this->programForm($a);
@@ -90,7 +92,9 @@ final readonly class AdmissionProgramCorrectionService
             }
             unset($row);
             $this->authorize($actor);
-            return ['items' => $rows, 'next' => $more ? $rows[array_key_last($rows)]['id'] : null];
+            return ['application_id' => $a->id->value, 'version' => $a->version,
+                'program_id' => $a->programId->value, 'search' => $query, 'after' => $after?->value,
+                'items' => $rows, 'next' => $more ? $rows[array_key_last($rows)]['id'] : null];
         });
     }
 
@@ -118,14 +122,17 @@ final readonly class AdmissionProgramCorrectionService
             $this->terms->lock($a, program: $target);
             $plan = $this->plan($a, $target);
             $source = $this->context->source($a->correctProgram($target));
+            $operation = EntityId::generate()->value;
             $token = $this->cipher->seal(json_encode(['purpose' => 'admission-program-correction',
                 'application' => $a->id->value, 'actor' => $actor->value,
-                'operation' => EntityId::generate()->value, 'target' => $target->value, 'reason' => trim($reason),
+                'operation' => $operation, 'target' => $target->value, 'reason' => trim($reason),
                 'context' => $this->fingerprint($a, $plan, $source),
                 'expires' => $this->clock->now()->getTimestamp() + 1200], JSON_THROW_ON_ERROR));
             $person = $this->admissions->person($a->personId);
             $this->authorize($actor);
-            return $plan + ['person' => ['given_name' => $person->givenName, 'family_name' => $person->familyName,
+            return $plan + ['application_id' => $a->id->value, 'person_id' => $a->personId->value,
+                'version' => $a->version, 'decision_id' => $operation,
+                'person' => ['given_name' => $person->givenName, 'family_name' => $person->familyName,
                 'institutional_id' => $person->institutionalId->value], 'review_token' => $token];
         });
     }

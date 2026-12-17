@@ -8,7 +8,9 @@ use Domain\Admissions\Repository\AdmissionsRepository;
 use Domain\Audit\Repository\AuditTrail;
 use Domain\Finance\Service\StudentAccountService;
 use Domain\Finance\ValueObject\AccountId;
+use Domain\Office\Service\OfficeScope;
 use Domain\Person\Repository\PersonProfileRepository;
+use Domain\Person\Service\PhotoImportService;
 use Domain\Person\Service\ProfileLedger;
 use Domain\Person\Service\DirectoryPrivacyLedger;
 use Domain\Person\ValueObject\ProfileFacts;
@@ -36,34 +38,87 @@ final readonly class StudentDirectoryPrivacy
         private AuditTrail $audit,
         private Clock $clock,
         private StudentAccountService $finance,
+        private OfficeScope $offices,
     ) {
+    }
+
+    /** @return array<string, mixed> */
+    public function holdSubject(EntityId $person): array
+    {
+        $actor = $this->placementActor();
+        $this->admissions->person($person);
+        $result = $this->linkedNotice($person);
+        if ($this->placementActor()->value !== $actor->value) {
+            throw new AccessDeniedException();
+        }
+        return $result;
+    }
+
+    public function photoImport(EntityId $person, PhotoImportService $imports): array
+    {
+        $actor = $imports->authorize();
+        $this->requirePhotoReader($actor);
+        $this->admissions->person($person);
+        $result = $this->linkedNotice($person);
+        if ($imports->authorize()->value !== $actor->value) {
+            throw new AccessDeniedException();
+        }
+        $this->requirePhotoReader($actor);
+        return $result;
+    }
+
+    private function requirePhotoReader(EntityId $actor): void
+    {
+        if (
+            $this->access->requirePermission('sis:student:read')->value !== $actor->value
+            || $this->access->authenticatedUserId()->value !== $actor->value
+        ) {
+            throw new AccessDeniedException();
+        }
+    }
+
+    private function placementActor(): EntityId
+    {
+        $actor = $this->offices->actor();
+        if (
+            $this->access->requirePermission('sis:student:read')->value !== $actor->value
+            || $this->offices->visibleIds() === []
+            || $this->access->authenticatedUserId()->value !== $actor->value
+        ) {
+            throw new AccessDeniedException();
+        }
+        return $actor;
     }
 
     /** @return array<string, mixed> */
     public function applicant(EntityId $person): array
     {
         $actor = $this->admissionActor(true);
-        $this->admissions->person($person);
-        $result = $this->linkedNotice($person);
-        if ($this->admissionActor(true)->value !== $actor->value) {
-            throw new AccessDeniedException();
-        }
-        return $result;
+        return $this->transactions->run(function () use ($person, $actor): array {
+            $this->admissions->person($person);
+            $result = $this->linkedNotice($person);
+            if ($this->admissionActor(true)->value !== $actor->value) {
+                throw new AccessDeniedException();
+            }
+            return $result;
+        });
     }
 
     /** @return array<string, mixed> */
     public function application(EntityId $application): array
     {
         $actor = $this->admissionActor(false);
-        $person = $this->admissions->application($application)->personId;
-        $result = $this->linkedNotice($person);
-        if (
-            $this->admissionActor(false)->value !== $actor->value
-            || $this->admissions->application($application)->personId->value !== $person->value
-        ) {
-            throw new AccessDeniedException();
-        }
-        return ['application_id' => $application->value] + $result;
+        return $this->transactions->run(function () use ($application, $actor): array {
+            $person = $this->admissions->application($application)->personId;
+            $result = $this->linkedNotice($person);
+            if (
+                $this->admissionActor(false)->value !== $actor->value
+                || $this->admissions->application($application)->personId->value !== $person->value
+            ) {
+                throw new AccessDeniedException();
+            }
+            return ['application_id' => $application->value] + $result;
+        });
     }
 
     /** @return array<string, mixed> */

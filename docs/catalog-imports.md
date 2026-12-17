@@ -80,13 +80,21 @@ The reference-mapping migration `20261120000015_CreateSisReferenceImportMappings
 
 ## Import people
 
+If the **Queue import** reply is interrupted, the reviewed file and column mapping stay locked. **Check saved import** opens the original job through a private read, including when processing has already finished. If acceptance is still uncertain, retry the original confirmation with the same review.
+
 Open **Import data → Import people**. This action requires both `sis:import:manage` and `sis:person:manage`. Download **Sample people CSV**, choose comma, semicolon or tab, provide a creation reason, and choose **Read columns**. Map three distinct columns to **Given name**, **Family name** and **Email**, then choose **Review people**. Review pages contain at most twenty-five people; the complete bounded file is validated before queuing.
 
 Names must be printable text up to 191 characters. Every person requires a valid email up to 191 characters. Email comparison ignores case. Repeated emails within the file and emails already used by any account block submission. The importer never automatically links or merges people based on an email or name. Resolve an existing person through their ordinary record; remove that row from new-person intake.
 
 **Queue import** creates a server job. Each accepted row uses the ordinary person/account creation workflow: one canonical person, one linked basic sign-in account, a private password-setup notice awaiting delivery, and genuine protected creation history. It creates no student, employment or faculty capability, enrollments, imported historical facts or elevated grants. Names and creation reasons remain subject to their normal protected history/receipt controls. The queue does not send password email directly; the existing account-setup sender handles private delivery separately.
 
+A fictional intake passed in SQLite, PostgreSQL and MariaDB. Admissions used the imported Person for a new application, verified admission and matriculation, and registered one billed course. The original account, profile history and pending setup notice stayed in place. Resubmitting the completed import left the later enrollment and charge intact. This exercise begins with a new-person intake. Earlier institutional student, academic and financial records still require separate source reconciliation.
+
 ## Server processing, progress and notifications
+
+If an activity page fails to load, **Refresh** retries the same page. A reply for another page or another selected job clears the view. An empty page is shown only after its requested position is verified. Returning from **View progress** restores the page where you selected the job.
+
+If a catalog queue confirmation is interrupted, the file, mappings and row choices stay locked. **Check saved import** reads the original job and verifies its destination and record count. If it is still awaiting confirmation, use **Retry original import confirmation** to submit the same review.
 
 All supported imports use the same durable queue. The worker revalidates the submitting account's current sign-in access and required permissions; it never borrows a browser session. One pass processes up to 100 catalog records or ten people, inside a transaction that also advances the cursor. A lost process rolls back that current batch. A two-minute lease lets a later worker resume from the last committed cursor; independent workers cannot both commit the same cursor. Processing must finish within one day of submission.
 
@@ -101,6 +109,8 @@ Encrypted source artifacts are deleted on completion, when a job stops, or when 
 The same worker also serves [automatic payout statement inventories](processor-reconciliation.md#import-an-automatic-payout-statement). These use fifty provider entries per step and a second retrieval pass. The job's `total` is one statement; its statement drawer shows entry/check progress. Provider I/O runs outside database locks, then its result is fenced by the job lease and accepted atomically with the private inventory checkpoint. Cancelling during that read prevents its late acceptance. The catalog, people and photo batches retain their existing counts and transaction boundaries.
 
 Staff can use **Import activity → Cancel remaining import steps** for an owned queued or running job. Cancellation takes effect at the next transaction boundary; an in-flight step can commit first. Already accepted records and their counts remain, the encrypted queued source is removed, and one private cancellation notice is issued. Original submission retries return the stopped job rather than restarting it. Review a new import for remaining records. Deleting the notice does not delete business records or restore the job.
+
+If the cancellation reply is interrupted, use **Check import progress** to read the same job. A saved cancellation displays the retained processed count. If the job is still queued or running, the refreshed progress view offers cancellation again.
 
 The Codefy `ConsoleCommand` is `sis:imports:run --limit=2` (one through twenty batches). It stops between batches after twenty seconds and prints only status/count metadata. Run it using the server's configured PHP interpreter, with a process memory cap and an outer deadline. The supplied launcher accepts that interpreter path:
 

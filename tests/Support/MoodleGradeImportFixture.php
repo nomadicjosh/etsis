@@ -44,11 +44,11 @@ final class MoodleGradeImportFixture
     public MoodleGradeSource $source;
     public \Domain\Shared\EventSourcing\HistoricalEventStore $history;
 
-    public function __construct()
+    public function __construct(?SisFixture $sis = null)
     {
         require_once __DIR__ . "/SisFixture.php";
         require_once __DIR__ . "/OfferingCreditFixture.php";
-        $f = $this->sis = new SisFixture();
+        $f = $this->sis = $sis ?? new SisFixture();
         $this->offering = new OfferingCreditFixture($f);
         $this->offering->bind();
         $this->offering->select($this->offering->publish());

@@ -24,9 +24,9 @@ final class ServiceFeesTest extends TestCase
     {
         require_once dirname(__DIR__) . "/Support/CampusFixture.php";
     }
-    private function fixture(bool $waivers = true): array
+    private function fixture(bool $waivers = true, ?\SisFixture $sis = null): array
     {
-        $c = new \CampusFixture();
+        $c = new \CampusFixture($sis);
         $f = $c->sis;
         $student = $f->student();
         $fees = $f->fees();
@@ -185,6 +185,71 @@ final class ServiceFeesTest extends TestCase
         $this->expectException(ValidationException::class);
         $f->fees()->review($fee, "waive", [], "Waiver forbidden by the quote.");
     }
+    public function testReassessmentAfterCorrectionPreservesWaiverCurrencyAndChecksForAnotherWaiver(): void
+    {
+        [$campus, , $fee] = $this->fixture();
+        $f = $campus->sis;
+        $fees = $f->fees();
+        $waiver = $fees->review($fee, 'waive', [], 'Fictional original waiver.');
+        $this->confirm($f, $waiver);
+        $fees->savePolicy('transcript', 1, 1200, 'EUR', true);
+        self::assertSame('waiver', $fees->show($fee, 'staff')['reassessment_block']);
+        $this->confirm($f, $fees->review($fee, 'void_waiver', [
+            'waiver_id' => $waiver['operation_id'], 'minor' => 2500,
+        ], 'Fictional verified correction.'));
+        self::assertSame('waiver_currency', $fees->show($fee, 'staff')['reassessment_block']);
+        try {
+            $fees->review($fee, 'reassess', [], 'Different currency.');
+            self::fail('The original waiver currency must be preserved.');
+        } catch (ValidationException) {
+            self::assertSame('USD', $fees->findReceipt($fee, new EntityId($waiver['operation_id']))['currency']);
+        }
+        $fees->savePolicy('transcript', 2, 1200, 'USD', true);
+        $review = $fees->review($fee, 'reassess', [], 'Fictional updated quote.');
+        $this->confirm($f, $fees->review($fee, 'waive', [], 'Fictional new waiver.'));
+        try {
+            $this->confirm($f, $review);
+            self::fail('A new waiver must invalidate a pending reassessment.');
+        } catch (ConcurrentModificationException) {
+            self::assertSame('waiver', $fees->show($fee, 'staff')['reassessment_block']);
+            self::assertSame(2500, $fees->show($fee, 'owner')['policy']['minor']);
+        }
+    }
+
+    public function testRefundBalancesRetainTheQuoteInForceBeforeAndAfterReassessment(): void
+    {
+        [$campus, , $fee] = $this->fixture();
+        $sis = $campus->sis;
+        $fees = $sis->fees();
+        $payment = $this->pay($sis, $fee, 2500);
+        $refund = function (int $amount) use ($sis, $fees, $fee, $payment): EntityId {
+            $review = $fees->review($fee, 'refund', [
+                'payment_id' => $payment['operation_id'],
+                'minor' => $amount,
+                'reference' => 'Fictional completed refund ' . $amount,
+            ], 'Fictional confirmed refund.');
+            $this->confirm($sis, $review);
+            return new EntityId($review['operation_id']);
+        };
+        $first = $refund(500);
+        $fees->savePolicy('transcript', 1, 1000, 'USD', true);
+        $this->confirm($sis, $fees->review($fee, 'reassess', [], 'Fictional revised fee.'));
+        $second = $refund(300);
+        $refund(700);
+        $items = $fees->timeline($fee, 'owner')['items'];
+        $earlier = ['quote_minor' => 2500, 'basis' => 'quote', 'due_minor' => 500, 'excess_minor' => 0];
+        $later = ['quote_minor' => 1000, 'basis' => 'quote', 'due_minor' => 0, 'excess_minor' => 700];
+        $paid = ['quote_minor' => 2500, 'basis' => 'quote', 'due_minor' => 0, 'excess_minor' => 0];
+        self::assertSame($paid, $items[4]['balance_after']);
+        self::assertSame($paid, $fees->findReceipt($fee, new EntityId($payment['operation_id']))['balance_after']);
+        self::assertSame($earlier, $items[3]['balance_after']);
+        self::assertSame($later, $items[1]['balance_after']);
+        self::assertSame(0, $items[0]['balance_after']['excess_minor']);
+        self::assertSame($earlier, $fees->findReceipt($fee, $first)['balance_after']);
+        self::assertSame($later, $fees->findReceipt($fee, $second)['balance_after']);
+        self::assertSame([], $sis->sql->rows('sis_transcript_requests'));
+    }
+
     public function testRefundDuringAWaiverChangesOnlyTheAmountReopenedByALaterCorrection(): void
     {
         [$campus, , $fee] = $this->fixture();
@@ -208,9 +273,19 @@ final class ServiceFeesTest extends TestCase
             self::assertTrue($fees->show($fee, 'owner')['waived']);
         }
         $details['minor'] = 2200;
-        $this->confirm($f, $fees->review($fee, 'void_waiver', $details, 'Updated waiver correction.'));
+        $correction = $fees->review($fee, 'void_waiver', $details, 'Updated waiver correction.');
+        $this->confirm($f, $correction);
         $items = $fees->timeline($fee, 'owner')['items'];
         self::assertSame([2200, 200, 2000, 500, null], array_column($items, 'minor'));
+        $balance = ['quote_minor' => 2500, 'basis' => 'waived', 'due_minor' => 0, 'excess_minor' => 0];
+        $reopened = ['quote_minor' => 2500, 'basis' => 'quote', 'due_minor' => 2200, 'excess_minor' => 0];
+        self::assertSame(2000, $items[3]['balance_after']['due_minor']);
+        self::assertSame($reopened, $items[0]['balance_after']);
+        self::assertSame($reopened, $fees->findReceipt($fee, new EntityId($correction['operation_id']))['balance_after']);
+        self::assertSame($balance, $items[2]['balance_after']);
+        self::assertSame($balance, $fees->findReceipt($fee, new EntityId($waiver['operation_id']))['balance_after']);
+        self::assertSame($balance, $items[1]['balance_after']);
+        self::assertSame($balance, $fees->findReceipt($fee, new EntityId($refund['operation_id']))['balance_after']);
         self::assertSame($items[2]['version'], $items[0]['waiver_version']);
         self::assertSame($items[3]['version'], $items[1]['payment_version']);
         self::assertSame(300, $fees->show($fee, 'owner')['net_minor']);
@@ -490,6 +565,71 @@ final class ServiceFeesTest extends TestCase
         $f->fees($audit)->timeline($fee, 'staff');
     }
 
+    public function testFeeHistoryRejectsChangedEvidenceBeforeReturningAnExactRefund(): void
+    {
+        [$campus, , $fee] = $this->fixture();
+        $f = $campus->sis;
+        $payment = $this->pay($f, $fee, 1500);
+        $fees = $f->fees();
+        $refund = $fees->review($fee, 'refund', [
+            'payment_id' => $payment['operation_id'],
+            'minor' => 500,
+            'reference' => 'Fictional completed partial refund',
+        ], 'Fictional staff verified the partial refund.');
+        $this->confirm($f, $refund);
+        $saved = $fees->timeline($fee, 'staff', paymentVersion: 2, adjustmentVersion: 3);
+        self::assertSame(1000, $saved['payment_net_after_minor']);
+        self::assertSame(1500, $saved['adjustment']['balance_after']['due_minor']);
+
+        $audit = $this->createMock(AuditTrail::class);
+        $audit->expects(self::once())->method('record')
+            ->with($f->access->actor, 'service_fee.history_read', $fee)
+            ->willReturnCallback(static function () use ($f, $fee): void {
+                $f->sql->update('sis_service_fees', ['source_hash' => str_repeat('0', 64)], ['id' => $fee->value]);
+            });
+        try {
+            $f->fees($audit)->timeline($fee, 'staff', paymentVersion: 2, adjustmentVersion: 3);
+            self::fail('A partial refund was returned from inconsistent fee history.');
+        } catch (CorruptHistoryException) {
+            self::assertSame($saved, $fees->timeline($fee, 'staff', paymentVersion: 2, adjustmentVersion: 3));
+        }
+    }
+
+    public function testFeeLookupRejectsAReceiptChangedDuringItsAudit(): void
+    {
+        [$campus, $student, $fee] = $this->fixture();
+        $f = $campus->sis;
+        $review = $f->fees()->review($fee, 'waive', [], 'Fictional approved waiver.');
+        $saved = $this->confirm($f, $review);
+        $operation = new EntityId($review['operation_id']);
+        $reference = $f->fees()->findPersonReceipt($student->personId, $operation);
+        $before = \EventStoreFixture::historyDigest($f->sql);
+        $args = [$fee, $operation, 'waive', [], $review['reason'], $review['revision'], $review['review_token']];
+        $audit = $this->createMock(AuditTrail::class);
+        $audit->expects(self::exactly(2))->method('record')->willReturnCallback(
+            static function () use ($f, $operation): void {
+                $f->sql->update(
+                    'sis_history_operations',
+                    ['sealed_receipt' => 'fictional invalid fee receipt'],
+                    ['id' => $operation->value],
+                );
+            }
+        );
+        foreach ([
+            fn () => $f->fees($audit)->findPersonReceipt($student->personId, $operation),
+            fn () => $f->fees($audit)->receipt(...$args),
+        ] as $lookup) {
+            try {
+                $lookup();
+                self::fail('A damaged fee decision was returned after the required audit.');
+            } catch (CorruptHistoryException) {
+                self::assertSame($before, \EventStoreFixture::historyDigest($f->sql));
+            }
+        }
+        self::assertSame($reference, $f->fees()->findPersonReceipt($student->personId, $operation));
+        self::assertSame($saved, $f->fees()->receipt(...$args));
+    }
+
     public function testUnusedQuoteCanBeReassessedWithoutRewritingEarlierQuotesOrReceipts(): void
     {
         [$context, $student, $fee] = $this->fixture();
@@ -525,6 +665,7 @@ final class ServiceFeesTest extends TestCase
         self::assertSame('EUR', $original['currency']);
         $history = $fees->timeline($fee, 'owner');
         self::assertSame(['apply', 'reassess', 'reassess', 'assess'], array_column($history['items'], 'action'));
+        self::assertSame($first, $history['items'][3]['policy']);
         self::assertSame($first, $history['items'][2]['previous_policy']);
         self::assertSame([null], array_unique(array_column($history['items'], 'reason')));
         self::assertSame([], $fees->show($fee, 'staff')['payments']);
@@ -590,6 +731,32 @@ final class ServiceFeesTest extends TestCase
         $fees->review($fee, 'reassess', [], 'An earlier checkout still belongs to the quoted amount.');
     }
 
+    public function testPartialPaymentAndWaiverUseTheReassessedCurrencyInTheirOriginalHistory(): void
+    {
+        [$context, , $fee] = $this->fixture();
+        $sis = $context->sis;
+        $fees = $sis->fees();
+        $fees->savePolicy('transcript', 1, 1200, 'EUR', true);
+        $this->confirm($sis, $fees->review($fee, 'reassess', [], 'Fictional revised quote.'));
+        $payment = $this->pay($sis, $fee, 500);
+        $waiver = $fees->review($fee, 'waive', [], 'Fictional waiver of the remainder.');
+        $this->confirm($sis, $waiver);
+        $before = $sis->sql->rows('sis_history_events');
+        $items = $fees->timeline($fee, 'owner')['items'];
+        self::assertSame('USD', $items[3]['policy']['currency']);
+        self::assertSame('EUR', $items[2]['policy']['currency']);
+        foreach ([$waiver, $payment] as $index => $review) {
+            $receipt = $fees->findReceipt($fee, new EntityId($review['operation_id']));
+            self::assertSame('EUR', $items[$index]['currency']);
+            self::assertSame($receipt['currency'], $items[$index]['currency']);
+            self::assertSame($receipt['balance_after'], $items[$index]['balance_after']);
+        }
+        self::assertSame(700, $items[1]['balance_after']['due_minor']);
+        self::assertSame(0, $items[0]['balance_after']['due_minor']);
+        self::assertSame($items[1], $fees->timeline($fee, 'owner', paymentVersion: 3)['payment']);
+        self::assertSame($before, $sis->sql->rows('sis_history_events'));
+    }
+
     public function testReassessmentRequiresFreshReviewAfterPaymentAndKeepsTheReceiptCurrency(): void
     {
         [$context, , $fee] = $this->fixture();
@@ -633,6 +800,8 @@ final class ServiceFeesTest extends TestCase
         );
         $this->confirm($f, $r);
         $refund = $f->fees()->findReceipt($fee, new EntityId($r['operation_id']));
+        self::assertSame('applied', $refund['balance_after']['basis']);
+        self::assertSame(0, $refund['balance_after']['due_minor']);
         self::assertSame($p['operation_id'], $refund['payment_id']);
         self::assertSame(0, $refund['net_minor']);
         self::assertSame(2500, $f->fees()->findReceipt($fee, new EntityId($p['operation_id']))['net_minor']);
@@ -693,7 +862,18 @@ final class ServiceFeesTest extends TestCase
 
     public function testOwnerFeeReferencesStayBoundToTheOriginalServiceAcrossPages(): void
     {
-        [$campus, $student, $first] = $this->fixture();
+        require_once dirname(__DIR__) . '/Support/WorkflowRecoveryFixture.php';
+        $workflow = new \Tests\Support\WorkflowRecoveryFixture();
+        try {
+            $this->assertOwnerFeeReferences($this->fixture(sis: $workflow->sis));
+        } finally {
+            $workflow->close();
+        }
+    }
+
+    private function assertOwnerFeeReferences(array $fixture): void
+    {
+        [$campus, $student, $first] = $fixture;
         $f = $campus->sis;
         $fees = $f->fees();
         $person = $student->personId;
@@ -737,6 +917,19 @@ final class ServiceFeesTest extends TestCase
             self::fail('A transcript boundary continued an application fee page.');
         } catch (AccessDeniedException) {
             self::assertSame($events, $f->sql->rows('sis_history_events'));
+        }
+        foreach ([$first, $after] as $id) {
+            $key = ['id' => $id->value];
+            $row = $f->sql->one('sis_service_fees', $key);
+            $f->sql->update('sis_service_fees', ['source_hash' => str_repeat('0', 64)], $key);
+            try {
+                $fees->page($person, 'owner', $id->value === $first->value ? null : $after, 'transcript');
+                self::fail('A damaged assessment supplied fee-page continuation evidence.');
+            } catch (CorruptHistoryException) {
+                self::assertSame($events, $f->sql->rows('sis_history_events'));
+            } finally {
+                $f->sql->update('sis_service_fees', ['source_hash' => $row['source_hash']], $key);
+            }
         }
     }
 
@@ -1131,6 +1324,20 @@ final class ServiceFeesTest extends TestCase
         self::assertNull($f->fees()->show($fee, "staff")["applied_to"]);
         self::assertSame(2, $f->fees()->show($fee, "staff")["version"]);
         $f->connection->pdo->exec("DROP TRIGGER fee_test_audit");
+        $f->connection->pdo->exec(
+            "CREATE TRIGGER fee_test_detached AFTER INSERT ON sis_audit "
+                . "WHEN NEW.action='transcript.requested' BEGIN "
+                . "UPDATE sis_transcript_requests SET fee_id=NULL; END"
+        );
+        try {
+            $c->service->requestTranscript($fee, $s->id, "pickup", "");
+            self::fail('Submission succeeded with a changed fee reference.');
+        } catch (\Domain\Shared\Exception\ConcurrentModificationException) {
+            self::assertSame([], $f->sql->rows("sis_transcript_requests"));
+            self::assertNull($f->fees()->show($fee, "staff")["applied_to"]);
+            self::assertSame(2, $f->fees()->show($fee, "staff")["version"]);
+        }
+        $f->connection->pdo->exec("DROP TRIGGER fee_test_detached");
         $c->service->requestTranscript($fee, $s->id, "pickup", "");
         self::assertSame(
             $fee->value,

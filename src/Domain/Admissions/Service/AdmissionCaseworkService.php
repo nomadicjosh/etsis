@@ -33,6 +33,8 @@ use Domain\Shared\Security\StudentAccess;
 use Domain\Shared\Service\Clock;
 use Domain\Shared\ValueObject\EntityId;
 
+use function Codefy\Framework\Helpers\trans;
+
 final readonly class AdmissionCaseworkService
 {
     public function __construct(
@@ -104,7 +106,8 @@ final readonly class AdmissionCaseworkService
         $this->manager($actor);
         return ['readiness' => AdmissionChecklistProof::staff($readiness),
             'case' => $case->facts(), 'assignee_name' => $name,
-            'program_id' => $app->programId->value, 'new_preset_id' => EntityId::generate()->value];
+            'program_id' => $app->programId->value, 'actor_id' => $actor->value,
+            'new_preset_id' => EntityId::generate()->value];
     }
 
     /** @return array<string,mixed> */
@@ -135,25 +138,35 @@ final readonly class AdmissionCaseworkService
             }
             if (
                 in_array($progress['application_status'], ['submitted', 'accepted'], true) &&
-                $this->withdrawals->pending($app->id) !== null
+                ($withdrawal = $this->withdrawals->pending($app->id)) !== null
             ) {
                 $progress['withdrawal_pending'] = true;
-            }
-            foreach ($this->changes->page($application, $actor, false, null) as $request) {
-                $facts = $request->facts();
-                if (
-                    $facts['application_id'] !== $application->value ||
-                    $facts['person_id'] !== $app->personId->value ||
-                    $facts['owner_user_id'] !== $actor->value ||
-                    $facts['status'] !== 'requested'
-                ) {
-                    throw new AccessDeniedException();
+                if ($withdrawal['owner_user_id'] !== $actor->value) {
+                    $progress['withdrawal_contact_office'] = true;
                 }
-                $progress['correction_pending'] = true;
+            }
+            foreach (['requested' => 'correction_pending', 'closed' => 'correction_replied'] as $status => $key) {
+                $replies = $status === 'closed';
+                $requests = $this->changes->page($application, $actor, $replies, null, repliesOnly: $replies);
+                foreach ($requests as $request) {
+                    $facts = $request->facts();
+                    if (
+                        $facts['application_id'] !== $application->value ||
+                        $facts['person_id'] !== $app->personId->value ||
+                        $facts['owner_user_id'] !== $actor->value ||
+                        $facts['status'] !== $status
+                    ) {
+                        throw new AccessDeniedException();
+                    }
+                    $progress[$key] = true;
+                }
             }
             $this->owner($actor, $app);
             return [
                 'application_id' => $application->value,
+                'program_id' => $app->programId->value,
+                'entry_term_id' => $app->entryTermId->value,
+                'today' => $this->clock->now()->format('Y-m-d'),
                 'readiness' => $readiness,
             ] + $progress + $case->applicantView();
         });
@@ -167,29 +180,17 @@ final readonly class AdmissionCaseworkService
             return ['application_status' => 'unverified'];
         }
         $result = ['application_status' => $progress['verified'] ? $application->status->value : 'unverified'];
+        if ($result['application_status'] === ApplicationStatus::Matriculated->value) {
+            $result['registration_term_id'] = $application->entryTermId->value;
+        }
         if ($progress['offer_status'] !== null) {
             $result['offer_status'] = $progress['offer_status'];
+            if ($progress['offer_respond_by'] !== null) {
+                $result['offer_respond_by'] = $progress['offer_respond_by'];
+            }
         }
-        if ($progress['fee'] === null) {
-            return $result;
-        }
-        try {
-            $verified = $this->fees->verifiesApplication(
-                $progress['fee'],
-                $application->personId,
-                $actor,
-                $application->id,
-                [
-                    'program_id' => $progress['submission']['program_id'],
-                    'term_id' => $progress['submission']['entry_term_id'],
-                ],
-            );
-        } catch (
-            CorruptHistoryException | HistoryReadLimitException | RecordNotFoundException | \InvalidArgumentException
-        ) {
-            $verified = false;
-        }
-        return $verified ? $result + ['fee_id' => $progress['fee']['fee_id']] : $result;
+        $fee = $this->fees->applicationFeeId($application, $actor, $progress['fee'], $progress['submission']);
+        return $fee === null ? $result : $result + ['fee_id' => $fee];
     }
     private function owner(EntityId $actor, AdmissionApplication $application): void
     {
@@ -209,13 +210,15 @@ final readonly class AdmissionCaseworkService
         #[\SensitiveParameter] array $values,
         int $version,
         string $claim,
-        ?EntityId $selectedAssignee = null
+        ?EntityId $selectedAssignee = null,
+        ?EntityId $selectedPerson = null,
     ): void {
         $actor = $this->manager();
         $this->version($version);
         if (
             !in_array($claim, ['keep', 'me', 'unassigned', 'selected'], true)
             || (($claim === 'selected') !== ($selectedAssignee !== null))
+            || (($selectedAssignee === null) !== ($selectedPerson === null))
         ) {
             CaseworkChecklist::invalid('assignee_id', 'Choose an eligible colleague or another assignment option.');
         }
@@ -224,6 +227,7 @@ final readonly class AdmissionCaseworkService
         $command = [$actor->value, $application->value, $version, $values, $claim];
         if ($selectedAssignee !== null) {
             $command[] = $selectedAssignee->value;
+            $command[] = $selectedPerson?->value;
         }
         $hash = hash('sha256', json_encode($command, JSON_THROW_ON_ERROR));
         $this->transactions->run(function () use (
@@ -233,12 +237,17 @@ final readonly class AdmissionCaseworkService
             $version,
             $claim,
             $hash,
-            $selectedAssignee
+            $selectedAssignee,
+            $selectedPerson,
         ): void {
             if ($selectedAssignee !== null) {
                 $this->permissions->lock();
             }
-            $this->admissions->lockPerson($route->personId);
+            $people = array_unique(array_filter([$route->personId->value, $selectedPerson?->value]));
+            sort($people, SORT_STRING);
+            foreach ($people as $person) {
+                $this->admissions->lockPerson(new EntityId($person));
+            }
             $this->admissions->lockApplication($route->id);
             $this->manager($actor);
             if ($this->admissions->application($route->id)->personId->value !== $route->personId->value) {
@@ -246,6 +255,9 @@ final readonly class AdmissionCaseworkService
             }
             $stored = $this->cases->find($route->id);
             if (($stored['request_hash'] ?? null) === $hash) {
+                if ($selectedAssignee !== null) {
+                    $this->verifyAssignee($actor, $selectedAssignee, $selectedPerson);
+                }
                 $this->manager($actor);
                 return;
             }
@@ -257,20 +269,7 @@ final readonly class AdmissionCaseworkService
                 'me' => $actor, 'unassigned' => null, 'selected' => $selectedAssignee, default => $before->assignedTo
             };
             if ($selectedAssignee !== null) {
-                $candidate = $this->people->findByUser($selectedAssignee);
-                $allowed = array_flip($this->permissions->allowedUsers(
-                    [$actor, $selectedAssignee],
-                    'sis:admissions:manage'
-                ));
-                if (!isset($allowed[$actor->value])) {
-                    throw new AccessDeniedException('The admissions account no longer has assignment authority.');
-                }
-                if (
-                    $candidate?->ownerUserId?->value !== $selectedAssignee->value
-                    || !isset($allowed[$selectedAssignee->value])
-                ) {
-                    CaseworkChecklist::invalid('assignee_id', 'Choose an enabled colleague with admissions access.');
-                }
+                $this->verifyAssignee($actor, $selectedAssignee, $selectedPerson);
             }
             $next = AdmissionCasework::fromInput($route->id, $values, $assignee, $version + 1);
             if ($next->values !== $before->values || $next->assignedTo?->value !== $before->assignedTo?->value) {
@@ -294,9 +293,34 @@ final readonly class AdmissionCaseworkService
                     }
                 }
                 $this->audit->record($actor, 'admissions.casework_updated', $route->id);
+                $saved = $this->cases->find($route->id);
+                if (($saved['request_hash'] ?? null) !== $hash || $saved['case']->facts() !== $next->facts()) {
+                    throw new ConcurrentModificationException(
+                        trans('Casework changed before saving completed. Reload it.')
+                    );
+                }
+                if ($selectedAssignee !== null) {
+                    $this->verifyAssignee($actor, $selectedAssignee, $selectedPerson);
+                }
             }
             $this->manager($actor);
         });
+    }
+
+    private function verifyAssignee(EntityId $actor, EntityId $assignee, ?EntityId $person): void
+    {
+        $candidate = $this->people->findByUser($assignee);
+        $allowed = array_flip($this->permissions->allowedUsers([$actor, $assignee], 'sis:admissions:manage'));
+        if (!isset($allowed[$actor->value])) {
+            throw new AccessDeniedException('The admissions account no longer has assignment authority.');
+        }
+        if (
+            $person === null || $candidate?->ownerUserId?->value !== $assignee->value
+            || $candidate?->id->value !== $person->value
+            || !isset($allowed[$assignee->value])
+        ) {
+            CaseworkChecklist::invalid('assignee_id', 'Find and choose an enabled colleague with admissions access.');
+        }
     }
 
     /** @return array<string,mixed> */
@@ -310,20 +334,25 @@ final readonly class AdmissionCaseworkService
         ) {
             CaseworkChecklist::invalid('search', 'Search with up to eighty characters.');
         }
+        $scope = ['actor_id' => $actor->value, 'search' => $search, 'after' => $after?->value];
         if (mb_strlen($search) < 2) {
-            return ['items' => [], 'next_after' => null, 'search_required' => true];
+            $this->manager($actor);
+            return $scope + ['items' => [], 'next_after' => null, 'search_required' => true];
         }
         $rows = $this->permissions->eligibleAccounts(['sis:admissions:manage'], $search, $after);
+        if ($rows !== $this->permissions->eligibleAccounts(['sis:admissions:manage'], $search, $after)) {
+            throw new ConcurrentModificationException(trans('Eligible admissions colleagues changed. Search again.'));
+        }
         $more = count($rows) > 20;
         $rows = array_map(
             static fn(array $row): array => array_intersect_key(
                 $row,
-                array_flip(['id', 'given_name', 'family_name', 'institutional_id'])
+                array_flip(['id', 'person_id', 'given_name', 'family_name', 'institutional_id'])
             ),
             array_slice($rows, 0, 20)
         );
         $this->manager($actor);
-        return ['items' => $rows, 'next_after' => $more ? end($rows)['id'] : null, 'search_required' => false];
+        return $scope + ['items' => $rows, 'next_after' => $more ? end($rows)['id'] : null, 'search_required' => false];
     }
 
     /** @return array<string,mixed> */
@@ -331,14 +360,30 @@ final readonly class AdmissionCaseworkService
     {
         $actor = $this->manager();
         $program = $this->admissions->application($application)->programId;
-        if (mb_strlen($search) > 80 || preg_match('/[\x00-\x1f\x7f]/', $search)) {
+        $search = trim($search);
+        if (
+            !mb_check_encoding($search, 'UTF-8') || mb_strlen($search) > 80
+            || preg_match('/[\x00-\x1f\x7f]/', $search)
+        ) {
             CaseworkChecklist::invalid('search', 'Search with up to eighty characters.');
         }
-        $rows = $this->cases->presets($program, trim($search), $after, $this->canEditPresets($actor));
+        $includeDisabled = $this->canEditPresets($actor);
+        $rows = $this->cases->presets($program, $search, $after, $includeDisabled);
+        if (
+            $this->admissions->application($application)->programId->value !== $program->value
+            || $this->canEditPresets($actor) !== $includeDisabled
+            || $rows !== $this->cases->presets($program, $search, $after, $includeDisabled)
+        ) {
+            throw new ConcurrentModificationException(trans('The checklist preset search changed. Search again.'));
+        }
         $more = count($rows) > 20;
         $rows = array_slice($rows, 0, 20);
         $this->manager($actor);
-        return ['items' => $rows, 'next_after' => $more ? end($rows)['id'] : null];
+        return [
+            'actor_id' => $actor->value, 'application_id' => $application->value, 'program_id' => $program->value,
+            'search' => $search, 'after' => $after?->value, 'items' => $rows,
+            'next_after' => $more ? end($rows)['id'] : null,
+        ];
     }
 
     /** @return array<string,mixed> */
@@ -430,6 +475,13 @@ final readonly class AdmissionCaseworkService
         }
         unset($row);
         $this->manager($actor);
-        return ['items' => $rows, 'next_after' => $more ? end($rows)['id'] : null, 'today' => $today];
+        return [
+            'scope' => $scope,
+            'due' => $dueOnly,
+            'after' => $after?->value,
+            'items' => $rows,
+            'next_after' => $more ? end($rows)['id'] : null,
+            'today' => $today,
+        ];
     }
 }

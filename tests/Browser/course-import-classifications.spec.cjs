@@ -30,6 +30,7 @@ test('optional course classifications can be mapped, fixed in the catalog drawer
             result = { headers: ['External ID', 'Code', 'Title', 'Credits', 'Subject code', 'Department code', 'Academic level code', 'Course level code'],
                 samples: [['one', 'MATH.101', 'Algebra', '3', 'math', 'sci', 'ug', '100']], row_count: 1, ready, errors: [],
                 fingerprint: 'fictional-classified-file', review_token: ready ? 'fictional-reviewed-classifications' : null,
+                job_id: ready ? id(10) : null, target: 'course',
                 summary: { create: ready ? 1 : 0, link: 0, skip: 0, omitted: 0, match: 0, conflict: mapped && !ready ? 1 : 0 },
                 plan: mapped ? [{ row: 2, external_id: 'one', code: 'MATH.101', title: 'Algebra', credits_milli: 3000,
                     action: ready ? 'create' : 'conflict', course_id: null, matched_course: null,
@@ -37,7 +38,7 @@ test('optional course classifications can be mapped, fixed in the catalog drawer
                     reference_errors: ready ? [] : ['Subject MATH was not found.'],
                     message: ready ? 'Create an inactive course draft.' : 'Subject MATH was not found. Resolve it or leave this row out.' }] : [] };
         }
-        if (path === '/sis/imports/commit/') result = { operation_id: id(10), imported: 1, linked: 0, skipped: 0, omitted: 0, total: 1 };
+        if (path === '/sis/imports/commit/') result = { id: id(10), target: 'course', state: 'queued', total: 1 };
         await route.fulfill({ json: result, headers: { 'Cache-Control': 'private, no-store' } });
     });
     const accessible = async () => {

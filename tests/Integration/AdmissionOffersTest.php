@@ -60,6 +60,13 @@ final class AdmissionOffersTest extends TestCase
         $f->matriculate($id);
         $before = $f->sql->rows('sis_history_events');
         $f->clock->time = $f->clock->now()->modify('+2 days');
+        $receipt = $s->receipt($id, new EntityId($response['operation_id']), true);
+        self::assertSame($issued['offer']['id'], $receipt['offer_id']);
+        self::assertSame('accepted', $receipt['status']);
+        self::assertSame($accepted['effective_at'], $receipt['effective_at']);
+        self::assertArrayNotHasKey('offer', $receipt);
+        self::assertStringNotContainsString($terms['message'], json_encode($receipt, JSON_THROW_ON_ERROR));
+        self::assertSame('pending', $s->receipt($id, new EntityId($review['operation_id']), false)['status']);
         self::assertSame($accepted, $s->commit($id, $response['review_token'], true));
         self::assertSame($issued, $s->commit($id, $review['review_token'], false));
         self::assertSame($before, $f->sql->rows('sis_history_events'));
@@ -67,6 +74,23 @@ final class AdmissionOffersTest extends TestCase
         $timeline = $f->decisionService()->history($id)['items'];
         self::assertSame(['offer_issue', 'offer_accept'], array_column(array_slice($timeline, -2), 'kind'));
     }
+    public function testOfferReceiptSeparatesOwnerAndStaffChannelsEvenForTheSameActor(): void
+    {
+        [$f, $id] = $this->fixture();
+        $s = $f->offerService();
+        $issued = $s->commit($id, $this->issue($f, $id)['review_token'], false);
+        $operation = new EntityId($issued['operation_id']);
+        try {
+            $s->receipt($id, $operation, true);
+            self::fail('An applicant read a staff confirmation.');
+        } catch (\Domain\Shared\Exception\RecordNotFoundException) {
+            self::assertSame('staff', $s->receipt($id, $operation, false)['channel']);
+        }
+        $f->access->actor = $f->user();
+        $this->expectException(\Domain\Shared\Exception\RecordNotFoundException::class);
+        $s->receipt($id, $operation, false);
+    }
+
     public function testPolicyChangesApplyToNewOffersAndDoNotReinterpretAnIssuedLetter(): void
     {
         [$f, $id] = $this->fixture();
@@ -113,7 +137,16 @@ final class AdmissionOffersTest extends TestCase
             $s->commit($id, $this->issue($f, $id, $f->clock->now()->format('Y-m-d'))['review_token'], false);
             $response = $s->review($id, ['action' => 'accept'], true);
             if ($case === 'deadline') {
+                $progress = fn(): array => $f->decisionLedger()->ownerProgress(
+                    $f->admissions->application($id),
+                    $f->access->actor,
+                    new HistoryReadBudget(),
+                );
+                $deadline = $f->clock->now()->setTime(23, 59, 59)->format(DATE_ATOM);
+                self::assertSame($deadline, $progress()['offer_respond_by']);
                 $f->clock->time = $f->clock->now()->modify('+1 day');
+                self::assertSame('expired', $progress()['offer_status']);
+                self::assertSame($deadline, $progress()['offer_respond_by']);
             } elseif ($case === 'review') {
                 $f->clock->time = $f->clock->now()->modify('+21 minutes');
             } elseif ($case === 'replacement') {
@@ -134,7 +167,8 @@ final class AdmissionOffersTest extends TestCase
     {
         [$f, $id] = $this->fixture();
         $s = $f->offerService();
-        $s->commit($id, $this->issue($f, $id)['review_token'], false);
+        $issued = $this->issue($f, $id, $f->clock->now()->modify('+1 day')->format('Y-m-d'));
+        $s->commit($id, $issued['review_token'], false);
         $original = $f->access->actor;
         $response = $s->review($id, ['action' => 'accept'], true);
         $other = $f->user();
@@ -157,11 +191,13 @@ final class AdmissionOffersTest extends TestCase
             ['id' => $f->admissions->application($id)->personId->value]
         );
         self::assertNull($s->current($id, true)['offer']);
-        self::assertNull($f->decisionLedger()->ownerProgress(
+        $progress = $f->decisionLedger()->ownerProgress(
             $f->admissions->application($id),
             $other,
             new HistoryReadBudget(),
-        )['offer_status']);
+        );
+        self::assertNull($progress['offer_status']);
+        self::assertNull($progress['offer_respond_by']);
         $f->access->actor = $original;
         $this->expectException(AccessDeniedException::class);
         $s->current($id, true);
@@ -210,6 +246,11 @@ final class AdmissionOffersTest extends TestCase
         $f->clock->time = $f->clock->now()->modify('+30 days');
         self::assertSame($issued, $s->commit($id, $issue['review_token'], false));
         self::assertSame($accepted, $s->commit($id, $response['review_token'], true));
+        $saved = $s->receipt($id, new EntityId($response['operation_id']), true, compare: true);
+        self::assertSame($issue['offer']['id'], $saved['offer_id']);
+        self::assertSame([
+            'application_id' => $id->value, 'offer_id' => $replacement['offer']['id'], 'status' => 'accepted',
+        ], $saved['current']);
         self::assertSame($before, $f->sql->rows('sis_history_events'));
         self::assertSame($replacement['offer']['id'], $s->current($id, true)['offer']['id']);
         self::assertCount(1, $f->sql->rows('sis_admission_updates'));

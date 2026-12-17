@@ -30,7 +30,8 @@ window.createTuitionInvoices = function (ui) {
         const adjusted = minor(line.quoted_minor) && line.quoted_minor !== line.minor;
         if (adjusted) facts.append(node('dt', {}, L.quoted), node('dd', {}, money(line.quoted_minor, currency)));
         facts.append(node('dt', {}, L.invoiced_amount), node('dd', {}, money(line.minor, currency)));
-        return card(line.name, facts,
+        return card(line.name, ...window.tuitionCalculation.feeDetails(line, currency, node, money, L),
+            ...window.tuitionCalculation.capDetails(line, currency, node, money, L), facts,
             ...(adjusted && line.minor === 0 ? [node('p', { class: 'form-text' }, L.excluded_line)] : []));
     };
 
@@ -62,6 +63,7 @@ window.createTuitionInvoices = function (ui) {
         });
         const load = (target = source, focus = null, action = null) => v.run(path(`bills/${bill.id}/`, 'invoice_after', target.after),
             data => data?.id === bill.id && data.currency === bill.currency && text(data.term_label) && lines(data.lines)
+                && window.tuitionCalculation.valid(data)
                 && (data.account_id == null || id(data.account_id))
                 && page(data.invoices, data.next_invoice_after, target, invoiceRow),
             data => {
@@ -76,7 +78,13 @@ window.createTuitionInvoices = function (ui) {
                     openInvoice: (invoiceId, goBack) => invoice(invoiceScope, invoiceId, goBack, ui.planLabels.back_plan),
                 }).show(bill.id, () => term(bill, back, target, null, null, 'plan')));
                 v.content.replaceChildren(node('p', { class: 'form-text' }, L.pending_notice), node('h3', { class: 'h6' }, data.term_label),
-                    ...data.lines.map(line => card(line.name, node('p', {}, money(line.minor, data.currency)))),
+                    window.tuitionCalculation.render(data, node, money, L),
+                    ...(data.adjustment_minor ? [node('p', { class: 'alert alert-warning', role: 'status' },
+                        L.adjustment.replace('{amount}', money(data.adjustment_minor, data.currency)))] : []),
+                    node('p', { class: 'fw-semibold' }, L.pending_total + ' · ' + money(data.pending_minor, data.currency)),
+                    ...data.lines.map(line => card(line.name,
+                        ...window.tuitionCalculation.feeDetails(line, data.currency, node, money, L),
+                        node('p', {}, money(line.minor, data.currency)))),
                     refunds, plan,
                     node('h3', { class: 'h5' }, L.invoices),
                     ...data.invoices.map(row => card(row.reference,
@@ -100,7 +108,8 @@ window.createTuitionInvoices = function (ui) {
             && text(data.recipient?.name) && text(data.term_label) && instant(data.issued_at) && due(data.due_on)
             && (data.account_id == null || (id(data.account_id)
                 && (!id(bill.account_id) || data.account_id === bill.account_id)))
-            && minor(data.total_minor) && lines(data.lines)
+            && minor(data.total_minor) && lines(data.lines) && window.tuitionCalculation.validFees(data.lines)
+            && window.tuitionCalculation.validInvoiceCaps(data.lines)
             && data.lines.every(item => item.quoted_minor === undefined || minor(item.quoted_minor))
             && data.lines.reduce((sum, item) => sum + item.minor, 0) === data.total_minor, data => {
             const facts = node('dl', { class: 'detail-list text-break' });

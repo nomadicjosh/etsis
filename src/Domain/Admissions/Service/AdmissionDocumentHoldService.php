@@ -101,11 +101,11 @@ final readonly class AdmissionDocumentHoldService
             'next_cursor' => $more ? $rows[array_key_last($rows)]['id'] : null];
     }
 
-    public function receipt(EntityId $application, EntityId $operation): array
+    public function receipt(EntityId $application, EntityId $operation, bool $compare = false): array
     {
         $actor = $this->authorize();
         $person = $this->admissions->application($application)->personId;
-        return $this->transactions->run(function () use ($application, $operation, $actor, $person): array {
+        return $this->transactions->run(function () use ($application, $operation, $actor, $person, $compare): array {
             $this->lock($person, $application, $actor);
             $result = [
                 'application_id' => $application->value,
@@ -128,20 +128,36 @@ final readonly class AdmissionDocumentHoldService
             ) {
                 return $result;
             }
+            $scope = $row['application_id'] === null ? 'person' : 'case';
+            $current = $compare ? $this->state($person, $application)[$scope] : null;
             $this->audit->record($actor, 'admissions.document_hold_receipt_read', $operation);
             $this->authorize($actor);
             if (
                 $this->holds->receipt($operation) !== $row
+                || ($current !== null && $this->state($person, $application)[$scope] !== $current)
                 || $this->admissions->application($application)->personId->value !== $person->value
             ) {
                 throw new ConcurrentModificationException('The document hold changed during verification.');
             }
             $result['receipt'] = [
                 'hold_id' => $row['id'],
-                'scope' => $row['application_id'] === null ? 'person' : 'case',
+                'scope' => $scope,
                 'action' => $placed ? 'place' : 'release',
                 'recorded_at' => $placed ? $row['created_at'] : $row['released_at'],
             ];
+            if ($current !== null) {
+                $active = $current['active'] ? $current['id'] : null;
+                $originalActive = (int) $row['active'] === 1;
+                if ($originalActive !== ($active === $row['id'])) {
+                    throw new ConcurrentModificationException('Current document hold could not be verified.');
+                }
+                $result['current'] = [
+                    'scope' => $scope,
+                    'hold_id' => $row['id'],
+                    'original_active' => $originalActive,
+                    'active_hold_id' => $active,
+                ];
+            }
             return $result;
         });
     }

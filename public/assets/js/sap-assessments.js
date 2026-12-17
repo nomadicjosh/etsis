@@ -179,6 +179,8 @@ window.createSapAssessments = function (ui) {
         if (r.sources_current === false) body.append(node('p', { class: 'alert alert-warning', role: 'status' }, L.policy_rules.changed));
         if (outcomeStudio && d.kind === 'student') body.append(button(L.outcomes.title, () => outcomeStudio.list(d.student_id || ui.student, again), 'journal-check'));
         if (ui.staff) {
+            if (d.kind === 'policy' && allowed('sis:aid:sap:manage')) body.append(button(L.policy_rules.publication_lookup,
+                () => policyStudio.findPublication(r, again, details), 'search'));
             if (allowed(d.kind === 'policy' ? 'sis:aid:sap:manage' : 'sis:aid:sap:evaluate')) body.append(button(
                 d.kind === 'policy' ? L.revise : d.voided ? L.replace : L.correct, () => edit(d.student_id || null, r, fresh => show(id, back, fresh, student)), 'pencil-square'));
             if (d.kind === 'student' && !d.voided && allowed('sis:aid:sap:evaluate')) body.append(button(L.void, () => edit(d.student_id, r, fresh => show(id, back, fresh, student), true), 'x-circle'));
@@ -416,7 +418,8 @@ window.createSapAssessments = function (ui) {
             }),
             comparison: r => {
                 const source = r.proposal.definition;
-                return [details(source), ...(student ? [standards(source.policy.definition), text(`${L.publication}: ${source.policy.version}`)] : []),
+                return [details(source), ...(student ? [standards(source.policy.definition), text(`${L.publication}: ${source.policy.version}`)]
+                    : [text(`${L.policy_rules.publication_reference} ${r.operation_id}`)]),
                     text(r.proposal.reason ?? reason.value)];
             },
             commit: async input => {
@@ -424,6 +427,11 @@ window.createSapAssessments = function (ui) {
                 if (receipt?.id !== input.id || receipt.version !== input.version + 1) throw new Error(messages.failed);
                 return receipt;
             },
+            ...(student ? {} : { checkSaved: {
+                label: L.policy_rules.publication_check, failed: L.policy_rules.publication_failed,
+                read: reviewed => policyStudio.readPublication(
+                    reviewed.proposal, reviewed.operation_id, reviewed.proposal.version + 1),
+            } }),
             readRecovery: { label: messages.retry, message: messages.accepted },
             current: async receipt => {
                 const fresh = await read(reviewed);

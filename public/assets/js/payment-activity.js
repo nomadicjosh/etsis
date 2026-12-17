@@ -245,8 +245,12 @@ window.createPaymentActivity = function (ui) {
                 }
                 latest = item;
             }
+            if (accepted && latest === null) throw Object.assign(new Error(L.read_failed), { status: 409 });
             return { data, receipt:latest };
         });
+        const matchesAttempt = (saved, reviewed) => saved?.receipt_id === receipt.id && saved.payment_id === context.payment
+            && saved.attempt_id === reviewed.attempt_id && saved.role === receipt.role
+            && Number.isSafeInteger(saved.version) && saved.version > receipt.version && receiptStates.includes(saved.status);
         window.mountPrivateReviewForm({ node, request, task, button, root: body, form, controls: recovery,
             labels: { review: R.review_resend, confirm: R.confirm_resend, refresh: R.refresh_receipt },
             readRecovery: {label:R.retry_activity,message:R.resend_recorded}, protectNavigation: true,
@@ -254,10 +258,7 @@ window.createPaymentActivity = function (ui) {
                 label: R.check_resend, failed: R.resend_unverified,
                 read: async reviewed => {
                     const saved = await request('/sis/payment-receipts/status/', 'POST', { review_token: reviewed.review_token });
-                    if (saved?.receipt_id !== receipt.id || saved.payment_id !== context.payment
-                        || saved.attempt_id !== reviewed.attempt_id || saved.role !== receipt.role
-                        || !Number.isSafeInteger(saved.version) || saved.version <= receipt.version
-                        || !receiptStates.includes(saved.status)) throw new Error(R.resend_unverified);
+                    if (!matchesAttempt(saved, reviewed)) throw new Error(R.resend_unverified);
                     return saved;
                 },
             },
@@ -277,9 +278,9 @@ window.createPaymentActivity = function (ui) {
                 return preview;
             }),
             comparison: r => [node('section', { class: 'card bg-white border mt-3' }, node('div', { class: 'card-body text-break' }, node('p', {}, R[r.role]), node('p', {}, r.reason)))],
-            commit: async proof => {
+            commit: async (proof, reviewed) => {
                 const response = await request('/sis/payment-receipts/confirm/', 'POST', { review_token: proof });
-                if (!receiptStates.includes(response?.status)) throw new Error(R.resend_warning);
+                if (!matchesAttempt(response, reviewed)) throw new Error(R.resend_unverified);
                 return response;
             },
             current,

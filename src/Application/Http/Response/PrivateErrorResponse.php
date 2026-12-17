@@ -13,7 +13,7 @@ use Qubus\View\Native\NativeLoader;
 /** Render approved error text only. Never inspect exception messages or redirect targets. */
 final class PrivateErrorResponse
 {
-    /** @param list<array{field: string, message: string}> $errors */
+    /** @param list<array{field: string, message: string, code?: string}> $errors */
     public static function make(
         ServerRequestInterface $request,
         int $status,

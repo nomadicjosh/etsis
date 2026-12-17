@@ -1,11 +1,12 @@
 const { test, expect } = require('@playwright/test');
 const AxeBuilder = require('@axe-core/playwright').default;
+const { workspaceTool } = require('./support/workspace-actions.cjs');
 const id = n => String(n).padStart(26, '0');
 const defaults = { code: '', label: '', purpose: 'academic', paper: 'letter', copies: 'both', levels: [], active: true, default: false,
     heading: '', notes: '', footer: '', sections: ['identity', 'credentials', 'standing', 'coursework', 'totals', 'notes'],
     style: { font: 'sans', size: 11, accent: '#235b93', alignment: 'left', density: 'comfortable', margin: 15 } };
 async function setup(page) {
-    const state = { saved: null, reviews: [], confirmations: [], errors: [] };
+    const state = { saved: null, reviews: [], confirmations: [], receipts: [], errors: [], loseConfirmation: false };
     page.on('pageerror', error => state.errors.push(error.message));
     await page.route('**/sis/**', async route => {
         const path = new URL(route.request().url()).pathname;
@@ -13,8 +14,18 @@ async function setup(page) {
         const input = raw ? JSON.parse(new URLSearchParams(raw).get('_workspace_json')) : null;
         let result = { items: [], next_after: null };
         if (path === '/sis/ui/metrics/') result = { cards: [], intake: [], pipeline: [], queue: [] };
-        else if (path === '/sis/transcript-layouts/') result = { items: state.saved ? [state.saved] : [], next: null, defaults };
-        else if (path === '/sis/transcript-layouts/levels/') result = { items: [{ id: id(50), code: 'UG', title: 'Undergraduate', active: true }], next: null };
+        else if (path === '/sis/transcript-worklist/') {
+            const query = new URL(route.request().url()).searchParams;
+            result = { ...result, scope: query.get('scope'), status: query.get('status'),
+                search: query.get('search'), after: query.get('after') || null };
+        }
+        else if (path === '/sis/transcript-layouts/') result = { after: null, items: state.saved ? [state.saved] : [], next: null, defaults };
+        else if (path === '/sis/transcript-layouts/levels/') {
+            const search = new URL(route.request().url()).searchParams;
+            if (state.levelGate) await state.levelGate;
+            result = { search: search.get('search'), after: search.get('after') || null,
+                items: [{ id: id(50), code: 'UG', title: 'Undergraduate', active: true }], next: null };
+        }
         else if (path.endsWith('/review/')) {
             state.reviews.push(input);
             const preview = await page.request.get('/fixture/transcript-design/');
@@ -22,14 +33,18 @@ async function setup(page) {
         } else if (path.endsWith('/confirm/')) {
             state.confirmations.push(input);
             expect(route.request().headers()['x-csrf-token']).toBe('fictional-test-token');
-            state.saved = { id: input.id, version: input.version + 1, definition: input.definition,
+            state.saved = { id: input.id, version: input.version + 1, event_id: id(3), definition: input.definition,
                 history: [{ version: input.version + 1, definition: input.definition, recorded_at: '2026-11-29', reason: input.reason }] };
+            if (state.loseConfirmation) return route.abort('failed');
             result = state.saved;
+        } else if (path === `/sis/transcript-layouts/${id(1)}/receipt/`) {
+            state.receipts.push(input);
+            result = { ...state.saved, operation_id: id(2) };
         } else if (path === `/sis/transcript-layouts/${id(1)}/`) result = state.saved;
         await route.fulfill({ json: result, headers: { 'Cache-Control': 'private, no-store' } });
     });
     await page.goto('/admin/workspace/transcripts/');
-    await page.getByRole('button', { name: 'Transcript layouts', exact: true }).click();
+    await workspaceTool(page, 'Transcript layouts');
     await page.getByRole('button', { name: 'Create a layout', exact: true }).click();
     return state;
 }
@@ -61,6 +76,42 @@ test('designer reviews precise settings, invalidates changes and publishes with 
     await expect(page.getByRole('heading', { name: 'Publication history', exact: true })).toBeVisible();
     expect(state.errors).toEqual([]);
     expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0);
+});
+test('a lost layout publication reply recovers its exact receipt after an independent read', async ({ page }) => {
+    const state = await setup(page);
+    state.loseConfirmation = true;
+    await fill(page);
+    await page.getByRole('button', { name: 'Review layout', exact: true }).click();
+    await page.getByRole('button', { name: 'Publish reviewed layout', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Back to layouts', exact: true })).toBeDisabled();
+    await page.getByRole('button', { name: 'Check saved layout publication', exact: true }).press('Enter');
+    await expect(page.getByRole('heading', { name: 'Publication history', exact: true })).toBeVisible();
+    expect(state.confirmations).toHaveLength(1);
+    expect(state.receipts).toEqual([{ operation_id: id(2) }]);
+    await page.getByRole('button', { name: 'Back to layouts', exact: true }).click();
+    await page.getByRole('button', { name: 'Open layout', exact: true }).click();
+    await page.getByLabel('Layout publication reference', { exact: true }).fill(id(2));
+    await page.getByRole('button', { name: 'Check saved layout publication', exact: true }).click();
+    await expect(page.getByText('Original layout publication · Version 1 · Arts transcript', { exact: true })).toBeVisible();
+    expect(state.confirmations).toHaveLength(1);
+    expect(state.errors).toEqual([]);
+});
+test('a late academic level search cannot restore choices for a retired search', async ({ page }) => {
+    const state = await setup(page);
+    let release;
+    state.levelGate = new Promise(resolve => { release = resolve; });
+    const search = page.getByLabel('Academic levels', { exact: true });
+    await search.fill('UG');
+    const requested = page.waitForRequest('**/sis/transcript-layouts/levels/**');
+    await page.getByRole('button', { name: 'Find academic levels', exact: true }).click();
+    await requested;
+    await search.fill('GR');
+    const returned = page.waitForResponse('**/sis/transcript-layouts/levels/**');
+    release();
+    await returned;
+    await expect(page.getByRole('button', { name: 'UG · Undergraduate', exact: true })).toHaveCount(0);
+    await expect(search).toHaveValue('GR');
+    expect(state.errors).toEqual([]);
 });
 test('designer supports JSON import/export, keyboard section moves and 320px accessible reflow', async ({ page }) => {
     const state = await setup(page);
@@ -100,7 +151,9 @@ test('owner chooses a default unofficial design and private HTML or PDF links ke
             students: [{ id: student, primary_program_id: program, entry_term_id: id(84), enrollments: [] }],
             contact: { preferred_name: 'Alex', phone: '', address: '', version: 0 }, news: [], applications: [], restrictions: [], accounts: [], transcript_requests: [], request_id: id(85) };
         else if (path === '/portal/api/programs/') json = { items: [{ id: program, code: 'ARTS-UG', title: 'Arts' }] };
-        else if (path.endsWith('/transcript/layouts/')) json = { assignment_ids: [], default: 'institution-arts', items: [{ code: 'classic-letter', label: 'Classic · Letter' }, { code: 'institution-arts', label: 'Arts transcript' }] };
+        else if (path.endsWith('/transcript/')) json = { student_id: student, purpose: 'academic', items: [] };
+        else if (path.endsWith('/transcript/layouts/')) json = { student_id: student, purpose: 'academic', audience: 'owner',
+            pursuits: [], calculation_profiles: [], assignment_ids: [], default: 'institution-arts', items: [{ code: 'classic-letter', label: 'Classic · Letter' }, { code: 'institution-arts', label: 'Arts transcript' }] };
         await route.fulfill({ json });
     });
     await page.goto('/portal/student/transcripts/');

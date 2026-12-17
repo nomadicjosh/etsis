@@ -24,11 +24,12 @@
         function invalidate() { verified = false; select.disabled = true; more.disabled = true; changed(); }
         function refuse() { failed = null; job = null; rows = []; after = null; options(); invalidate(); retry.hidden = more.hidden = true; denied(); }
         function valid(value, source) {
-            const next = value?.next_after ?? null;
-            return value && Array.isArray(value.items) && value.items.length <= 20 && (next === null || id(next) && next !== source.after && !cursors.has(next))
-                && value.items.every(item => item && id(item.id) && text(item.program_code) && text(item.program_title) && text(item.term_code) && text(item.status))
+            const next = value?.next_after;
+            return value?.student_id === source.student && value.after === source.after && Array.isArray(value.items) && value.items.length <= 20
+                && (next === null || id(next) && next === value.items.at(-1)?.id && next !== source.after && !cursors.has(next))
+                && value.items.every(item => item && id(item.id) && text(item.program_code) && text(item.program_title) && text(item.term_code) && ['active', 'closed'].includes(item.status))
                 && new Set(value.items.map(item => item.id)).size === value.items.length
-                && (!next || value.items.length > 0) && (!source.append || value.items.every(item => !seen.has(item.id)));
+                && (!source.append || value.items.every(item => !seen.has(item.id)));
         }
         async function read(source) {
             if (!current(source) || job) return;

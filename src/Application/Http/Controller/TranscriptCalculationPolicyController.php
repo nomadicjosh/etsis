@@ -28,6 +28,11 @@ final readonly class TranscriptCalculationPolicyController
         return new JsonResponse($this->service->editor());
     }
 
+    public function publicationReceipt(ServerRequest $request): ResponseInterface
+    {
+        return new JsonResponse($this->service->publicationReceipt(FormInput::from($request)->id('publication_id')));
+    }
+
     public function profileId(): ResponseInterface
     {
         return new JsonResponse(['id' => $this->service->profileId()->value]);

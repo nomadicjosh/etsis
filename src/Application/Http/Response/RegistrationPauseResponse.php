@@ -9,7 +9,7 @@ use Laminas\Diactoros\Response\JsonResponse;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
 use Qubus\View\Native\NativeLoader;
-use Application\Http\Security\ApplicationContinuation;
+use Application\Http\Security\PortalContinuation;
 
 use function Codefy\Framework\Helpers\trans;
 
@@ -29,10 +29,10 @@ final class RegistrationPauseResponse
             $loginPath = '/login/';
         }
         $values = $request->getMethod() === 'POST' ? $request->getParsedBody() : $request->getQueryParams();
-        $selection = ApplicationContinuation::selection(is_array($values) ? $values : []);
+        $selection = PortalContinuation::selection(is_array($values) ? $values : []);
         $registerPath = '/register/';
         if ($selection !== []) {
-            $loginPath .= ApplicationContinuation::query(['continue' => 'apply'] + $selection);
+            $loginPath .= PortalContinuation::query(['continue' => 'apply'] + $selection);
             $registerPath .= '?' . http_build_query($selection);
         }
         $message = $limited

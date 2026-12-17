@@ -20,10 +20,10 @@ use SisFixture;
 
 final class AcademicUpdatesTest extends TestCase
 {
-    private function fixture(): array
+    private function fixture(?SisFixture $sis = null): array
     {
         require_once dirname(__DIR__) . "/Support/SisFixture.php";
-        $f = new SisFixture();
+        $f = $sis ?? new SisFixture();
         $f->gradeScale([
             [
                 "code" => "A",
@@ -82,6 +82,39 @@ final class AcademicUpdatesTest extends TestCase
                 reason: "Fictional academic decision",
             );
         return [$review, $f->academicCredits()->commit($student->id, $section->id, $review["review_token"])];
+    }
+
+    public function testNoticePageRefusesAnotherSectionOrAnUnrecordedRevision(): void
+    {
+        require_once dirname(__DIR__) . '/Support/WorkflowRecoveryFixture.php';
+        $workflow = new \Tests\Support\WorkflowRecoveryFixture();
+        try {
+            $fixture = [$f, $student] = $this->fixture($workflow->sis);
+            $this->post($fixture);
+            $notice = $f->sql->rows('sis_academic_updates')[0];
+            $other = $f->section();
+            $f->access->actor = $f->admissions->person($student->personId)->ownerUserId;
+            $f->access->staff = false;
+            $updates = $this->updates($f);
+            self::assertSame([$notice['id']], array_column($updates->page()['items'], 'id'));
+            foreach ([
+                ['section_id' => $other->id->value],
+                ['revision' => (int) $notice['revision'] + 1],
+            ] as $changed) {
+                $f->sql->update('sis_academic_updates', $changed, ['id' => $notice['id']]);
+                self::assertSame([], $updates->page()['items']);
+                try {
+                    $updates->detail(new EntityId($notice['id']));
+                    self::fail('An unrelated section or unrecorded grade revision was disclosed.');
+                } catch (AccessDeniedException) {
+                    self::assertSame('B', $updates->ownerRecord(new EntityId($notice['credit_id']))['grade']);
+                }
+                $f->sql->update('sis_academic_updates', array_intersect_key($notice, $changed), ['id' => $notice['id']]);
+            }
+            self::assertSame([$notice['id']], array_column($updates->page()['items'], 'id'));
+        } finally {
+            $workflow->close();
+        }
     }
 
     public function testOnlyAcceptedGradesNotifyAndOwnerCanReadCurrentVerifiedRecordAndDeletePermanently(): void
@@ -185,6 +218,8 @@ final class AcademicUpdatesTest extends TestCase
         $saved = $ledger->finalGradeReceipt($student->id, $section->id, $fixture[3]->id, $id);
         self::assertSame('requested', $saved['action']);
         self::assertSame('A', $saved['grade_code']);
+        self::assertSame('approved', $saved['current']['request_status']);
+        self::assertSame('A', $saved['current']['grade_code']);
         $f->access->actor = $owner;
         $f->access->staff = false;
         $corrected = $updates->ownerRecord($credit);

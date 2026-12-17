@@ -91,7 +91,8 @@ window.createAttendanceBudgets = function (ui) {
             const v = view(body, back, L.back_account);
             const load = (target = source, focus = null) => {
                 const query = new URLSearchParams({ account_id: account, ...(target.after ? { after: target.after } : {}) });
-                return v.run(`?${query}`, r => r?.account_id === account && page(r.items, r.next_after, target, row, true),
+                return v.run(`?${query}`, r => r?.account_id === account && r.after === (target.after || null)
+                    && r.choices === false && page(r.items, r.next_after, target, row, true),
                     r => {
                         v.content.replaceChildren(text(L.help), ...r.items.flatMap(item => [ownerDetails(item.current),
                             v.button(L.view, () => readBudget(item.id, target), false, { 'data-owner-billing-row': item.id })]),
@@ -150,7 +151,8 @@ window.createAttendanceBudgets = function (ui) {
         if (after) qs.set('after', after);
         if (choose) qs.set('choices', '1');
         const r = await call(body, `?${qs}`, 'GET', undefined, result =>
-            (!account || (account === scope?.account_id && sameAccount(result, scope)))
+            result?.after === after && result.choices === choose
+            && (!account || (account === scope?.account_id && sameAccount(result, scope)))
             && Array.isArray(result?.items) && result.items.every(item => matches(item.definition, scope, choose || !account)));
         if (!ui.active(body)) return;
         if (scope) ui.setStudentPrivacy(body, scope.student_id);
@@ -188,15 +190,19 @@ window.createAttendanceBudgets = function (ui) {
                             && saved.version > 0 && /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(saved.event_id));
                     });
                 const saved = result.receipt;
-                const item = saved && budget.history.find(row => row.version === saved.version
+                if (!saved) throw new Error(L.receipt_missing);
+                const latest = await readBudgetRecord(body, budget.id, scope);
+                const item = latest.history.find(row => row.version === saved.version
                     && row.operation_id === operation && row.event_id === saved.event_id);
-                if (!item) throw new Error(L.receipt_missing);
-                return item;
+                if (!item || !Number.isSafeInteger(latest.version) || latest.version < budget.version
+                    || latest.history.at(-1)?.version !== latest.version) throw new Error(L.receipt_missing);
+                return { item, current: latest.definition };
             },
-            show: item => {
+            show: ({ item, current }) => {
                 const result = card(L.receipt_title, text(L.receipt_history), node('code', {}, item.operation_id),
                     text(item.recorded_at), details(item.definition), text(item.reason),
-                    ...(item.definition.adjustment_reference ? [text(item.definition.adjustment_reference)] : []));
+                    ...(item.definition.adjustment_reference ? [text(item.definition.adjustment_reference)] : []),
+                    node('h4', { class: 'h6' }, L.receipt_current), details(current));
                 result.tabIndex = -1;
                 output.replaceChildren(result);
                 result.focus();

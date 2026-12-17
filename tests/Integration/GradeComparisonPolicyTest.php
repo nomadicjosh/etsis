@@ -12,6 +12,7 @@ use Domain\Gradebook\Assignment;
 use Domain\Gradebook\ValueObject\CourseworkGradeEvidence;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
+use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\Exception\ValidationException;
 use Domain\Shared\ValueObject\EntityId;
@@ -145,9 +146,12 @@ final class GradeComparisonPolicyTest extends TestCase
         $service = $f->comparisonPolicies();
         $first = $this->publish($f, $this->rounded());
         $id = new EntityId($first['publication_id']);
-        $this->publish($f, ['rounding' => 'floor', 'decimal_places' => 2, 'cap_at_hundred' => true]);
+        $latest = ['rounding' => 'floor', 'decimal_places' => 2, 'cap_at_hundred' => true];
+        $second = $this->publish($f, $latest);
         $before = $this->facts($f);
-        self::assertEquals($first + ['rules' => $this->rounded()], $service->receipt($id));
+        self::assertEquals($first + ['rules' => $this->rounded(), 'current' => [
+            'publication_id' => $second['publication_id'], 'version' => 2, 'rules' => $latest,
+        ]], $service->receipt($id));
         self::assertSame(array_slice($before, 0, -1), array_slice($this->facts($f), 0, -1));
         $actor = $f->access->actor;
         $f->access->actor = $f->user();
@@ -165,6 +169,28 @@ final class GradeComparisonPolicyTest extends TestCase
         });
         $this->expectException(AccessDeniedException::class);
         $f->comparisonPolicies($audit)->receipt($id);
+    }
+
+    public function testOriginalAndCurrentComparisonPolicyOperationsAreVerifiedAfterTheReceiptAudit(): void
+    {
+        [$f] = $this->fixture();
+        $first = $this->publish($f, $this->rounded());
+        $second = $this->publish($f, ['rounding' => 'floor', 'decimal_places' => 2, 'cap_at_hundred' => true]);
+        $before = $this->facts($f);
+        foreach ([$first, $second] as $decision) {
+            $audit = $this->createStub(AuditTrail::class);
+            $audit->method('record')->willReturnCallback(static function () use ($f, $decision): void {
+                $f->sql->update('sis_history_operations', ['sealed_receipt' => 'Fictional damaged receipt'], [
+                    'id' => $decision['publication_id'],
+                ]);
+            });
+            try {
+                $f->comparisonPolicies($audit)->receipt(new EntityId($first['publication_id']));
+                self::fail('A damaged grade comparison policy receipt was displayed.');
+            } catch (CorruptHistoryException) {
+                self::assertSame($before, $this->facts($f));
+            }
+        }
     }
 
     public function testDefaultInheritanceAndPublishedRulesUseTheSameProtectedJournal(): void

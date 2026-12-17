@@ -3,9 +3,17 @@ const { test, expect } = require('@playwright/test');
 const AxeBuilder = require('@axe-core/playwright').default;
 const fixture = require('./helpers/notification-person.cjs');
 const id = n => `01K000000000000000000${String(n).padStart(5, '0')}`;
-const notice = (n, status, at) => ({ id: id(n), revision: 1, unread: true, status,
+const notice = (n, status, at) => ({ id: id(n), revision: status === 'confer' ? 2 : 1, unread: true, status,
     recorded_at: at || '2026-11-26T12:00:00.000000Z', course_code: 'HIST.101', course_title: 'Fictional <b>History</b>',
     section_code: `Section ${n}`, term_code: 'FALL26' });
+const awardDetail = ref => ({
+    notice_id: ref, student_id: id(91), pursuit_id: id(92), version: 2, status: 'confer', evaluation_version: 1,
+    program_code: 'ARTS', program_title: 'Fictional arts', recorded_at: '2026-11-26T12:00:00.000000Z',
+    credential: { id: id(68), term: { id: id(70), code: 'FALL26' }, components: [],
+        proposal: { title: 'Fictional <b>Graduate</b>', awarded_on: '2026-11-26', honors: 'With distinction', term_id: id(70) },
+        program: { id: id(69), code: 'ARTS', title: 'Fictional retained arts' } },
+    eligibility: null, ever_awarded: true,
+});
 async function setup(page, portal = false) {
     const f = await fixture(page, { portal });
     const rows = new Map(), posts = [], denied = new Set();
@@ -31,11 +39,7 @@ async function setup(page, portal = false) {
         }
         if (ref) {
             if (detailsDenied) return route.fulfill({ status: 403, json: { error: 'Denied' } });
-            if (kind === 'graduation') return route.fulfill({ json: {
-                notice_id: ref, student_id: id(91), pursuit_id: id(92), version: 1, status: 'confer', program_code: 'ARTS', program_title: 'Fictional arts',
-                credential: { proposal: { title: 'Fictional <b>Graduate</b>', awarded_on: '2026-11-26', honors: 'With distinction' },
-                    program: { code: 'ARTS', title: 'Fictional retained arts' } }, eligibility: null,
-            } });
+            if (kind === 'graduation') return route.fulfill({ json: awardDetail(ref) });
             if (kind === 'standing') return route.fulfill({ json: {
                 notice_id: ref, revision: detailRevision, status: 'recorded', student_id: id(91), pursuit_id: id(92),
                 pursuit_status: 'active', as_of: '2026-11-26', program_code: 'ARTS', program_title: 'Fictional arts',
@@ -43,7 +47,7 @@ async function setup(page, portal = false) {
             } });
             if (kind === 'transcript') return route.fulfill({ json: {
                 notice_id: ref, revision: detailRevision, status: 'ready', request_id: id(93), delivery: 'pickup',
-                requested_at: '2026-11-26T11:00:00Z',
+                requested_at: '2026-11-26T11:00:00Z', recorded_at: '2026-11-26T12:00:00.000000Z',
             } });
             return route.fulfill({ json: { notice_id: ref, notice_revision: detailRevision, notice_status: 'posted', credit_id: id(90),
                 course_code: 'HIST.101', course_title: 'Fictional <b>History</b>',
@@ -148,7 +152,7 @@ test('a temporary graduation detail failure retries the same notice and restores
     expect(f.posts).toEqual([]);
     await dialog.getByRole('button', { name: 'Retry opening graduation decision', exact: true }).press('Enter');
     await expect(dialog.getByRole('heading', { name: 'Credential conferred', exact: true })).toBeFocused();
-    expect(f.posts).toEqual([{ kind: 'graduation', ref: id(1), action: 'read', body: { revision: 1 } }]);
+    expect(f.posts).toEqual([{ kind: 'graduation', ref: id(1), action: 'read', body: { revision: 2 } }]);
     await dialog.getByRole('button', { name: 'Back to notifications', exact: true }).press('Enter');
     await expect(detail).toBeFocused();
 });
@@ -337,4 +341,26 @@ test('enrollment status clears a retired result when refresh returns another enr
     await expect(content.getByRole('alert')).toHaveText('This enrollment status is unavailable to you.');
     await expect(content).not.toContainText('Fictional');
     await expect(refresh).toHaveCount(0);
+});
+
+for (const [name, change] of [
+    ['missing award', data => { data.credential = null; }],
+    ['different award term', data => { data.credential.term.id = id(99); }],
+    ['impossible award date', data => { data.credential.proposal.awarded_on = '2026-02-29'; }],
+    ['missing evaluation', data => { delete data.evaluation_version; }],
+    ['later evaluation', data => { data.evaluation_version = 3; }],
+    ['different notice time', data => { data.recorded_at = '2026-11-26T11:59:00.000000Z'; }],
+]) test('graduation notices stay unread on ' + name, async ({ page }) => {
+    const f = await setup(page, true);
+    f.rows.set('graduation', [{ ...notice(1, 'confer'), program_code: 'ARTS', program_title: 'Fictional arts' }]);
+    const result = awardDetail(id(1));
+    change(result);
+    await page.route(`**/portal/api/graduation-updates/${id(1)}/`, route => route.fulfill({ json: result }));
+    await f.open();
+    await page.getByRole('button', { name: 'View graduation decision', exact: true }).press('Enter');
+    const dialog = page.locator('.workspace-notification-dialog');
+    await expect(dialog.getByRole('alert')).toContainText('This update changed or is unavailable');
+    await expect(dialog).not.toContainText('With distinction');
+    await expect(dialog.getByRole('link', { name: 'Open original eligibility evaluation' })).toHaveCount(0);
+    expect(f.posts).toEqual([]);
 });

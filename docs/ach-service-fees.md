@@ -45,4 +45,6 @@ Stripe's [hosted ACH guide](https://docs.stripe.com/payments/ach-direct-debit/ac
 
 ## Trace a return after a refund
 
+**Fee decision history** shows the fee amount and remaining payment immediately after each verified bank return. A $25 payment followed by a $5 refund leaves $5 due on a $25 fee. If the bank then returns the full original payment, net payments fall to −$5 and the remaining amount becomes $30. **View original payment** shows the same figures for that return. A later payment can clear the current fee without changing those earlier balances. The original application or transcript request stays recorded.
+
 A bank return can arrive after staff refunded part of a settled payment. The resulting net paid amount can be negative. Keep both movements visible and use the recorded balance when reviewing the amount still due. On the fee activity page, follow the original payment from the refund or return, including when it lies outside the current page. Compare the original amount and balance at that point with the later movement. The link uses the recorded payment version within the same authorized fee. Private reasons and payment instrument data stay out of the applicant view.

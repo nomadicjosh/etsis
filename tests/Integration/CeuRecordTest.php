@@ -30,7 +30,8 @@ final class CeuRecordTest extends TestCase
         $before = $this->snapshot($f);
         $record = $f->records()->record($f->student);
         self::assertCount(1, $record);
-        self::assertSame(['course_code', 'course_title', 'term_code', 'earned_ceus'], array_keys($record[0]));
+        self::assertSame(['course_code', 'course_title', 'term_code', 'term_label_retained', 'earned_ceus'], array_keys($record[0]));
+        self::assertFalse($record[0]['term_label_retained']);
         self::assertSame(['earned_milli' => 0, 'completed_on' => '2026-08-01'], $record[0]['earned_ceus']);
         self::assertSame($before, $this->snapshot($f));
         $f->sis->access->actor = $f->sis->user();
@@ -121,6 +122,26 @@ final class CeuRecordTest extends TestCase
                 self::assertSame(2, $calls);
             }
         }
+    }
+
+    public function testChangedCurrentTermLabelCannotBePresentedAsRetainedEvidence(): void
+    {
+        $f = new EarnedCeuFixture(withdrawn: true);
+        $f->confirm($f->review());
+        $this->owner($f);
+        $real = new SqlAcademicCreditRepository($f->sis->sql);
+        $records = $this->createMock(AcademicCreditRepository::class);
+        $records->method('lockStudent')->willReturnCallback($real->lockStudent(...));
+        $records->expects(self::exactly(2))->method('term')->willReturn(['code' => 'EARLIER'], ['code' => 'LATER']);
+        $service = new CeuRecordService(
+            $f->sis->inputVerifier(),
+            $records,
+            $f->sis->admissions,
+            $f->sis->access,
+            $f->sis->transactions,
+        );
+        $this->expectException(CorruptHistoryException::class);
+        $service->record($f->student);
     }
 
     public function testSourceChangedDuringMinimizationIsWithheldAndItsMutationRollsBack(): void

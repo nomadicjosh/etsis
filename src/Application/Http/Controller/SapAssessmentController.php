@@ -84,6 +84,13 @@ final readonly class SapAssessmentController
         return $this->json($this->service->schedule($f->id('program_id')));
     }
 
+    public function publicationReceipt(ServerRequest $request, string $id): ResponseInterface
+    {
+        return $this->json(
+            $this->service->publicationReceipt(new EntityId($id), FormInput::from($request)->id('operation_id')),
+        );
+    }
+
     public function policyMatch(ServerRequest $request): ResponseInterface
     {
         $f = FormInput::from($request);

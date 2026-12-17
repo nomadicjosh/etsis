@@ -54,6 +54,12 @@ final readonly class SisTransferAwardController
             ),
         );
     }
+    public function correction(string $student, string $award, string $operation): ResponseInterface
+    {
+        return new JsonResponse(
+            $this->service->correction(new EntityId($student), new EntityId($award), new EntityId($operation)),
+        );
+    }
     public function receipt(string $student, string $award, string $operation): ResponseInterface
     {
         return new JsonResponse(

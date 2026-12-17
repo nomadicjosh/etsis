@@ -46,14 +46,42 @@
                     node('p', { class: 'form-text' }, offer.require_acceptance ? L.required : L.optional));
                 if (offer.respond_by) target.append(node('p', { class: 'form-text' }, L.deadline.replace('{date}', offer.respond_by)));
             };
+            const channel = staff ? 'staff' : 'owner';
+            const validId = value => typeof value === 'string' && /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(value);
+            const outcome = action => ({ issue: 'pending', accept: 'accepted', decline: 'declined', cancel: 'cancelled' })[action];
+            const invalid = () => { throw Object.assign(new Error(), { status: 403 }); };
+            async function receipt(operation, compare = false) {
+                const row = await request(`${base}receipts/${operation}/${compare ? '?compare=1' : ''}`);
+                if (row?.application_id !== application || row.channel !== channel || row.operation_id !== operation
+                    || !(staff ? ['issue', 'accept', 'decline', 'cancel'] : ['accept', 'decline']).includes(row.action)
+                    || !validId(row.offer_id) || (row.action === 'issue') !== (row.offer_id === operation)
+                    || row.status !== outcome(row.action) || !Number.isFinite(Date.parse(row.effective_at))) invalid();
+                if (compare) {
+                    const latest = row.current;
+                    const statuses = ['pending', 'accepted', 'declined', 'cancelled'];
+                    const later = { pending: statuses, accepted: ['accepted', 'cancelled'],
+                        declined: ['declined'], cancelled: ['cancelled'] }[row.status];
+                    if (latest?.application_id !== application
+                        || !(latest.offer_id === null && latest.status === null
+                            || validId(latest.offer_id) && statuses.includes(latest.status))
+                        || (latest.offer_id === row.offer_id && !later.includes(latest.status))) invalid();
+                }
+                return row;
+            }
             async function current() {
                 const data = await request(base);
                 if (data?.application_id !== application || data.channel !== (staff ? 'staff' : 'owner')) {
                     throw Object.assign(new Error(), { status: 403 });
                 }
-                if (typeof data?.application_status !== 'string' || typeof data.response_open !== 'boolean'
-                    || data.offer !== null && (typeof data.offer?.id !== 'string' || typeof data.offer.title !== 'string'
-                        || typeof data.offer.message !== 'string' || typeof data.offer.status !== 'string')) throw new Error();
+                const letter = data.offer;
+                if (!['submitted', 'accepted', 'rejected', 'withdrawn', 'matriculated'].includes(data.application_status)
+                    || [data.response_open, data.entry_review_required, data.withdrawal_pending].some(flag => typeof flag !== 'boolean')
+                    || (letter !== null && (!validId(letter?.id) || typeof letter.title !== 'string' || !letter.title.trim()
+                        || typeof letter.message !== 'string' || !letter.message.trim() || typeof letter.require_acceptance !== 'boolean'
+                        || !['pending', 'accepted', 'declined', 'cancelled'].includes(letter.status)
+                        || (letter.respond_by !== null && !Number.isFinite(Date.parse(letter.respond_by)))))
+                    || (data.response_open && (data.application_status !== 'accepted' || letter?.status !== 'pending'
+                        || data.entry_review_required || data.withdrawal_pending))) invalid();
                 return data;
             }
             async function load() {
@@ -91,6 +119,15 @@
                 }
                 const editor = node('div', { class: 'mt-3' }), actions = node('div', { class: 'd-flex flex-wrap gap-2 mt-3' });
                 body.append(actions, editor);
+                const lookup = !staff || canIssue ? decisions.finder({
+                    labels: L, active: () => alive(generation) && !busy && !confirming,
+                    read: operation => receipt(operation, true), describe: row => L['recorded_' + row.action] + ' · ' + row.offer_id,
+                    comparison: ({ current }) => [
+                        node('h3', { class: 'h6' }, L.current_offer),
+                        node('p', {}, current.offer_id === null ? L.no_offer
+                            : L.offer_status.replace('{status}', current.status) + ' · ' + current.offer_id),
+                    ],
+                }) : null;
                 const available = action => availableIn(data, action);
                 let confirm = null;
                 async function refresh() {
@@ -101,7 +138,10 @@
                     controls.forEach(([control]) => { control.disabled = true; }); message(L.loading);
                     try {
                         const fresh = await decisions.guard(current); if (!alive(ticket) || !fresh) return;
-                        render(fresh, draft); message(draft && !availableIn(fresh, draft.action) ? L.unavailable_action : L.refreshed);
+                        const changedLetter = draft && draft.action !== 'issue' && data.offer?.id !== fresh.offer?.id;
+                        const retire = draft && (changedLetter || !availableIn(fresh, draft.action));
+                        render(fresh, retire ? null : draft);
+                        message(changedLetter ? L.replaced_action : retire ? L.unavailable_action : L.refreshed);
                         body.querySelector('h2')?.focus();
                     } catch { if (alive(ticket)) message(L.refresh_error, true); }
                     finally {
@@ -115,6 +155,7 @@
                 }
                 const start = (action, values = null) => {
                     if (!available(action) || needsRefresh || !values && (!beforeChange() || !leave())) return;
+                    lookup?.remove();
                     dirty = !!values; editor.replaceChildren(); message('');
                     const form = node('form', { class: 'record-form' }), fields = {}, controls = node('fieldset', { class: 'record-form-section' });
                     const preview = node('div', { class: 'mt-3' });
@@ -140,20 +181,50 @@
                         busy = true; dirty = true; controls.disabled = true; message(L.reviewing);
                         task(async () => {
                             try {
-                                const reviewed = await decisions.guard(() => request(`${base}review/`, 'POST', payload));
+                                const reviewed = await decisions.guard(async () => {
+                                    const result = await request(`${base}review/`, 'POST', payload);
+                                    if (result?.application_id !== application || result.channel !== channel
+                                        || !validId(result.operation_id) || result.action !== action
+                                        || typeof result.review_token !== 'string' || !result.review_token
+                                        || result.offer?.status !== outcome(action)) invalid();
+                                    const letter = result.offer;
+                                    if (action === 'issue') {
+                                        if (letter.id !== result.operation_id || letter.title !== payload.title.trim()
+                                            || letter.message !== payload.message.trim()
+                                            || (letter.respond_by?.slice(0, 10) || '') !== payload.respond_by) invalid();
+                                    } else if (['id', 'title', 'message', 'require_acceptance', 'respond_by']
+                                        .some(key => letter[key] !== data.offer[key])) invalid();
+                                    return result;
+                                });
                                 if (!alive(ticket) || !form.isConnected || !reviewed) return;
-                                if (reviewed.action !== action || typeof reviewed.review_token !== 'string' || !reviewed.offer) throw new Error();
                                 preview.replaceChildren(node('h3', { class: 'h6' }, L.comparison)); summary(preview, reviewed.offer);
                                 preview.append(node('p', {}, L.action.replace('{action}', L[action])));
+                                preview.append(node('p', { class: 'text-break' }, L.reference, ': ',
+                                    node('code', { class: 'text-break' }, reviewed.operation_id)));
                                 const revise = button(L.revise, refresh); preview.append(revise);
                                 confirm = decisions.mount(preview, { label: L.confirm,
                                     beforeConfirm: () => alive(ticket) && form.isConnected
                                         && (decisions.pending || !busy && !confirming && !needsRefresh && beforeChange()),
                                     revise: [revise, toggle, ...actions.querySelectorAll('button')],
+                                    checkSaved: {
+                                        label: L.check, failed: L.not_found,
+                                        className: 'btn btn-outline-primary mt-2 text-wrap mw-100',
+                                        read: () => decisions.guard(async () => {
+                                            let row;
+                                            try { row = await receipt(reviewed.operation_id); }
+                                            catch (error) { if (error.status === 404) error.status = 503; throw error; }
+                                            if (!alive(ticket) || !form.isConnected) return null;
+                                            if (row.offer_id !== reviewed.offer.id || row.action !== action) invalid();
+                                            return current();
+                                        }),
+                                    },
                                     commit: () => decisions.guard(async () => {
                                         confirming = true; body.setAttribute('data-private-confirmation-pending', ''); message('');
                                         try {
-                                            await request(`${base}commit/`, 'POST', { review_token: reviewed.review_token });
+                                            const result = await request(`${base}commit/`, 'POST', { review_token: reviewed.review_token });
+                                            if (result?.application_id !== application || result.operation_id !== reviewed.operation_id
+                                                || result.action !== action || result.offer?.id !== reviewed.offer.id
+                                                || result.offer.status !== outcome(action)) invalid();
                                             if (!alive(ticket) || !form.isConnected) return null;
                                             try { return await current(); }
                                             catch (error) { if (![401, 403, 404].includes(error.status)) error.status = 503; throw error; }
@@ -205,6 +276,7 @@
             function open() {
                 if (!window.privateWorkflowActive(container)) return;
                 if (expanded) {
+                    if (!staff && !busy && !dirty && !confirming && !decisions.pending && !policyPanel) return task(load);
                     const target = dirty || decisions.pending
                         ? body.querySelector('textarea:not(:disabled), input:not(:disabled)') || status
                         : body.querySelector('h2, button') || status;

@@ -26,11 +26,11 @@ final class StandingUpdatesFixture
     public array $definition;
     public array $row;
 
-    public function __construct()
+    public function __construct(?SisFixture $sis = null)
     {
         require_once __DIR__ . '/SisFixture.php';
 
-        $this->sis = $s = new SisFixture();
+        $this->sis = $s = $sis ?? new SisFixture();
         $this->staff = $s->access->actor;
         $this->student = $s->student($s->user());
         $this->owner = $s->admissions->person($this->student->personId)->ownerUserId;

@@ -21,6 +21,12 @@ The institution and each selected program have separate private drafts. Band cod
 
 **Publish policy** retains the exact scope, operation, definition or explicit null, revision, normalized reason and proof. An uncertain result offers **Retry original request**, with editing, scope switches, workspace links and drawer dismissal locked. A definite refusal disables the old confirmation and keeps the draft for explicit reload and a fresh review. The browser validates the returned original operation and publication version before acknowledging acceptance. An accepted retry can confirm an earlier publication after a later policy exists; it cannot republish that old definition. **Review current policy** reads today's evidence separately and has its own retry. Successful publication consumes that scope's completed draft.
 
+### Find a saved load policy publication
+
+Keep the **Publication reference** shown on the review. After a lost reply, choose **Check saved load policy publication** to verify the original without submitting again. After closing the editor, return to the same institution or program scope, choose **Find a saved load policy publication**, and enter the reference. The receipt shows the original bands or inheritance beside the current publication in that scope. A failed read can retry the same reference, and returning to editing keeps an unsent draft.
+
+The submitting account needs the current policy duty. Lookup verifies both publications against protected history after audit and leaves earlier student determinations intact. **Publication history** remains the separate path for reading reasons with the audit duty.
+
 **Publication history** additionally requires current `sis:audit:read`. It shows retained definitions, actual publication times and protected staff reasons in the selected scope. The displayed program label comes from its loaded current context. **More policy publications**, **Previous policy publications**, **Refresh policy publications** and **Back** preserve the chosen page and editor draft. Continued cursor reads retain their protected committed head; refreshing the first page can start a newer read. Empty pages with a continuation remain navigable. Program/history continuations stop at fifty manual pages, with no automatic draining; larger histories and institutional/native qualification remain separate operations work.
 
 Denied or malformed reads, comparisons or receipts clear the private workflow and its drafts. Closed, hidden, superseded or replaced work retires replies and obsolete controls, including reattached forms/confirmations. Recovery restores the program search, editor reason or history heading as appropriate. Drafts and proofs remain in page memory; private/no-store responses, framework CSRF and debug suppression continue through the existing endpoints.
@@ -49,6 +55,16 @@ when the reader has access. The working review verifies the selected student,
 pursuit and term before displaying academic information or offering actions.
 
 Early and late drops are excluded from active load. Early-drop details are not returned through this screen; their restricted history remains retained. Excluding a late drop does not reverse its charge. A retake counts only while active in the selected term and retains its distinct attempt/billing identity.
+
+The review reads the verified term registrations after the required audit. A withdrawal recorded during the audit is excluded from the current total. An earlier recorded determination remains available separately.
+
+### Understand and compare credit bands
+
+Open **How your enrollment load is classified** for the inclusive minimum, the next threshold and the gap in registered credits. The highest band has no further threshold. The review checks the count and sum of registrations and verifies the classification code, name and minimum against the applicable bands. An incomplete review or an unconfigured policy cannot supply a classification.
+
+Open **Recorded determinations for this term** from a complete working review. Expand **Compare with the working review** on a saved decision in the list. Each side shows its own date, registration count, total and classification. A saved full-time determination at three credits can coexist with a working part-time review at 1.5 credits. The difference alone cannot establish why a classification changed. A registration with zero credits remains distinct from no registration.
+
+The list uses the review already opened for this student, pursuit and term. To update the list comparison, return to the working review. You can also find a determination by reference and choose **Compare with current registration**. That action reads the selected term again, even when you opened recorded history directly. Retry a temporary failure from the same receipt. If current registration needs review, the original determination stays visible and the comparison explains why a current total is unavailable.
 
 ## Record a current-term determination
 
@@ -80,6 +96,8 @@ This choice applies to one new determination. It does not configure pursuit-leve
 Choose **Recorded determinations** to find a term, or **Recorded determinations for this term** from a working review. Ten-record pages show retained date, total, classification, active registration count and policy bands/program context. Earlier pursuits remain readable through staff and owner scope; advisors still need the existing current dated advising assignment. Working reviews and new determinations continue to require the current primary active pursuit.
 
 History shows the effective date separately from the recorded time, which uses the reader’s time zone. The reader checks that the retained classification label agrees with the recorded credit total and the policy bands in the same response. A determination with no active registrations must have zero credits and no classification. An inconsistent response clears private details without changing the recorded determination.
+
+The history list verifies its cursor and next recorded determination for the selected student, pursuit and term. A source change during the required audit stops the read.
 
 Students and assigned advisors use the same read-only history panel beside degree progress.
 When the office provides a determination reference, select its term and choose **Find saved load
@@ -143,6 +161,8 @@ Report Studio offers **Recorded enrollment load** and **Recorded load by date**.
 The source requires both `sis:student:read` and `sis:load:determine`, including for shared and static reports. Existing save, sharing, encrypted static capture, CSV, expiry and authorized related-record features apply. Credit/count sums or averages reject joins that repeat the determination unless a supported single-related-record selection protects the source grain. Protected reasons, actor identities, policy-version references, registration-source identifiers and raw events are absent. Reports query the minimized projection and do not replay journal events per row; selected history reads additionally verify their protected fact and projection.
 
 ## Which credits and term are used?
+
+The term picker checks the student, pursuit, search and page and distinguishes current reviews from saved determinations. A working review must match the selected term code and dates. Publication choices must match the same pursuit, source and page. Saved decisions use their own retained term dates and bands, including when chosen as evidence for academic standing. A decision outside its retained term or a classification that disagrees with the saved quantity and thresholds clears the review.
 
 Load uses the credit quantity recorded when registration was accepted. Today's course credits/title, a later awarded-course replacement, a corrected academic posting term, or a subsequent grade/awarded-credit correction does not overwrite that registered quantity or registration term. Current award units and registered units answer different questions. Reading a load does not correct registered units. Use the separately reviewed [registered-credit correction](registered-credit-corrections.md) when institutional evidence supports a quantity change.
 

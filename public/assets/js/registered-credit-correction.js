@@ -254,8 +254,13 @@ window.createRegisteredCreditCorrection = function (ui) {
                         : archive === undefined && (value?.later_registered_milli === null || integer(value?.later_registered_milli))
                             && integer(value?.later_attempted_milli) && integer(value?.later_completed_milli);
                     if (!verified || !matchesAttempt(value) || value.later_enrollment_id !== later
+                        || !(removed ? value.later_status === 'dropped'
+                            : ['registered', 'withdrawn', 'reinstated'].includes(value.later_status))
+                        || !date(value.later_status_at)
+                        || new Date(value.later_status_at).toISOString().replace('.000Z', 'Z') !== value.later_status_at
                         || !(value.later_original_milli === null || integer(value.later_original_milli))
-                        || ![value.same_course_publication, value.same_section_publication].every(v => v === null || typeof v === 'boolean')) {
+                        || ![value.same_course_publication, value.same_section_publication, value.same_registration_pursuit]
+                            .every(v => v === null || typeof v === 'boolean')) {
                         s.deny(); return;
                     }
                     if (['expected_version', 'registered_milli_at_removal', 'archived_registered_milli', 'removed_at']
@@ -279,7 +284,16 @@ window.createRegisteredCreditCorrection = function (ui) {
                             attempted: quantity(value.later_attempted_milli), completed: quantity(value.later_completed_milli),
                         })),
                     ];
-                    result.replaceChildren(heading, paragraph(t('credit_enrollment_reference', { reference: later })), ...facts,
+                    result.replaceChildren(heading, paragraph(t('credit_enrollment_reference', { reference: later })),
+                        node('p', {}, t(`credit_compare_${value.later_status}_status`), ' · ',
+                            t('credit_compare_status_time'), ' ',
+                            node('time', { datetime: value.later_status_at }, value.later_status_at.slice(0, 19).replace('T', ' '))),
+                        ...facts,
+                        paragraph(t('credit_compare_pursuit', {
+                            result: t(value.same_registration_pursuit === null ? 'credit_compare_unknown'
+                                : value.same_registration_pursuit ? 'credit_compare_same_pursuit' : 'credit_compare_different_pursuit'),
+                        })),
+                        paragraph(t('credit_compare_pursuit_help')),
                         paragraph(t('credit_compare_course', { result: publication(value.same_course_publication) })),
                         paragraph(t('credit_compare_section', { result: publication(value.same_section_publication) })),
                         action(turn, 'credit_compare_clear', () => { clear(); referenceInput.value = ''; referenceInput.focus(); }));

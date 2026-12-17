@@ -20,8 +20,11 @@ use SisFixture;
 /** Canonical fictional accounts and published level references; policy and registration outcomes use HTTP. */
 final class StudentGraduatePolicyJourneySetup
 {
-    public static function references(SisFixture $sis, ?EntityId $year = null): array
-    {
+    public static function references(
+        SisFixture $sis,
+        ?EntityId $year = null,
+        bool $selectable = false
+    ): array {
         require_once __DIR__ . '/OfferingCreditFixture.php';
         require_once __DIR__ . '/ProgramPublicationFixture.php';
         $program = new \ProgramPublicationFixture($sis);
@@ -69,7 +72,13 @@ final class StudentGraduatePolicyJourneySetup
                 'points_milli' => 0, 'passes' => false, 'counts_gpa' => false],
         ]);
         $sis->publishDropPolicy($sis->term, -1, new DropWindows([['through' => null, 'grade_code' => 'W']]));
+        if ($selectable) {
+            $offering->range();
+        }
         $version = $offering->bind();
+        if ($selectable) {
+            $offering->choose(null, true);
+        }
         $offering->select($offering->publish());
         return ['section' => $offering->section->id->value, 'graduate_level' => $graduate->value,
             'undergraduate_level' => $undergraduate->value, 'graduate_course_version' => $version->value,

@@ -6,6 +6,7 @@ namespace Tests\Integration;
 
 use Domain\Access\Enum\GrantKind;
 use Domain\Aid\Service\AttendanceBudgetService;
+use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
 use Domain\Shared\Exception\ValidationException;
@@ -56,6 +57,47 @@ final class AttendanceBudgetTest extends TestCase
         $assignment['costs'] = $next['costs'];
         $f->save($id, 1, $f->aid->account, $assignment);
         self::assertSame(2, $f->service->show($id)['definition']['preset']['version']);
+    }
+
+    public function testBudgetPresetPageVerifiesTheExtraPublicationAfterAudit(): void
+    {
+        require_once dirname(__DIR__) . '/Support/WorkflowRecoveryFixture.php';
+        require_once dirname(__DIR__) . '/Support/AttendanceBudgetFixture.php';
+        $workflow = new \Tests\Support\WorkflowRecoveryFixture();
+        try {
+            $s = $workflow->sis;
+            $f = new AttendanceBudgetFixture($s);
+            $ids = [$f->preset->value];
+            for ($number = 1; $number <= 20; $number++) {
+                $preset = array_replace($f->input, ['name' => 'Fictional preset ' . $number]);
+                $ids[] = $f->save(null, 0, null, $preset)['id'];
+            }
+            sort($ids);
+            $first = $f->service->index();
+            self::assertSame(array_slice($ids, 0, 20), array_column($first['items'], 'id'));
+            self::assertSame($ids[19], $first['next_after']);
+            $stream = $s->sql->one('sis_history_streams', ['aggregate_id' => $ids[20]]);
+            $event = $s->sql->rows('sis_history_events', ['stream_id' => $stream['id']], 1)[0];
+            $audit = $this->createMock(\Domain\Audit\Repository\AuditTrail::class);
+            $audit->expects(self::once())->method('record')->willReturnCallback(static function () use (
+                $s,
+                $event,
+            ): void {
+                $s->sql->update('sis_history_events', ['sealed_event' => 'damaged fictional budget'], [
+                    'id' => $event['id'],
+                ]);
+            });
+            try {
+                $f->make($audit)->index();
+                self::fail('A damaged budget provided the continuation for the preset list.');
+            } catch (CorruptHistoryException) {
+                $next = $f->service->index(after: new EntityId($ids[19]));
+                self::assertSame([$ids[20]], array_column($next['items'], 'id'));
+                self::assertSame($ids[19], $next['after']);
+            }
+        } finally {
+            $workflow->close();
+        }
     }
     public function testRetiredPresetAndChangedCurrentTermDoNotPreventHistoricalReadOrWithdrawal(): void
     {
@@ -250,6 +292,32 @@ final class AttendanceBudgetTest extends TestCase
         $f->aid->g->roles->assign(GrantKind::UserPermission, $f->aid->staff, new EntityId($permission['id']), false);
         $this->expectException(AccessDeniedException::class);
         $lookup();
+    }
+
+    public function testBudgetReceiptRejectsEvidenceDamagedDuringItsAudit(): void
+    {
+        $f = $this->fixture();
+        $s = $f->aid->g->sis;
+        $item = $f->service->show($f->preset)['history'][0];
+        $operation = new EntityId($item['operation_id']);
+        $before = \EventStoreFixture::historyDigest($s->sql);
+        $audit = $this->createMock(\Domain\Audit\Repository\AuditTrail::class);
+        $audit->expects(self::once())->method('record')->willReturnCallback(
+            static function () use ($s, $operation): void {
+                $s->sql->update(
+                    'sis_history_operations',
+                    ['sealed_receipt' => 'fictional invalid receipt'],
+                    ['id' => $operation->value],
+                );
+            }
+        );
+        try {
+            $f->make($audit)->receipt($f->preset, null, $operation);
+            self::fail('A lookup returned a budget supported by a damaged operation receipt.');
+        } catch (\Domain\Shared\EventSourcing\CorruptHistoryException) {
+            self::assertSame($before, \EventStoreFixture::historyDigest($s->sql));
+            self::assertSame($item['event_id'], $f->service->receipt($f->preset, null, $operation)['event_id']);
+        }
     }
 
     public function testDamagedProjectionIsNotRepairedOrReturned(): void

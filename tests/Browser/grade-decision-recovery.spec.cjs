@@ -19,7 +19,7 @@ async function fixture(page, approval, rosterOnly = false) {
         else if (path === '/sis/ui/data/teaching/') result.items = [{ id: section, code: 'FICT.101', course_title: 'Fictional course' }];
         else if (path.includes('/context/roster/')) result = { can_grade: true, export_revision: "b".repeat(64), items: [{ id: id(5), student_id: student,
             given_name: 'Fictional', family_name: 'Private Student', institutional_id: 'FICT-2', status: 'A', grade_code: 'B' }] };
-        else if (path === '/sis/grade-changes/') result.items = state.accepted ? [] : [{ id: requestId,
+        else if (path === '/sis/grade-changes/') result.items = state.accepted ? [] : [{ id: requestId, student_id: student,
             institutional_id: 'FICT-2', course_code: 'FICT.101', before: 'B', proposed: 'A' }];
         else if (path === state.read) {
             failure = state.readFailure;
@@ -34,13 +34,17 @@ async function fixture(page, approval, rosterOnly = false) {
                 effective_at:'2026-08-20T12:00:00Z',recorded_at:'2026-08-20T13:00:00Z',grade_code:'A'};
         } else if (path.endsWith('/review/')) {
             if (state.reviewGate) await state.reviewGate;
-            result = { ...data, request_id: requestId, student_id: student, operation_id:decision, version:3, grade: { code: 'A', points_milli: 4000 },
+            result = { ...data, request_id: requestId, student_id: student, operation_id:decision, version:3,
+                before: { code: 'B' }, grade: { code: 'A', points_milli: 4000 },
                 review_token: `fictional-proof-${state.revision}`, credit_unit_summary: approval ? null : {
                     previous_attempted_milli: 3000, previous_completed_milli: 3000, previous_grade_points_milli: 9000,
                     attempted_milli: 1500, completed_milli: 1500, grade_points_milli: 6000 } };
         } else if (path === state.commit) {
             if (state.commitGate) await state.commitGate;
-            failure = state.commitFailure; if (!failure) state.accepted = true; result = { recorded: true };
+            failure = state.commitFailure;
+            if (!failure) state.accepted = true;
+            result = approval ? { operation_id: decision, first_version: 3, last_version: 3 } : { recorded: true };
+            if (approval && state.commitMismatch) result.operation_id = id(11);
         }
         if (path.includes('/context/roster/')) result.roster_scope = { section_id: path.split('/').at(-2),
             after: data?.after || null, search: data?.search || '', grade_status: data?.grade_status || 'all' };
@@ -72,6 +76,18 @@ async function review(page, state) {
     await page.getByRole('button', { name: state.review, exact: true }).click();
     await expect(page.getByRole('button', { name: state.confirm, exact: true })).toBeVisible();
 }
+test('a mismatched grade decision reply retains the original confirmation for receipt recovery', async ({ page }) => {
+    const state = await fixture(page, true);
+    await review(page, state);
+    state.commitMismatch = true;
+    await page.getByRole('button', { name: 'Confirm decision', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Retry original request', exact: true })).toBeEnabled();
+    await expect(page.getByRole('button', { name: 'Change review', exact: true })).toBeDisabled();
+    await page.getByRole('button', { name: 'Check saved grade correction decision', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Saved grade correction decision', exact: true, level: 3 })).toBeFocused();
+    expect(state.calls.filter(call => call.path === state.commit)).toHaveLength(1);
+    expect(state.errors).toEqual([]);
+});
 for (const approval of [false, true]) {
     const name = approval ? 'independent grade decision' : 'individual grade correction';
     for (const readFailure of [null, 409, 503]) test(`${name} locks the original proof after ${readFailure ? `accepted-command/current-read ${readFailure}` : 'command 503'} and recovers by keyboard`, async ({ page }) => {

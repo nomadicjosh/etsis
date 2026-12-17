@@ -47,6 +47,49 @@ async function policyForm(page) {
     await body(page).getByLabel('Reason for this refund decision', { exact: false }).fill(reason);
     await button(page, 'Review refund decision').click(); await expect(button(page, 'Confirm refund decision')).toBeVisible();
 }
+test('finance verifies a published refund policy after a lost reply and a later revision', async ({ page }) => {
+    await start(page, '?invoice_refund=1');
+    const before = await facts(page);
+    const office = await page.context().newPage();
+    await office.setExtraHTTPHeaders(staff);
+    const review = office.waitForResponse(response => response.url().endsWith(base + 'policy/review/'));
+    await policyForm(office);
+    const { operation_id: operation } = await (await review).json();
+    await expect(body(office)).toContainText(operation);
+    let accepted, writes = 0;
+    await office.route('**' + base + 'confirm/', async route => {
+        ++writes;
+        const response = await route.fetch();
+        expect(response.status()).toBe(200);
+        accepted = await response.json();
+        await route.abort('failed');
+    });
+    await button(office, 'Confirm refund decision').press('Enter');
+    await button(office, 'Check saved refund policy publication').press('Enter');
+    await expect(body(office).getByRole('heading', { name: 'Original refund policy publication', exact: true })).toBeFocused();
+    await expect(body(office)).toContainText('Fictional invoice withdrawal policy');
+    expect(writes).toBe(1);
+    await office.unroute('**' + base + 'confirm/');
+    const original = await json(office, base + 'policies/' + accepted.id + '/');
+    const revised = await json(office, base + 'policy/review/', {
+        id: accepted.id, version: original.version, name: 'Fictional revised withdrawal policy',
+        term_tuition: true, section_fee: true, credit_fee: false, term_fee: false,
+        periods: [{ through_day: 25, basis_points: 2500 }], reason: 'Fictional revised publication.',
+    });
+    await json(office, base + 'confirm/', { review_token: revised.review_token });
+    await finance(office);
+    await button(office, 'Refund policies').click();
+    await body(office).locator('summary').filter({ hasText: /^Find a refund policy publication$/ }).press('Enter');
+    await body(office).getByLabel('Refund decision reference', { exact: true }).fill(operation);
+    await button(office, 'Check saved refund policy publication').press('Enter');
+    await expect(body(office)).toContainText('Fictional invoice withdrawal policy');
+    await expect(body(office).getByRole('heading', { name: 'Current refund policy settings', exact: true })).toBeVisible();
+    await expect(body(office)).toContainText('Fictional revised withdrawal policy');
+    await expect(body(office)).not.toContainText(reason);
+    const after = await facts(page);
+    expect(after.financial_digest).toBe(before.financial_digest);
+    expect(identity(after)).toEqual(identity(before));
+});
 async function setup(page, deniedSetup = false, payBeforeWithdrawal = false) {
     const ids = await start(page, '?invoice_refund=1'); await page.clock.setFixedTime(new Date('2026-08-10T17:00:00Z'));
     await register(page); const before = await facts(page); expect(before).toMatchObject({ persons: 2, credits: 1, balance_minor: null });
@@ -125,6 +168,25 @@ async function restore(s) {
 }
 test('invoiced withdrawal credit stays pending through policy changes, needs Finance approval and preserves original invoices through financial resolution and reinstatement', async ({ page }) => {
     test.setTimeout(180000); const s = await setup(page), p = s.office;
+    const notice = page.locator('[data-enrollment-receipt]');
+    await expect(notice).toContainText('Tuition credit proposed at withdrawal: $200.01');
+    const statusPath = '/portal/api/tuition/withdrawals/' + s.dropped.receipt.operation_id + '/';
+    const checkDecision = notice.getByRole('button', { name: 'Check tuition credit decision', exact: true });
+    await page.route('**' + statusPath, route => route.fulfill({ status: 503, json: { error: 'Private upstream text' } }), { times: 1 });
+    await checkDecision.press('Enter');
+    await expect(notice.getByRole('alert')).toBeFocused();
+    await expect(notice).not.toContainText('Private upstream text');
+    const read = page.waitForResponse(response => new URL(response.url()).pathname === statusPath);
+    await notice.getByRole('button', { name: 'Retry tuition credit check' }).press('Enter');
+    const response = await read;
+    expect(response.headers()['cache-control']).toContain('no-store');
+    expect(response.headers()['phpdebugbar-id']).toBeUndefined();
+    const summary = await response.json();
+    expect(Object.keys(summary).sort()).toEqual(['currency', 'decision_minor', 'early', 'effective_on', 'enrollment_id',
+        'id', 'minor', 'operation_id', 'status']);
+    expect(summary).toMatchObject({ status: 'pending', id: s.id, minor: 20001, decision_minor: null });
+    await expect(notice).toContainText('Finance has not yet decided this tuition credit.');
+    expect((await page.request.get(statusPath, { headers: { Accept: 'application/json', 'X-Fictional-Outsider': '1' } })).status()).toBe(403);
     const proposed = await owner(s, page, 'Awaiting finance review'); expect(proposed).toMatchObject({ basis_points: 5000, decision_minor: null });
     expect(proposed.lines.reduce((sum, l) => sum + l.minor, 0)).toBe(20001);
     await json(p, reinstatement(s) + 'review/', { reason }, staff, 422);
@@ -158,6 +220,10 @@ test('invoiced withdrawal credit stays pending through policy changes, needs Fin
     await retry.press('Enter');
     await expect(dialog).toContainText('Credit approved');
     const approvedLines = dialog.locator('dt').filter({ hasText: 'Approved for this charge' }).locator('xpath=following-sibling::dd[1]');
+    const amounts = label => dialog.getByText(label, { exact: true }).locator('xpath=following-sibling::dd[1]').allTextContents();
+    expect((await amounts('Original invoice charge')).sort()).toEqual(['$100.01', '$300.00']);
+    expect((await amounts('Eligible amount for this withdrawal')).sort()).toEqual(['$100.01', '$300.00']);
+    expect((await amounts('Amount at the policy rate')).sort()).toEqual(['$150.00', '$50.01']);
     await expect(approvedLines).toHaveCount(2);
     await expect(approvedLines.filter({ hasText: '$120.00' })).toHaveCount(1);
     await expect(approvedLines.filter({ hasText: '$40.00' })).toHaveCount(1);
@@ -187,6 +253,16 @@ test('invoiced withdrawal credit stays pending through policy changes, needs Fin
     const resolved = await facts(page); expect(resolved.balance_minor).toBe(40001); const restored = await restore(s);
     expect((await facts(page)).financial_digest).toBe(resolved.financial_digest); expect(identity(await facts(page))).toEqual(identity(s.before));
     const later = await drop(page); expect(later.receipt.tuition_refund.status).toBe('not_due'); const final = await facts(page);
+    await expect(notice).toContainText('No tuition credit was due under the original invoice policy.');
+    await expect(checkDecision).toHaveCount(0);
+    await page.getByText('Find your saved course drop or withdrawal', { exact: true }).press('Enter');
+    await page.getByLabel('Drop or withdrawal reference', { exact: true }).fill(s.dropped.receipt.operation_id);
+    await page.getByRole('button', { name: 'Check saved drop or withdrawal', exact: true }).click();
+    const earlierNotice = notice.filter({ hasText: 'Tuition credit proposed at withdrawal: $200.01' });
+    await earlierNotice.getByRole('button', { name: 'Check tuition credit decision' }).press('Enter');
+    await expect(earlierNotice).toContainText('Finance approved $160.00 in account credit.');
+    await expect(earlierNotice).not.toContainText(reason);
+    expect(await facts(page)).toEqual(final);
     await json(p, reinstatement(s) + 'confirm/', restored);
     for (const accepted of [s.policy, s.assignment, approved]) expect(await json(p, base + 'confirm/', accepted.command)).toEqual(accepted.receipt);
     expect(await json(page, '/portal/api/drop/', s.dropped.command, {})).toEqual(s.dropped.receipt); expect(await facts(page)).toEqual(final);
@@ -231,6 +307,12 @@ test('a pending invoice credit requires fresh review after competing payment and
     expect(identity(await facts(page))).toEqual(identity(s.before)); const again = await drop(page);
     expect(again.receipt.tuition_refund.id).not.toBe(s.id);
     expect(await json(page, `/portal/api/tuition/refunds/${again.receipt.tuition_refund.id}/`, undefined, {})).toMatchObject({ status: 'pending', basis_points: 5000, decision_minor: null });
+    const status = await json(page, '/portal/api/tuition/withdrawals/' + s.dropped.receipt.operation_id + '/', undefined, {});
+    expect(status).toMatchObject({ id: s.id, status: 'declined', decision_minor: 0 });
+    await page.route('**/portal/api/tuition/withdrawals/*/', route => route.fulfill({ json: status }));
+    await page.getByRole('button', { name: 'Check tuition credit decision', exact: true }).press('Enter');
+    await expect(page.locator('[data-enrollment-receipt]')).toHaveCount(0);
+    await expect(page.getByRole('alert').filter({ hasText: 'Private registration details' })).toBeFocused();
     const final = await facts(page);
     expect(final).toMatchObject({ enrollment_status: 'W', balance_minor: 39001, financial_digest: competing.financial_digest });
     expect(await json(p, base + 'confirm/', declined.command)).toEqual(declined.receipt); await json(p, reinstatement(s) + 'confirm/', restored);
@@ -344,7 +426,13 @@ test('current directory restriction follows an invoice credit through its source
     await expect(choice).toContainText('Your online directory-information restriction is recorded.');
     const before = await facts(page);
     await finance(p);
+    const readQueue = p.waitForResponse(response => new URL(response.url()).pathname === base);
     await button(p, 'Tuition refund credits').click();
+    const queue = await readQueue;
+    expect(queue.headers()['cache-control']).toContain('no-store');
+    const summary = (await queue.json()).items.find(item => item.id === s.id);
+    expect(Object.keys(summary).sort()).toEqual(['bill_id', 'currency', 'effective_on', 'id',
+        'section_label', 'status', 'student_id', 'student_label', 'term_id']);
     const notice = body(p).getByRole('region', { name: 'Student directory privacy' });
     const restricted = () => expect(notice).toContainText('FERPA directory restriction recorded');
     await body(p).getByRole('button', { name: /^Check directory privacy for / }).press('Enter');

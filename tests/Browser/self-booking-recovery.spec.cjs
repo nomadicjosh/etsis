@@ -83,3 +83,17 @@ test('a confirmation detached during its click cannot issue a booking command',a
     await fixture(page);await page.evaluate(()=>{const control=document.querySelector('[data-booking-confirm]');control.click();control.closest('article').remove();});
     expect(await page.evaluate(()=>bookingState.calls.filter(call=>call.stage==='write'))).toEqual([]);
 });
+
+test('booking recovery clears a current appointment with a different original time', async ({ page }) => {
+    await fixture(page);
+    await page.evaluate(() => {
+        bookingState.lost = true;
+        bookingState.wrongHistory = true;
+    });
+    await confirm(page).press('Enter');
+    await expect(retry(page)).toBeEnabled();
+    await retry(page).press('Enter');
+    await expect(page.locator('.advising-booking')).not.toContainText('Fictional current appointment details.');
+    await expect(retry(page)).toHaveCount(0);
+    expect(await page.evaluate(() => Object.keys(bookingState.receipts))).toHaveLength(1);
+});

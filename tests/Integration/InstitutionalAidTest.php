@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace Tests\Integration;
 
 use Domain\Aid\ValueObject\AidReceipt;
+use Domain\Audit\Repository\AuditTrail;
 use Domain\Finance\ValueObject\AccountId;
+use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\ValueObject\EntityId;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\AidFixture;
@@ -47,6 +49,38 @@ final class InstitutionalAidTest extends TestCase
         $f->service->fund($f->fund);
     }
 
+    public function testPackagePageRefusesAnUnverifiedContinuation(): void
+    {
+        require_once dirname(__DIR__) . '/Support/WorkflowRecoveryFixture.php';
+        $workflow = new \Tests\Support\WorkflowRecoveryFixture();
+        try {
+            $s = $workflow->sis;
+            $f = new AidFixture($s);
+            $ids = [];
+            for ($number = 1; $number <= 21; $number++) {
+                $ids[] = $f->offer($number)['id'];
+            }
+            sort($ids);
+            $f->asOwner();
+            $first = $f->service->packages($f->account, 'owner');
+            self::assertSame(array_slice($ids, 0, 20), array_column($first['items'], 'id'));
+            self::assertSame($ids[19], $first['next_after']);
+            $after = new EntityId($ids[19]);
+            $next = $f->service->packages($f->account, 'owner', $after);
+            self::assertSame([$ids[20]], array_column($next['items'], 'id'));
+            self::assertSame($after->value, $next['after']);
+            $stream = $s->sql->one('sis_history_streams', ['aggregate_id' => $ids[20]]);
+            $event = $s->sql->rows('sis_history_events', ['stream_id' => $stream['id']], 1)[0];
+            $s->sql->update('sis_history_events', ['sealed_event' => 'damaged fictional package'], [
+                'id' => $event['id'],
+            ]);
+            $this->expectException(CorruptHistoryException::class);
+            $f->service->packages($f->account, 'owner');
+        } finally {
+            $workflow->close();
+        }
+    }
+
     public function testPublicationReceiptRetainsAnEarlierLiabilityAndRequiresCurrentManagementAuthority(): void
     {
         $f = new AidFixture();
@@ -69,6 +103,21 @@ final class InstitutionalAidTest extends TestCase
         self::assertArrayNotHasKey('actor_id', $receipt);
         self::assertArrayNotHasKey('reason', $receipt);
         self::assertFalse($f->service->fund($f->fund)['definition']['active']);
+        $audit = $this->createMock(AuditTrail::class);
+        $audit->expects(self::once())->method('record')->with($f->staff, 'aid.publication_receipt_read', $f->fund)
+            ->willReturnCallback(static function () use ($f, $operation): void {
+                $f->g->sis->sql->update(
+                    'sis_history_operations',
+                    ['sealed_receipt' => 'fictional invalid grant fund receipt'],
+                    ['id' => $operation->value],
+                );
+            });
+        try {
+            $f->make($audit)->publicationReceipt($operation);
+            self::fail('Lookup returned the grant fund after its protected publication evidence changed.');
+        } catch (CorruptHistoryException) {
+            self::assertSame($receipt, $f->service->publicationReceipt($operation));
+        }
         self::assertSame($digest, \EventStoreFixture::historyDigest($f->g->sis->sql));
         $permission = $f->g->sis->sql->one('sis_access_permissions', ['name' => 'sis:aid:manage']);
         $f->g->roles->assign(
@@ -151,13 +200,34 @@ final class InstitutionalAidTest extends TestCase
         self::assertFalse($after->matchesAidPosting($source, new EntityId($paid['event_id'])));
         $wrong = new AidReceipt(['event_id' => $returned['event_id']] + $source->facts);
         self::assertFalse($after->matchesAidPosting($wrong, $returnId));
-        $original = $f->service->packageReceipt($f->account, $operationId, 'staff');
+        $original = $f->service->packageReceipt($f->account, $operationId, 'staff', compare: true);
         self::assertSame('disbursed', $original['status']);
         self::assertSame($paid['version'], $original['version']);
         self::assertSame(3000, $original['total_minor']);
         self::assertArrayNotHasKey('reason', $original);
         $returnReceipt = $f->service->packageReceipt($f->account, new EntityId($review['operation_id']), 'staff');
         self::assertSame('returned', $returnReceipt['status']);
+        self::assertSame([
+            'id' => $id->value, 'account_id' => $f->account->value, 'status' => 'returned',
+            'version' => $returned['version'], 'recorded_on' => $returnReceipt['recorded_on'],
+        ], $original['current']);
+        $beforeLookup = \EventStoreFixture::historyDigest($s->sql);
+        $audit = $this->createMock(AuditTrail::class);
+        $audit->expects(self::once())->method('record')->willReturnCallback(
+            static function () use ($s, $operationId): void {
+                $s->sql->update(
+                    'sis_history_operations',
+                    ['sealed_receipt' => 'fictional invalid receipt'],
+                    ['id' => $operationId->value],
+                );
+            }
+        );
+        try {
+            $f->make($audit)->packageReceipt($f->account, $operationId, 'staff', compare: true);
+            self::fail('A changed operation receipt could still be used to verify aid.');
+        } catch (CorruptHistoryException) {
+            self::assertSame($beforeLookup, \EventStoreFixture::historyDigest($s->sql));
+        }
         $f->asOwner();
         self::assertNull($f->service->packageReceipt($f->account, $operationId, 'owner'));
         $f->asStaff();

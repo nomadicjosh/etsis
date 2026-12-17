@@ -145,3 +145,17 @@ test('login CSP permits the fixed provider POST redirect without forwarding a ca
     expect(cookie).toMatchObject({ secure: true, httpOnly: true, sameSite: 'Lax', path: '/', domain: 'campus.example.invalid' });
     expect(errors).toEqual([]);
 });
+
+test('password and institutional sign-in keep only the public section and term on a credential retry', async ({ page }) => {
+    const section = '01K00000000000000000000001', term = '01K00000000000000000000002';
+    await page.goto('/login/?guest=1&sso=1&notice=credentials&continue=registration&section=' + section
+        + '&term=' + term + '&student_id=' + term + '&return_url=https://example.invalid/');
+    for (const action of ['/auth/', '/auth/sso/google/start/', '/auth/sso/microsoft/start/']) {
+        const form = page.locator('form[action="' + action + '"]');
+        for (const [key, value] of Object.entries({ continue: 'registration', section, term })) {
+            await expect(form.locator('input[name="' + key + '"]')).toHaveValue(value);
+        }
+        await expect(form.locator('[name="return_url"], [name="student_id"]')).toHaveCount(0);
+    }
+    await accessible(page);
+});

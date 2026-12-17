@@ -13,6 +13,7 @@ $admissionNotices->service->save($admissionNotices->application, $values, 0, 'ke
 $notice = $sis->sql->rows('sis_admission_updates')[0];
 $base = '/portal/api/admissions-updates/';
 $path = $base . $notice['id'] . '/';
+$scope = ['application_id' => $admissionNotices->application->value];
 $privateGet = static function (string $path, int $status = 200) use ($app, $get): array {
     $response = $app->router->match($get->withUri(new \Laminas\Diactoros\Uri(
         'https://campus.example.invalid' . $path
@@ -46,8 +47,9 @@ if (
     throw new RuntimeException('The owner notice link did not resolve minimized current guidance.');
 }
 if (
-    $teachingPost($path . 'read/', ['revision' => 1])->getStatusCode() !== 200
-    || $teachingPost($path . 'delete/', ['revision' => 0])->getStatusCode() !== 422
+    $teachingPost($path . 'read/', ['application_id' => $owner->value, 'revision' => 1])->getStatusCode() !== 403
+    || $teachingPost($path . 'read/', $scope + ['revision' => 1])->getStatusCode() !== 200
+    || $teachingPost($path . 'delete/', $scope + ['revision' => 0])->getStatusCode() !== 422
 ) {
     throw new RuntimeException('The applicant notice revision contract failed.');
 }
@@ -55,14 +57,14 @@ $sis->access->staff = true;
 $values['next_step'] = 'Fictional newer guidance.';
 $admissionNotices->service->save($admissionNotices->application, $values, 1, 'keep');
 $sis->access->staff = false;
-if ($teachingPost($path . 'delete/', ['revision' => 1])->getStatusCode() !== 409) {
+if ($teachingPost($path . 'delete/', $scope + ['revision' => 1])->getStatusCode() !== 409) {
     throw new RuntimeException('A stale HTTP delete removed newer applicant guidance.');
 }
 $tables = ['sis_applications', 'sis_admission_cases', 'sis_persons', 'users',
     'sis_history_events', 'sis_history_streams', 'sis_history_operations'];
 $source = array_map($sis->sql->rows(...), $tables);
 if (
-    $teachingPost($path . 'delete/', ['revision' => 2])->getStatusCode() !== 200
+    $teachingPost($path . 'delete/', $scope + ['revision' => 2])->getStatusCode() !== 200
     || $sis->sql->rows('sis_admission_updates') !== []
     || $source !== array_map($sis->sql->rows(...), $tables)
 ) {
@@ -70,7 +72,7 @@ if (
 }
 $audit = $sis->sql->rows('sis_audit');
 if (
-    $teachingPost($path . 'delete/', ['revision' => 2])->getStatusCode() !== 200
+    $teachingPost($path . 'delete/', $scope + ['revision' => 2])->getStatusCode() !== 200
     || $audit !== $sis->sql->rows('sis_audit')
 ) {
     throw new RuntimeException('A repeated personal delete was not idempotent.');
@@ -86,7 +88,7 @@ $sis->access->actor = $other;
 $privateGet($base);
 $privateGet($base . $fresh['id'] . '/', 403);
 if (
-    $teachingPost($base . $fresh['id'] . '/delete/', ['revision' => 1])->getStatusCode() !== 200
+    $teachingPost($base . $fresh['id'] . '/delete/', $scope + ['revision' => 1])->getStatusCode() !== 200
     || $sis->sql->rows('sis_admission_updates') !== [$fresh]
 ) {
     throw new RuntimeException('A staff role bypassed personal notice ownership.');

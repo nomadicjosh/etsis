@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Infrastructure\Persistence\Repository;
 
 use Domain\Admissions\Repository\AdmissionDocumentRepository;
+use Domain\Admissions\Service\AdmissionDocumentPolicy;
 use Domain\Shared\Exception\ConcurrentModificationException;
 use Domain\Shared\ValueObject\EntityId;
 use Infrastructure\Persistence\SqlRecords;
@@ -25,7 +26,7 @@ final readonly class SqlAdmissionDocumentRepository implements AdmissionDocument
             'SELECT * FROM ' . $q('sis_admission_documents') . ' WHERE '
             . $q('application_id') . ' = ? AND ' . $q('status') . ' <> ? ORDER BY ' . $q('id'),
             [$application->value, 'purged'],
-            21
+            AdmissionDocumentPolicy::MAX_PER_APPLICATION + 1
         );
     }
     public function retainedCount(EntityId $person): int

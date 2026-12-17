@@ -206,6 +206,8 @@ final class SisServiceProvider extends CodefyServiceProvider
                 \Infrastructure\Persistence\Repository\SqlGradeChangeRepository::class,
             \Domain\AcademicRecord\Repository\AcademicCreditRepository::class =>
                 \Infrastructure\Persistence\Repository\SqlAcademicCreditRepository::class,
+            \Domain\Finance\Repository\TaxFormRequestRepository::class =>
+                \Infrastructure\Persistence\Repository\SqlTaxFormRequestRepository::class,
             \Domain\ServiceFee\Repository\ServiceFeeRepository::class =>
                 \Infrastructure\Persistence\Repository\SqlServiceFeeRepository::class,
             \Domain\Graduation\Repository\GraduationRepository::class =>

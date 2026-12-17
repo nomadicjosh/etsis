@@ -99,6 +99,7 @@ final class DirectoryPrivacyChoiceTest extends TestCase
             $s->audit,
             $s->clock,
             $s->finance(),
+            $s->officeScope(),
         )->read($this->student->id)['status'];
     }
 

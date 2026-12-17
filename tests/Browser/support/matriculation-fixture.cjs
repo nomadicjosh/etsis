@@ -53,6 +53,8 @@ async function fixture(page, options = {}) {
                     id: { value: control.mismatchCurrent ? id(99) : app },
                     status: control.currentStatus || status,
                     version: status === "accepted" ? 1 : 2,
+                    programId: { value: program },
+                    entryTermId: { value: term },
                 },
                 person: {
                     id: { value: person },
@@ -70,6 +72,9 @@ async function fixture(page, options = {}) {
             if (control.reviewHold) await control.reviewHold;
             if (control.reviewError) return route.fulfill({ status: control.reviewError, json: { error: "Fictional review unavailable." } });
             result = {
+                application_id: app, person_id: person, version: 1,
+                student_id: student, assignment_id: assignment, program_id: program,
+                entry_term_id: control.mismatchReview ? id(99) : term,
                 reason: data.reason.trim(),
                 source,
                 person: {
@@ -87,13 +92,17 @@ async function fixture(page, options = {}) {
                 return route.fulfill({ status, json: { error: "Fictional matriculation context changed." } });
             }
             status = "matriculated";
-            if (!receipts.has(data.review_token)) receipts.set(data.review_token, { student_id: student });
+            if (!receipts.has(data.review_token)) receipts.set(data.review_token, {
+                application_id: app, student_id: student, assignment_id: control.mismatchReceipt ? id(99) : assignment,
+                program_id: program, entry_term_id: term, effective_at: "2026-08-10T10:00:00-07:00",
+            });
             result = receipts.get(data.review_token);
             if (control.lostAccepted) { control.lostAccepted = false; return route.abort('failed'); }
         } else if (path.endsWith("/matriculate/history/")) {
             if (control.historyHold) await control.historyHold;
             if (control.historyError) return route.fulfill({ status: control.historyError, json: { error: "Fictional private history failure." } });
             result = {
+                application_id: app, person_id: control.mismatchHistoryPerson ? id(99) : person,
                 history_recorded: true,
                 earlier_history_unknown: false,
                 acceptance_history_unknown: false,

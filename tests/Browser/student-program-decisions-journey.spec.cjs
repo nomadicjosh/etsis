@@ -421,6 +421,18 @@ for (const primary of [false, true]) test(`recover a ${primary ? 'primary select
     await input.press('Enter');
     await expect(saved).toContainText(operation);
     await expect(saved).toContainText(primary ? 'OTHER' : 'Closed');
+    const compare = b(office, 'Compare current program decision');
+    await office.route('**' + base + 'history/', route => route.fulfill({ status: 503, json: {} }), { times: 1 });
+    await compare.press('Enter');
+    await expect(root.getByText('The current program decision could not be read. Try the same comparison again.')).toBeVisible();
+    await expect(saved).toContainText(operation);
+    const compared = office.waitForResponse('**' + base + 'history/');
+    await compare.press('Enter');
+    const current = await (await compared).json();
+    expect(primary ? current.current_selection.assignment_id : current.current_assignment.status).toBe(primary ? initial : 'active');
+    const currentHeading = root.getByRole('heading', { name: primary ? 'Current primary program' : 'Current pursuit status', exact: true });
+    await expect(currentHeading).toBeFocused();
+    await expect(currentHeading.locator('..')).toContainText(primary ? current.current_selection.program_code : 'Active');
     await b(office, primary ? 'Primary-program history' : 'Program status history').click();
     await office.request.post('/fixture/hiatus-authority/');
     await json(office, base + 'receipt/', data, staff, 403);

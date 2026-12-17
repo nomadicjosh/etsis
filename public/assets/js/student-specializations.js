@@ -1236,6 +1236,7 @@ window.createStudentSpecializations = function (ui) {
                     if (!s.current(turn)) return;
                     if (
                         !bound(value) ||
+                        value.cursor !== candidate ||
                         !integer(value.version) ||
                         !Array.isArray(value.items) ||
                         value.items.length > 10 ||

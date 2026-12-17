@@ -26,6 +26,26 @@ test('opening CEU evidence retries locally and never exposes provider detail', a
     expect(f.calls.map(call => call.data)).toEqual([{}, {}]); expect(f.errors).toEqual([]);
 });
 
+for (const fault of ['enrollment', 'position', 'award']) {
+    test(`original CEU receipt refuses a mismatched ${fault} in the current comparison`, async ({ page }) => {
+        const f = await fixture(page);
+        const operation = id(40);
+        await page.route(url => url.pathname === f.base + `receipts/${operation}/` && url.searchParams.get('compare') === '1', route => {
+            const originally = { earned_milli: 500, offered_milli: 1250, section_version_id: id(5), completed_on: '2026-08-02' };
+            const current = { ...originally, earned_milli: 0 };
+            return route.fulfill({ json: { student_id: id(1), section_id: id(2), enrollment_id: fault === 'enrollment' ? id(9) : id(3),
+                operation_id: operation, first_version: 4, last_version: 4, event_ids: [id(41)], removed: false,
+                original_award: originally, current_award: current, current_position: fault === 'position' ? 3 : fault === 'award' ? 4 : 5 } });
+        });
+        await click(page, 'Find saved CEU decision');
+        await page.getByLabel('CEU decision reference', { exact: true }).fill(operation);
+        await click(page, 'Check saved CEU decision');
+        await expect(body(page)).toContainText('Private workflow details have been cleared');
+        await expect(body(page)).not.toContainText('0.5 CEUs');
+        expect(f.errors).toEqual([]);
+    });
+}
+
 test('attempt discovery retries the exact selected page and restores its original action focus', async ({ page }) => {
     const f = await fixture(page, { list: true, damage: { records: (result, input) => {
         result.items = [{ id: id(input.after ? 10 : 30), enrollment_id: id(3), section_id: id(2), course_code: 'CE.101', course_title: 'Fictional continuing education' }];
@@ -94,6 +114,8 @@ const damaged = [
     ['review', 'prior award', result => { result.command.previous_award = { ...result.command.award }; }],
     ['review', 'quantity', result => { result.command.award.earned_milli = 1233; }],
     ['review', 'completion date', result => { result.command.award.completed_on = '2026-08-01'; }],
+    ['view', 'different student', result => { result.student_id = id(99); }],
+    ['review', 'different enrollment', result => { result.enrollment_id = id(99); }],
     ['review', 'effective date', result => { result.command.effective_on = '2026-08-04'; }],
     ['review', 'reason', result => { result.command.reason = 'Other instruction'; }],
     ['review', 'acknowledgement', result => { result.command.acknowledged = false; }],
@@ -102,6 +124,8 @@ const damaged = [
     ['confirm', 'operation receipt', result => { result.operation_id = id(99); }],
     ['confirm', 'receipt position', result => { result.first_version++; }],
     ['confirm', 'duplicate receipt events', result => { result.event_ids.push(result.event_ids[0]); }],
+    ['history', 'different section', result => { result.section_id = id(99); }],
+    ['history', 'different source page', result => { result.cursor = 'different-page'; }],
     ['history', 'repeated cursor', result => { result.next_cursor = 'fictional-older'; }],
     ['history', 'missing award fields', result => { result.items[0].after = { earned_milli: 750 }; }],
     ['history', 'oversized page', result => { result.items = Array.from({ length: 11 }, (_, n) => ({ ...result.items[0], position: n + 1 })); }],

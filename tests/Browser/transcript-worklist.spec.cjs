@@ -67,6 +67,25 @@ test('late colleague searches cannot restore private choices after returning fro
     expect(f.posts).toHaveLength(0); expect(f.errors).toEqual([]);
 });
 
+test('an empty colleague page for a different cursor clears the private assignment', async ({ page }) => {
+    const f = await fixture(page);
+    await f.open();
+    await page.route('**/sis/transcript-worklist/assignees/**', route => {
+        const query = new URL(route.request().url()).searchParams;
+        if (!query.get('after')) return route.fallback();
+        return route.fulfill({ json: {
+            actor_id: actor, actor_person_id: actorPerson, search: query.get('search'), after: null,
+            items: [], next_after: null, search_required: false,
+        } });
+    });
+    await page.getByLabel('Search eligible colleagues', { exact: true }).fill('Registrar');
+    await page.getByRole('button', { name: 'Search colleagues', exact: true }).click();
+    await page.getByRole('button', { name: 'More colleagues', exact: true }).click();
+    await expect(page.getByLabel('Search eligible colleagues', { exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Save assignment', exact: true })).toHaveCount(0);
+    expect(f.posts).toHaveLength(0);
+});
+
 test('assignment keyboard controls reflow at 320px with enlarged text and clear on access denial', async ({ page }) => {
     const f = await fixture(page); await f.open();
     await page.getByRole('button', { name: 'Assign to me', exact: true }).press('Enter');

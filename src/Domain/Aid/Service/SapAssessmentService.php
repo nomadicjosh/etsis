@@ -542,6 +542,7 @@ final readonly class SapAssessmentService
                     LedgerSchema::hash($p),
                     true
                 );
+                $this->ledger->verifyOperation($op);
                 return ['id' => $id->value, 'version' => $old['version'], 'event_id' => $old['event_id']];
             }
             if ($student !== null) {
@@ -572,7 +573,47 @@ final readonly class SapAssessmentService
             if ($student !== null && $scope !== $this->scope($student, 'staff', $actor)) {
                 throw new ConcurrentModificationException();
             }
+            $this->ledger->verifyOperation($op);
             return $saved;
+        });
+    }
+
+    public function publicationReceipt(EntityId $id, EntityId $operation): array
+    {
+        $actor = $this->actor('staff', self::MANAGE);
+        return $this->transactions->run(function () use ($id, $operation, $actor): array {
+            $this->roles->lock();
+            $this->actor('staff', self::MANAGE, $actor);
+            $budget = new HistoryReadBudget(maximumEvents: 2048, maximumBytes: 4_194_304, maximumMilliseconds: 5000);
+            $record = $this->ledger->load($id, $budget);
+            $kind = $record['definition']['kind'] ?? null;
+            if (!in_array($kind, ['policy', 'schedule'], true)) {
+                throw new RecordNotFoundException(trans('Saved SAP publication not found.'));
+            }
+            $selected = array_find(
+                $record['history'],
+                static fn(array $entry): bool => $entry['operation_id'] === $operation->value,
+            );
+            if ($selected === null || $selected['actor_id'] !== $actor->value) {
+                throw new RecordNotFoundException(trans('Saved SAP publication not found.'));
+            }
+            $this->audit->record($actor, 'sap_assessment.publication_receipt_read', $id);
+            $this->actor('staff', self::MANAGE, $actor);
+            $current = $this->authorizedRecord($id, 'staff', $actor, $budget);
+            if ($current !== $record) {
+                throw new ConcurrentModificationException(
+                    trans('The SAP publication changed. Check the reference again.'),
+                );
+            }
+            $latest = $current['history'][array_key_last($current['history'])];
+            $this->ledger->verifyOperation($operation);
+            if ($latest['operation_id'] !== $operation->value) {
+                $this->ledger->verifyOperation(new EntityId($latest['operation_id']));
+            }
+            $budget->checkTime();
+            $fields = ['version' => true, 'definition' => true, 'operation_id' => true, 'recorded_at' => true];
+            return ['id' => $id->value] + array_intersect_key($selected, $fields)
+                + ['current' => array_intersect_key($latest, $fields)];
         });
     }
     private function authorizedRecord(
@@ -714,7 +755,7 @@ final readonly class SapAssessmentService
             $rows = $this->ledger->records->page($student, $after);
             $budget = new HistoryReadBudget(maximumEvents: 5120, maximumBytes: 4194304, maximumMilliseconds: 3000);
             $items = [];
-            foreach (array_slice($rows, 0, 20) as $row) {
+            foreach ($rows as $row) {
                 $r = $this->authorizedRecord(new EntityId($row['id']), $mode, $actor, $budget);
                 $d = $r['definition'];
                 if ($student === null ? $d['kind'] !== 'policy' : $d['student_id'] !== $student->value) {
@@ -742,7 +783,7 @@ final readonly class SapAssessmentService
                     throw new ConcurrentModificationException();
                 }
             }
-            return ['items' => $items, 'next_after' => count($rows) > 20 ? $rows[19]['id'] : null,
+            return ['items' => array_slice($items, 0, 20), 'next_after' => count($rows) > 20 ? $rows[19]['id'] : null,
                 ...($student === null ? [] : ['student_id' => $student->value, 'after' => $after?->value]),
                 ...($mode === 'staff' ? ($student === null
                     ? ['can_manage_policies' => $this->roles->allows($actor->value, self::MANAGE)]
@@ -755,19 +796,6 @@ final readonly class SapAssessmentService
         return $this->transactions->run(function () use ($kind, $student, $after, $actor): array {
             $scope = $student === null ? null : $this->scope($student, 'staff', $actor);
             $rows = $this->ledger->records->choices($kind, $student, $after);
-            $items = array_slice($rows, 0, 20);
-            if ($kind === 'pursuits') {
-                $budget = new HistoryReadBudget(maximumEvents: 2560, maximumBytes: 4194304, maximumMilliseconds: 2000);
-                foreach ($items as &$item) {
-                    $a = $this->students->assignment(new EntityId($item['id']));
-                    if ($student === null || $a->studentId->value !== $student->value) {
-                        throw new CorruptHistoryException();
-                    }
-                    $this->programs->verify($a, $budget);
-                    $item['program'] = $this->students->program($a->programId);
-                }
-                unset($item);
-            }
             $this->audit->record($actor, 'sap_assessment.choices_read', $student ?? $actor);
             $this->actor('staff', expected: $actor);
             if (
@@ -776,8 +804,22 @@ final readonly class SapAssessmentService
             ) {
                 throw new ConcurrentModificationException();
             }
+            $items = $rows;
+            if ($kind === 'pursuits') {
+                $budget = new HistoryReadBudget(maximumEvents: 2560, maximumBytes: 4194304, maximumMilliseconds: 2000);
+                foreach ($items as &$item) {
+                    $assignment = $this->students->assignment(new EntityId($item['id']));
+                    if ($student === null || $assignment->studentId->value !== $student->value) {
+                        throw new CorruptHistoryException();
+                    }
+                    $this->programs->verify($assignment, $budget);
+                    $item['program'] = $this->students->program($assignment->programId);
+                }
+                unset($item);
+            }
+            $this->actor('staff', expected: $actor);
             return [...($student === null ? [] : ['student_id' => $student->value]),
-                'items' => $items, 'next_after' => count($rows) > 20 ? $rows[19]['id'] : null];
+                'items' => array_slice($items, 0, 20), 'next_after' => count($rows) > 20 ? $rows[19]['id'] : null];
         });
     }
 }

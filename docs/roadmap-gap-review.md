@@ -6,6 +6,63 @@ The [student-first checklist](development-roadmap.md#student-first-completion-ch
 
 | Closed leaf | Evidence and limit |
 | --- | --- |
+| Photo imports | Verify [directory privacy for photo matches](student-directory-privacy.md#photo-import-matches) and [recover a photo queue confirmation](profile-photos.md#import-institution-photos) without resubmitting files or reprocessing completed photos. |
+| Selected office records | [Directory privacy](student-directory-privacy.md#hold-placement) follows the selected hold subject, 1098-T request and institutional identity links. Connected hold placement, identity and tax request tests verify cancellation and independent authority loss. |
+| Archived enrollment comparison | [Check original pursuits and later status](registered-credit-corrections.md) without substituting current eligibility or reopening a removed enrollment. |
+| Section change quantities | [Review and recover registered academic credits](registration-history.md#change-sections-during-adddrop) separately from original and replacement charges. Earlier receipts keep their recorded facts. |
+| GPA and credit contributions | Review supporting records by total without losing the work page. Verify that GPA inputs change in current progress and remain fixed in the saved review after correction. |
+| Degree progress evidence | Students can filter current work locally by outcome, placement and origin. Earned-credit gaps use the effective minimum and the exact total in the displayed review. |
+| Admissions upload availability | Check retained limits across an application and person. Keep the original upload receipt available after reaching capacity and withhold hidden inventory details. |
+| Admission offer deadlines | Display the addressed offer’s deadline with its recorded offset in Next steps. Keep expiration separate from the original letter and clear the deadline on replacement. |
+| Applicant questions | Open current program, term, document or answer requests from Next steps. Preserve unsent drafts and verify a deferred intake through the existing approval process. |
+| Check-in follow-up | [Verify closure from the original response](academic-advising.md#find-the-original-check-in-action) without returning check-in messages. |
+| Appointment comparisons | [Check current status and time alongside the original action](academic-advising.md#find-the-original-appointment-action) after cancellation or corrected attendance. |
+| Personal continuing education records | [Verify earned totals and identify current calendar labels](earned-ceu-records.md#separate-academic-and-ceu-transcripts) separately from academic credit. |
+| Tax form request pages | [Restore the selected page](student-tax-form-requests.md#check-a-request) after review, cancellation or a completed office outcome. |
+| Tax form correspondence | [Recover a request or a staff outcome by reference](student-tax-form-requests.md#find-a-confirmation-by-reference) without resubmitting. |
+| Finished profile requests | [Review earlier pages](person-identity-and-accounts.md#profile-update-requests) ten at a time and return to the active draft. |
+| Unsent profile replies | [Keep unfinished replies with the original request](person-identity-and-accounts.md#profile-update-requests) after closure or replacement. |
+| Saved course checks | [Find missing information by requirement](student-degree-progress.md#inspecting-group-placement-and-refreshing) inside the opened review. |
+| Completion evidence | [Compare actual dates with group rules](student-degree-progress.md#coursework-origin-and-completion-eligibility) in student and staff coursework reviews. |
+| Follow-up references | [Read the original question and reply](admissions-workbench.md#applicant-program-and-entry-term-correction-requests) after separate receipt and access checks. |
+| Fee payment history | [Check each refund and bank return](service-fees.md#trace-a-payment-from-fee-history) against the selected payment and reconcile the totals. |
+| Interrupted fee drafts | [Compare the original and current quotes](service-fees.md#reopen-an-earlier-fee-draft) before starting a fresh decision. |
+| Waitlist bypass history | Trace saved receipts and restricted history entries to their original enrollments. Reread the source on return without changing billing or queue order. |
+| Prerequisite history | Compare the original qualifying count with the required count under recorded origin and grade rules. Keep supporting record identifiers and individual grades private. |
+| Hiatus history | Open exact enrollment history from a recorded change. Recheck student, case, order and cursor before displaying pages. Return to the original course or case. |
+| Hiatus audit outcomes | Confirm the enrollment basis against each course decision and recover AU/W from saved cases. Earlier evidence stays unchanged. |
+| Audit withdrawals | Show the audit designation and GPA exclusion before withdrawal. Match grouped reviews to submitted enrollment references and single receipts to the reviewed basis and outcome. |
+| Grouped drop choices | Check the student, search, cursor and descending enrollment references. Clear a mismatched selection before review or confirmation. |
+| Completed batch lookup | Trace a schedule to the exact enrollment and grouped drops to original charges. Verify privacy by numbered student entry and restore the original selection. |
+| Registration quantities | Match each explicit choice before confirmation. Retain the accepted quantity per new seat on individual, group and schedule receipts. Verify original receipt recovery after a changed offering, drop and new registration. |
+| Advising from degree progress | Reuse the current pursuit’s appointment and check-in editors. Preserve drafts and retire return controls on a program change. |
+| Advising appointment and check-in pages | Verify page, filter, selection and self-booking interval before offering actions. Preserve the requested booking through uncertain replies. |
+| Student withdrawal receipts | Match a private Finance decision to the original withdrawal, distinguish proposals from approvals and retry without resubmission. |
+| Withdrawal-credit queue | Student and staff pages return summaries only. Private detail reads, cursor validation, return focus and retry passed 60 browser checks and six connected journeys. |
+| Staff waitlist requests | [Retrieve the original join or withdrawal](registration-history.md#recover-a-waitlist-change-from-a-student-record) and keep other credit selections during schedule revision. Verified interruption, later withdrawal, permission loss and separate registration. |
+| Graduate approvals | [Return to individual or schedule review](graduate-course-registration.md#return-from-approvals-to-registration) after approval. Student and registrar journeys retained variable credits, rechecked eligibility and required separate billing confirmation. |
+| Prerequisite matches | [Show which course qualified](registration-history.md#equivalent-prerequisite-coursework) for each named prerequisite. Verified partial and overlapping matches, text-only labels and billing after an equivalent passed. |
+| Journal reconciliation | [Trace a fee posting](service-fees.md#open-the-original-fee-from-reconciliation) through a separately authorized fee read. Verified the payment and acceptance sources after reassessment, the restricted student notice, return navigation and mismatch handling. External settlement qualification remains open. |
+| Fee history | Trace [payments, waivers and corrections](service-fees.md#trace-a-payment-from-fee-history) through later refunds and reassessments. Verify the original currency and balance in owner and staff views. |
+| Completed fee refunds | [Payment history](service-fees.md#trace-a-payment-from-fee-history) shows the quote, amount due or excess at each refund. ServiceFeesTest and the connected service-fee journeys cover changed quotes, waivers and already applied fees. |
+| Private 1098-T requests | [Paper copies and correction reviews](student-tax-form-requests.md) cover office recording and owner history. TaxFormRequestTest and the connected 1098-T journeys verify relinking, recovery and queue privacy. Form issuance remains open. |
+| Recorded identity | Check [recorded identity](person-identity-and-accounts.md#identity-correction-follow-up) against the open person and reader before display and after a name correction. |
+| Bank returns | [Show the balance immediately after a bank return](ach-service-fees.md#trace-a-return-after-a-refund) and retain the effect of a separate refund after a replacement payment. |
+| Applicant checklist | Navigate [required pending checklist items](admissions-workbench.md#applicant-next-steps) in due date order, return to the summary and open checklist questions without submitting a change. |
+| Application guidance | Verify [application guidance](admissions-workbench.md#applicant-next-steps) against the displayed program and term after deferment. Preserve new drafts during refresh and leave mismatched notifications unread. |
+| Profile confirmations | Match [profile follow-up confirmations](person-identity-and-accounts.md#find-a-profile-request-receipt) to the person, view, topic and action on initial submission and receipt recovery. |
+| Applicant questions | Open [offer and fee questions](admissions-workbench.md#applicant-program-and-entry-term-correction-requests) from Next steps, retain another draft and focus existing requests. |
+| Residency review | [Jump to credit origin and treatment](student-degree-progress.md) and return by keyboard. The 320-pixel review keeps uncertain residency ranges and local page position. |
+| Receiving degree | Explain [same-institution transfer credit](student-degree-progress.md#sending-institution-eligibility) in receiving progress and verify recorded totals after an adjustment. The connected graduation journey verifies three earned credits and zero resident credits. |
+| Owned pursuits | Verify [degree progress, standing and advisor panels](student-degree-progress.md#recover-owned-pursuits-and-private-program-views) against the selected pursuit and clear delayed responses after a mismatch. |
+| Enrollment load choices | Check [term and policy selections](enrollment-load.md#which-credits-and-term-are-used) and verify retained bands and dates when choosing load evidence for standing. |
+| Schedule recovery | Verify [registration pursuit pages and stale schedule recovery](registration-history.md#course-discovery-and-program-choice-recovery) with keyboard focus and a fresh review of the same selections. |
+| Admission updates | [Retry a lost admissions notification deletion](admissions-workbench.md#in-portal-admissions-updates) without deleting a replacement or changing the application. |
+| Standing review | Bind [standing proposals and history](academic-standing.md#recover-proposal-evidence-calculations-and-history) to the selected student, pursuit and evidence page. |
+| Load comparisons | Verify [working and saved enrollment-load bands](enrollment-load.md#understand-and-compare-credit-bands), explain fractional thresholds and compare a corrected registration with its earlier determination. Reject unrelated history after saving. |
+| Starting as a student | Recover a [matriculation question and staff reply](admissions-workbench.md#applicant-program-and-entry-term-correction-requests) after registration. Require verified history and preserve the student, pursuit and charges. |
+| Matriculation to registration | [Next steps](admissions-workbench.md#applicant-next-steps) checks the application entry term. AdmissionCaseworkTest and the connected casework and target intake journeys cover unverified, mismatched, corrected and deferred intakes. |
+| Withdrawal follow-up | [Recorded withdrawal questions](admissions-workbench.md#applicant-program-and-entry-term-correction-requests) retain correspondence through a separate return to review. AdmissionChangeRequestTest and the connected admission return journey cover retries, a fresh offer and registration. |
 | Application fee and original submission recovery | [Fee activity](service-fees.md) links adjustments to payments and supports staff receipt lookup. [Application confirmation](application-submission-history.md#confirm-a-submitted-form-by-reference) checks a pending review or reopens the original receipt. A closed page cannot recover unsent answers. |
 | Single and schedule confirmations, section replacements, and single/grouped drops | [Connected registration and recovery](student-browser-qualification.md#individual-drop-and-section-change-recovery-completion-bundle), [schedule](student-browser-qualification.md#student-registration-discovery-and-pursuit-recovery-completion-bundle) and [grouped drop](student-browser-qualification.md#grouped-course-drop-confirmation-and-recovery-completion-bundle). Exact original enrollment/status handoffs preserve later withdrawals, replacements and charges. These do not define missing closed-credit policies. |
 | Saved enrollment and waitlist outcomes | [Owner notice journeys](student-browser-qualification.md#course-registration-notice-to-exact-owner-enrollment) and [waitlist details](student-browser-qualification.md#student-waitlist-request-details). Return focus uses exact owned identity, not a replacement row or background scan. This is not expanded waitlist policy. |
@@ -506,7 +563,7 @@ For the follow-along view of open student work, see the [unfinished student work
 
 **Posted coursework.** [Staff review](academic-credit-history.md#review-saved-coursework-inputs) uses the selected decision’s saved scores. The [student record](academic-credit-history.md#check-your-posted-grade) shows the current grade’s verified percentages and calculation method. Independent approval of a correction removes the superseded calculation from that record.
 
-**Earlier working marks.** [Restricted comparison](academic-credit-history.md#compare-earlier-marks-without-an-enrollment-reference) displays the selected student’s unassigned marks for a section. A connected early-drop and return journey verifies separate original, current and unassigned scores and attendance. Assignment to an enrollment still requires independent evidence.
+**Earlier working marks.** [Restricted comparison](academic-credit-history.md#compare-earlier-marks-without-an-enrollment-reference) displays the selected student’s unassigned marks for a section. Staff can [attribute an archived mark](academic-credit-history.md#attribute-an-archived-mark-with-verified-evidence) to a verified enrollment and void an attribution with a reason. Fictional scores and attendance passed through review, confirmation and receipt recovery. Individual real records stay open until staff verify the evidence for the exact enrollment.
 
 **Person recovery walkthrough.** The [worked example](emergency-history-recovery.md#worked-example-for-a-missing-student-identity) covers missing rows with a surviving account. Console tests verify maintenance, competing claims, ordinary lookup and repeat safety. The local knowledge-base preview checks search, keyboard access and narrow-screen reading.
 
@@ -556,6 +613,8 @@ The open student roadmap parents group into the following completion work. These
 **Original early-drop charge evidence (2026-12-09).** Registration history can verify the original reversal or no-charge outcome against the exact protected closure and accepted receipt. The read requires current registration and Finance duties and excludes receipt references, reasons and account balances. The outcome stays the same after re-registration. This closes charge evidence discovery, not a new financial adjustment, later refund verification or correction to the removed academic record. See [early-drop charge evidence](registration-history.md#verify-the-original-charge-decision-after-an-early-drop).
 
 **Historical withdrawal charge evidence (2026-12-09).** Staff with both current duties can open a retained late-withdrawal charge outcome by its recorded section order after reinstatement or another withdrawal. The reader verifies the exact saved closure and distinguishes a posted account credit from a proposed tuition credit and a cash refund. It performs no financial mutation and does not recalculate or show the current account balance. See [withdrawal charge evidence](registration-history.md#verify-a-historical-withdrawal-charge-decision).
+
+Explain [repeat GPA dates in current progress](student-degree-progress.md#why-calculations-need-review) for competing eligible attempts. Verify original period starts, corrected completions and missing dates in staff and student reviews.
 
 **Exact recorded degree-progress recovery (2026-12-09).** A recording officer can check the original observation after an interrupted confirmation or follow-up read. Staff and owner views can find a known reference in the same pursuit without paging and return to their original list position. These are authorized reads of the retained summary, not a recalculation or a final graduation decision. See [recorded progress reviews](student-degree-progress.md#recorded-progress-reviews).
 
@@ -616,6 +675,10 @@ Current evidence is **237 passing PHP tests/1,093 assertions** across new comple
 **Finance increment:** the refund-policy GUI now offers explicitly selected flat term fees prorated by original invoice academic credits. The choice starts unchecked; older policies and accepted proposals retain their scope and publications. Actual discounted amounts, independent early-drop course-fee reversals, zero academic-credit bases, exact half-up shares, earlier manual credits and pending reservations share the same quote/replay calculation. Finance approval records linked account/GL credits without issuing cash. No schema, native data conversion, new event format or journal was needed.
 
 Current evidence is **154 passing PHP tests/705 assertions**, including real provider/CSRF/privacy routes, original-publication preservation, rounding caps, manual-credit allocation, replay/accounting reconciliation, audit/period/source/authority boundaries and adjacent invoice, withdrawal, payment-refund and service-fee workflows. **11 browser checks** pass across tuition/refunds and invoicing, including explicit policy selection, a conflict followed by fresh confirmation, keyboard/narrow-screen accessibility and owner controls. All eight changed PHP files pass focused PHPCS and lint. Bounded native read-only outputs match, with zero bills/refund headers/account entries and an unchanged preservation digest for the 21 existing events; this is not independent native/institutional acceptance.
+
+Student and staff [term bills explain the retained tuition bracket](tuition-invoicing.md#credit-brackets), half-up rounding, reviewed quotes and pending differences after discounts, exclusions and drops. Connected invoice tests cover these changes.
+
+Student and staff [per-credit fee details](tuition-invoicing.md#additional-fees-and-existing-records) retain the registration quantity, rate and base fee through a discount, interrupted confirmation, drop and later registration.
 
 **Finance/beta work still open:** broader fee allocation/service-fee rules, retrospective assessments, larger histories, operational recovery and institutional acceptance remain unfinished. Existing application/transcript service-fee refunds already record separately completed outgoing payments; this invoice-policy extension does not replace those workflows or prescribe an institutional policy.
 
@@ -1202,6 +1265,12 @@ The recovery command restores standard cost budgets and student estimates from a
 
 The maintenance command restores a selected institutional grant fund or award package view. A package retains its exact fund publication and original disbursement or return. Recovery verifies the account events and balanced journals without repeating postings. [Operator procedure](institutional-financial-aid.md#restore-institutional-grant-funds-and-award-packages).
 
+Staff and owner lists verify the requested page and the next protected publication or package before continuing. Connected fictional coverage verifies the original grant decisions after a return and tab closure.
+
+## Enrollment agreement continuation
+
+Publication and student agreement pages verify the next protected record. The term chooser rejects replies for a different page. Fictional signing and copy recovery retain the original signed agreement across a later term assignment. [Assignment and recovery procedure](enrollment-agreements.md#recover-assignment-choices).
+
 
 ## General eligibility and ISIR recovery
 
@@ -1264,3 +1333,61 @@ The [publication receipt workflow](registration-history.md#find-a-saved-registra
 ## Term billing follow-up
 
 Staff can check an interrupted invoice issue or repricing from the selected term bill. Directory restrictions follow staff between the bill, issued invoice, account, credit decision and payment plan review. Connected browser coverage includes loss of independent ledger authority after issuance.
+
+Bill and schedule lists check the next retained record before offering continuation. An invoice page rejects a cursor from another bill and checks the invoice routing against the original issue history. Fictional billing tests exercised these checks across SQLite, PostgreSQL and MariaDB, and the connected browser recovered the original invoice and repricing references after a later invoice.
+
+## Earned CEU discovery
+
+Current and removed CEU lists verify the selected student's cursor and the next retained attempt. SQLite, PostgreSQL and MariaDB qualification covered a sparse current list and a twenty-one-attempt archive. The connected browser recovered earlier evidence and an archived correction receipt. [Discovery and recovery](earned-ceu-records.md#recover-ceu-evidence-and-paged-records).
+
+## Applicant history continuation
+
+The owner view requires every reply to match the requested application and page. A mismatched or repeating continuation clears the private history. The connected applicant correction and registration journey passed. [History pages and access](admissions-workbench.md#history-pages-and-access).
+
+Admissions updates also verify the requested read filter and timestamp/reference cursor. Connected fictional coverage passed for notice deletion recovery and for guidance through readiness, admission and registration. [Admissions updates](admissions-workbench.md#in-portal-admissions-updates).
+
+## Staff profile history continuation
+
+The review checks the selected person and retained page boundary before displaying changed field names. A substituted page or lost audit access clears the displayed records. A connected fictional contact edit verified that the field name appears while the phone value stays private, then verified that revoking audit access clears the history. [Reviewing profile changes](person-identity-and-accounts.md#reviewing-profile-changes).
+
+## Coursework attribution and reuse continuation
+
+The worklist verifies the next protected attribution before offering another page. The worklist, pursuit picker and history require responses for the selected student and requested page. History also verifies the selected credit. Qualification used twenty-one fictional credits across SQLite, PostgreSQL and MariaDB. The connected program replacement and reuse journeys preserved original work and kept later revocation in effect. [Registrar review](academic-input-verification.md#registrar-review).
+
+## Registrar course publication and enrollment history pages
+
+Publication choices verify the selected attempt, course and cursor. Search results also verify the entered query. The connected browser passed both unknown-publication acceptance and awarded-course correction while earlier transcripts retained their facts. [Course and source confirmation](academic-credit-history.md#recover-a-course-or-source-confirmation).
+
+Registrar enrollment history checks the protected cursor, each displayed attempt and the next candidate, and rolls back a read audit when routing changes. Twenty-one fictional attempts passed on SQLite, PostgreSQL and MariaDB. The connected withdrawal, credit and reinstatement journey passed. [Registrar history](registration-history.md#registrar-history).
+
+## Replacement section search
+
+Owner and registrar replacement searches require the exact student, original enrollment and section, and requested search and page. The next candidate must still belong to the same course and term. SQLite, PostgreSQL and MariaDB tests passed, and the connected browser rejected stale enrollment selection and completed a replacement at the published course limit. [Section change recovery](registration-history.md#recover-individual-drops-and-section-changes).
+
+## Registration and waitlist notice pages
+
+Course-registration and waitlist pages verify protected decisions for all returned notices and the next eligible row. The fictional twenty-one-notice checks passed on SQLite, PostgreSQL and MariaDB. Connected browsers opened the exact registered, removed and early-drop outcomes and preserved later registration history. [Course-registration notices](account-notifications.md#course-registration-notices).
+
+## Receiving transfer award pages
+
+The list verifies the cursor and next protected receiving award for the selected pursuit. Eleven fictional awards qualified across SQLite, PostgreSQL and MariaDB. The connected browser carried the receiving award into owner degree progress and a private copy. [Retry transfer reads](same-institution-transfers.md#retry-transfer-reads).
+
+## External transfer correction history pages
+
+History verifies the selected award, its continuation receipt and the next journal-backed correction. A change to the award or receipt index during audit stops the page. Fifty-one fictional corrections qualified on SQLite, PostgreSQL and MariaDB. The connected void, reinstatement and source-correction journeys preserved existing registrations and charges. [Retained facts and history](transfer-credit-history.md#retained-facts-and-history).
+
+## Advising notice continuation
+
+The advising notice list checks the saved check-in outcome for the next candidate as well as displayed notices. SQLite, PostgreSQL and MariaDB qualification refused a damaged next candidate. The connected browser passed booking, attendance and private follow-up. [Account notifications](account-notifications.md#course-registration-notices).
+
+## Recorded enrollment-load pages
+
+The list verifies the requested student, pursuit and term, the cursor and the next recorded determination. SQLite, PostgreSQL and MariaDB tests checked the earlier determinations after pursuit closure. The connected browser preserved owner history after genuine registration-credit and determination changes. [Recorded history](enrollment-load.md#recorded-history).
+
+## Standing policy target choices
+
+Program and academic-level target searches verify the target type, query, cursor and next candidate. The connected program override journey preserved accepted student standing after a later policy change. [Standing policy setup and recovery](academic-standing.md#recover-standing-policy-setup-and-publication).
+
+## Matriculation cohort publication choices
+
+The picker verifies its requested cursor and checks the displayed publications and next candidate in one bounded replay. Fictional qualification rejected changed publication labels, recovered exact picker pages and reopened the original cohort receipt after a later change and tab closure. [Cohort recovery](student-program-assignments.md#recover-a-cohort-decision-and-its-evidence).

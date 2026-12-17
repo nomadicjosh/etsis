@@ -78,6 +78,9 @@ final readonly class RestrictionLedger
         if ($facts['restriction_id'] !== $hold->id->value) {
             return null;
         }
+        if ($stored->operation?->value !== $operation->value || $this->history->verifyOperation($operation) !== 1) {
+            throw new CorruptHistoryException();
+        }
         return [
             'id' => $hold->id->value,
             'operation_id' => $operation->value,
@@ -102,19 +105,37 @@ final readonly class RestrictionLedger
         $active = false;
         $recorded = false;
         $unverified = false;
+        $directoryHolds = [];
+        $directorySources = [];
+        $directoryDates = [];
+        $pendingDirectoryHolds = [];
         $root = $loaded['root'];
         foreach ($loaded['current']['holds'] as $hold) {
             $facts[$hold->id->value] = $hold->facts();
             if (strtoupper(trim($hold->code)) === 'FERPA') {
                 $recorded = true;
+                $directoryHolds[] = $hold->id->value;
+                $directoryDates[$hold->id->value] = [
+                    'starts_on' => $facts[$hold->id->value]['starts_on'],
+                    'ends_on' => $facts[$hold->id->value]['ends_on'],
+                ];
+                $directorySources[$hold->id->value] = hash(
+                    'sha256',
+                    json_encode($facts[$hold->id->value], JSON_THROW_ON_ERROR)
+                );
                 if ($root->hasPlacement($hold->id)) {
                     $active = $active || $hold->state($on) === 'active';
                 } else {
                     $unverified = true;
+                    $pendingDirectoryHolds[] = $hold->id->value;
                 }
             }
         }
         ksort($facts);
+        sort($directoryHolds);
+        sort($pendingDirectoryHolds);
+        ksort($directorySources);
+        ksort($directoryDates);
         $status = match (true) {
             $active => 'restricted',
             $unverified => 'needs_review',
@@ -125,6 +146,10 @@ final readonly class RestrictionLedger
         return [
             'status' => $status,
             'review_required' => $unverified,
+            'directory_hold_ids' => $directoryHolds,
+            'directory_hold_revisions' => $directorySources,
+            'directory_hold_dates' => $directoryDates,
+            'pending_directory_holds' => $pendingDirectoryHolds,
             'revision' => hash('sha256', json_encode(
                 [$root->playhead(), $root->lastOperation(), $facts, $status, $unverified],
                 JSON_THROW_ON_ERROR

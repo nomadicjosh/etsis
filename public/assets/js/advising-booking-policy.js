@@ -22,7 +22,8 @@
                 }); return control;
             };
             const retry = button(t.retry, () => send(), 'arrow-clockwise');
-            root.append(node('h3', { class: 'h5' }, t.title), status, retry, output); container.append(root);
+            const check = button(t.check_receipt, () => readReceipt(pending.id, pending), 'search');
+            root.append(node('h3', { class: 'h5' }, t.title), status, retry, check, output); container.append(root);
             function sync() {
                 if (!live()) return;
                 root.querySelectorAll('button').forEach(control => { control.disabled = busy || !!pending; });
@@ -30,6 +31,7 @@
                 if (refused) output.querySelector('[data-policy-confirm]')?.setAttribute('disabled', '');
                 if (needsRefresh) output.querySelector('[data-policy-review]')?.setAttribute('disabled', '');
                 retry.hidden = !pending; retry.disabled = busy; root.toggleAttribute('data-private-confirmation-pending', !!pending);
+                check.hidden = !pending; check.disabled = busy;
             }
             function beforeLeave() {
                 if (!live()) return true;
@@ -42,12 +44,13 @@
             }
             const numeric = [['maximum_active', 1, 20], ['notice_minutes', 0, 43200], ['horizon_days', 1, 366]];
             const modes = ['student_class_mode', 'advisor_teaching_mode'];
+            const reference = value => typeof value === 'string' && /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/i.test(value);
             const rulesValid = rules => rules && numeric.every(([key, min, max]) => Number.isInteger(rules[key]) && rules[key] >= min && rules[key] <= max) &&
                 rules.notice_minutes < rules.horizon_days * 1440 && modes.every(key => !Object.hasOwn(rules, key) || ['allow', 'block'].includes(rules[key]));
             const rulesBody = rules => ({ maximum_active: rules.maximum_active, notice_minutes: rules.notice_minutes, horizon_days: rules.horizon_days,
                 student_class_mode: rules.student_class_mode || 'allow', advisor_teaching_mode: rules.advisor_teaching_mode || 'allow' });
             const snapshotValid = snapshot => snapshot && Number.isSafeInteger(snapshot.revision) && snapshot.revision >= 0 && snapshot.revision <= 1000000 &&
-                (snapshot.revision === 0 ? snapshot.publication_id === null : typeof snapshot.publication_id === 'string') && rulesValid(snapshot.rules);
+                (snapshot.revision === 0 ? snapshot.publication_id === null : reference(snapshot.publication_id)) && rulesValid(snapshot.rules);
             const snapshotBody = snapshot => ({ publication_id: snapshot.publication_id, revision: snapshot.revision, rules: rulesBody(snapshot.rules) });
             const same = (left, right) => JSON.stringify(left) === JSON.stringify(right);
             const draftBody = value => ({ rules: rulesBody(value.rules), reason: value.reason });
@@ -64,14 +67,14 @@
                     if (!data || !snapshotValid(data.current) || !rulesValid(data.defaults)) { deny(); return; }
                     current = data; reviewed = null; refused = false; needsRefresh = false;
                     if (accepted) { pending = null; draft = null; }
-                    render();
+                    render(accepted?.id);
                     if (accepted) announce('saved', false); else if (draft) announce('retained', false); else status.textContent = '';
                 } catch (error) {
                     if (!valid(ticket)) return;
                     if ([401, 403, 404].includes(error.status)) deny(); else announce(accepted ? 'current_failed' : 'load_failed');
                 } finally { busy = false; if (valid(ticket)) sync(); }
             }
-            function render() {
+            function render(savedId = null) {
                 if (!live() || !current) return;
                 const source = current;
                 const values = draft?.rules || source.current.rules;
@@ -101,9 +104,11 @@
                 });
                 form.addEventListener('submit', event => { event.preventDefault(); if (form.isConnected && live() && current === source && form.reportValidity()) { draft = capture(); void reviewDraft(source, form, capture()); } });
                 output.replaceChildren(node('p', { class: 'form-text' }, t.intro), node('p', { class: 'form-text' }, `${t.revision}: ${source.current.revision}`),
+                    ...(savedId ? [referenceText(savedId)] : []),
                     ...(source.current.revision === 0 ? [node('p', { class: 'form-text' }, t.default_info)] : []), node('p', { class: 'form-text' }, t.ranges), actions(
                         button(t.refresh, () => load(), 'arrow-clockwise'), button(t.defaults, () => { draft = { rules: rulesBody(current.defaults), reason: reason.value }; render(); }, 'arrow-counterclockwise'),
-                        button(t.history, () => history({ before: null, stack: [] }), 'clock-history')),
+                        button(t.history, () => history({ before: null, stack: [] }), 'clock-history'),
+                        button(t.find_receipt, finder, 'search')),
                     ...(draft ? [node('aside', { class: 'border rounded bg-white p-3 mb-3', 'aria-label': t.before }, node('h4', { class: 'h6' }, t.before), rules(source.current.rules, true))] : []), form); sync();
             }
             async function reviewDraft(source, form, proposal) {
@@ -114,7 +119,7 @@
                     if (!valid(ticket) || !form.isConnected || current !== source) return;
                     const captured = { rules: Object.fromEntries([...form.querySelectorAll('input,select')].map(input => [input.name, input.tagName === 'SELECT' ? input.value : Number(input.value)])), reason: form.querySelector('textarea').value };
                     if (!same(draftBody(captured), original)) { draft = captured; announce('changed'); return; }
-                    if (!data || typeof data.id !== 'string' || data.version !== source.current.revision || !snapshotValid(data.before) || !same(snapshotBody(data.before), snapshotBody(source.current)) ||
+                    if (!data || !reference(data.id) || data.version !== source.current.revision || !snapshotValid(data.before) || !same(snapshotBody(data.before), snapshotBody(source.current)) ||
                         !rulesValid(data.rules) || !same(rulesBody(data.rules), original.rules) || data.reason !== reasonBody(original.reason) || typeof data.review_token !== 'string' || !data.review_token) { deny(); return; }
                     reviewed = structuredClone(data); refused = false; drawConfirmation();
                 } catch (error) {
@@ -138,14 +143,20 @@
                 const columns = node('div', { class: 'row g-3 mb-3' });
                 for (const [title, value] of [[t.before, proposal.before.rules], [t.after, proposal.rules]]) columns.append(node('section', { class: 'col-12 col-lg-6' },
                     node('div', { class: 'border rounded bg-white p-3 h-100' }, node('h4', { class: 'h6' }, title), rules(value, true))));
-                output.replaceChildren(node('h4', { class: 'h5' }, t.review), columns, node('p', { class: 'border rounded bg-white p-3 text-break', style: 'white-space:pre-wrap;overflow-wrap:anywhere' }, proposal.reason),
+                output.replaceChildren(node('h4', { class: 'h5' }, t.review), columns, referenceText(proposal.id),
+                    node('p', { class: 'border rounded bg-white p-3 text-break', style: 'white-space:pre-wrap;overflow-wrap:anywhere' }, proposal.reason),
                     actions(confirm, button(t.keep, () => load(), 'arrow-left'))); status.textContent = ''; sync();
             }
             async function send() {
                 if (!live() || busy || !pending) return;
                 const command = pending, ticket = epoch; busy = true; sync(); status.textContent = t.saving; status.setAttribute('role', 'status');
                 let accepted = false;
-                try { await request(endpoint + 'save/', 'POST', command); if (valid(ticket)) accepted = true; }
+                try {
+                    const saved = await request(endpoint + 'save/', 'POST', command);
+                    if (!valid(ticket)) return;
+                    if (saved?.id !== command.id || saved.revision !== command.version + 1) { deny(); return; }
+                    accepted = true;
+                }
                 catch (error) {
                     if (!valid(ticket)) return;
                     if ([401, 403, 404].includes(error.status)) { deny(); return; }
@@ -153,18 +164,70 @@
                 } finally { busy = false; if (valid(ticket)) sync(); }
                 if (accepted && valid(ticket)) await load(command);
             }
+            const referenceText = id => node('p', { class: 'text-break' }, t.reference + ' ', node('code', {}, id));
+            function finder() {
+                if (!live() || busy || pending) return;
+                const id = `booking-policy-reference-${++sequence}`;
+                const input = node('input', { id, class: 'form-control', required: true, maxlength: '26',
+                    autocomplete: 'off', spellcheck: 'false', pattern: '[0-7][0-9A-HJKMNP-TV-Z]{25}' });
+                const form = node('form', { class: 'record-form' }, node('label', { for: id, class: 'form-label' }, t.reference),
+                    input, actions(node('button', { type: 'submit', class: 'btn btn-primary' }, t.check_receipt),
+                        button(t.back, render, 'arrow-left')));
+                form.addEventListener('submit', event => {
+                    event.preventDefault();
+                    if (form.parentNode === output && form.reportValidity() && reference(input.value)) void readReceipt(input.value, null, input);
+                });
+                output.replaceChildren(node('h4', { class: 'h5' }, t.find_receipt), form);
+                status.textContent = ''; input.focus();
+            }
+            async function readReceipt(id, command, input = null) {
+                if (!live() || busy || pending !== command) return;
+                const ticket = ++epoch; busy = true; sync();
+                if (input) input.readOnly = true;
+                status.textContent = t.loading_receipt; status.setAttribute('role', 'status');
+                try {
+                    const result = await request(endpoint + 'receipt/', 'POST', { id });
+                    if (!valid(ticket)) return;
+                    if (!snapshotValid(result) || result.publication_id !== id
+                        || typeof result.at !== 'string' || !Number.isFinite(Date.parse(result.at))
+                        || !snapshotValid(result.current) || result.current.revision < result.revision
+                        || (result.current.revision === result.revision
+                            ? !same(snapshotBody(result.current), snapshotBody(result)) : result.current.publication_id === id)
+                        || command && (result.revision !== command.version + 1 || !same(rulesBody(result.rules), rulesBody(command)))) {
+                        deny(); return;
+                    }
+                    if (command) { pending = draft = reviewed = null; refused = needsRefresh = false; }
+                    const heading = node('h4', { class: 'h5', tabindex: '-1' }, t.saved_receipt);
+                    output.replaceChildren(heading, referenceText(id), node('p', {}, result.at),
+                        node('h5', { class: 'h6' }, `${t.original_rules} · ${t.revision} ${result.revision}`), rules(result.rules),
+                        node('h5', { class: 'h6' }, `${t.before} · ${t.revision} ${result.current.revision}`), rules(result.current.rules),
+                        actions(button(t.back, () => load(), 'arrow-left')));
+                    status.textContent = ''; heading.focus();
+                } catch (error) {
+                    if (valid(ticket)) {
+                        if ([401, 403].includes(error.status)) deny();
+                        else announce('receipt_failed');
+                    }
+                } finally {
+                    busy = false;
+                    if (valid(ticket)) { if (input) input.readOnly = false; sync(); }
+                }
+            }
             async function history(target = historyPage) {
                 if (!live() || busy || pending) return;
                 const ticket = ++epoch; busy = true; sync(); status.textContent = t.loading_history; status.setAttribute('role', 'status');
                 try {
                     const data = await request(endpoint + 'history/', 'POST', { before: target.before });
                     if (!valid(ticket)) return;
-                    if (!data || !Array.isArray(data.items) || data.items.length > 10 || !(data.next_before === null || Number.isInteger(data.next_before) && data.next_before >= 1 && data.next_before <= 1000001) ||
-                        new Set(data.items.map(item => item?.id)).size !== data.items.length || !data.items.every(item => item && typeof item.id === 'string' && Number.isSafeInteger(item.revision) && item.revision >= 1 && item.revision <= 1000000 &&
-                            rulesValid(item.rules) && typeof item.reason === 'string' && typeof item.at === 'string')) { deny(); return; }
+                    if (!data || data.before !== target.before || !Array.isArray(data.items) || data.items.length > 10 ||
+                        (data.next_before !== null && (data.items.length !== 10 || data.next_before !== data.items.at(-1)?.revision)) ||
+                        new Set(data.items.map(item => item?.id)).size !== data.items.length ||
+                        !data.items.every((item, index) => item && reference(item.id) && Number.isSafeInteger(item.revision)
+                            && item.revision >= 1 && item.revision < (data.items[index - 1]?.revision ?? target.before ?? 1000001)
+                            && rulesValid(item.rules) && typeof item.reason === 'string' && typeof item.at === 'string')) { deny(); return; }
                     historyPage = { ...target, stack: [...target.stack] };
                     output.replaceChildren(node('h4', { class: 'h5' }, t.history), actions(button(t.back, () => load(), 'arrow-left'), button(t.refresh_history, () => history(), 'arrow-clockwise')));
-                    for (const item of data.items) output.append(node('article', { class: 'border rounded bg-white p-3 mb-3 text-break' }, node('h5', { class: 'h6' }, `${t.revision} ${item.revision} · ${item.at}`), rules(item.rules),
+                    for (const item of data.items) output.append(node('article', { class: 'border rounded bg-white p-3 mb-3 text-break' }, node('h5', { class: 'h6' }, `${t.revision} ${item.revision} · ${item.at}`), referenceText(item.id), rules(item.rules),
                         node('p', { style: 'white-space:pre-wrap;overflow-wrap:anywhere' }, item.reason)));
                     if (!data.items.length) output.append(node('p', {}, t.empty));
                     output.append(actions(...(historyPage.stack.length ? [button(t.previous, () => history({ before: historyPage.stack.at(-1), stack: historyPage.stack.slice(0, -1) }), 'arrow-left')] : []),

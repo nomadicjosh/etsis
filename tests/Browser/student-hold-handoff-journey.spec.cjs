@@ -1,4 +1,5 @@
 const {test,expect}=require('@playwright/test');
+const AxeBuilder = require('@axe-core/playwright').default;
 const {start,facts,post}=require('./student-workflows-helpers.cjs');
 const {recordAction}=require('./support/workspace-actions.cjs');
 const staff={'X-Fictional-Staff':'1'},sourceOnly={'X-Fictional-Hold-Colleague':'1'},receiverOnly={'X-Fictional-Hold-Receiver':'1'};
@@ -45,7 +46,14 @@ test('a lost original handoff reply cannot reverse later routing or follow-up, a
     expect(await recovered.json()).toMatchObject(originalReceipt);
     const finder = office.getByRole('form', { name: 'Your recorded handoffs' });
     await expect(finder).toContainText('Fictional Library');
-    await expect(finder).not.toContainText('Fictional Bursar');
+    await expect(finder).toContainText('Current owning office: Fictional Bursar');
+    const originalViewport = office.viewportSize();
+    await office.setViewportSize({ width: 320, height: 900 });
+    const accessibility = await new AxeBuilder({ page: office }).include('form[aria-label="Your recorded handoffs"]')
+        .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze();
+    expect(accessibility.violations.map(item => item.id)).toEqual([]);
+    expect(await finder.evaluate(form => form.scrollWidth <= form.clientWidth + 1)).toBe(true);
+    if (originalViewport) await office.setViewportSize(originalViewport);
     expect(commands).toHaveLength(1);
     expect(await facts(page)).toEqual(later);
     await b(office,'Back to restriction').click();await b(office,'Set or shorten end date').click();await office.getByLabel('Ends on',{exact:false}).fill('2026-08-09');await office.getByLabel('Reason for ending the hold',{exact:false}).fill('Fictional separately authorized hold clearance.');await b(office,'Save restriction end date').click();await expect(office.locator('#drawer-body')).toContainText('ended');await register(page,ids.next_section);const final=await facts(page);expect(final).toMatchObject({persons:4,students:1,credits:2,enrollment_id:before.enrollment_id,credit_id:before.credit_id,balance_minor:17500});expect(await json(office,base+'handoff/confirm/',commands[0])).toEqual(originalReceipt);expect(await json(office,base+'handoff/confirm/',laterHandoff.command)).toEqual(laterHandoff.receipt);expect(await json(page,'/portal/api/register/',registration.command,{})).toEqual(registration.receipt);expect(await facts(page)).toEqual(final);expect(await json(office,base+'follow-up/')).toEqual(laterWork);expect((await page.request.get(base)).status()).toBe(403);expect((await office.request.post(base+'handoff/confirm/',{form:{_workspace_json:JSON.stringify(commands[0])}})).status()).toBe(403);expect(state.errors).toEqual([]);

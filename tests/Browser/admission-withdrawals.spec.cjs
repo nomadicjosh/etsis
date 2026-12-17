@@ -20,12 +20,14 @@ for (const staff of [false, true]) {
                 element.append(...children); return element;
             };
             window.withdrawalWrites = [];
-            const item = { id: 'fictional-request', reason: 'Fictional change of plans.', requested_at: '2026-11-17T12:00:00+00:00', status: 'pending', response: null };
+            const item = { id: '1'.repeat(26), reason: 'Fictional change of plans.', requested_at: '2026-11-17T12:00:00+00:00', status: 'pending', response: null };
             window.createAdmissionWithdrawals({ node, notify() {}, task: run => Promise.resolve().then(run), request: async (url, method, body) => {
                 if (method === 'POST') window.withdrawalWrites.push({ url, body });
-                if (url.endsWith('/review/')) return { action: body.action, reason: body.reason, request: staff ? item : null, review_token: 'fictional-private-review' };
-                if (url.endsWith('/commit/')) return { status: staff ? 'approved' : 'pending', application_status: staff ? 'withdrawn' : 'submitted' };
-                return { application_id: 'fictional-application', items: staff ? [item] : [], next: null, policy: { mode: 'request', revision: 0 }, application_status: 'submitted', has_pending: staff, pending_id: staff ? item.id : null };
+                if (url.endsWith('/review/')) return { application_id: 'fictional-application', channel: staff ? 'staff' : 'owner',
+                    request_id: item.id, operation_id: staff ? '2'.repeat(26) : item.id,
+                    action: body.action, reason: body.reason, request: staff ? item : null, review_token: 'fictional-private-review' };
+                if (url.endsWith('/commit/')) return { request_id: item.id, status: staff ? 'approved' : 'pending', application_status: staff ? 'withdrawn' : 'submitted' };
+                return { application_id: 'fictional-application', channel: staff ? 'staff' : 'owner', after: null, items: staff ? [item] : [], next: null, policy: { mode: 'request', revision: 0 }, application_status: 'submitted', has_pending: staff, pending_id: staff ? item.id : null };
             } }).mount(document.getElementById('requests'), 'fictional-application', { staff, canResolve: staff });
         }, staff);
         await page.getByRole('button', { name: 'Withdrawal', exact: true }).press('Enter');

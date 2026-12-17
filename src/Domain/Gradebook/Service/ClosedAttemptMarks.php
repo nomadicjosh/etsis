@@ -7,18 +7,31 @@ namespace Domain\Gradebook\Service;
 use DateTimeImmutable;
 use Domain\AcademicRecord\Service\InstitutionalCreditLedger;
 use Domain\Audit\Repository\AuditTrail;
+use Domain\Gradebook\ArchivedMarkAttribution;
+use Domain\Gradebook\Event\ArchivedMarkAttributionWasVoided;
+use Domain\Gradebook\Event\ArchivedMarkWasAttributed;
+use Domain\Gradebook\ValueObject\ArchivedMarkAttributionId;
 use Domain\Gradebook\Repository\GradebookRepository;
 use Domain\Gradebook\ValueObject\AssignmentPoints;
 use Domain\Registration\Repository\RegistrationRepository;
 use Domain\Registration\Service\EnrollmentLedger;
 use Domain\Shared\EventSourcing\CorruptHistoryException;
+use Domain\Shared\EventSourcing\EventContext;
+use Domain\Shared\EventSourcing\HistoricalEventEvidence;
+use Domain\Shared\EventSourcing\HistoricalEventStore;
 use Domain\Shared\EventSourcing\HistoryReadBudget;
+use Domain\Shared\EventSourcing\StoredEvent;
+use Domain\Shared\EventSourcing\StreamReference;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
 use Domain\Shared\Exception\RecordNotFoundException;
+use Domain\Shared\Exception\ValidationException;
 use Domain\Shared\Persistence\UnitOfWork;
 use Domain\Shared\Security\StudentAccess;
 use Domain\Shared\ValueObject\EntityId;
+use Domain\Shared\Service\Clock;
+
+use function Codefy\Framework\Helpers\trans;
 
 /** Restricted working records. Never apply today's assignment settings to a removed enrollment. */
 final readonly class ClosedAttemptMarks
@@ -40,6 +53,9 @@ final readonly class ClosedAttemptMarks
         private StudentAccess $access,
         private UnitOfWork $transactions,
         private AuditTrail $audit,
+        private HistoricalEventStore $history,
+        private HistoricalEventEvidence $evidence,
+        private Clock $clock,
     ) {
     }
 
@@ -71,12 +87,19 @@ final readonly class ClosedAttemptMarks
             $actor,
         ): array {
             $unassigned = str_starts_with($kind, 'unassigned_');
-            if ($withdrawalSequence === null) {
-                $this->verifyRemoval($student, $section, $enrollment, $actor);
-            } elseif ($unassigned) {
+            if ($unassigned && $withdrawalSequence !== null) {
                 throw new RecordNotFoundException();
+            }
+            $this->lockForReview($student, $section, $actor);
+            $action = $unassigned ? $kind : ($withdrawalSequence === null ? 'removed_' : 'withdrawn_') . $kind;
+            $suffix = $mark === null ? '_read' : '_lookup';
+            $this->audit->record($actor, 'gradebook.' . $action . $suffix, $enrollment);
+            $this->authorize($actor);
+            if ($unassigned) {
+                $this->verifyArchiveScope($student, $section, $enrollment);
+            } elseif ($withdrawalSequence === null) {
+                $this->verifyRemoval($student, $section, $enrollment);
             } else {
-                $this->lockForReview($student, $section, $actor);
                 $this->verifyWithdrawal($student, $section, $enrollment, $withdrawalSequence, new HistoryReadBudget());
             }
             $scores = str_ends_with($kind, 'scores');
@@ -100,9 +123,6 @@ final readonly class ClosedAttemptMarks
             if ($after !== null) {
                 array_shift($items);
             }
-            $action = $unassigned ? $kind : ($withdrawalSequence === null ? 'removed_' : 'withdrawn_') . $kind;
-            $suffix = $mark === null ? '_read' : '_lookup';
-            $this->audit->record($actor, 'gradebook.' . $action . $suffix, $enrollment);
             $this->authorize($actor);
             return [
                 'student_id' => $student->value,
@@ -110,6 +130,7 @@ final readonly class ClosedAttemptMarks
                 'enrollment_id' => $unassigned ? null : $enrollment->value,
                 'review_enrollment_id' => $enrollment->value,
                 'kind' => $kind,
+                'after' => $after?->value,
                 ...($withdrawalSequence === null ? [] : ['withdrawal_sequence' => $withdrawalSequence]),
                 ...($mark === null ? [] : ['mark_id' => $mark->value]),
                 'items' => array_slice($items, 0, self::PAGE),
@@ -153,11 +174,46 @@ final readonly class ClosedAttemptMarks
         EntityId $student,
         EntityId $section,
         EntityId $enrollment,
-        EntityId $actor,
     ): HistoryReadBudget {
-        $this->lockForReview($student, $section, $actor);
         $budget = new HistoryReadBudget();
         $this->verifyRemovedAttempt($student, $section, $enrollment, $budget);
+        return $budget;
+    }
+
+    /** An authenticated current, withdrawn or early-removed attempt can anchor archive review. */
+    private function verifyArchiveScope(
+        EntityId $student,
+        EntityId $section,
+        EntityId $enrollment,
+        ?HistoryReadBudget $budget = null,
+    ): HistoryReadBudget {
+        $budget ??= new HistoryReadBudget();
+        $current = $this->registration->enrollment($student, $section);
+        if ($current?->id->value !== $enrollment->value) {
+            $this->verifyRemovedAttempt($student, $section, $enrollment, $budget);
+            return $budget;
+        }
+        if ($current->status->value === 'W') {
+            $history = $this->enrollments->summary($enrollment, $budget);
+            $last = $history['items'][array_key_last($history['items'])] ?? null;
+            $sequence = $last['section_sequence'] ?? null;
+            if (!is_int($sequence) || $sequence < 1) {
+                throw new RecordNotFoundException();
+            }
+            $this->verifyWithdrawal($student, $section, $enrollment, $sequence, $budget);
+            return $budget;
+        }
+        if (!$current->status->isEnrolled()) {
+            throw new RecordNotFoundException();
+        }
+        $history = $this->enrollments->evaluationFacts($enrollment, $student, $budget);
+        if (
+            $history['earlier_history_unknown'] || $history['facts']['section_id'] !== $section->value
+            || $history['facts']['status'] !== $current->status->value
+            || $history['facts']['term_id'] !== $current->termId->value
+        ) {
+            throw new RecordNotFoundException();
+        }
         return $budget;
     }
 
@@ -214,8 +270,11 @@ final readonly class ClosedAttemptMarks
             $withdrawalSequence,
             $actor,
         ): array {
-            $budget = $this->verifyRemoval($student, $section, $enrollment, $actor);
             $unassigned = str_starts_with($kind, 'unassigned_');
+            $this->lockForReview($student, $section, $actor);
+            $budget = $unassigned
+                ? $this->verifyArchiveScope($student, $section, $enrollment)
+                : $this->verifyRemoval($student, $section, $enrollment);
             $scores = str_ends_with($kind, 'scores');
             if (!$unassigned && $otherRemoved === null && $current === null) {
                 throw new ConcurrentModificationException('Choose another enrollment to compare.');
@@ -294,6 +353,31 @@ final readonly class ClosedAttemptMarks
             if (!$unassigned && $result['removed'] !== ['enrollment_id' => $enrollment->value] + $source) {
                 throw new CorruptHistoryException();
             }
+            if ($unassigned) {
+                $stream = $this->attributionStream($mark);
+                $saved = $this->loadAttribution($stream, $budget);
+                $fingerprint = hash('sha256', json_encode($source, JSON_THROW_ON_ERROR));
+                $result['attribution'] = null;
+                $result['attribution_operation_id'] = EntityId::generate()->value;
+                $result['source_hash'] = $fingerprint;
+                $result['attribution_version'] = $saved?->event->playhead() ?? 0;
+                if ($saved !== null) {
+                    $facts = $saved->event->payload();
+                    if (
+                        (!$saved->event instanceof ArchivedMarkWasAttributed
+                            && !$saved->event instanceof ArchivedMarkAttributionWasVoided)
+                        || $facts['student_id'] !== $student->value || $facts['section_id'] !== $section->value
+                        || $facts['kind'] !== $kind || $facts['source_hash'] !== $fingerprint
+                        || $saved->context->correlation === null
+                    ) {
+                        throw new CorruptHistoryException();
+                    }
+                    if ($saved->event instanceof ArchivedMarkWasAttributed) {
+                        $result['attribution'] = $this->attributionSummary($facts)
+                            + ['operation_id' => $saved->context->correlation->value];
+                    }
+                }
+            }
             $action = $unassigned ? $kind : 'removed_' . $kind;
             $this->audit->record($actor, 'gradebook.' . $action . '_compared', $enrollment);
             if ($otherRemoved !== null) {
@@ -306,6 +390,222 @@ final readonly class ClosedAttemptMarks
             $this->authorize($actor);
             return $result;
         });
+    }
+
+    /** Record archival ownership without changing the working mark or any posted grade. */
+    public function attribute(
+        EntityId $student,
+        EntityId $section,
+        EntityId $enrollment,
+        string $kind,
+        EntityId $mark,
+        int $version,
+        EntityId $operation,
+        string $sourceHash,
+        #[\SensitiveParameter] string $evidence,
+        #[\SensitiveParameter] string $reason,
+        bool $verified,
+        int $expectedAttribution = 0,
+        ?EntityId $target = null,
+    ): array {
+        $actor = $this->authorize();
+        if (!in_array($kind, ['unassigned_scores', 'unassigned_attendance'], true)) {
+            throw new RecordNotFoundException();
+        }
+        if (
+            !$verified || !ArchivedMarkAttribution::validText($evidence, 200)
+            || !ArchivedMarkAttribution::validText($reason, 1000)
+        ) {
+            throw new ValidationException([['field' => 'verified', 'message' => trans(
+                'Verify the archival evidence and enter its reference and the reason for attribution.'
+            )]]);
+        }
+        return $this->transactions->run(function () use (
+            $student,
+            $section,
+            $enrollment,
+            $kind,
+            $mark,
+            $version,
+            $operation,
+            $sourceHash,
+            $evidence,
+            $reason,
+            $actor,
+            $expectedAttribution,
+            $target,
+        ): array {
+            $this->lockForReview($student, $section, $actor);
+            $budget = $this->verifyArchiveScope($student, $section, $enrollment);
+            $scores = $kind === 'unassigned_scores';
+            $source = $this->archivedSource($student, $section, $mark, $scores);
+            $fingerprint = hash('sha256', json_encode($source, JSON_THROW_ON_ERROR));
+            if ($source['version'] !== $version || !hash_equals($fingerprint, $sourceHash)) {
+                throw new ConcurrentModificationException(trans('The archived mark changed. Review the evidence again.'));
+            }
+            $stream = $this->attributionStream($mark);
+            $facts = [
+                'mark_id' => $mark->value, 'student_id' => $student->value, 'section_id' => $section->value,
+                'enrollment_id' => $enrollment->value, 'kind' => $kind,
+                'source_hash' => $fingerprint,
+                'evidence_reference' => $evidence, 'reason' => $reason,
+                ...($target === null ? [] : ['target_operation_id' => $target->value]),
+            ];
+            $current = $this->loadAttribution($stream, $budget);
+            $operationEvents = $this->evidence->operationEvents($operation);
+            $saved = $operationEvents[0] ?? null;
+            $eventClass = $target === null ? ArchivedMarkWasAttributed::class : ArchivedMarkAttributionWasVoided::class;
+            if ($operationEvents === null) {
+                $currentVersion = $current?->event->playhead() ?? 0;
+                $latestFacts = $current?->event->payload();
+                if (
+                    $currentVersion !== $expectedAttribution
+                    || ($current !== null && ($latestFacts['student_id'] !== $student->value
+                        || $latestFacts['section_id'] !== $section->value || $latestFacts['kind'] !== $kind
+                        || $latestFacts['source_hash'] !== $fingerprint))
+                    || ($target === null && $current !== null && !$current->event instanceof ArchivedMarkAttributionWasVoided)
+                    || ($target !== null && (!$current?->event instanceof ArchivedMarkWasAttributed
+                        || $current->context->correlation?->value !== $target->value
+                        || $latestFacts['enrollment_id'] !== $enrollment->value))
+                ) {
+                    throw new ConcurrentModificationException(trans('The attribution changed. Review the current decision.'));
+                }
+                $this->history->append(
+                    $stream,
+                    $operation,
+                    $currentVersion,
+                    new EventContext($actor, $this->clock->now(), $operation, reason: $reason),
+                    [$eventClass::occur($stream->aggregateId, $facts, [
+                        '__aggregate_type' => $stream->type,
+                    ])->withPlayhead($currentVersion + 1)]
+                );
+                $this->audit->record(
+                    $actor,
+                    $target === null ? 'gradebook.archived_mark_attributed' : 'gradebook.archived_attribution_voided',
+                    $enrollment
+                );
+                $this->authorize($actor);
+                $this->verifyArchiveScope($student, $section, $enrollment, $budget);
+                if ($this->archivedSource($student, $section, $mark, $scores) !== $source) {
+                    throw new ConcurrentModificationException(trans('The archived mark changed. Review the evidence again.'));
+                }
+                $current = $this->loadAttribution($stream, $budget);
+                if ($current?->event->playhead() !== $currentVersion + 1) {
+                    throw new ConcurrentModificationException(trans('The attribution changed. Review the current decision.'));
+                }
+                $operationEvents = $this->evidence->operationEvents($operation);
+                $saved = $operationEvents[0] ?? null;
+            }
+            if (
+                $saved === null || count($operationEvents) !== 1 || !$saved->event instanceof $eventClass
+                || !$saved->event->aggregateId()->equals($stream->aggregateId)
+                || $saved->event->playhead() !== $expectedAttribution + 1
+                || $current === null || $current->event->playhead() < $saved->event->playhead()
+                || $saved->context->correlation?->value !== $operation->value
+                || $saved->context->actor?->value !== $actor->value
+                || array_diff_assoc($facts, $saved->event->payload()) !== []
+            ) {
+                throw new ConcurrentModificationException(trans('A different attribution is already recorded for this mark.'));
+            }
+            $this->authorize($actor);
+            $budget->checkTime();
+            return $this->attributionSummary($saved->event->payload()) + [
+                'operation_id' => $operation->value,
+                'status' => $target === null ? 'attributed' : 'voided',
+                'version' => $saved->event->playhead(),
+                'current_version' => $current->event->playhead(),
+            ];
+        });
+    }
+
+    public function attributionReceipt(
+        EntityId $student,
+        EntityId $section,
+        EntityId $enrollment,
+        string $kind,
+        EntityId $mark,
+        EntityId $operation,
+    ): array {
+        $actor = $this->authorize();
+        if (!in_array($kind, ['unassigned_scores', 'unassigned_attendance'], true)) {
+            throw new RecordNotFoundException();
+        }
+        return $this->transactions->run(function () use (
+            $student,
+            $section,
+            $enrollment,
+            $kind,
+            $mark,
+            $operation,
+            $actor,
+        ): array {
+            $this->lockForReview($student, $section, $actor);
+            $this->audit->record($actor, 'gradebook.archived_attribution_receipt_read', $enrollment);
+            $this->authorize($actor);
+            $budget = $this->verifyArchiveScope($student, $section, $enrollment);
+            $events = $this->evidence->operationEvents($operation);
+            $stored = $events[0] ?? null;
+            if (
+                $stored === null || count($events) !== 1 || $stored->context->actor?->value !== $actor->value
+                || (!$stored->event instanceof ArchivedMarkWasAttributed
+                    && !$stored->event instanceof ArchivedMarkAttributionWasVoided)
+                || $stored->context->correlation?->value !== $operation->value
+            ) {
+                throw new RecordNotFoundException();
+            }
+            $facts = $stored->event->payload();
+            if (
+                $facts['student_id'] !== $student->value || $facts['section_id'] !== $section->value
+                || $facts['enrollment_id'] !== $enrollment->value || $facts['mark_id'] !== $mark->value
+                || $facts['kind'] !== $kind
+            ) {
+                throw new RecordNotFoundException();
+            }
+            $stream = $this->attributionStream($mark);
+            $current = $this->loadAttribution($stream, $budget);
+            if (
+                $current === null || !$stored->event->aggregateId()->equals($stream->aggregateId)
+                || $current->event->playhead() < $stored->event->playhead()
+            ) {
+                throw new CorruptHistoryException();
+            }
+            $this->authorize($actor);
+            $budget->checkTime();
+            return $this->attributionSummary($facts) + [
+                'operation_id' => $operation->value,
+                'recorded_at' => $stored->recordedAt->format(DATE_ATOM),
+                'status' => $stored->event instanceof ArchivedMarkWasAttributed ? 'attributed' : 'voided',
+                'version' => $stored->event->playhead(),
+                'current_version' => $current->event->playhead(),
+            ];
+        });
+    }
+
+    private function loadAttribution(StreamReference $stream, HistoryReadBudget $budget): ?StoredEvent
+    {
+        $record = ArchivedMarkAttribution::root($stream->aggregateId);
+        $cursor = null;
+        do {
+            $page = $budget->page($this->history, $stream, $cursor);
+            foreach ($page->events as $event) {
+                $record->accept($event);
+            }
+            $cursor = $page->nextCursor;
+        } while ($cursor !== null);
+        if ($record->playhead() !== $page->throughVersion) {
+            throw new CorruptHistoryException();
+        }
+        return $record->last();
+    }
+
+    private function attributionStream(EntityId $mark): StreamReference
+    {
+        return new StreamReference(new ArchivedMarkAttributionId($mark->value), 'archived_mark_attribution');
+    }
+
+    private function attributionSummary(#[\SensitiveParameter] array $facts): array
+    {
+        return array_intersect_key($facts, array_flip(['mark_id', 'student_id', 'section_id', 'enrollment_id', 'kind']));
     }
 
     private function authorize(?EntityId $actor = null): EntityId
@@ -356,5 +656,17 @@ final readonly class ClosedAttemptMarks
             throw new CorruptHistoryException();
         }
         return $item + ['held_on' => $row['held_on'], 'status' => $row['status']];
+    }
+
+    private function archivedSource(EntityId $student, EntityId $section, EntityId $mark, bool $scores): array
+    {
+        $rows = $this->marks->unassignedMarks($student, $section, $scores, 2, mark: $mark);
+        if (
+            count($rows) !== 1 || $rows[0]['id'] !== $mark->value
+            || $rows[0]['student_id'] !== $student->value || $rows[0]['section_id'] !== $section->value
+        ) {
+            throw new RecordNotFoundException();
+        }
+        return $this->mark($rows[0], $scores);
     }
 }

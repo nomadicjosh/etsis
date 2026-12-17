@@ -32,7 +32,7 @@ interface LedgerControlRepository
     public function assertOpeningPopulation(string $currency): void;
     public function opening(string $account): ?array;
     public function openings(string $book, ?string $after = null): array;
-    public function openingLabel(string $account): array;
+    public function openingLabel(string $account, string $student, string $term): array;
     public function saveOpening(array $row): void;
     public function verifyOpeningAccount(\Domain\Finance\StudentAccount $account, array $events): void;
 }

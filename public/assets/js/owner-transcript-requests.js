@@ -4,6 +4,38 @@ function validTranscriptReference(value) {
     return typeof value === 'string' && /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(value);
 }
 
+window.sameTranscriptRequest = (record, previous) => {
+    if (record.delivery !== previous.delivery || record.requested_at !== previous.requested_at) return false;
+    const change = Number(record.version) - previous.version;
+    if (record.status === previous.status) return change >= 0;
+    if (previous.status === 'pending') {
+        return record.status === 'fulfilled' ? change >= 2
+            : ['ready', 'cancelled'].includes(record.status) && change >= 1;
+    }
+    return previous.status === 'ready' && record.status === 'fulfilled' && change >= 1;
+};
+
+window.validOwnerTranscriptStatus = (record, request, previous = null) => {
+    if (!record || record.request_id !== request || Object.hasOwn(record, 'student_id')
+        || !['pending', 'ready', 'fulfilled', 'cancelled'].includes(record.status)
+        || !Number.isSafeInteger(record.version) || record.version < 0
+        || !['pickup', 'electronic'].includes(record.delivery)
+        || !window.validTranscriptRequestTime(record.requested_at)
+        || (previous && !window.sameTranscriptRequest(record, previous))) return false;
+    if (previous && record.version === previous.version) {
+        const key = record.status === 'ready' ? 'prepared_at' : 'delivered_at';
+        if (Object.hasOwn(record, key) && previous[key] !== undefined && record[key] !== previous[key]) return false;
+    }
+    const utcTime = value => window.validTranscriptRequestTime(value) && value.endsWith('+00:00');
+    const requested = Date.parse(record.requested_at);
+    const preparation = Object.hasOwn(record, 'prepared_at');
+    const delivery = Object.hasOwn(record, 'delivered_at');
+    if (preparation && (!['ready', 'fulfilled'].includes(record.status) || !utcTime(record.prepared_at)
+        || Date.parse(record.prepared_at) < requested)) return false;
+    return !delivery || (record.status === 'fulfilled' && utcTime(record.delivered_at)
+        && Date.parse(record.delivered_at) >= requested);
+};
+
 window.validOwnerTranscriptContext = function (context) {
     return validTranscriptReference(context?.person?.id) && validTranscriptReference(context.request_id)
         && window.validOwnerTranscriptPage(context.transcript_requests, context.students, context.transcript_next_after);
@@ -17,7 +49,7 @@ window.validOwnerTranscriptPage = function (items, students, next = null, cursor
         && (i ? row.id < items[i - 1].id : !cursor || row.id < cursor)
         && validTranscriptReference(row.student_id) && owned.has(row.student_id) && ['pickup', 'electronic'].includes(row.delivery)
         && ['pending', 'cancelled', 'ready', 'fulfilled'].includes(row.status)
-        && typeof row.requested_at === 'string' && Number.isFinite(Date.parse(row.requested_at))
+        && window.validTranscriptRequestTime(row.requested_at)
         && ['string', 'number'].includes(typeof row.version) && /^\d+$/.test(String(row.version))
         && Number.isSafeInteger(Number(row.version)))
         && (next === null || (items.length === 50 && next === items.at(-1).id));
@@ -153,7 +185,8 @@ window.createOwnerTranscriptRequests = function (ui) {
         }
         if (!instruction) return snapshot;
         const row = snapshot.transcript_requests.find(item => item.id === instruction.id);
-        if (!row || row.student_id !== instruction.student_id || row.delivery !== instruction.delivery) {
+        if (!row || row.student_id !== instruction.student_id || row.delivery !== instruction.delivery
+            || (instruction.kind === 'cancel' && !window.sameTranscriptRequest(row, instruction))) {
             throw Object.assign(new Error(R.denied), { status: 403 });
         }
         row.version = Number(row.version); return snapshot;
@@ -179,9 +212,7 @@ window.createOwnerTranscriptRequests = function (ui) {
                     || result.receipt.delivery !== instruction.delivery) throw Object.assign(new Error(R.denied), { status: 403 });
             } else {
                 const current = await request(`/portal/api/transcripts/${instruction.id}/owner-status/`);
-                if (current?.request_id !== instruction.id || current.requested_at !== instruction.requested_at
-                    || current.delivery !== instruction.delivery || !Number.isSafeInteger(current.version)
-                    || current.version < instruction.version || !['pending', 'ready', 'fulfilled', 'cancelled'].includes(current.status)) {
+                if (!window.validOwnerTranscriptStatus(current, instruction.id, instruction)) {
                     throw Object.assign(new Error(R.denied), { status: 403 });
                 }
             }
@@ -341,7 +372,7 @@ window.createOwnerTranscriptRequests = function (ui) {
         const active = () => live() && root.contains(opener) && !busy && !preparing && !needsRefresh;
         if (!active() || intent || opener.hidden) return;
         closeReview?.();
-        const instruction = { kind: 'cancel', id: item.id, student_id: item.student_id,
+        const instruction = { kind: 'cancel', status: item.status, id: item.id, student_id: item.student_id,
             requested_at: item.requested_at, delivery: item.delivery, version: Number(item.version) };
         closeReview = window.reviewOwnerTranscriptCancellation({
             node, labels: L, opener, requestId: item.id, active,

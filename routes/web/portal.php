@@ -94,6 +94,8 @@ return static function (Psr7Router $router): void {
         '/portal/api/sap-outcomes/confirm/',
         [$sapOutcomes, 'ownerConfirm']
     )->name('portal.sap_outcomes.confirm');
+    $router->map(['POST'], '/portal/api/sap-outcomes/receipt/', [$sapOutcomes, 'ownerReceipt'])
+        ->name('portal.sap_outcomes.receipt');
     $router->map(
         ['GET'],
         '/portal/api/sap-outcomes/{id}/',
@@ -140,8 +142,8 @@ return static function (Psr7Router $router): void {
     $router->post('/portal/api/standing-updates/{id}/delete/', [$standingUpdates, 'delete'])
         ->name('portal.standing-updates.delete');
     $transcriptDocuments = \Application\Http\Controller\SisTranscriptFulfillmentController::class;
-    $router->get('/portal/api/students/{id}/transcript/layouts/', [$transcriptDocuments, 'unofficialChoices']);
-    $router->get('/portal/api/students/{id}/transcript/view/', [$transcriptDocuments, 'unofficial']);
+    $router->get('/portal/api/students/{id}/transcript/layouts/', [$transcriptDocuments, 'ownerUnofficialChoices']);
+    $router->get('/portal/api/students/{id}/transcript/view/', [$transcriptDocuments, 'ownerUnofficial']);
     $transcriptUpdates = \Application\Http\Controller\TranscriptUpdatesController::class;
     $router->get('/portal/api/transcripts/{id}/owner-status/', [$transcriptUpdates, 'ownerRequestStatus'])
         ->name('portal.transcripts.owner-status');
@@ -238,6 +240,7 @@ return static function (Psr7Router $router): void {
     $router->post('/portal/api/applications/{id}/change-requests/request/', [$changes, 'request']);
     $router->post('/portal/api/applications/{id}/change-requests/cancel/', [$changes, 'cancel']);
     $router->post('/portal/api/applications/{id}/change-requests/receipts/', [$changes, 'receiptsMine']);
+    $router->post('/portal/api/applications/{id}/change-requests/thread/', [$changes, 'threadMine']);
     $dropPlans = \Application\Http\Controller\SisCourseDropPlanController::class;
     $router->post('/portal/api/drop-plan/choices/', [$dropPlans, 'ownerChoices']);
     $router->post('/portal/api/drop-plan/review/', [$dropPlans, 'ownerReview']);
@@ -249,10 +252,16 @@ return static function (Psr7Router $router): void {
     $router->map(['POST'], '/portal/api/applications/{id}/answers/receipt/', [$revisions, 'receiptMine']);
     $withdrawals = \Application\Http\Controller\AdmissionWithdrawalController::class;
     $router->map(['GET'], '/portal/api/applications/{id}/withdrawal/', [$withdrawals, 'mine']);
+    $router->map(
+        ['GET'],
+        '/portal/api/applications/{id}/withdrawal/receipts/{requestId}/{operation}/',
+        [$withdrawals, 'myReceipt']
+    );
     $router->map(['POST'], '/portal/api/applications/{id}/withdrawal/review/', [$withdrawals, 'reviewMine']);
     $router->map(['POST'], '/portal/api/applications/{id}/withdrawal/commit/', [$withdrawals, 'commitMine']);
     $offers = \Application\Http\Controller\AdmissionOfferController::class;
     $router->map(['GET'], '/portal/api/applications/{id}/offer/', [$offers, 'mine']);
+    $router->map(['GET'], '/portal/api/applications/{id}/offer/receipts/{operation}/', [$offers, 'myReceipt']);
     $router->map(['POST'], '/portal/api/applications/{id}/offer/review/', [$offers, 'reviewMine']);
     $router->map(['POST'], '/portal/api/applications/{id}/offer/commit/', [$offers, 'commitMine']);
     $router->map(['GET'], '/portal/api/applications/{application}/documents/', [Documents::class, 'listingMine']);
@@ -380,6 +389,7 @@ return static function (Psr7Router $router): void {
         ->map(["GET"], "/portal/student/{section}/", [Portal::class, "student"])
         ->name("portal.student.section");
     $router->map(["GET"], "/portal/api/public/", [Portal::class, "publicData"])->name("portal.public");
+    $router->get('/portal/api/terms/', [Portal::class, 'terms'])->name('portal.terms');
     $router->map(["GET"], "/portal/api/programs/", [Portal::class, "programs"])->name("portal.programs");
     $router
         ->map(["GET"], "/portal/api/campus-news/", [Portal::class, "campusNews"])
@@ -561,6 +571,8 @@ return static function (Psr7Router $router): void {
     $router->map(['GET'], '/portal/api/tuition/plans/bills/{id}/', [$plans, 'ownerShow'])
         ->name('portal.tuition.plans.ownerShow');
     $refunds = \Application\Http\Controller\TuitionRefundController::class;
+    $router->map(['GET'], '/portal/api/tuition/withdrawals/{id}/', [$refunds, 'ownerWithdrawal'])
+        ->name('portal.tuition.withdrawal');
     $router->map(['GET'], '/portal/api/tuition/refunds/', [$refunds, 'ownerCases'])
         ->name('portal.tuition.refunds');
     $router->map(['GET'], '/portal/api/tuition/refunds/{id}/', [$refunds, 'ownerCase'])
@@ -668,6 +680,14 @@ return static function (Psr7Router $router): void {
     $router->map(["GET"], "/sis/portal/editor/{id}/", [Editor::class, "get"])->name("sis.portal.editor.get");
     $router->map(["POST"], "/sis/portal/editor/", [Editor::class, "save"])->name("sis.portal.editor.save");
 
+    $tax = \Application\Http\Controller\TaxFormRequestController::class;
+    $router->get('/portal/api/students/{student}/tax-form-requests/', [$tax, 'history']);
+    $router->post('/portal/api/students/{student}/tax-form-requests/', [$tax, 'submit']);
+    $router->post('/portal/api/students/{student}/tax-form-requests/receipts/', [$tax, 'ownerReceipt']);
+    $router->post('/sis/tax-form-requests/receipts/', [$tax, 'officeReceipt']);
+    $router->get('/sis/tax-form-requests/', [$tax, 'queue']);
+    $router->get('/sis/tax-form-requests/{id}/', [$tax, 'review']);
+    $router->post('/sis/tax-form-requests/{id}/', [$tax, 'resolve']);
     $fees = \Application\Http\Controller\SisServiceFeeController::class;
     $router->post('/portal/api/service-fees/page/', [$fees, 'ownerPage']);
     $router->post('/portal/api/service-fees/prepare/', [$fees, 'ownerPrepare']);

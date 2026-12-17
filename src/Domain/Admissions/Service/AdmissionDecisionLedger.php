@@ -38,12 +38,12 @@ final readonly class AdmissionDecisionLedger
         private \Domain\Admissions\Repository\SubmissionProjection $submissions,
     ) {
     }
-    public function verify(AdmissionApplication $a): int
+    public function verify(AdmissionApplication $a, ?HistoryReadBudget $budget = null): int
     {
-        return $this->load($a)["root"]->playhead();
+        return $this->load($a, budget: $budget)["root"]->playhead();
     }
 
-    /** @return array{verified:bool, offer_status:?string, fee:?array, submission:?array} */
+    /** @return array{verified:bool, offer_status:?string, offer_respond_by:?string, fee:?array, submission:?array} */
     public function ownerProgress(
         AdmissionApplication $application,
         EntityId $owner,
@@ -69,6 +69,7 @@ final readonly class AdmissionDecisionLedger
         return [
             'verified' => $verified,
             'offer_status' => $offerStatus,
+            'offer_respond_by' => in_array($offerStatus, ['pending', 'expired'], true) ? $offer['respond_by'] : null,
             'fee' => $loaded['submission_fee'],
             'submission' => $root->submission()['application'] ?? null,
         ];
@@ -95,6 +96,11 @@ final readonly class AdmissionDecisionLedger
         }
         return ['decision_position' => $loaded['root']->playhead(),
             'matriculation_position' => $matriculation,
+            'recorded_outcome' => $loaded['at'] !== null && in_array(
+                $a->status,
+                [ApplicationStatus::Rejected, ApplicationStatus::Withdrawn],
+                true,
+            ),
             'earlier_history_unknown' => $loaded['root']->submission() === null,
             'submission_fact' => $loaded['submission_fact']];
     }
@@ -312,6 +318,58 @@ final readonly class AdmissionDecisionLedger
             'status' => 'submitted', 'version' => $p['application_version'],
             'submitted_at' => $p['revision']['submitted_at']];
     }
+    /** Only recover an offer decision for its original actor and recorded channel. */
+    public function offerReceipt(
+        AdmissionApplication $application,
+        EntityId $operation,
+        EntityId $actor,
+        bool $mine,
+        bool $compare = false,
+    ): ?array {
+        $result = null;
+        $state = $this->load($application, observe: static function ($stored) use ($operation, $actor, $mine, &$result): void {
+            if (
+                !$stored->event instanceof \Domain\Admissions\Event\AdmissionOfferWasRecorded ||
+                $stored->operation?->value !== $operation->value ||
+                $stored->context->actor?->value !== $actor->value
+            ) {
+                return;
+            }
+            $payload = $stored->event->payload();
+            $offer = $payload['offer'];
+            if (
+                $payload['channel'] !== ($mine ? 'applicant' : 'staff') ||
+                ($mine && $offer['owner_id'] !== $actor->value)
+            ) {
+                return;
+            }
+            if ($result !== null || $payload['operation_id'] !== $operation->value) {
+                throw new CorruptHistoryException();
+            }
+            $result = [
+                'offer_id' => $offer['id'],
+                'action' => $payload['action'],
+                'status' => $offer['status'],
+                'effective_at' => $stored->context->effectiveAt?->format(DATE_ATOM) ?? throw new CorruptHistoryException(),
+            ];
+        });
+        if ($result !== null && $this->history->verifyOperation($operation) !== 1) {
+            throw new CorruptHistoryException();
+        }
+        if ($result !== null && $compare) {
+            $current = $state['root']->offer()['offer'] ?? null;
+            if ($mine && ($current['owner_id'] ?? null) !== $actor->value) {
+                $current = null;
+            }
+            $result['current'] = [
+                'application_id' => $application->id->value,
+                'offer_id' => $current['id'] ?? null,
+                'status' => $current['status'] ?? null,
+            ];
+        }
+        return $result;
+    }
+
     /** Verified, selected-application reads only; never replayed for a listing. */
     public function offer(AdmissionApplication $a): ?array
     {

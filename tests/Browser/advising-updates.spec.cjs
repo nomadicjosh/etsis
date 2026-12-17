@@ -27,11 +27,15 @@ async function fixture(page, staff = false) {
                 const selected = items.find(item => url.pathname.includes(item.id));
                 expect(data).toEqual({revision: selected.revision});
                 if (url.pathname.endsWith('/delete/')) { items = []; result = {deleted: true}; }
-                else { selected.unread = false; result = {unread: false}; }
+                else {
+                    selected.unread = false;
+                    const { id: notice_id, revision, status, recorded_at, student_id, pursuit_id, checkin_id } = selected;
+                    result = { unread: false, notice_id, revision, status, recorded_at, student_id, pursuit_id, checkin_id };
+                }
             } else result = {items: items.filter(item => item.unread || url.searchParams.get('include_read') === '1'), next: null};
         } else if (url.pathname.endsWith('/checkins/list/')) {
             expect(data.checkin_id).toBe(checkin.id);
-            result = {student_id: id(1), pursuit_id: id(2), items: [{...checkin}], next_after: null, new_id: id(20), today: '2026-08-10', can_record: false};
+            result = {student_id: id(1), pursuit_id: id(2), finished: data.finished, after: data.after, selected_id: data.checkin_id, items: [{...checkin}], next_after: null, new_id: id(20), today: '2026-08-10', can_record: false};
         } else if (url.pathname.endsWith('/checkins/act/')) {
             expect(data).toMatchObject({checkin_id: checkin.id, action: 'respond', version: 0});
             checkin.response = data.message; checkin.status = 'responded'; checkin.version = 1;
@@ -186,5 +190,36 @@ test('an unsent exact-notice response requires deliberate discard before returni
     await expect(f.section.getByLabel('Your response', { exact: true })).toHaveValue('Fictional unsent selected response.');
     page.once('dialog', dialog => dialog.accept()); await f.section.getByRole('button', { name: 'Back to notifications', exact: true }).click();
     await expect(f.section).toContainText('New advising follow-up'); expect(f.calls.filter(call => call.path.endsWith('/checkins/act/'))).toEqual([]);
+    expect(f.errors).toEqual([]);
+});
+
+for (const [field, value] of Object.entries({ unread: true, notice_id: id(88), student_id: id(77),
+    pursuit_id: id(88), checkin_id: id(99), status: 'closed', revision: 1, recorded_at: '2026-08-11T12:00:00.000000Z' })) {
+    test('an advising acknowledgment with a different ' + field + ' cannot open a private check-in', async ({ page }) => {
+        const f = await fixture(page);
+        await page.route('**/portal/api/advising-updates/*/read/', route => route.fulfill({ json: {
+            unread: false, notice_id: id(100), student_id: id(1), pursuit_id: id(2), checkin_id: id(10),
+            revision: 0, status: 'open', recorded_at: '2026-08-10T12:00:00.000000Z', [field]: value,
+        } }));
+        await f.section.getByRole('button', { name: 'View check-in' }).press('Enter');
+        await expect(f.section.getByRole('alert')).toContainText('This update changed or is unavailable');
+        await expect(f.section.getByRole('button', { name: 'Retry opening this update' })).toHaveCount(0);
+        expect(f.calls.some(call => call.path.includes('/checkins/'))).toBe(false);
+        await f.section.getByRole('button', { name: 'Back to notifications' }).press('Enter');
+        await expect(f.section).toContainText('Unread');
+        expect(f.errors).toEqual([]);
+    });
+}
+
+test('a lost advising acknowledgment retries the same notice before opening the selected conversation', async ({ page }) => {
+    const f = await fixture(page);
+    await page.route('**/portal/api/advising-updates/*/read/', route => route.abort('failed'), { times: 1 });
+    await f.section.getByRole('button', { name: 'View check-in' }).press('Enter');
+    await expect(f.section.getByRole('alert')).toBeFocused();
+    expect(f.calls.some(call => call.path.includes('/checkins/'))).toBe(false);
+    await f.section.getByRole('button', { name: 'Retry opening this update' }).press('Enter');
+    await expect(f.section.getByLabel('Your response', { exact: true })).toBeVisible();
+    expect(f.calls.filter(call => call.path.endsWith('/read/')).map(call => call.path))
+        .toEqual([`/portal/api/advising-updates/${id(100)}/read/`]);
     expect(f.errors).toEqual([]);
 });

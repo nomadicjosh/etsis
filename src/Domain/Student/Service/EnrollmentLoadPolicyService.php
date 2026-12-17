@@ -9,9 +9,11 @@ use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\EventSourcing\EventContext;
 use Domain\Shared\EventSourcing\HistoricalEventStore;
 use Domain\Shared\EventSourcing\HistoryReadBudget;
+use Domain\Shared\EventSourcing\StoredEvent;
 use Domain\Shared\EventSourcing\StreamReference;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\Exception\ValidationException;
 use Domain\Shared\Persistence\UnitOfWork;
 use Domain\Shared\Security\StudentAccess;
@@ -239,6 +241,7 @@ final readonly class EnrollmentLoadPolicyService
             );
             $this->authorize($actor);
             if ($receipt !== null) {
+                $this->verifyPublicationOperation($operation);
                 return $receipt;
             }
             $this->check($this->context($program, $root->state())["revision"], $revision);
@@ -289,8 +292,58 @@ final readonly class EnrollmentLoadPolicyService
             if ($root->state() !== $this->head($program)) {
                 throw new CorruptHistoryException();
             }
+            $this->verifyPublicationOperation($operation);
             return $root->receipt($operation, $actor, $intent) ?? throw new CorruptHistoryException();
         });
+    }
+
+    public function publicationReceipt(?EntityId $program, EntityId $operation): array
+    {
+        $actor = $this->authorize();
+        return $this->transactions->run(function () use ($program, $operation, $actor): array {
+            $this->records->lockScope($program);
+            $this->authorize($actor);
+            $budget = new HistoryReadBudget(maximumBytes: 4_194_304, maximumMilliseconds: 5000);
+            $verified = $this->readPublications($program, $budget);
+            $stored = array_find(
+                $verified['events'],
+                static fn(StoredEvent $entry): bool => $entry->operation?->value === $operation->value,
+            );
+            if ($stored === null || $stored->context->actor?->value !== $actor->value) {
+                throw new RecordNotFoundException(
+                    \Codefy\Framework\Helpers\trans('Saved load policy publication not found.'),
+                );
+            }
+            $beforeAudit = $verified['root']->state();
+            $this->audit->record($actor, 'enrollment_load.policy_receipt_read', $this->scopeId($program));
+            $this->authorize($actor);
+            $current = $this->head($program);
+            if ($current !== $beforeAudit) {
+                throw new ConcurrentModificationException(
+                    \Codefy\Framework\Helpers\trans('The load policy changed. Check the reference again.'),
+                );
+            }
+            $this->verifyPublicationOperation($operation);
+            if ($current['operation_id'] !== $operation->value) {
+                $this->verifyPublicationOperation(new EntityId($current['operation_id']));
+            }
+            $budget->checkTime();
+            return [
+                'program_id' => $program?->value,
+                'operation_id' => $operation->value,
+                'version' => $stored->event->playhead(),
+                'published_at' => $stored->context->effectiveAt->format(DATE_ATOM),
+                'definition' => $stored->event->payload()['definition'],
+                'current' => $current,
+            ];
+        });
+    }
+
+    private function verifyPublicationOperation(EntityId $operation): void
+    {
+        if ($this->history->verifyOperation($operation) !== 1) {
+            throw new CorruptHistoryException();
+        }
     }
 
     public function timeline(?EntityId $program, ?string $cursor = null): array

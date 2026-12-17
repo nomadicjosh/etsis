@@ -24,7 +24,8 @@ window.createAcademicDecisionControls = function (ui) {
         const status = node('p', { role: 'status', tabindex: '-1', 'aria-live': 'polite' });
         let busy = false, uncertain = false, rejected = false;
         const confirm = node('button', { type: 'button', class: 'btn btn-primary' }, options.label);
-        const check = options.checkSaved ? node('button', { type: 'button', class: 'btn btn-outline-primary ms-2' },
+        const check = options.checkSaved ? node('button', { type: 'button',
+            class: options.checkSaved.className || 'btn btn-outline-primary ms-2' },
             options.checkSaved.label) : null;
         const update = () => {
             confirm.disabled = busy || rejected;
@@ -79,5 +80,5 @@ window.createAcademicDecisionControls = function (ui) {
         body.append(status, confirm, ...(check ? [check] : []));
         return confirm;
     }
-    return { guard, mount };
+    return { guard, mount, denied };
 };

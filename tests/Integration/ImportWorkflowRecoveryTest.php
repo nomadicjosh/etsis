@@ -4,6 +4,10 @@ declare(strict_types=1);
 
 namespace Tests\Integration;
 
+use Domain\Finance\ValueObject\Money;
+use Domain\Registration\RegistrationWindow;
+use Domain\Registration\Section;
+use Domain\Shared\ValueObject\DateRange;
 use Domain\Shared\ValueObject\EntityId;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -119,6 +123,64 @@ final class ImportWorkflowRecoveryTest extends TestCase
         self::assertSame('idle', $this->imports->worker()->runOne());
         self::assertSame($later, $r->facts());
         self::assertSame([], $s->sql->rows('sis_import_notices'));
+    }
+
+    public function testImportedPersonContinuesThroughAdmissionsAndRegistrationWithOneOwner(): void
+    {
+        require_once dirname(__DIR__) . '/Support/AcademicCalendarFixture.php';
+        $s = $this->fixture->sis;
+        $import = $this->queued('people', 1);
+        self::assertSame('completed', $this->imports->worker()->runOne());
+        $this->verifyPeople(1);
+        $personId = new EntityId($s->sql->rows('sis_persons')[0]['id']);
+        $person = $s->admissions->person($personId);
+        $profileVersion = $s->profileLedger()->verify($person);
+        $setup = $s->sql->rows('sis_account_setup');
+        self::assertFalse($this->imports->review('people', 1)['ready']);
+
+        $calendar = new \AcademicCalendarFixture($s);
+        $calendar->type();
+        $year = $calendar->year(2027);
+        $term = new EntityId($s->sql->rows('sis_term_calendar', ['academic_year_id' => $year['id']], 1)[0]['id']);
+        $registrations = $s->windowPolicies();
+        $now = $s->clock->now();
+        $window = new RegistrationWindow(new DateRange($now->modify('-1 day'), $now->modify('+1 day')), 6);
+        $windowReview = $registrations->review($term, $window, 0, 'Fictional published registration dates.');
+        $registrations->publish($term, $windowReview['review_token']);
+        $application = $s->submissionService()->apply(EntityId::generate(), $personId, $s->program, $term);
+        $decisions = $s->decisionService();
+        $review = $decisions->review($application->id, true, 'Fictional admissions review after new-person intake.');
+        $decisions->commit($application->id, $review['review_token']);
+        $student = $s->matriculate($application->id);
+        self::assertSame($personId->value, $student->personId->value);
+
+        $offering = $s->section();
+        $section = new Section(
+            EntityId::generate(),
+            $offering->courseId,
+            $term,
+            $s->access->actor,
+            'FICT.IMPORTED.101',
+            20,
+            true,
+            true,
+            new Money(12500, 'USD'),
+        );
+        $s->registration->addSection($section);
+        $enrolled = $s->service->register($student->id, $section->id);
+        self::assertCount(1, $s->sql->rows('sis_academic_credits', ['source_id' => $enrolled->id->value]));
+        $account = $s->sql->one('sis_student_accounts', ['student_id' => $student->id->value, 'term_id' => $term->value]);
+        $balance = $s->accounts->get(new \Domain\Finance\ValueObject\AccountId($account['id']))->balance();
+        self::assertSame(12500, $balance->minor);
+        $current = $s->admissions->person($personId);
+        self::assertSame($person->ownerUserId->value, $current->ownerUserId->value);
+        self::assertSame($profileVersion, $s->profileLedger()->verify($current));
+        self::assertCount(1, $s->sql->rows('sis_persons'));
+        self::assertSame($setup, $s->sql->rows('sis_account_setup'));
+
+        $beforeRetry = $this->fixture->facts();
+        self::assertSame($this->job($import), $this->imports->queue()->submit($import['review_token']));
+        self::assertSame($beforeRetry, $this->fixture->facts());
     }
 
     public function testInterruptedSecondPeopleBatchPreservesTheFirstAndResumesFromItsCommittedCursor(): void

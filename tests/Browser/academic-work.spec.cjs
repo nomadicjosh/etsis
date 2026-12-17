@@ -4,13 +4,15 @@ const { fixture, accessible, id } = require("./support/student-degree-fixture.cj
 test("academic work is fetched on demand, pages retained facts, and is accessible without changing requirements", async ({
     page,
 }) => {
-    const f = await fixture(page, { readOnly: true });
+    const f = await fixture(page, { readOnly: true, internalAward: true });
     expect(f.calls.some((c) => c.path.endsWith("academic-work/"))).toBe(false);
     await page.getByRole("button", { name: "Academic work", exact: true }).click();
     const studio = page.locator("dialog.degree-audit-studio");
     await expect(studio.getByRole("heading", { name: "Academic work", exact: true })).toBeVisible();
     await expect(studio).toContainText("not been allocated to this program");
     const retained = studio.getByRole("article").filter({ hasText: "MATH.101" });
+    await expect(retained).toContainText('Transfer from another program at this institution.');
+    await expect(retained).not.toContainText(id(77));
     await expect(retained).toContainText("Grade points per course: 4");
     await expect(retained).toContainText("quality points: 12");
     await expect(retained).toContainText("Recorded history verified");

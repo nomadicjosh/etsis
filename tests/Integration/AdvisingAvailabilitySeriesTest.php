@@ -387,7 +387,24 @@ final class AdvisingAvailabilitySeriesTest extends TestCase
         }
         $page = $f->service()->seriesList($a->host, 'staff');
         self::assertCount(10, $page['items']);
-        self::assertCount(1, $f->service()->seriesList($a->host, 'staff', new EntityId($page['next_after']))['items']);
+        self::assertNull($page['after']);
+        $next = $f->service()->seriesList($a->host, 'staff', new EntityId($page['next_after']));
+        self::assertCount(1, $next['items']);
+        self::assertSame($page['next_after'], $next['after']);
+        self::assertSame($a->host->value, $next['host_person_id']);
         self::assertStringNotContainsString('Fictional recurring instructions.', json_encode($page));
+        $s = $a->sis;
+        $table = 'sis_advising_availability_series';
+        $before = $s->sql->rows($table);
+        $lookahead = $next['items'][0]['id'];
+        $audit = $a->audit(fn() => $s->sql->update($table, [
+            'sealed_data' => 'Fictional damaged recurring offer',
+        ], ['id' => $lookahead]));
+        try {
+            $f->service($audit)->seriesList($a->host, 'staff');
+            self::fail('A damaged recurring offer still established the next page.');
+        } catch (CorruptHistoryException) {
+            self::assertSame($before, $s->sql->rows($table));
+        }
     }
 }

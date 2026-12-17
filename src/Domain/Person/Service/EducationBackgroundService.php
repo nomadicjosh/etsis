@@ -8,6 +8,7 @@ use Domain\Audit\Repository\AuditTrail;
 use Domain\Person\Repository\EducationBackgroundRepository;
 use Domain\Person\Repository\PersonProfileRepository;
 use Domain\Person\ValueObject\EducationBackground;
+use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
 use Domain\Shared\Exception\ValidationException;
@@ -79,10 +80,11 @@ final readonly class EducationBackgroundService
         ?EntityId $staffPerson,
         int $version,
         #[\SensitiveParameter] ?array $submission = null,
+        ?EntityId $expectedOwner = null,
     ): ?array {
         $actor = $this->authorization->actor();
         $staff = $staffPerson !== null;
-        $person = $this->authorization->person($actor, $staffPerson, $staff);
+        $person = $this->authorization->person($actor, $staffPerson ?? $expectedOwner, $staff);
         $expected = null;
         if ($submission !== null) {
             $action = $submission['action'];
@@ -123,9 +125,20 @@ final readonly class EducationBackgroundService
                 $this->reviewer($actor);
             }
             $this->audit->record($actor, 'person.education_receipt', $person->id);
-            $this->authorization->person($actor, $person->id, $staff);
+            $current = $this->authorization->person($actor, $person->id, $staff);
             if ($review) {
                 $this->reviewer($actor);
+            }
+            $verified = $this->history->educationDecision(
+                $current,
+                $this->background->current($current->id),
+                $actor,
+                $version,
+                $staff,
+                $expected,
+            );
+            if ($verified !== $receipt) {
+                throw new CorruptHistoryException();
             }
             return $receipt + ['person_id' => $person->id->value];
         });
@@ -135,9 +148,10 @@ final readonly class EducationBackgroundService
     public function save(
         #[\SensitiveParameter] array $entries,
         int $version,
-        #[\SensitiveParameter] string $reason
-    ): void {
-        $this->change($entries, $version, $reason);
+        #[\SensitiveParameter] string $reason,
+        ?EntityId $expectedOwner = null,
+    ): int {
+        return $this->change($entries, $version, $reason, expectedOwner: $expectedOwner);
     }
 
     /** @param array<mixed> $entries */
@@ -146,8 +160,8 @@ final readonly class EducationBackgroundService
         #[\SensitiveParameter] array $entries,
         int $version,
         #[\SensitiveParameter] string $reason
-    ): void {
-        $this->change($entries, $version, $reason, $person);
+    ): int {
+        return $this->change($entries, $version, $reason, $person);
     }
 
     public function review(
@@ -156,11 +170,11 @@ final readonly class EducationBackgroundService
         string $status,
         int $version,
         #[\SensitiveParameter] string $feedback
-    ): void {
+    ): int {
         if (!in_array($status, ['reviewed', 'changes_requested'], true)) {
             throw new ValidationException([['field' => 'review_status', 'message' => 'Choose a review outcome.']]);
         }
-        $this->change([], $version, $feedback, $person, $status, $entryKey);
+        return $this->change([], $version, $feedback, $person, $status, $entryKey);
     }
 
     /** @param array<mixed> $entries */
@@ -170,18 +184,19 @@ final readonly class EducationBackgroundService
         #[\SensitiveParameter] string $reason,
         ?EntityId $staffPerson = null,
         string $action = 'details_updated',
-        string $entryKey = ''
-    ): void {
+        string $entryKey = '',
+        ?EntityId $expectedOwner = null,
+    ): int {
         $actor = $this->authorization->actor();
         $staff = $staffPerson !== null;
-        $person = $this->authorization->person($actor, $staffPerson, $staff);
+        $person = $this->authorization->person($actor, $staffPerson ?? $expectedOwner, $staff);
         $review = $action !== 'details_updated';
         if ($review) {
             $this->reviewer($actor);
         }
         [$input, $reason, $intent] = $this->instruction($entries, $version, $reason, $staff, $action, $entryKey);
         $operation = DerivedIdentity::from($person->id, 'person.education:' . $actor->value . ':' . $intent);
-        $this->transactions->run(function () use (
+        return $this->transactions->run(function () use (
             $actor,
             $person,
             $staff,
@@ -193,7 +208,7 @@ final readonly class EducationBackgroundService
             $operation,
             $action,
             $entryKey
-        ): void {
+        ): int {
             if ($staff) {
                 $this->authorization->lockStaffRoles();
             }
@@ -202,12 +217,13 @@ final readonly class EducationBackgroundService
             if ($review) {
                 $this->reviewer($actor);
             }
-            if ($this->history->educationReceipt($person->id, $operation, $actor, $intent) !== null) {
+            $receipt = $this->history->educationReceipt($person->id, $operation, $actor, $intent);
+            if ($receipt !== null) {
                 $this->authorization->person($actor, $person->id, $staff);
                 if ($review) {
                     $this->reviewer($actor);
                 }
-                return;
+                return $receipt->version;
             }
             $before = $this->background->current($person->id);
             if (($before?->version ?? 0) !== $version) {
@@ -220,26 +236,39 @@ final readonly class EducationBackgroundService
                 array_intersect_key($row, array_flip(EducationBackground::FIELDS)), $input?->entries ?? []);
             $next = $review ? $before->review($entryKey, $action, $reason)
                 : EducationBackground::fromInput($details, $version + 1, $before);
-            if (
-                $this->history->recordEducation(
-                    $currentPerson,
-                    $before,
-                    $next,
-                    $operation,
-                    $actor,
-                    $intent,
-                    $action,
-                    $entryKey,
-                    $reason
-                )
-            ) {
+            $changed = $this->history->recordEducation(
+                $currentPerson,
+                $before,
+                $next,
+                $operation,
+                $actor,
+                $intent,
+                $action,
+                $entryKey,
+                $reason
+            );
+            if ($changed) {
                 $this->background->save($person->id, $next, $version);
                 $this->audit->record($actor, 'person.education_' . $action, $person->id);
             }
-            $this->authorization->person($actor, $person->id, $staff);
+            $verifiedPerson = $this->authorization->person($actor, $person->id, $staff);
             if ($review) {
                 $this->reviewer($actor);
             }
+            if ($changed) {
+                $verified = $this->history->educationDecision(
+                    $verifiedPerson,
+                    $this->background->current($verifiedPerson->id),
+                    $actor,
+                    $next->version,
+                    $staff,
+                    $intent,
+                );
+                if ($verified === null) {
+                    throw new CorruptHistoryException();
+                }
+            }
+            return $changed ? $next->version : $version;
         });
     }
 

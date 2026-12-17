@@ -13,6 +13,7 @@ use Domain\Person\Service\InstitutionalIdGenerator;
 use Domain\Person\Service\ProfileLedger;
 use Domain\Person\ValueObject\InstitutionalId;
 use Domain\Person\ValueObject\ProfileCorrectionReason;
+use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
 use Domain\Shared\Persistence\UnitOfWork;
@@ -147,8 +148,24 @@ final readonly class AdmissionsService
             if ($receipt !== null) {
                 $this->audit->record($actor, 'person.institutional_id_receipt', $id);
             }
-            if ($this->identityEditor()->value !== $actor->value) {
-                throw new AccessDeniedException('The identity editor changed.');
+            $verified = $this->repository->person($id);
+            if (
+                $verified->ownerUserId?->value !== $person->ownerUserId->value ||
+                $this->identityEditor()->value !== $actor->value
+            ) {
+                throw new AccessDeniedException('The identity editor or account changed.');
+            }
+            if ($receipt !== null) {
+                $confirmed = $this->profiles->profileCorrection(
+                    $verified,
+                    $actor,
+                    $version,
+                    $intent,
+                    identification: true,
+                );
+                if ($confirmed !== $receipt) {
+                    throw new CorruptHistoryException();
+                }
             }
             return $receipt;
         });

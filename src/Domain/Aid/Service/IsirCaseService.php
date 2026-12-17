@@ -139,6 +139,41 @@ final readonly class IsirCaseService
         });
     }
 
+    public function receipt(EntityId $id, EntityId $operation): ?array
+    {
+        $actor = $this->authority->actor();
+        return $this->transactions->run(function () use ($id, $operation, $actor): ?array {
+            $record = $this->ledger->load($id) ?? throw new RecordNotFoundException();
+            $decision = null;
+            $duty = null;
+            foreach ($record['history'] as $item) {
+                if ($item['operation_id'] !== $operation->value) {
+                    continue;
+                }
+                if ($item['actor_id'] !== $actor->value || $item['action'] === 'received') {
+                    throw new RecordNotFoundException();
+                }
+                $decision = $item;
+                $duty = in_array($item['action'], ['matched', 'unmatched', 'reviewed'], true)
+                    ? IsirService::REVIEW : $this->duty($item['action']);
+                $this->authority->actor($duty, $actor);
+                break;
+            }
+            $this->audit->record($actor, 'isir.decision_receipt_read', $id);
+            $this->authority->actor($duty, $actor);
+            if ($this->ledger->load($id) !== $record) {
+                throw new ConcurrentModificationException();
+            }
+            if ($decision === null) {
+                return null;
+            }
+            $this->ledger->verifyOperation($operation);
+            return ['application_id' => $id->value, 'operation_id' => $operation->value,
+                'action' => $decision['action'], 'version' => $decision['version'],
+                'current_version' => $record['version'], 'recorded_at' => $decision['recorded_at']];
+        });
+    }
+
     private function currentSummary(
         array $state,
         EntityId $id,
@@ -336,6 +371,8 @@ final readonly class IsirCaseService
                     LedgerSchema::hash($p),
                     true
                 );
+                $this->authority->actor($this->duty($action), $actor);
+                $this->ledger->verifyOperation($operation);
                 return ['id' => $id->value, 'version' => $old['version'], 'event_id' => $old['event_id']];
             }
             if ($r['version'] !== $version) {
@@ -396,6 +433,7 @@ final readonly class IsirCaseService
             ) {
                 throw new ConcurrentModificationException();
             }
+            $this->ledger->verifyOperation($operation);
             return $saved;
         });
     }

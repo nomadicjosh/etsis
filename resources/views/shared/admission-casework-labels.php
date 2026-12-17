@@ -95,6 +95,22 @@ return [
     "guidance" => trans(
         "Application next steps",
     ),
+    "guidance_pending_count" => trans("Required items still marked pending on your checklist: {value}"),
+    "guidance_due_today" => trans("The earliest pending item is due today ({value})."),
+    "guidance_due_past" => trans("The earliest listed due date has passed ({value}). Check with admissions about next steps."),
+    "guidance_due_future" => trans("The next listed due date is {value}."),
+    "guidance_open_item" => trans("Review pending item: {value}"),
+    'guidance_pending_position' => trans('Pending requirement {position} of {total} in due date order'),
+    'guidance_pending_undated' => trans('Pending requirement {position} of {total} in checklist order'),
+    'guidance_pending_next' => trans('Next pending requirement: {value}'),
+    'guidance_pending_previous' => trans('Previous pending requirement: {value}'),
+    'guidance_pending_return' => trans('Return to pending requirements'),
+    'guidance_program_questions' => trans('Review program questions'),
+    'guidance_entry_term_questions' => trans('Review entry term questions'),
+    'guidance_answers_questions' => trans('Review submitted answer questions'),
+    'guidance_documents_questions' => trans('Review application document questions'),
+    'guidance_checklist_questions' => trans('Review checklist questions'),
+    "guidance_received" => trans("Admissions marked this item received. It has not yet been marked complete."),
     "guidance_title" => trans(
         "Your next steps",
     ),
@@ -149,11 +165,22 @@ return [
     'guidance_offer_accepted' => trans(
         'Your offer response is recorded. The admissions office must complete matriculation before registration.'
     ),
+    'guidance_response_deadline' => trans('Offer response deadline · {value}'),
     'guidance_offer_pending' => trans('Open your current offer to check its response deadline and available actions.'),
     'guidance_offer_expired' => trans('The response deadline has passed. Contact admissions to discuss your options.'),
     'guidance_offer_declined' => trans('You declined the current offer. Contact admissions to discuss your options.'),
     'guidance_offer_cancelled' => trans(
         'Admissions cancelled the current offer. Contact the office about a replacement.'
+    ),
+    'guidance_update_changed' => trans(
+        'The program or entry term has changed. Choose Refresh updates to review the current application.'
+    ),
+    'guidance_target_changed' => trans(
+        'The program or entry term has changed. Refresh this application before reviewing its next steps.'
+    ),
+    'guidance_target_refresh' => trans('Refresh this application'),
+    'guidance_term_changed' => trans(
+        'We could not verify the entry term shown here. Reload your applications and check the term before registering.'
     ),
     'guidance_matriculated' => trans(
         'You can check your registration options. Each course still requires a registration review.'
@@ -164,10 +191,23 @@ return [
     'guidance_correction_pending' => trans(
         'You have an open correction request. Sending a request does not change your application.'
     ),
+    'guidance_replies' => trans('Admissions has replied to a request for this application.'),
+    'guidance_open_replies' => trans('Review admissions replies'),
+    'guidance_offer_questions' => trans('Review admission offer questions'),
+    'guidance_fee_questions' => trans('Review application fee questions'),
+    'guidance_matriculation_questions' => trans('Review matriculation questions'),
+    'guidance_withdrawal_questions' => trans('Review withdrawal questions'),
+    'guidance_decision_questions' => trans('Review decision questions'),
+    'guidance_rejected' => trans(
+        'You can ask admissions about next steps. A question does not file an appeal or extend any deadline.'
+    ),
     'guidance_open_corrections' => trans('Review open correction requests'),
     'guidance_open_requested_answers' => trans('Open requested answer changes'),
     'guidance_withdrawal_pending' => trans(
         'A withdrawal request is awaiting admissions review. Check Application withdrawal for the current request.'
+    ),
+    'guidance_withdrawal_contact' => trans(
+        'A withdrawal review is pending. Contact admissions for help with this application.'
     ),
     'guidance_open_withdrawal' => trans('Open withdrawal request'),
     'guidance_fee' => trans('View application fee assessment in a new tab'),

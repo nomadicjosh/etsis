@@ -4,6 +4,12 @@ const test = require("node:test"),
 const fs = require("node:fs"),
     vm = require("node:vm");
 const { node, walk } = require("./support/elements.cjs");
+const studentId = '01J00000000000000000000001';
+const hiatusId = '01J00000000000000000000002';
+const startOperation = '01J00000000000000000000003';
+const returnOperation = '01J00000000000000000000004';
+const amendmentId = '01J00000000000000000000005';
+
 async function fixture({
     tracked = true,
     returnFlow = false,
@@ -15,11 +21,11 @@ async function fixture({
     require('./support/admission-recovery.cjs')(window);
     vm.runInNewContext(
         fs.readFileSync("public/assets/js/workspace-hiatus.js", "utf8"),
-        { window },
+        { window, document: { getElementById: id => ({ textContent: JSON.stringify(require('./support/workflows.cjs').messages(id)) }) } },
         { timeout: 500 },
     );
     const person = {
-        id: "student",
+        id: studentId,
         active: !returnFlow,
         given_name: "Fictional",
         family_name: "Student",
@@ -28,6 +34,8 @@ async function fixture({
     let pending,
         commits = 0;
     const ui = window.createWorkspaceHiatus({
+        privacyLabels: { record_unavailable: 'Record unavailable' },
+        invalidate: () => body.replaceChildren(),
         recoveryLabels: require('./support/workflows.cjs').messages('hiatus-recovery-labels'),
         academicWorkLabels: require('./support/workflows.cjs').messages('academic-work-labels'),
         node,
@@ -66,15 +74,20 @@ async function fixture({
                 return {
                     student: person,
                     items: [],
+                    after: null,
                     next_after: null,
                     today: "2026-08-10",
                     timezone: "UTC",
                 };
             if (path.endsWith("/history/"))
                 return {
+                    student_id: studentId,
+                    hiatus_id: hiatusId,
+                    after: null,
                     next_after: null,
                     items: [
                         {
+                            id: amendmentId,
                             action: "created",
                             created_at: "2026-08-10",
                             actor_name: "Fictional Registrar",
@@ -87,8 +100,8 @@ async function fixture({
                 return returnFlow
                     ? {
                           student: person,
-                          operation_id: "return-op",
-                          hiatus_id: "case",
+                          operation_id: returnOperation,
+                          hiatus_id: hiatusId,
                           revision: "revision",
                           review_token: "opaque-return-proof",
                           primary_program: {
@@ -105,7 +118,7 @@ async function fixture({
                       }
                     : {
                           student: person,
-                          operation_id: "start-op",
+                          operation_id: startOperation,
                           revision: "revision",
                           review_token: "opaque-start-proof",
                           effective_now: true,
@@ -131,15 +144,15 @@ async function fixture({
                     throw Error("Fictional connection interruption");
                 return returnFlow
                     ? {
-                          operation_id: "return-op",
-                          hiatus_id: "case",
+                          operation_id: returnOperation,
+                          hiatus_id: hiatusId,
                           result: {
                               return_on: data.return_on,
                               student_active: data.reactivate,
                           },
                       }
                     : {
-                          id: "start-op",
+                          id: startOperation,
                           impact: {
                               course_changes: [],
                               student_active: !data.deactivate,
@@ -147,8 +160,8 @@ async function fixture({
                       };
             }
             return {
-                id: "case",
-                student_id: "student",
+                id: hiatusId,
+                student_id: studentId,
                 label: "Leave",
                 code: "LOA",
                 starts_on: "2026-08-01",
@@ -168,11 +181,11 @@ async function fixture({
     };
     const submit = async () => {
         walk(body)
-            .find((e) => e.tag === "form")
+            .find((e) => e.tag === "form" && e.elements)
             .events.submit({ preventDefault() {} });
         await pending;
     };
-    await (returnFlow ? ui.record("student", "case") : ui.page("student"));
+    await (returnFlow ? ui.record(studentId, hiatusId) : ui.page(studentId));
     return {
         body,
         sent,

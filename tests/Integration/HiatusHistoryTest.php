@@ -2,8 +2,13 @@
 
 declare(strict_types=1);
 
+namespace Tests\Integration;
+
 require_once dirname(__DIR__) . '/Support/HiatusFixture.php';
 
+use DateTimeImmutable;
+use Domain\Audit\Repository\AuditTrail;
+use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
 use Domain\Shared\Exception\RecordNotFoundException;
@@ -12,7 +17,11 @@ use Domain\Shared\ValueObject\DateRange;
 use Domain\Shared\ValueObject\EntityId;
 use Domain\Student\Enum\HiatusCode;
 use Domain\Student\StudentHiatus;
+use Domain\Student\ValueObject\HiatusImpact;
+use DomainException;
+use HiatusFixture;
 use PHPUnit\Framework\TestCase;
+use Tests\Support\WorkflowRecoveryFixture;
 
 final class HiatusHistoryTest extends TestCase
 {
@@ -176,7 +185,7 @@ final class HiatusHistoryTest extends TestCase
         }
     }
 
-    public function testHistoryAndRecordPagesAreBoundedAndDoNotDecryptMoreThanOnePage(): void
+    public function testHistoryAndRecordPagesAreBoundedAndVerifyTheNextPageIndicator(): void
     {
         $h = new HiatusFixture();
         $f = $h->sis;
@@ -190,9 +199,25 @@ final class HiatusHistoryTest extends TestCase
         $first = $h->history->history($student->id, $hiatus->id);
         $second = $h->history->history($student->id, $hiatus->id, new EntityId($first['next_after']));
         self::assertCount(50, $first['items']);
+        self::assertSame($student->id->value, $second['student_id']);
+        self::assertSame($hiatus->id->value, $second['hiatus_id']);
+        self::assertSame($first['next_after'], $second['after']);
         self::assertCount(3, $second['items']);
         self::assertNull($second['next_after']);
         self::assertCount(53, array_unique(array_column([...$first['items'], ...$second['items']], 'id')));
+        $lookahead = $second['items'][0]['id'];
+        $audit = $this->createMock(AuditTrail::class);
+        $audit->expects(self::once())->method('record')
+            ->with($f->access->actor, 'student.hiatus_history_read', $hiatus->id)
+            ->willReturnCallback(static function () use ($f, $lookahead): void {
+                $f->sql->execute('DELETE FROM sis_student_hiatus_actions WHERE id = ?', [$lookahead]);
+            });
+        try {
+            $h->service($audit)->history($student->id, $hiatus->id);
+            self::fail('History returned a page after the next-page evidence changed.');
+        } catch (ConcurrentModificationException) {
+            self::assertSame($first, $h->history->history($student->id, $hiatus->id));
+        }
         for ($i = 1; $i <= 51; ++$i) {
             $date = new DateTimeImmutable('2027-01-01')->modify('+' . $i . ' days')->format('Y-m-d');
             $h->history->create($this->hiatus($student->id, $date, $date), 'Fictional dated record');
@@ -200,8 +225,22 @@ final class HiatusHistoryTest extends TestCase
         $page = $h->history->page($student->id);
         $next = $h->history->page($student->id, new EntityId($page['next_after']));
         self::assertCount(50, $page['items']);
+        self::assertSame($page['next_after'], $next['after']);
         self::assertCount(2, $next['items']);
         self::assertNull($next['next_after']);
+        $lookahead = $next['items'][0]['id'];
+        $audit = $this->createMock(AuditTrail::class);
+        $audit->expects(self::once())->method('record')
+            ->with($f->access->actor, 'student.hiatus_list_read', $student->id)
+            ->willReturnCallback(static function () use ($f, $lookahead): void {
+                $f->sql->update('sis_student_hiatuses', ['voided' => 1], ['id' => $lookahead]);
+            });
+        try {
+            $h->service($audit)->page($student->id);
+            self::fail('The list returned a page after the next case changed.');
+        } catch (ConcurrentModificationException) {
+            self::assertSame($page, $h->history->page($student->id));
+        }
     }
 
     public function testStateUsesInclusiveInstitutionalCalendarDaysAndCanonicalLegacyCodes(): void
@@ -215,5 +254,54 @@ final class HiatusHistoryTest extends TestCase
         self::assertSame(HiatusCode::Leave, HiatusCode::parse(' loa '));
         $this->expectException(ValidationException::class);
         HiatusCode::parse('not-a-code');
+    }
+
+    public function testGuidedWithdrawalCannotCommitIfTheFinalCaseReadDamagesItsProtectedReceipt(): void
+    {
+        require_once dirname(__DIR__) . '/Support/WorkflowRecoveryFixture.php';
+        $workflow = new WorkflowRecoveryFixture();
+        try {
+            $this->verifyGuidedWithdrawal(new HiatusFixture($workflow->sis));
+        } finally {
+            $workflow->close();
+        }
+    }
+
+    private function verifyGuidedWithdrawal(HiatusFixture $h): void
+    {
+        $f = $h->sis;
+        $student = $f->student();
+        $section = $f->section(20, 1500);
+        $f->service->register($student->id, $section->id);
+        $facts = $f->financialEvents();
+        $events = $f->sql->rows('sis_history_events');
+        $credits = $f->sql->rows('sis_academic_credits');
+        $dates = new DateRange(new DateTimeImmutable('2026-08-10'), null);
+        $service = $h->workflow();
+        $review = $service->review($student->id, HiatusCode::Withdrawal, $dates);
+        $case = new StudentHiatus(new EntityId($review['operation_id']), $student->id, HiatusCode::Withdrawal, $dates);
+        $impact = new HiatusImpact(true, $review['revision'], [], $section->id);
+        $note = 'Fictional withdrawal with impacted enrollment.';
+        $audit = $this->createStub(AuditTrail::class);
+        $audit->method('record')->willReturnCallback(
+            static function (EntityId $actor, string $action, EntityId $subject) use ($f): void {
+                if ($action === 'student.hiatus_read') {
+                    $f->sql->update('sis_history_operations', ['sealed_receipt' => 'invalid'], ['id' => $subject->value]);
+                }
+            }
+        );
+        try {
+            $h->workflow($audit)->commit($case, $note, $impact, $review['review_token']);
+            self::fail('Committed a withdrawal with damaged case evidence.');
+        } catch (CorruptHistoryException) {
+            self::assertNull($h->repository->find($case->id));
+            self::assertTrue($f->admissions->student($student->id)->active);
+            self::assertSame($credits, $f->sql->rows('sis_academic_credits'));
+            self::assertSame($facts, $f->financialEvents());
+            self::assertSame($events, $f->sql->rows('sis_history_events'));
+        }
+        $accepted = $service->commit($case, $note, $impact, $review['review_token']);
+        self::assertFalse($f->admissions->student($student->id)->active);
+        self::assertSame($accepted, $service->commit($case, $note, $impact, $review['review_token']));
     }
 }

@@ -89,6 +89,24 @@ final class StudentRequirementsConfirmationTest extends TestCase
         $sis = $f->f->sis;
         $sis->clock->time = $sis->clock->time->modify('+1 day');
         self::assertSame($original, $lookup());
+        $audit = $this->createMock(AuditTrail::class);
+        $audit->expects(self::once())->method('record')->with(
+            $sis->access->actor,
+            'degree.assignment_receipt',
+            $f->assignment,
+        )->willReturnCallback(static function () use ($sis, $id): void {
+            $sis->sql->update(
+                'sis_history_operations',
+                ['sealed_receipt' => 'fictional invalid requirement assignment receipt'],
+                ['id' => $id->value],
+            );
+        });
+        try {
+            $f->service($audit)->receipt($f->student, $f->assignment, $id);
+            self::fail('Lookup returned the requirement assignment after its evidence changed.');
+        } catch (\Domain\Shared\EventSourcing\CorruptHistoryException) {
+            self::assertSame($original, $lookup());
+        }
         $sis->access->actor = $sis->user();
         self::assertNull($lookup());
         $sis->access->staff = false;
@@ -99,7 +117,7 @@ final class StudentRequirementsConfirmationTest extends TestCase
 
     public static function lateChanges(): array
     {
-        return [['expiry'], ['write'], ['read'], ['actor']];
+        return [['expiry'], ['write'], ['read'], ['actor'], ['receipt']];
     }
 
     #[DataProvider('lateChanges')]
@@ -110,11 +128,17 @@ final class StudentRequirementsConfirmationTest extends TestCase
         $before = $this->snapshot($f);
         $s = $f->f->sis;
         $audit = $this->createStub(AuditTrail::class);
-        $audit->method('record')->willReturnCallback(static function () use ($s, $change): void {
+        $audit->method('record')->willReturnCallback(static function () use ($s, $change, $review): void {
             if ($change === 'expiry') {
                 $s->clock->time = $s->clock->time->modify('+20 minutes');
             } elseif ($change === 'actor') {
                 $s->access->actor = $s->user();
+            } elseif ($change === 'receipt') {
+                $s->sql->update(
+                    'sis_history_operations',
+                    ['sealed_receipt' => 'fictional invalid requirement assignment receipt'],
+                    ['id' => $review['operation_id']],
+                );
             } else {
                 $s->access->staff = false;
                 $s->access->grants = [$change === 'read' ? 'sis:degree-audit:assign' : 'sis:student:read'];
@@ -123,7 +147,7 @@ final class StudentRequirementsConfirmationTest extends TestCase
         try {
             $f->service($audit)->assign($f->student, $f->assignment, $review['review_token']);
             self::fail('Late change accepted.');
-        } catch (AccessDeniedException | ConcurrentModificationException) {
+        } catch (AccessDeniedException | ConcurrentModificationException | \Domain\Shared\EventSourcing\CorruptHistoryException) {
             self::assertSame($before, $this->snapshot($f));
         }
     }

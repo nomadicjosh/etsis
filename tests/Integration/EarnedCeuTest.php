@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Tests\Integration;
 
+use Domain\Audit\Repository\AuditTrail;
+use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\Exception\ConcurrentModificationException;
 use Domain\Shared\ValueObject\EntityId;
 use PHPUnit\Framework\TestCase;
@@ -61,6 +63,25 @@ final class EarnedCeuTest extends TestCase
         $receipt = $f->confirm($review);
         $f->confirm($f->review(null));
         self::assertSame($receipt, $read());
+        $operation = new EntityId($review['command']['operation_id']);
+        $audit = $this->createMock(AuditTrail::class);
+        $audit->expects(self::once())->method('record')->with(
+            $f->sis->access->actor,
+            'academic.earned_ceu_receipt_read',
+            $f->enrollment,
+        )->willReturnCallback(static function () use ($f, $operation): void {
+            $f->sis->sql->update(
+                'sis_history_operations',
+                ['sealed_receipt' => 'fictional invalid earned CEU receipt'],
+                ['id' => $operation->value],
+            );
+        });
+        try {
+            $f->service($audit)->receipt($f->student, $f->offering->section->id, $f->enrollment, $operation);
+            self::fail('Lookup returned an earned CEU receipt after its protected evidence changed.');
+        } catch (CorruptHistoryException) {
+            self::assertSame($receipt, $read());
+        }
         $f->sis->access->actor = $f->sis->user();
         $this->expectException(\Domain\Shared\Exception\RecordNotFoundException::class);
         $read();

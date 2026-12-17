@@ -106,6 +106,8 @@ The temporary `sis_account_setup` table stores encrypted notice content until de
 
 The initial form, correction/error response and completion page use translated text and the shared campus button style. The private fragment is removed immediately and retained only in memory for correcting a failed form; submitted passwords are not echoed. The [connected password/session browser checks](student-browser-qualification.md#real-password-setup-and-browser-sessions) exercise actual setup, email sign-in, owner registration/billing, missing CSRF, consumed-link refusal and narrow-screen accessibility. The invitation is fictional and no mail provider is contacted.
 
+If setup finishes and the response is lost, reopen the setup page and choose **Continue to sign in**. The saved password can sign in to the same account without the setup token. The connected test interrupts the success response after the password is saved and verifies one credential change.
+
 ## Disabling and restoring sign-in
 
 In **People → person → More → Manage sign-in account**, an authorized administrator can disable or enable another person's sign-in, with a required reason. Staff need `sis:person:manage` and `admin:edit:user`; only a super administrator may change a super account. Administrators cannot disable themselves, and a change cannot remove the final active access administrator. Assign another administrator first. A disabled super account still receives super-account editing protection, but does not count as an active administrator.
@@ -133,6 +135,8 @@ Existing recorded User events are unchanged. For an older person without a profi
 Open **People → person → More → Profile history** to review person-profile, ordinary-contact, emergency-contact and education changes without leaving the connected workspace. This is a read-only change summary, not an export of personal values or a general event-store browser. Each entry shows the category, changed field names, recording/effective times and the recorder's current account name. Original account attribution remains in protected history; a missing display name is shown as unavailable rather than guessed. Prior names, addresses, phone numbers, emergency-contact details, private reasons, operation identifiers, credentials and raw event payloads are excluded.
 
 Reviewers need **both** `sis:person:manage` and `sis:audit:read`. Ownership alone grants no history-review access, and a super account still requires a super administrator. Permission and signed-in identity are checked before and after reading. The ordinary owner/staff contact editors keep their existing permissions; access to these summaries grants no editing or credential authority.
+
+Each page must match the selected person, requested offset and retained history boundary. A response for another person or page clears the displayed history. So does loss of either required duty while the drawer is open.
 
 Entries appear newest first in pages of twenty. **Load older changes** retains the review's original upper boundary, even if another staff member edits the person meanwhile. **Refresh history** begins a fresh review. The page loads only when requested, preserves loaded entries if a later page fails, and ignores a delayed response after staff leave the history screen. Recorder names are current labels, not an assertion about an editor's name at the time of the original change.
 
@@ -162,6 +166,8 @@ The connected profile journey verifies a staff edit followed by a stale owner sa
 
 ## Dated addresses
 
+The editor verifies the selected person on each read, including comparisons and refreshes after a save. It clears the editor if the returned address book belongs to another person.
+
 Owners open **Portal → Personal information → Manage addresses**; authorized staff open **People → Contact information → Manage addresses**. One shared editor supports up to ten entries with mailing, home, billing, campus or other purposes. Enter street/postal lines and country, plus optional locality, region and postal code. Postal codes remain text, preserving leading zeros and international formats. Country labels use the installed internationalization support; no address data is sent to a provider.
 
 Each entry has a required **From date** and optional **Through date**. The through date is inclusive. Two entries with the same purpose cannot cover the same day; different purposes may overlap. Past, current and future intervals can coexist in the book. For a move on September 1, end the current mailing entry on August 31 and start its replacement on September 1. The current mailing display changes with the application date (`app.timezone`) without a scheduled mutation or additional event.
@@ -179,6 +185,8 @@ Address decisions append `PersonAddressesWereRecorded` to the existing `person_p
 The additive `20261114000007_CreateSisPersonAddresses` migration starts empty and preserves all existing rows and event bytes. Entries use ULIDs and a person-owned projection; student, staff and faculty roles share it. Replay retains the existing 2,000-event limit. Individual field/entry limits and a 55,000-byte encoded list limit keep accepted facts within the protected journal's event ceiling. Removing entries changes the current book and preserves earlier facts under institutional retention rules. Existing issued academic documents and financial postings are not rewritten, and raw address/history values are not ordinary Report Studio sources. Full operational rebuild, retention and address-as-of-recording-date tooling remain separate work.
 
 ## Emergency contacts
+
+The editor verifies the selected person before showing any emergency contacts, including when comparing drafts or refreshing after a save.
 
 Owners open **Portal → Personal information → Manage emergency contacts**. Authorized staff open **People → Contact information → Emergency contacts**. Both use the same editor and person-owned list, with up to five contacts in priority order. Each contact has a required name and phone, plus an optional relationship and email. Add, remove, move earlier/later and save in place; rejected saves retain entered values. Saving ordinary contact information in the staff workspace also preserves an open emergency-contact draft.
 
@@ -216,6 +224,8 @@ The applicant sees **Changes requested** and the message in the same institution
 
 ### Recover an interrupted education save or review
 
+The owner and staff editors verify the selected person before showing institutions or feedback. After a save, the editor waits for the acknowledged revision for that same person. A save that changes no facts returns the existing revision. If a read returns an earlier revision, use **Check saved education action** to verify the original receipt and reload the current background. Confirmation and receipt lookup both recheck the protected evidence after their required audits.
+
 If a reply is lost, choose **Check saved education action**. The check verifies the exact submitted details or review, original revision and reason without another save. The editor then loads the current background. **Retry original request** remains available if the outcome cannot be verified. The editor keeps the original submission in memory and locks other edits and reviews while the outcome is uncertain.
 
 Keep the **Education revision** shown after a save. To check an earlier action after closing the editor, open **Institutions attended**, choose **Find my education receipt** and enter that revision. Each accepted change has its own revision. The receipt shows the original action and recording time. It does not return institutions, GPA, private reasons or feedback. The revision alone is insufficient to verify a lost reply during editing, since someone else could have saved a different change first.
@@ -248,7 +258,11 @@ Owners open **Portal → Personal information → Requested updates**. **Open co
 
 Staff review the current details, choose **Close after reviewing details** or **Cancel this request**, and provide a resolution note. All instructions, owner replies and resolution notes are visible to the owner; confidential internal commentary belongs elsewhere. Staff may close an open request without an owner response when the issue is already resolved, with an explicit note. Closing records follow-up, not verification of identity, educational credentials or academic eligibility. Further corrections use a new request after the earlier one is closed/cancelled. No request creates an admissions requirement, hold, financial charge or access grant.
 
-**Refresh requests** preserves unfinished replies and the staff request draft. Stale changes retain the entered message for deliberate refresh/review. Accepted original retries return their earlier result after later progress without reopening, overwriting or cancelling a replacement request. Contact drafts survive request actions; opening the existing address editor retains its existing contact-revision coordination. **Finished requests** retains earlier instructions, responses and resolution notes in ten-row pages with **Older requests**. Refreshing the list does not submit a form automatically. New or changed requests appear on the personal-information page; this workflow does not deliver email, push or SMS notices.
+If a request closes in another tab or the current list has no editor for your unsent reply, check **Unsent profile request drafts**. Compare the reference with the active or finished request. A replacement request starts with a blank reply. **Discard unsent draft** asks for confirmation and clears only that message in this tab. Returning to a still-editable request restores the draft.
+
+**Refresh requests** preserves unfinished replies and the staff request draft. Stale changes retain the entered message for deliberate refresh/review. Accepted original retries return their earlier result after later progress without reopening, overwriting or cancelling a replacement request. Contact drafts survive request actions; opening the existing address editor retains its existing contact-revision coordination. **Finished requests** shows earlier instructions, responses and resolution notes ten at a time. Use **Older requests** and **Newer requests** to move between pages. Refresh checks the current page. After a failed read, choose the same direction to retry from the last verified page. Refreshing the list does not submit a form automatically. New or changed requests appear on the personal-information page; this workflow does not deliver email, push or SMS notices.
+
+Each page is checked against the selected person, owner or staff view, topic, request status and cursor. If those checks fail, the page clears private details. If the account link changes while staff are drafting a closure, the note stays available for review. Staff must explicitly choose cancellation before submitting it.
 
 ### Recover an interrupted profile update
 
@@ -264,13 +278,17 @@ Follow-up messages and closure remain working records, separate from actual prot
 
 ### Check a saved contact change
 
+Contact details, dated addresses and emergency contacts each verify the selected revision after the required audit. If protected evidence changes during a save, the save rolls back. If evidence changes while checking an earlier receipt, the lookup refuses it and the later saved revision is preserved.
+
 Keep the revision number and editor name together. After leaving the page, reopen **Contact information**, **Address book** or **Emergency contacts** for the same person. Expand **Find my saved change**, enter the revision and press Enter. The result shows the original save time. It leaves unsaved work in place and omits the earlier private details.
 
 Each editor counts revisions independently. Only the original signer with current access can verify a change. A revision can exist without a matching receipt, for example when dated addresses automatically replace the old mailing text. Saving unchanged details creates no new revision. A missing receipt alone cannot establish that a save failed.
 
 ### Find a profile request receipt
 
-Keep the **Profile request reference** on the request or confirmation. After leaving the page, open **Find my profile request receipts** in the same profile request panel. Enter the reference to see the original date and action. Use **Finished requests** to check the current outcome. Closing a request does not replace the original reply.
+The direct confirmation and recovered receipt identify the same person, owner or staff view, profile area, action, request, status and version. A mismatch clears the panel and its drafts without showing success or sending a second write. An empty receipt lookup keeps the uncertain action available for verification. The service adds the authorized context on read and leaves stored receipts intact.
+
+Keep the **Profile request reference** on the request or confirmation. After leaving the page, open **Find my profile request receipts** in the same profile request panel. Enter the reference to see your original dates and actions alongside the current status of that exact request. Use **Finished requests** for the full current outcome.
 
 The owner sees only their own response. Authorized staff see only the instructions and outcomes that they personally recorded. An education or identity panel checks only its own area. A replacement account cannot recover a former owner's reply. A staff cancellation of a request tied to an earlier account remains verifiable by the staff member who cancelled it.
 
@@ -287,6 +305,8 @@ Authorized staff inspect the current identity and reply in the same request. **E
 The same required reason applies to **People → Edit person profile**, including directory-privacy corrections. `POST /sis/ui/people/{id}/profile/` now requires `reason` alongside the existing names/privacy/revision fields. Missing, empty, malformed or over-limit reasons are rejected before a change. Confirmation rechecks person-management authority, saved facts and the profile history position after the required audit; person/account/history/audit changes roll back together on failure. Exact accepted retries keep their original result after later changes, while changing the submitted reason creates a different intent and cannot reuse an earlier accepted revision. This updates the current alpha contract without a second profile model or a historical event rewrite.
 
 Name edits and request resolution are separate actions. Review the saved/current details, then choose **Close after reviewing details** or **Cancel this request** and save an owner-visible resolution note. An unchanged record can be closed with an explanation. Closure records follow-up, not legal identity verification or admission/academic approval. Saved identity changes do not automatically close the request. Replies, contact fields and application answers stay in place during identity review/editing. A rejected save retains the name draft; stale source revisions are rejected by the canonical editor. Save or discard an unfinished name edit before refreshing/closing its identity review, switching request lists or resolving a request. Closing the name editor deliberately discards only that name draft.
+
+Before displaying the recorded identity, the panel matches the person and the owner or staff channel against the open follow-up. The private response includes those two fields alongside the three displayed values. They are checked again when staff save a correction. A response from another person or channel clears the review and drafts without confirming a save or resolving the request.
 
 Identity reads use the existing person-management and owner boundaries, including canonical-account routing, super-record protection, protected-profile verification, required audit and a final actor/source check. The private endpoints are `GET /portal/api/profile-update-requests/identity/` and `GET /sis/ui/people/{id}/update-requests/identity/`. The owner endpoint cannot select another person through a query or staff permission. Names/identifiers render as text; failed reads can retry locally. Access denial clears private request/identity/name fields and drafts, and detached or superseded responses cannot restore them. The interface uses shared translated semantic labels, keyboard controls and Bootstrap styling without private browser storage.
 

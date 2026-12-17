@@ -1,5 +1,5 @@
 const { test, expect } = require('@playwright/test');
-const { fixture } = require('./support/admission-office-queue-fixture.cjs');
+const { fixture, id } = require('./support/admission-office-queue-fixture.cjs');
 const AxeBuilder = require('@axe-core/playwright').default;
 const b = (page, name) => page.getByRole('button', { name, exact: true });
 const body = page => page.locator('#drawer-body');
@@ -65,6 +65,11 @@ for (const withdrawal of [false, true]) {
         ['duplicate rows', data => { data.items[1] = data.items[0]; }],
         ['reversed ordering', data => { data.items.reverse(); }],
         ['unbound continuation', data => { data[withdrawal ? 'next' : 'next_after'] = '00000000000000000000000999'; }],
+        ['an empty page for another position', data => { data.after = id(900); data.items = []; data[withdrawal ? 'next' : 'next_after'] = null; }],
+        ...(!withdrawal ? [
+            ['an empty page for another scope', data => { data.scope = 'mine'; data.items = []; data.next_after = null; }],
+            ['an empty page for another due filter', data => { data.due = true; data.items = []; data.next_after = null; }],
+        ] : []),
         ['foreign application identity', data => { data.items[0].application_id = 'wrong'; }],
         ['oversized page', data => { data.items.push(data.items[0]); }],
     ]) test(`${kind} refuses ${name} before showing a partial page`, async ({ page }) => {

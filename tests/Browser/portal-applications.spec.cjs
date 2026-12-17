@@ -45,7 +45,8 @@ async function fixture(page, { applications = [
         }
         else if (path.startsWith('/portal/api/profile-update-requests/')) {
             if (profileRequests) return profileRequests(route);
-            json={items:[],next_after:null,new_id:id(90),areas:{education:'Educational background'}};
+            json={person_id: person, channel: 'owner', area: new URL(req.url()).searchParams.get('area'),
+                finished: false, after: null, items:[],next_after:null,new_id:id(90),areas:{education:'Educational background'}};
         }
         else if (path === '/portal/api/education/') {
             if (education) return education(route);
@@ -317,7 +318,7 @@ test('applicant next steps load on demand without replacing an unfinished applic
     const state = await fixture(page, { nextSteps: route => {
         requests.push(route.request().url());
         return route.fulfill({ json: { application_id: new URL(route.request().url()).pathname.split('/')[4],
-            application_status: 'submitted', office: 'Admissions', next_step: 'Arrange your previous transcript.', items: [
+            program_id: id(99), entry_term_id: id(98), application_status: 'submitted', office: 'Admissions', today: '2026-11-30', next_step: 'Arrange your previous transcript.', items: [
             { label: 'Previous transcript', instructions: '<img src=x onerror=alert(1)> Contact admissions for delivery.',
                 needed: true, status: 'pending', due_on: '2026-12-01' },
         ] } });
@@ -340,7 +341,7 @@ test('applicant next steps load on demand without replacing an unfinished applic
     await page.route('**/portal/api/applications/*/offer/', route => {
         handoffs.push(new URL(route.request().url()).pathname);
         return route.fulfill({ json: { application_id: base.split('/applications/')[1].split('/')[0],
-            channel: 'owner', application_status: 'submitted', response_open: false, offer: null } });
+            channel: 'owner', application_status: 'submitted', entry_review_required: false, withdrawal_pending: false, response_open: false, offer: null } });
     });
     await steps.getByRole('button', { name: 'Open this application’s documents', exact: true }).press('Enter');
     await expect(page.getByRole('region', { name: 'Application documents', exact: true })).toContainText('No documents have been uploaded.');
@@ -374,10 +375,12 @@ test('applicant education follow-up stays beside an unfinished application and u
             if (req.method()==='POST') {
                 expect(req.headers()['x-csrf-token']).toBe('fictional-test-token');
                 replies.push(JSON.parse(new URLSearchParams(req.postData()).get('_workspace_json')));
-                responded=true;return route.fulfill({json:{id:id(91),status:'responded',version:1}});
+                responded=true;return route.fulfill({json:{id:id(91),status:'responded',version:1,
+                    person_id: person, channel: 'owner', area: 'education', action: 'respond'}});
             }
             expect(new URL(req.url()).searchParams.get('area')).toBe('education');
-            return route.fulfill({json:{items:[{id:id(91),area:'education',status:responded?'responded':'requested',
+            return route.fulfill({json:{person_id: person, channel: 'owner', area: 'education', finished: false,
+                after: null, items:[{owner_changed: false, id:id(91),area:'education',status:responded?'responded':'requested',
                 version:responded?1:0,instructions:'Please correct the attendance date.',response:responded?'Dates corrected.':null,
                 created_at:'2026-11-21T12:00:00Z'}],next_after:null,new_id:id(92),areas:{education:'Educational background'}}});
         },
@@ -410,15 +413,17 @@ test('identity follow-up beside an application preserves new answers and sends o
         const req = route.request(), url = new URL(req.url());
         profileReads.push(url.pathname);
         if (url.pathname.endsWith('/identity/')) return route.fulfill({ json: {
-            given_name: 'Fictional <name>', family_name: 'Applicant', institutional_id: 'P-001',
+            person_id: person, channel: 'owner', given_name: 'Fictional <name>', family_name: 'Applicant', institutional_id: 'P-001',
         } });
         if (req.method() === 'POST') {
             profileWrites.push({ data: JSON.parse(new URLSearchParams(req.postData()).get('_workspace_json')),
                 csrf: req.headers()['x-csrf-token'] });
-            responded = true; return route.fulfill({ json: { id: id(94), status: 'responded', version: 1 } });
+            responded = true; return route.fulfill({ json: { id: id(94), status: 'responded', version: 1,
+                person_id: person, channel: 'owner', area: 'identity', action: 'respond' } });
         }
         expect(url.searchParams.get('area')).toBe('identity');
-        return route.fulfill({ json: { items: [{ id: id(94), area: 'identity', status: responded ? 'responded' : 'requested',
+        return route.fulfill({ json: { person_id: person, channel: 'owner', area: 'identity', finished: false,
+            after: null, items: [{ owner_changed: false, id: id(94), area: 'identity', status: responded ? 'responded' : 'requested',
             version: responded ? 1 : 0, created_at: '2026-11-23T12:00:00Z',
             instructions: 'Check the fictional recorded name.', response: responded ? 'Fictional spelling correction.' : null,
         }], next_after: null, new_id: id(95) } });
@@ -684,7 +689,7 @@ test('program searches and continuing the same intake preserve a draft until a c
     const choice = page.getByLabel('Choose your academic program');
     const note = page.getByLabel('New application note');
     await page.route('**/portal/api/programs/?**', route => route.fulfill({ json: {
-        items: [{ id: id(33), title: 'Fictional Mathematics', form_id: id(34) }], next_after: null,
+        items: [{ id: id(33), code: 'MATH', title: 'Fictional Mathematics', form_id: id(34) }], next_after: null,
     } }));
     await page.getByText('Search all academic programs', { exact: true }).click();
     await page.getByLabel('Program code or title').fill('math');
@@ -748,3 +753,98 @@ test('a success reply for a different submission keeps the original answers avai
     expect(submissions).toBe(1);
     expect(errors).toEqual([]);
 });
+
+test('program search retries the same page after a failed or repeated result without changing answers', async ({ page }) => {
+    const { writes, errors } = await fixture(page, { applications: [] });
+    await openNewApplication(page);
+    const queries = [];
+    const item = n => ({ id: id(n), code: 'ART.' + n, title: 'Fictional Art ' + n, form_id: id(31) });
+    await page.route('**/portal/api/programs/?**', route => {
+        queries.push(Object.fromEntries(new URL(route.request().url()).searchParams));
+        if (queries.length === 1) return route.fulfill({ json: {
+            items: Array.from({ length: 100 }, (_, i) => item(i + 40)), next_after: id(139),
+        } });
+        if (queries.length === 2) return route.fulfill({ status: 503, json: { error: 'Fictional private diagnostic.' } });
+        if (queries.length === 3) return route.fulfill({ json: { items: [item(139)], next_after: null } });
+        return route.fulfill({ json: { items: [item(140)], next_after: null } });
+    });
+    await page.getByText('Search all academic programs', { exact: true }).click();
+    await page.getByLabel('Program code or title').fill('Art');
+    await page.getByRole('button', { name: 'Find programs' }).click();
+    const choice = page.getByLabel('Choose your academic program');
+    const retry = page.getByRole('button', { name: 'Retry program search' });
+    await page.getByRole('button', { name: 'Show more programs' }).press('Enter');
+    for (let i = 0; i < 2; i++) {
+        await expect(retry).toBeVisible();
+        await expect(choice.locator('option')).toHaveCount(102);
+        await expect(choice).toHaveValue(program);
+        await expect(page.getByLabel('New application note')).toHaveValue('Unsaved fictional new answer.');
+        await expect(page.locator('main')).not.toContainText('Fictional private diagnostic.');
+        await retry.press('Enter');
+    }
+    await expect(choice.locator('option')).toHaveCount(103);
+    await expect(choice).toHaveValue(program);
+    await expect(page.getByLabel('New application note')).toHaveValue('Unsaved fictional new answer.');
+    expect(queries).toEqual([{ q: 'Art' }, ...Array(3).fill({ q: 'Art', after: id(139) })]);
+    expect(writes).toEqual([]);
+    expect(errors).toEqual([]);
+});
+
+test('a delayed program page cannot change an application after the search was edited', async ({ page }) => {
+    const { errors } = await fixture(page, { applications: [] });
+    let release;
+    const gate = new Promise(resolve => { release = resolve; });
+    await page.route('**/portal/api/programs/?**', async route => {
+        const q = new URL(route.request().url()).searchParams.get('q');
+        if (q === 'Art') await gate;
+        return route.fulfill({ json: { items: [{
+            id: q === 'Art' ? id(40) : id(41), code: q, title: 'Fictional ' + q, form_id: null,
+        }], next_after: null } });
+    });
+    await page.getByText('Search all academic programs', { exact: true }).click();
+    const search = page.getByLabel('Program code or title');
+    const firstRequest = page.waitForRequest('**/portal/api/programs/?q=Art');
+    await search.fill('Art');
+    await search.press('Enter');
+    await firstRequest;
+    await search.fill('Math');
+    await search.press('Enter');
+    const choice = page.getByLabel('Choose your academic program');
+    await expect(choice).toContainText('Fictional Math');
+    const response = page.waitForResponse('**/portal/api/programs/?q=Art');
+    release();
+    await (await response).finished();
+    await expect(choice).not.toContainText('Fictional Art');
+    await expect(choice).toContainText('Fictional Math');
+    expect(errors).toEqual([]);
+});
+
+for (const field of ['program_id', 'entry_term_id']) {
+    test('next steps verifies a changed ' + field + ' without losing a new application draft', async ({ page }) => {
+        const target = { ...row(first, receipt, 'DIP.ART', 'Studio Arts'), [field]: id(77) };
+        const f = await fixture(page, {
+            nextSteps: route => route.fulfill({ json: { application_id: first, program_id: target.program_id,
+                entry_term_id: target.entry_term_id, office: 'Admissions', next_step: 'Fictional updated guidance',
+                application_status: 'submitted', items: [] } }),
+            refresh: route => {
+                expect(new URL(route.request().url()).searchParams.get('application')).toBe(first);
+                return route.fulfill({ json: { person_id: person, items: [target], next_after: null } });
+            },
+        });
+        await openNewApplication(page);
+        const open = page.getByRole('button', { name: /Next steps for DIP.ART/ });
+        await open.press('Enter');
+        const panel = page.getByRole('region', { name: 'Application next steps', exact: true });
+        await expect(panel.getByRole('alert')).toBeFocused();
+        await expect(panel).not.toContainText('Fictional updated guidance');
+        await page.setViewportSize({ width: 320, height: 900 });
+        await panel.getByRole('button', { name: 'Refresh this application' }).press('Enter');
+        await expect(page.getByRole('heading', { name: 'Your applications', exact: true })).toBeFocused();
+        await open.press('Enter');
+        await expect(panel).toContainText('Fictional updated guidance');
+        await expect(page.getByRole('textbox', { name: 'New application note', exact: true }))
+            .toHaveValue('Unsaved fictional new answer.');
+        expect(f.writes).toEqual([]);
+        expect(f.errors).toEqual([]);
+    });
+}

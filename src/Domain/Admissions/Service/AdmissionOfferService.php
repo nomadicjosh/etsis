@@ -14,6 +14,7 @@ use Domain\Audit\Repository\AuditTrail;
 use Domain\Communications\Service\MessageCipher;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\Exception\ValidationException;
 use Domain\Shared\Persistence\UnitOfWork;
 use Domain\Shared\Security\StudentAccess;
@@ -94,9 +95,36 @@ final readonly class AdmissionOfferService
                 'offer' => $offer, 'reason' => $reason, 'context' => $this->fingerprint($a),
                 'expires' => $this->clock->now()->getTimestamp() + 1200], JSON_THROW_ON_ERROR));
             $this->authorize($a, $actor, $mine, true);
-            return ['offer' => $offer, 'action' => $action, 'review_token' => $token];
+            return ['application_id' => $a->id->value, 'channel' => $mine ? 'owner' : 'staff',
+                'operation_id' => $operation->value, 'offer' => $offer, 'action' => $action, 'review_token' => $token];
         });
     }
+    public function receipt(EntityId $id, EntityId $operation, bool $mine, bool $compare = false): array
+    {
+        $actor = $this->access->authenticatedUserId();
+        $route = $this->admissions->application($id);
+        return $this->transactions->run(function () use ($route, $actor, $mine, $operation, $compare): array {
+            if (!$mine) {
+                $this->permissions->lock();
+            }
+            $application = $this->lock($route, $actor, $mine, false);
+            $this->authorize($application, $actor, $mine, true);
+            $this->audit->record($actor, 'admissions.offer_receipt_read', $operation);
+            $current = $this->admissions->application($application->id);
+            if ($current->personId->value !== $application->personId->value) {
+                throw new ConcurrentModificationException('The application changed. Reload it.');
+            }
+            $this->authorize($current, $actor, $mine, true);
+            $receipt = $this->ledger->offerReceipt($current, $operation, $actor, $mine, $compare)
+                ?? throw new RecordNotFoundException('Offer confirmation not found.');
+            return [
+                'application_id' => $application->id->value,
+                'operation_id' => $operation->value,
+                'channel' => $mine ? 'owner' : 'staff',
+            ] + $receipt;
+        });
+    }
+
     public function commit(EntityId $id, #[\SensitiveParameter] string $token, bool $mine): array
     {
         $actor = $this->access->authenticatedUserId();

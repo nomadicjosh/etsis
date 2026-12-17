@@ -3,24 +3,66 @@
     'use strict';
     const text = value => typeof value === 'string' && value.length <= 2000;
     const quantity = value => value === null || Number.isSafeInteger(value) && value >= 0;
+    const count = value => Number.isSafeInteger(value) && value >= 0;
+    const share = value => count(value) && value <= 10000;
     function validScores(data) {
-        return data && Array.isArray(data.items) && data.items.length <= 500 && data.summary && ['points', 'weighted', 'category'].includes(data.summary.mode)
-            && quantity(data.summary.percent_hundredths) && quantity(data.summary.coverage_hundredths) && Number.isSafeInteger(data.summary.pending) && data.summary.pending >= 0
-            && (data.summary.mode !== 'category' || Array.isArray(data.summary.categories))
-            && (data.summary.categories === undefined || Array.isArray(data.summary.categories) && data.summary.categories.length <= 100
-                && data.summary.categories.every(item => item && text(item.title) && quantity(item.percent_hundredths)
-                    && quantity(item.coverage_hundredths) && quantity(item.weight_hundredths)
-                    && Number.isSafeInteger(item.graded) && item.graded >= 0 && Number.isSafeInteger(item.assignments) && item.assignments >= 0))
-            && data.items.every(item => item && text(item.title) && quantity(item.earned_hundredths) && Number.isSafeInteger(item.possible_hundredths) && item.possible_hundredths >= 0);
+        const { items, summary } = data ?? {};
+        if (!Array.isArray(items) || items.length > 500 || !summary
+            || !['points', 'weighted', 'category'].includes(summary.mode)
+            || !quantity(summary.percent_hundredths) || !share(summary.coverage_hundredths)) return false;
+        const categories = summary.categories ?? [];
+        if (!Array.isArray(categories) || categories.length > 20 || (summary.mode === 'category') !== (categories.length > 0)
+            || categories.some(row => !row || !text(row.title) || !quantity(row.percent_hundredths)
+                || !share(row.coverage_hundredths) || !share(row.weight_hundredths)
+                || !count(row.graded) || !count(row.assignments) || row.graded > row.assignments || row.assignments > items.length)
+            || (categories.length && categories.reduce((sum, row) => sum + row.weight_hundredths, 0) !== 10000)) return false;
+
+        const totals = { graded: 0, pending: 0, excused: 0, excluded: 0, dropped: 0, bonus_only: 0, bonus_pending: 0 };
+        let regularGraded = false;
+        for (const item of items) {
+            if (!item || !text(item.title) || !item.title.trim()) return false;
+            const { possible_hundredths: possible, bonus_hundredths: bonus, earned_hundredths: earned } = item;
+            if (!count(possible) || !count(bonus) || possible + bonus < 1 || possible + bonus > 1000000
+                || !quantity(earned) || earned > possible + bonus
+                || [item.excused, item.dropped, item.excluded, item.drop_protected ?? false].some(flag => typeof flag !== 'boolean')) return false;
+            const weight = summary.mode === 'weighted' ? item.weight_hundredths
+                : summary.mode === 'category' ? item.category_weight_hundredths ?? 0 : 10000;
+            if (!share(weight) || item.excluded !== (weight === 0)
+                || (item.category_title != null && !categories.some(row => row.title === item.category_title && row.weight_hundredths === weight))
+                || (summary.mode === 'category' && weight > 0 && item.category_title == null)
+                || (item.dropped && (summary.mode !== 'category' || item.excused || item.excluded || item.drop_protected
+                    || possible === 0 || earned === null))) return false;
+
+            // Excusals take precedence even for assignments outside the weighted calculation.
+            if (item.excused) totals.excused++;
+            else if (item.excluded) totals.excluded++;
+            else if (item.dropped) totals.dropped++;
+            else {
+                if (possible === 0) totals.bonus_only++;
+                if (earned === null) totals[possible === 0 ? 'bonus_pending' : 'pending']++;
+                else {
+                    totals.graded++;
+                    if (possible > 0) regularGraded = true;
+                }
+            }
+        }
+        return Object.entries(totals).every(([key, value]) => (key === 'dropped' && summary.mode !== 'category'
+            ? summary.dropped ?? 0 : summary[key]) === value)
+            && (summary.percent_hundredths !== null) === regularGraded
+            && (regularGraded || summary.coverage_hundredths === 0);
     }
     function scoreContent({ node, labels: t, table, calculation }, data) {
         const assignments = data.items.length ? table(
             [t.assignment, t.earned, t.possible, t.calculation],
-            data.items.map(item => [item.title, item.earned_hundredths === null ? t.not_graded : item.earned_hundredths / 100,
+            data.items.map(item => [item.title, item.earned_hundredths === null ? (item.excused ? t.no_mark : t.not_graded) : item.earned_hundredths / 100,
                 item.possible_hundredths === 0 ? t.bonus_only : item.possible_hundredths / 100, calculation.assignmentLabel(item)]),
             t.scores_table,
         ) : node('div', {}, node('h3', {}, t.scores_empty), node('p', {}, t.scores_empty_help));
-        return [calculation.panel(data.summary, 3), assignments];
+        return [calculation.panel({
+            ...data.summary,
+            dropped_assignments: data.items.filter(item => item.dropped),
+            excused_assignments: data.items.filter(item => item.excused),
+        }, 3), assignments];
     }
 
     window.mountStudentSectionCoursework = async function (ui, container, section, { navigation = true, focus = false, enrollment = null } = {}) {

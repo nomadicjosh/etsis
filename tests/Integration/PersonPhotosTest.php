@@ -416,11 +416,19 @@ final class PersonPhotosTest extends TestCase
             "Import fictional institution photos.",
         );
         self::assertTrue($review["ready"]);
+        foreach ($review['plan'] as $row) {
+            self::assertSame(['filename', 'issue', 'basis'], array_keys($row));
+            self::assertSame(['person_id', 'person_label'], array_keys($row['basis']));
+        }
         $queue = PhotoFixture::queue($s);
         $queued = $queue->submit($review["review_token"]);
         self::assertSame($before, $s->sql->rows("sis_history_events"));
         $worker = PhotoFixture::worker($s);
         self::assertSame("processed", $worker->runOne());
+        $retry = $queue->submit($review['review_token']);
+        self::assertSame($queued['id'], $retry['id']);
+        self::assertSame(1, $retry['processed']);
+        self::assertSame('photos', $retry['target']);
         self::assertTrue($service->view($person->id, true)["institutional"]);
         self::assertFalse($service->view($other->id, true)["has_photo"]);
         self::assertSame([], $s->sql->rows("sis_import_notices"));

@@ -90,9 +90,12 @@ final readonly class WaitlistSeatGuard
         EntityId $person,
         ?WaitlistBypass $bypass = null,
         ?HistoryReadBudget $budget = null,
+        ?WaitlistBatchRead $batch = null,
     ): WaitlistClaim {
         $budget ??= WaitlistLedger::budget();
-        $root = $this->ledger->load($section, $budget);
+        $root = $batch === null
+        ? $this->ledger->load($section, $budget)
+        : $this->ledger->batchRead($section, $budget, $batch);
         $mine = $root->forStudent($student->value);
         if ($mine !== null && $mine['person_id'] !== $person->value) {
             throw new ConcurrentModificationException(
@@ -123,6 +126,7 @@ final readonly class WaitlistSeatGuard
             $budget,
             $bypass,
             $mine["student_credit_choice"]["credits_milli"] ?? null,
+            $batch,
         );
     }
     public function complete(WaitlistClaim $claim, Enrollment $enrollment, EntityId $actor): void
@@ -133,7 +137,9 @@ final readonly class WaitlistSeatGuard
         ) {
             throw new ConcurrentModificationException("The seat-priority scope changed.");
         }
-        $root = $this->ledger->load($claim->section, $claim->budget);
+        $root = $claim->batch === null
+        ? $this->ledger->load($claim->section, $claim->budget)
+        : $this->ledger->batchRead($claim->section, $claim->budget, $claim->batch);
         if (
             $root->playhead() !== $claim->version ||
             ($claim->bypass === null && ($root->active()[0]["id"] ?? null) !== $claim->entry)
@@ -182,10 +188,14 @@ final readonly class WaitlistSeatGuard
                     "Oldest accepted waitlist request completed by genuine course registration.",
             ),
         );
+        if ($claim->batch !== null) {
+            $this->ledger->rememberBatchHead($claim->batch, $root);
+        }
         $this->audit->record($actor, "registration.waitlist_registered", $enrollment->id);
-        if (
-            $this->ledger->load($claim->section, $claim->budget)->playhead() !== $root->playhead()
-        ) {
+        $current = $claim->batch === null
+        ? $this->ledger->load($claim->section, $claim->budget)
+        : $this->ledger->batchRead($claim->section, $claim->budget, $claim->batch);
+        if ($current->playhead() !== $root->playhead()) {
             throw new ConcurrentModificationException(
                 "The waitlist changed before registration completed.",
             );

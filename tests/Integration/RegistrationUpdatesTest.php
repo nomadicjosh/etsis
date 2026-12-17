@@ -7,6 +7,7 @@ namespace Tests\Integration;
 use Domain\Audit\Repository\AuditTrail;
 use Domain\Registration\Service\RegistrationUpdatesService;
 use Domain\Registration\Waitlist\WaitlistPolicy;
+use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\ValueObject\EntityId;
 use Infrastructure\Identity\RandomInstitutionalIdGenerator;
@@ -17,6 +18,13 @@ use SisFixture;
 
 final class RegistrationUpdatesTest extends TestCase
 {
+    private ?\Tests\Support\WorkflowRecoveryFixture $native = null;
+
+    protected function tearDown(): void
+    {
+        $this->native?->close();
+    }
+
     public static function setUpBeforeClass(): void
     {
         require_once dirname(__DIR__) . "/Support/SisFixture.php";
@@ -72,7 +80,7 @@ final class RegistrationUpdatesTest extends TestCase
 
     private function fixture(?bool $registered = false): array
     {
-        $s = new SisFixture();
+        $s = $this->native?->sis ?? new SisFixture();
         $section = $s->section(capacity: 1);
         $filler = $s->student($s->user());
         $student = $s->student();
@@ -266,6 +274,10 @@ final class RegistrationUpdatesTest extends TestCase
 
     public function testPagesAreBoundedAndDeletionDoesNotNeedTheCursorRowToSurvive(): void
     {
+        if (getenv('ETSIS_WORKFLOW_NATIVE_QUALIFICATION') === '1') {
+            require_once dirname(__DIR__) . '/Support/WorkflowRecoveryFixture.php';
+            $this->native = new \Tests\Support\WorkflowRecoveryFixture();
+        }
         [$s, $student, $section] = $this->fixture();
         for ($i = 0; $i < 20; ++$i) {
             $joined = $this->change(
@@ -287,6 +299,18 @@ final class RegistrationUpdatesTest extends TestCase
         $page = $service->page();
         self::assertCount(20, $page["items"]);
         $last = $page["items"][19];
+        $end = $service->page(true, $page['next']['at'], new EntityId($page['next']['id']));
+        self::assertCount(1, $end['items']);
+        $id = $end['items'][0]['id'];
+        $route = $s->sql->one('sis_registration_updates', ['id' => $id]);
+        $s->sql->update('sis_registration_updates', ['operation_id' => EntityId::generate()->value], ['id' => $id]);
+        try {
+            $service->page();
+            self::fail('The page accepted an unverified waitlist outcome as its next result.');
+        } catch (CorruptHistoryException) {
+            self::assertSame($last['id'], $page['next']['id']);
+        }
+        $s->sql->update('sis_registration_updates', ['operation_id' => $route['operation_id']], ['id' => $id]);
         $service->delete(new EntityId($last["id"]), $last["revision"]);
         $next = $service->page(
             true,

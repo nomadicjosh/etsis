@@ -141,22 +141,36 @@ final readonly class ReportService
             $this->repository->lock($id);
             $report = $this->repository->get($id);
             $actor = $this->requireRun($report);
-            if ($this->repository->isRelational($id)) {
-                throw new ValidationException([['field' => 'report',
-                    'message' => 'Use Report Studio to execute this relational definition.']]);
-            }
-            $rows = $this->repository->run($report, $after, 51);
-            $more = count($rows) > 50;
-            $rows = array_slice($rows, 0, 50);
-            $page = ['items' => $rows, 'next_after' => $more ? (string) $rows[49]['student_id'] : null, 'limit' => 50];
+            $page = $this->page($report, $after);
             $current = new ReportPageRevision($actor, $id, $after?->value, $page);
             if ($revision !== null) {
                 $current->requireMatch($revision);
             }
             $page['export_revision'] = $current->value;
             $this->audit->record($actor, $action, $id);
+            $verifiedReport = $this->repository->get($id);
+            if ($this->requireRun($verifiedReport)->value !== $actor->value) {
+                throw new AccessDeniedException(\Codefy\Framework\Helpers\trans('Access denied.'));
+            }
+            if ($revision !== null) {
+                new ReportPageRevision($actor, $id, $after?->value, $this->page($verifiedReport, $after))
+                    ->requireMatch($revision);
+            }
 
             return $page;
         });
+    }
+
+    /** @return array{items: list<array<string, mixed>>, next_after: ?string, limit: int} */
+    private function page(StudentReport $report, ?EntityId $after): array
+    {
+        if ($this->repository->isRelational($report->id)) {
+            throw new ValidationException([['field' => 'report',
+                'message' => 'Use Report Studio to execute this relational definition.']]);
+        }
+        $rows = $this->repository->run($report, $after, 51);
+        $more = count($rows) > 50;
+        $rows = array_slice($rows, 0, 50);
+        return ['items' => $rows, 'next_after' => $more ? (string) $rows[49]['student_id'] : null, 'limit' => 50];
     }
 }

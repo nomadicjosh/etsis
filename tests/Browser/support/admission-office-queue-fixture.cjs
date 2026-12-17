@@ -19,8 +19,8 @@ async function fixture(page, withdrawal = false, options = {}) {
         if (url.pathname === path) {
             reads.push(Object.fromEntries(url.searchParams));
             const after = url.searchParams.get('after'), available = rows().filter(row => !after || (withdrawal ? row.id > after : row.id < after));
-            const data = { items: available.slice(0,20), [withdrawal ? 'next' : 'next_after']: available.length > 20 ? available[19].id : null,
-                ...(!withdrawal ? { today: '2026-11-24' } : {}) };
+            const data = { after, items: available.slice(0,20), [withdrawal ? 'next' : 'next_after']: available.length > 20 ? available[19].id : null,
+                ...(!withdrawal ? { today: '2026-11-24', scope: url.searchParams.get('scope'), due: url.searchParams.get('due') === '1' } : {}) };
             if (state.alter) state.alter(data);
             const fault = state.fault, gate = state.gate; state.fault = null; state.gate = null;
             if (gate) await gate;
@@ -35,7 +35,7 @@ async function fixture(page, withdrawal = false, options = {}) {
                 person: { id: { value: id(3000) }, givenName: row?.given_name || 'Fictional', familyName: row?.family_name || 'Changed applicant',
                     institutionalId: { value: 'APPLICANT' } }, labels: { program_code: 'FICT', program_title: 'Fictional program', term_code: '26/FA' } } });
         }
-        if (url.pathname.endsWith('/withdrawal/')) return route.fulfill({ json: { application_id: url.pathname.split('/').at(-3), items: [], next: null,
+        if (url.pathname.endsWith('/withdrawal/')) return route.fulfill({ json: { application_id: url.pathname.split('/').at(-3), channel: 'staff', after: null, items: [], next: null,
             policy: { mode: 'request', revision: 0 }, application_status: 'submitted', has_pending: false, pending_id: null } });
         return route.fallback();
     });

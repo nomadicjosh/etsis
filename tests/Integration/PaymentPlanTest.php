@@ -4,14 +4,18 @@ declare(strict_types=1);
 
 namespace Tests\Integration;
 
+use Domain\Audit\Repository\AuditTrail;
 use Domain\Finance\Enum\EntryType;
 use Domain\Finance\ValueObject\AccountId;
 use Domain\Finance\ValueObject\Money;
+use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\Exception\ConcurrentModificationException;
 use Domain\Shared\ValueObject\EntityId;
 use Domain\Tuition\Service\TuitionLedger;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\PaymentGatewayFixture;
+use Tests\Support\PaymentPlanRecoverySetup;
+use Tests\Support\WorkflowRecoveryFixture;
 
 final class PaymentPlanTest extends TestCase
 {
@@ -39,6 +43,123 @@ final class PaymentPlanTest extends TestCase
         $service->confirm($r["review_token"]);
         return $r;
     }
+
+    public function testPaymentPlanPublicationReceiptSurvivesLaterTemplateAndScheduleChanges(): void
+    {
+        require_once dirname(__DIR__) . '/Support/PaymentPlanRecoverySetup.php';
+        require_once dirname(__DIR__) . '/Support/WorkflowRecoveryFixture.php';
+        $workflow = new WorkflowRecoveryFixture();
+        try {
+            $this->verifySettingReceipts(PaymentPlanRecoverySetup::prepare($workflow->sis));
+        } finally {
+            $workflow->close();
+        }
+    }
+
+    private function verifySettingReceipts(array $f): void
+    {
+        $sis = $f['s'];
+        $service = $sis->paymentPlans();
+        $template = $service->template($f['template']);
+        $original = $service->reviewTemplate(
+            $f['template'],
+            $template['version'],
+            ['name' => 'Fictional earlier plan'] + $template['definition'],
+            'Fictional earlier definition.'
+        );
+        $service->confirm($original['review_token']);
+        $later = $service->reviewTemplate(
+            $f['template'],
+            $template['version'] + 1,
+            ['name' => 'Fictional later plan'] + $template['definition'],
+            'Fictional later definition.'
+        );
+        $service->confirm($later['review_token']);
+        $ref = new EntityId($original['operation_id']);
+        $saved = $service->settingReceipt($ref);
+        self::assertSame('Fictional earlier plan', $saved['definition']['name']);
+        self::assertSame('Fictional later plan', $saved['current']['definition']['name']);
+        self::assertSame($saved['version'] + 1, $saved['current']['version']);
+        self::assertArrayNotHasKey('reason', $saved);
+        self::assertSame($f['template']->value, $service->confirm($original['review_token'])['id']);
+
+        $schedule = $f['schedule'];
+        $assignment = $service->assignment($schedule);
+        $clear = $service->reviewAssignment($schedule, null, $assignment['record']['version'], 'Fictional clear.');
+        $service->confirm($clear['review_token']);
+        $assign = $service->reviewAssignment(
+            $schedule,
+            $f['template'],
+            $assignment['record']['version'] + 1,
+            'Fictional restored default.'
+        );
+        $service->confirm($assign['review_token']);
+        $assignmentRef = new EntityId($clear['operation_id']);
+        $receipt = $service->settingReceipt($assignmentRef, $schedule);
+        self::assertNull($receipt['definition']['template_id']);
+        self::assertSame($f['template']->value, $receipt['current']['definition']['template_id']);
+        self::assertNull($service->settingReceipt($assignmentRef));
+        self::assertNull($service->settingReceipt($assignmentRef, EntityId::generate()));
+        $audit = $this->createMock(AuditTrail::class);
+        $audit->expects(self::once())->method('record')
+            ->with($sis->access->actor, 'tuition.payment_plan_setting_receipt_read', new EntityId($receipt['id']))
+            ->willReturnCallback(static function () use ($sis, $assignmentRef): void {
+                $sis->sql->update(
+                    'sis_history_operations',
+                    ['sealed_receipt' => 'fictional invalid payment plan proof'],
+                    ['id' => $assignmentRef->value]
+                );
+            });
+        try {
+            $sis->paymentPlans($audit)->settingReceipt($assignmentRef, $schedule);
+            self::fail('A damaged payment plan publication was returned.');
+        } catch (CorruptHistoryException) {
+            self::assertSame($receipt, $service->settingReceipt($assignmentRef, $schedule));
+            self::assertNull($service->show($f['bill'])['plan']);
+        }
+    }
+
+    public function testPlanQueuesRefuseChangedRoutingDuringTheRequiredAudit(): void
+    {
+        $f = $this->configured();
+        $s = $f['s'];
+        $plans = $s->paymentPlans();
+        $bill = $plans->show($f['bill'], 'owner');
+        $operation = new EntityId($bill['request_operation_id']);
+        $plans->submitRequest($f['bill'], $operation, $bill['version'], 2, '2026-08-31', 'Fictional pending request.');
+        $requests = $plans->requests();
+        $id = $requests['items'][0]['account_id'];
+        $audit = $this->createMock(AuditTrail::class);
+        $audit->expects(self::once())->method('record')
+            ->with($s->access->actor, 'tuition.payment_plan_requests_read', $s->access->actor)
+            ->willReturnCallback(static function () use ($s, $id): void {
+                $s->sql->update('sis_payment_plan_requests', ['status' => 'declined'], ['id' => $id]);
+            });
+        try {
+            $s->paymentPlans($audit)->requests();
+            self::fail('Returned a pending request after its status changed during audit.');
+        } catch (ConcurrentModificationException) {
+            self::assertSame($requests, $plans->requests());
+        }
+        $audit = $this->createMock(AuditTrail::class);
+        $audit->expects(self::once())->method('record')
+            ->with($s->access->actor, 'tuition.payment_plan_templates_read', $s->access->actor)
+            ->willReturnCallback(static function () use ($s, $f): void {
+                $s->sql->update(
+                    'sis_payment_plan_templates',
+                    ['name' => 'Fictional changed routing'],
+                    ['id' => $f['template']->value]
+                );
+            });
+        $first = $plans->templates();
+        try {
+            $s->paymentPlans($audit)->templates();
+            self::fail('Returned a template page after its evidence changed during audit.');
+        } catch (ConcurrentModificationException) {
+            self::assertSame($first, $plans->templates());
+        }
+    }
+
     public function testDefaultActivationRetainsInvoicesAndCreatesNoMoneyAndHasOwnerView(): void
     {
         $f = $this->configured();
@@ -152,6 +273,24 @@ final class PaymentPlanTest extends TestCase
         self::assertNull($service->receipt($f['bill'], $operation, 'owner'));
         $cancelled = $service->receipt($f['bill'], new EntityId($cancel['operation_id']), 'staff');
         self::assertSame('cancelled', $cancelled['action']);
+        $audit = $this->createMock(AuditTrail::class);
+        $audit->expects(self::once())->method('record')->with(
+            $s->access->actor,
+            'tuition.payment_plan_receipt_read',
+            $f['bill'],
+        )->willReturnCallback(static function () use ($s, $operation): void {
+            $s->sql->update(
+                'sis_history_operations',
+                ['sealed_receipt' => 'fictional invalid payment plan receipt'],
+                ['id' => $operation->value],
+            );
+        });
+        try {
+            $s->paymentPlans($audit)->receipt($f['bill'], $operation, 'staff');
+            self::fail('Lookup returned the plan after its protected evidence changed.');
+        } catch (CorruptHistoryException) {
+            self::assertSame($original, $service->receipt($f['bill'], $operation, 'staff'));
+        }
         $s->clock->time = $s->clock->now()->modify("+2 days");
         self::assertSame(
             "plans",

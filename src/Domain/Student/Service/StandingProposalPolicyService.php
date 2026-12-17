@@ -17,6 +17,7 @@ use Domain\Shared\EventSourcing\HistoryReadBudget;
 use Domain\Shared\EventSourcing\StreamReference;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\Persistence\UnitOfWork;
 use Domain\Shared\Security\StudentAccess;
 use Domain\Shared\Service\Clock;
@@ -156,6 +157,7 @@ final readonly class StandingProposalPolicyService
                     throw new AccessDeniedException();
                 }
                 $this->authorize($actor);
+                $this->verifyPublication($operation);
                 return [
                     "status" => "published",
                     "publication_id" => $operation->value,
@@ -245,6 +247,7 @@ final readonly class StandingProposalPolicyService
                 $operation,
                 $revision,
             );
+            $this->verifyPublication($operation);
             return [
                 "status" => "published",
                 "publication_id" => $operation->value,
@@ -252,6 +255,56 @@ final readonly class StandingProposalPolicyService
             ];
         });
     }
+
+    public function publicationReceipt(EntityId $operation): array
+    {
+        $actor = $this->authorize();
+        return $this->transactions->run(function () use ($operation, $actor): array {
+            $this->roles->lock();
+            $this->authorize($actor);
+            $budget = $this->budget();
+            $root = $this->restore($budget);
+            $publications = $root->records();
+            $selected = array_find(
+                $publications,
+                static fn(array $candidate): bool => $candidate['publication_id'] === $operation->value,
+            );
+            if ($selected === null || $selected['actor_id'] !== $actor->value) {
+                throw new RecordNotFoundException(
+                    \Codefy\Framework\Helpers\trans('Saved standing policy publication not found.'),
+                );
+            }
+            $current = $publications[array_key_last($publications)];
+            $this->audit->record($actor, 'standing.proposal_policy_receipt_read', $operation);
+            $this->authorize($actor);
+            $head = $this->history->latest($this->stream());
+            if (
+                $head?->event->playhead() !== $root->playhead()
+                || $this->state->current() !== $root->playhead()
+                || $head->event->payload()['publication_id'] !== $current['publication_id']
+            ) {
+                throw new ConcurrentModificationException(
+                    \Codefy\Framework\Helpers\trans('The standing policy changed. Check the reference again.'),
+                );
+            }
+            $currentOperation = new EntityId($current['publication_id']);
+            $this->verifyPublication($operation);
+            if ($currentOperation->value !== $operation->value) {
+                $this->verifyPublication($currentOperation);
+            }
+            $budget->checkTime();
+            $fields = ['publication_id' => true, 'version' => true, 'rules' => true];
+            return array_intersect_key($selected, $fields) + ['current' => array_intersect_key($current, $fields)];
+        });
+    }
+
+    private function verifyPublication(EntityId $operation): void
+    {
+        if ($this->history->verifyOperation($operation) !== 1) {
+            throw new CorruptHistoryException();
+        }
+    }
+
     public function recorded(EntityId $publication, HistoryReadBudget $budget): array
     {
         $root = $this->restore($budget);
@@ -360,9 +413,20 @@ final readonly class StandingProposalPolicyService
                     'Choose program or academic level and use a search of at most eighty characters.'
                 )]]);
         }
-        $rows = $this->targets->page($kind, trim($search), $after);
+        $search = trim($search);
+        $rows = $this->targets->page($kind, $search, $after);
+        foreach ($rows as $row) {
+            if ($this->targets->get($kind, new EntityId($row['id'])) !== $row) {
+                throw new ConcurrentModificationException(\Codefy\Framework\Helpers\trans(
+                    'Standing policy choices changed. Search again.'
+                ));
+            }
+        }
         $this->authorize($actor);
-        return ['items' => array_slice($rows, 0, 20), 'next_after' => count($rows) > 20 ? $rows[19]['id'] : null];
+        return [
+            'kind' => $kind, 'search' => $search, 'after' => $after?->value,
+            'items' => array_slice($rows, 0, 20), 'next_after' => count($rows) > 20 ? $rows[19]['id'] : null,
+        ];
     }
 
     private function validateTargets(array $rules, array $previous): void

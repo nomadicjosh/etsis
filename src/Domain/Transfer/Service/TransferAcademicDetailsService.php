@@ -345,6 +345,9 @@ final readonly class TransferAcademicDetailsService
             }
             $this->actor($actor);
             return [
+                "student_id" => $student->value,
+                "award_id" => $award->value,
+                "cursor" => $cursor,
                 "items" => $items,
                 "next_cursor" => $page->nextCursor,
                 "earlier_history_unknown" =>

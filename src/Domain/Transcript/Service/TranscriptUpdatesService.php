@@ -69,6 +69,29 @@ final readonly class TranscriptUpdatesService
             }
         }
         $inventory = $this->updates->page($actor, $person->id, $unreadOnly, $afterAt, $after);
+        foreach ($inventory as $entry) {
+            $notice = new EntityId($entry['id']);
+            $row = $this->updates->owned($actor, $person->id, $notice);
+            if (
+                $row === null
+                || $row['id'] !== $notice->value
+                || (int) $row['revision'] !== (int) $entry['revision']
+                || $row['status'] !== $entry['status']
+                || $row['recorded_at'] !== $entry['recorded_at']
+                || $row['read_at'] !== $entry['read_at']
+                || ($unreadOnly && $row['read_at'] !== null)
+            ) {
+                throw new ConcurrentModificationException(
+                    trans_html("Transcript notifications changed. Reopen the list."),
+                );
+            }
+            $record = $this->noticeContext($actor, $person, $row)['record'];
+            if ($record['delivery'] !== $entry['delivery'] || $record['requested_at'] !== $entry['requested_at']) {
+                throw new ConcurrentModificationException(
+                    trans_html("Transcript notifications changed. Reopen the list."),
+                );
+            }
+        }
         $rows = array_slice($inventory, 0, 20);
         $items = array_map(
             static fn(array $row): array => array_intersect_key(
@@ -107,11 +130,19 @@ final readonly class TranscriptUpdatesService
                 trans_html("Transcript notifications changed. Reopen the list."),
             );
         }
+        return $this->noticeContext($actor, $person, $row);
+    }
+
+    private function noticeContext(EntityId $actor, Person $person, array $row): array
+    {
         $request = new EntityId($row["request_id"]);
         $record = $this->records->request($request);
         $latest = $this->records->latest($request);
         $this->requireRequestOwner($actor, $person, $record);
         if (
+            $row['person_id'] !== $person->id->value ||
+            $row['owner_user_id'] !== $actor->value ||
+            $record["id"] !== $request->value ||
             $record["student_id"] !== $row["student_id"] ||
             !in_array($row["status"], ["ready", "fulfilled"], true) ||
             $record["status"] !== $row["status"] ||
@@ -177,7 +208,7 @@ final readonly class TranscriptUpdatesService
         }
     }
 
-    /** Returns the verified preparation or delivery time without returning transcript contents. */
+    /** Returns independently verified preparation and delivery times without returning transcript contents. */
     public function ownerRequestStatus(EntityId $request): array
     {
         $actor = $this->access->authenticatedUserId();
@@ -197,12 +228,22 @@ final readonly class TranscriptUpdatesService
                     throw new AccessDeniedException();
                 }
                 $this->requireRequestOwner($actor, $person, $record);
-                $preparedAt = $record['status'] === 'ready'
-                    ? $this->verifiedPreparationTime($request, (int) $record['version'])
-                    : null;
-                $deliveredAt = $record['status'] === 'fulfilled'
-                    ? $this->verifiedDeliveryTime($request, (int) $record['version'])
-                    : null;
+                $preparedAt = null;
+                $deliveredAt = null;
+                if (in_array($record['status'], ['ready', 'fulfilled'], true)) {
+                    $fulfilled = $record['status'] === 'fulfilled';
+                    $revision = (int) $record['version'] - ($fulfilled ? 1 : 0);
+                    $latest = $this->records->latest($request);
+                    if (
+                        $latest !== null && $latest['request_id'] === $request->value
+                        && $revision > 0 && (int) $latest['prepared_version'] === $revision
+                    ) {
+                        $preparedAt = $this->verifiedPreparationTime($request, $revision, $latest);
+                        if ($fulfilled) {
+                            $deliveredAt = $this->verifiedDeliveryTime($request, $revision, $latest);
+                        }
+                    }
+                }
                 $fee = $this->ownerFeeReference($record);
                 $this->requireRequestOwner($actor, $this->person($actor), $record);
                 return [
@@ -235,12 +276,8 @@ final readonly class TranscriptUpdatesService
         return ['fee_id' => $record['fee_id']];
     }
 
-    private function verifiedPreparationTime(EntityId $request, int $version): ?string
+    private function verifiedPreparationTime(EntityId $request, int $version, array $latest): ?string
     {
-        $latest = $this->records->latest($request);
-        if ($latest === null) {
-            return null;
-        }
         $document = $this->records->document(new EntityId($latest['id']));
         if (
             $document === null || $document['id'] !== $latest['id'] || $document['request_id'] !== $request->value
@@ -256,15 +293,8 @@ final readonly class TranscriptUpdatesService
         return self::utcTimestamp($prepared['document']['issued_at']);
     }
 
-    private function verifiedDeliveryTime(EntityId $request, int $version): ?string
+    private function verifiedDeliveryTime(EntityId $request, int $preparedVersion, array $document): ?string
     {
-        $document = $this->records->latest($request);
-        if (
-            $document === null || $document['request_id'] !== $request->value
-            || (int) $document['prepared_version'] !== $version - 1
-        ) {
-            return null;
-        }
         $delivery = $this->records->documentDelivery(new EntityId($document['id']));
         if ($delivery === null || $delivery['document_id'] !== $document['id']) {
             return null;
@@ -277,7 +307,7 @@ final readonly class TranscriptUpdatesService
         $value = $data['result']['delivered_at'] ?? null;
         if (
             ($data['request']['request_id'] ?? null) !== $request->value
-            || ($data['request']['version'] ?? null) !== $version - 1
+            || ($data['request']['version'] ?? null) !== $preparedVersion
             || ($data['result']['request_id'] ?? null) !== $request->value
             || ($data['result']['status'] ?? null) !== 'fulfilled'
             || !is_string($value) || ($data['request']['delivered_at'] ?? null) !== $value

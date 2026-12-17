@@ -6,6 +6,7 @@ require_once dirname(__DIR__) . '/Support/PersonManagementFixture.php';
 
 use Codefy\Framework\Support\Password;
 use Domain\Access\Enum\GrantKind;
+use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
 use Domain\User\Command\UpdateUserPasswordCommand;
@@ -292,6 +293,48 @@ final class PersonManagementTest extends TestCase
             );
             $user = $fixture->users->loadAggregateRoot(new UserId($person->ownerUserId->value));
             self::assertSame('Alex', $user->name()->getFirstName()->toNative());
+        }
+    }
+
+    public function testProfileCorrectionReceiptRejectsChangedPersonEvidenceDuringAudit(): void
+    {
+        $fixture = new PersonManagementFixture();
+        $person = $fixture->person();
+        $initial = $fixture->profiles->view($person->id);
+        $fixture->profiles->save(
+            $person->id,
+            'First',
+            'Correction',
+            false,
+            $initial['revision'],
+            'Fictional correction.',
+        );
+        $saved = $fixture->profiles->view($person->id);
+        $receipt = $fixture->profiles->receipt($person->id, $saved['version']);
+        self::assertNotNull($receipt);
+        $projection = new \Infrastructure\Persistence\Repository\SqlPersonProfileRepository($fixture->sis->sql);
+        $audit = $this->createMock(\Domain\Audit\Repository\AuditTrail::class);
+        $audit->expects(self::once())->method('record')->willReturnCallback(
+            static function () use ($projection, $person): void {
+                $projection->save($person->id, 'Damaged fictional name', 'Correction', false);
+            },
+        );
+        $editor = new \Domain\Person\Service\PersonProfileEditor(
+            $fixture->sis->admissions,
+            $projection,
+            $fixture->users,
+            $fixture->guard,
+            $fixture->sis->access,
+            $fixture->sis->transactions,
+            $audit,
+            $fixture->sis->profileLedger(),
+        );
+        try {
+            $editor->receipt($person->id, $saved['version']);
+            self::fail('The identity receipt accepted evidence changed during its audit.');
+        } catch (CorruptHistoryException) {
+            self::assertSame('First', $fixture->profiles->view($person->id)['person']->givenName);
+            self::assertSame($receipt, $fixture->profiles->receipt($person->id, $saved['version']));
         }
     }
 

@@ -71,6 +71,59 @@ final class SapAssessmentTest extends TestCase
         self::assertArrayNotHasKey('can_evaluate', $f->service->show($id, 'owner'));
         self::assertArrayNotHasKey('can_evaluate', $f->service->index($f->aid->student, mode: 'owner'));
     }
+
+    public function testAssessmentPageVerifiesTheContinuationAfterAudit(): void
+    {
+        require_once dirname(__DIR__) . '/Support/WorkflowRecoveryFixture.php';
+        require_once dirname(__DIR__) . '/Support/SapAssessmentFixture.php';
+        $workflow = new \Tests\Support\WorkflowRecoveryFixture();
+        try {
+            $f = new SapAssessmentFixture(fixture: $workflow->sis);
+            $s = $workflow->sis;
+            $student = $f->aid->student;
+            $ids = [];
+            $template = $s->sql->one('sis_terms', ['id' => $s->term->value]);
+            for ($index = 0; $index < 21; $index++) {
+                $term = EntityId::generate();
+                $s->sql->insert('sis_terms', array_replace($template, [
+                    'id' => $term->value, 'code' => 'FICT.' . $index,
+                ]));
+                $input = array_replace($f->assessment(), ['term_id' => $term->value]);
+                $ids[] = $f->save(null, 0, $student, $input)['id'];
+            }
+            sort($ids);
+            $first = $f->service->index($student);
+            self::assertSame(array_slice($ids, 0, 20), array_column($first['items'], 'id'));
+            self::assertSame($ids[19], $first['next_after']);
+            $stream = $s->sql->one('sis_history_streams', ['aggregate_id' => $ids[20]]);
+            $event = $s->sql->rows('sis_history_events', ['stream_id' => $stream['id']], 1)[0];
+            $audit = $this->createMock(\Domain\Audit\Repository\AuditTrail::class);
+            $audit->expects(self::once())->method('record')->willReturnCallback(static function (
+                EntityId $actor,
+                string $action,
+                EntityId $subject,
+            ) use (
+                $s,
+                $event,
+            ): void {
+                $s->audit->record($actor, $action, $subject);
+                $s->sql->update('sis_history_events', ['sealed_event' => 'damaged fictional assessment'], [
+                    'id' => $event['id'],
+                ]);
+            });
+            $before = $s->sql->rows('sis_audit');
+            try {
+                $f->make($audit)->index($student);
+                self::fail('A damaged assessment provided a continuation.');
+            } catch (CorruptHistoryException) {
+                self::assertSame($before, $s->sql->rows('sis_audit'));
+            }
+            $following = $f->service->index($student, new EntityId($ids[19]));
+            self::assertSame([$ids[20]], array_column($following['items'], 'id'));
+        } finally {
+            $workflow->close();
+        }
+    }
     public function testMaximumFrameFailsWhenRemainingRequirementsCannotFitEvenBeforeLimitIsReached(): void
     {
         $f = $this->fixture();

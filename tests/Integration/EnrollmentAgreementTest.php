@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Integration;
 
 use Domain\EnrollmentAgreement\Service\EnrollmentAgreementService;
+use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
 use Domain\Shared\ValueObject\EntityId;
@@ -17,9 +18,9 @@ final class EnrollmentAgreementTest extends TestCase
         require_once dirname(__DIR__) . '/Support/SisFixture.php';
     }
 
-    private function fixture(?string $deadline = null): array
+    private function fixture(?string $deadline = null, ?\SisFixture $fixture = null): array
     {
-        $sis = new \SisFixture();
+        $sis = $fixture ?? new \SisFixture();
         $person = $sis->registrationService()->register(
             EntityId::generate(),
             'Fictional',
@@ -62,6 +63,37 @@ final class EnrollmentAgreementTest extends TestCase
             null,
             'owner'
         );
+    }
+
+    public function testAgreementPublicationPageChecksItsContinuationEvidence(): void
+    {
+        require_once dirname(__DIR__) . '/Support/WorkflowRecoveryFixture.php';
+        $workflow = new \Tests\Support\WorkflowRecoveryFixture();
+        try {
+            $f = $this->fixture(fixture: $workflow->sis);
+            $s = $f['sis'];
+            $service = $f['service'];
+            $ids = [$f['template']['id']];
+            for ($number = 1; $number <= 20; $number++) {
+                $definition = array_replace($f['definition'], ['title' => 'Fictional agreement ' . $number]);
+                $review = $service->review('publish', null, 0, $definition, 'Fictional publication.');
+                $ids[] = $service->confirm($review['command'])['id'];
+            }
+            sort($ids);
+            $page = $service->templates();
+            self::assertSame(array_slice($ids, 0, 20), array_column($page['items'], 'id'));
+            self::assertSame($ids[19], $page['next_after']);
+            self::assertSame([$ids[20]], array_column($service->templates(new EntityId($ids[19]))['items'], 'id'));
+            $stream = $s->sql->one('sis_history_streams', ['aggregate_id' => $ids[20]]);
+            $event = $s->sql->rows('sis_history_events', ['stream_id' => $stream['id']], 1)[0];
+            $s->sql->update('sis_history_events', ['sealed_event' => 'damaged fictional agreement'], [
+                'id' => $event['id'],
+            ]);
+            $this->expectException(CorruptHistoryException::class);
+            $service->templates();
+        } finally {
+            $workflow->close();
+        }
     }
 
     public function testOwnerHomeFollowsTheInstitutionalDeadlineWithoutWritingAgreementFacts(): void

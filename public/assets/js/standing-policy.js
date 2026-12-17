@@ -25,6 +25,13 @@ window.createStandingPolicy = function (ui) {
     const canonical = value => value && typeof value === 'object' ? Array.isArray(value) ? value.map(canonical)
         : Object.fromEntries(Object.keys(value).sort().map(key => [key, canonical(value[key])])) : value;
     const equal = (a, b) => JSON.stringify(canonical(a)) === JSON.stringify(canonical(b));
+    const receiptMatches = (data, reference) => data && data.publication_id === reference
+        && integer(data.version, 2000) && data.version > 0 && validRules(data.rules)
+        && data.current && integer(data.current.version, 2000) && data.current.version >= data.version
+        && id(data.current.publication_id) && validRules(data.current.rules)
+        && (data.current.version === data.version
+            ? data.current.publication_id === reference && equal(data.current.rules, data.rules)
+            : data.current.publication_id !== reference);
     const number = value => (value / 1000).toFixed(3);
     const milli = value => {
         if (!/^\d{1,3}(\.\d{1,3})?$/.test(value)) throw new Error(t('values_error'));
@@ -60,7 +67,7 @@ window.createStandingPolicy = function (ui) {
         const heading = value => node('h3', { class: 'h5', tabindex: '-1' }, value);
         function start() { const turn = s.next(); if (turn === null || !s.live()) return null; viewTurn = turn; return turn; }
         const leave = () => { if (s.beforeLeave()) { s.dispose(); return back?.(); } };
-        async function read(path, body, valid, present, retry, returns, setup = () => []) {
+        async function read(path, body, valid, present, retry, returns, setup = () => [], missing = null) {
             const turn = start(); if (turn === null) return;
             const again = recovery(R.retry_read, retry);
             s.root.replaceChildren(s.status, ...setup(turn), node('div', { class: 'd-flex flex-wrap gap-2 my-3' }, again,
@@ -73,7 +80,8 @@ window.createStandingPolicy = function (ui) {
                 present(data, turn);
             } catch (error) {
                 if (!s.current(turn)) return;
-                if ([401, 403, 404].includes(error.status)) s.deny();
+                if (error.status === 404 && missing) missing();
+                else if ([401, 403, 404].includes(error.status)) s.deny();
                 else s.announce([400, 409, 410, 422].includes(error.status) ? R.fresh : R.read_failed, true);
             } finally { if (s.current(turn)) again.disabled = false; }
         }
@@ -105,6 +113,7 @@ window.createStandingPolicy = function (ui) {
             let input, form;
             const path = kind === 'definition' ? '/sis/academic-standing/definitions/' : base + 'targets/';
             return read(path, { search: snapshot.search, after: snapshot.after, ...(kind === 'definition' ? {} : { kind }) }, data => data && Array.isArray(data.items) && data.items.length <= 20
+                && (kind === 'definition' || (data.kind === kind && data.search === snapshot.search && data.after === snapshot.after))
                 && data.items.every(item => target(item) && typeof item.active === 'boolean') && new Set(data.items.map(item => item.id)).size === data.items.length
                 && (data.next_after === null || id(data.next_after) && data.next_after !== snapshot.after && !snapshot.stack.includes(data.next_after)), data => {
                     const title = heading(t(kind === 'definition' ? 'choose' : kind === 'program' ? 'choose_program' : 'choose_level'));
@@ -234,7 +243,8 @@ window.createStandingPolicy = function (ui) {
             const review = node('button', { type: 'submit', class: 'btn btn-primary' },
                 node('i', { class: 'bi bi-check2-square', 'aria-hidden': 'true' }), ` ${t('review')}`);
             form.append(field(t('reason'), reason), node('div', { class: 'inline-actions' }, review,
-                action('refresh', 'arrow-clockwise', load)), node('p', { class: 'form-text' }, t('refresh_help')));
+                action('refresh', 'arrow-clockwise', load), recovery(R.find_receipt, () => findReceipt())),
+                node('p', { class: 'form-text' }, t('refresh_help')));
             form.addEventListener('submit', event => {
                 event.preventDefault();
                 if (!s.current(token) || !form.reportValidity()) return;
@@ -263,6 +273,44 @@ window.createStandingPolicy = function (ui) {
                 node('summary', { class: 'fw-semibold text-break' }, scopeName({ kind: scope.kind, ...scope.target })),
                 policyDescription(scope.rules)));
         }
+        function findReceipt(reference = '', missing = false) {
+            if (start() === null) return;
+            const turn = viewTurn;
+            const input = node('input', { id: 'standing-policy-reference', class: 'form-control', autocomplete: 'off',
+                required: true, maxlength: '26', value: reference });
+            const submit = node('button', { type: 'submit', class: 'btn btn-primary' }, R.open_receipt);
+            const form = node('form', {}, field(R.reference, input), node('div', { class: 'inline-actions' },
+                submit, recovery(t('edit'), () => draft ? render() : load())));
+            input.addEventListener('input', () => input.setCustomValidity(''));
+            form.addEventListener('submit', event => {
+                event.preventDefault();
+                if (!s.current(turn) || !form.isConnected) return;
+                const publication = input.value.trim().toUpperCase();
+                if (!id(publication)) {
+                    input.setCustomValidity(R.invalid_reference);
+                    input.reportValidity();
+                    return;
+                }
+                return publicationReceipt(publication);
+            });
+            s.root.replaceChildren(s.status, heading(R.find_receipt), form);
+            s.announce(missing ? R.missing_receipt : '', missing);
+            input.focus({ preventScroll: true });
+        }
+        function publicationReceipt(reference) {
+            const returns = [[R.find_receipt, () => findReceipt(reference)], [t('edit'), () => draft ? render() : load()]];
+            return read(base + 'receipt/', { publication_id: reference }, data => receiptMatches(data, reference), data => {
+                const title = heading(R.receipt_title);
+                s.root.replaceChildren(s.status, title, fact(R.reference, reference),
+                    node('h4', { class: 'h6' }, R.original_version.replace('{version}', data.version)),
+                    policyDescription(data.rules), ...overrideDescriptions(data.rules),
+                    node('h4', { class: 'h6' }, R.current_version.replace('{version}', data.current.version)),
+                    policyDescription(data.current.rules), ...overrideDescriptions(data.current.rules),
+                    node('div', { class: 'inline-actions' }, ...returns.map(([label, run]) => recovery(label, run))));
+                s.announce(''); title.focus({ preventScroll: true });
+            }, () => publicationReceipt(reference), returns, () => [fact(R.reference, reference)],
+            () => findReceipt(reference, true));
+        }
         function confirm(input) {
             const source = structuredClone(published);
             return s.review({
@@ -272,18 +320,27 @@ window.createStandingPolicy = function (ui) {
                     && typeof data.review_token === 'string' && data.review_token.length > 0 && data.review_token.length <= 8192,
                 command: data => Object.fromEntries(['publication_id', 'rules', 'version', 'reason', 'review_token'].map(key => [key, data[key]])),
                 submit: command => request(base + 'publish/', 'POST', command),
+                checkLabel: R.check_receipt,
+                checkReceipt: async command => {
+                    const saved = await request(base + 'receipt/', 'POST', { publication_id: command.publication_id });
+                    if (!receiptMatches(saved, command.publication_id) || !equal(saved.rules, command.rules)) return null;
+                    return { publication_id: saved.publication_id, version: saved.version, status: 'published' };
+                },
                 validReceipt: (receipt, command) => receipt && receipt.status === 'published' && receipt.publication_id === command.publication_id && receipt.version === command.version + 1,
                 label: t('publish'),
                 present: data => [heading(t('review_title')), node('h4', { class: 'h6' }, t('before')),
                     source.publication_id ? node('div', {}, fact(t('current_version'), source.version), policyDescription(source.rules), ...overrideDescriptions(source.rules)) : node('p', {}, t('unconfigured')),
                     node('h4', { class: 'h6' }, t('after')), node('p', { class: 'alert alert-info' }, t('precedence')), policyDescription(data.rules), ...overrideDescriptions(data.rules),
-                    node('p', { class: 'text-break', style: 'white-space: pre-wrap' }, data.reason), node('p', { class: 'form-text' }, R.effects)],
+                    node('p', { class: 'text-break', style: 'white-space: pre-wrap' }, data.reason),
+                    fact(R.reference, data.publication_id), node('p', { class: 'form-text' }, R.effects)],
                 returns: [[t('edit'), render], [t('refresh'), load], ...(back ? [[t('back'), leave]] : [])],
                 done: receipt => {
                     if (start() === null) return;
                     draft = published = null; choices.clear();
                     s.root.replaceChildren(s.status, node('p', {}, R.original.replace('{version}', receipt.version)),
-                        recovery(R.current, load), ...(back ? [action('back', 'arrow-left', leave)] : []));
+                        fact(R.reference, receipt.publication_id), recovery(R.current, load),
+                        recovery(R.find_receipt, () => publicationReceipt(receipt.publication_id)),
+                        ...(back ? [action('back', 'arrow-left', leave)] : []));
                     s.announce(t('published')); s.status.focus({ preventScroll: true });
                 },
             });

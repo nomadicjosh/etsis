@@ -24,7 +24,7 @@ async function fixture(page, action = 'accept', staff = false) {
         };
         const s = window.offerState = { calls: [], faults: {}, gates: {}, release: {}, reviews: {}, accepted: [], lost: false, serial: 0,
             data: { application_id: 'fictional-application', channel: staff ? 'staff' : 'owner', application_status: 'accepted', response_open: action !== 'issue', entry_review_required: false, withdrawal_pending: false,
-                policy: { require_acceptance: true, revision: 0 }, offer: action === 'issue' ? null : { id: 'original-letter',
+                policy: { require_acceptance: true, revision: 0 }, offer: action === 'issue' ? null : { id: '1'.repeat(26),
                     title: 'Fictional original letter', message: 'Fictional private offer wording.', status: 'pending', require_acceptance: true, respond_by: null } } };
         s.pause = stage => { s.gates[stage] = new Promise(resolve => { s.release[stage] = () => { delete s.gates[stage]; resolve(); }; }); };
         window.offerEditor = window.createAdmissionOffers({ node, notify() {}, task: run => Promise.resolve().then(run),
@@ -32,12 +32,24 @@ async function fixture(page, action = 'accept', staff = false) {
                 const stage = url.endsWith('/review/') ? 'review' : url.endsWith('/commit/') ? 'commit' : 'current';
                 s.calls.push({ stage, url, data: structuredClone(data || {}) }); if (s.gates[stage]) await s.gates[stage];
                 if (s.faults[stage]) throw Object.assign(new Error('Fictional private upstream detail.'), { status: s.faults[stage] });
+                if (url.includes('/receipts/')) {
+                    const path = new URL(url, location.origin);
+                    const operation = path.pathname.split('/').at(-2);
+                    const review = Object.values(s.reviews).find(row => row.operation_id === operation);
+                    const comparison = path.searchParams.get('compare') === '1'
+                        ? { current: { application_id: s.data.application_id, offer_id: s.data.offer?.id ?? null,
+                            status: s.data.offer?.status ?? null } } : {};
+                    return { application_id: s.data.application_id, channel: s.data.channel, operation_id: operation,
+                        offer_id: review.offer.id, action: review.action, status: review.offer.status,
+                        effective_at: '2026-11-17T12:00:00Z', ...comparison, ...s.receiptOverride };
+                }
                 if (stage === 'review') {
                     const proof = `fictional-original-proof-${++s.serial}`;
-                    const offer = data.action === 'issue' ? { id: `letter-${s.serial}`, title: data.title, message: data.message,
+                    const offer = data.action === 'issue' ? { id: String(s.serial).padStart(26, '0'), title: data.title, message: data.message,
                         respond_by: data.respond_by, require_acceptance: true, status: 'pending' }
                         : { ...s.data.offer, status: ({ accept: 'accepted', decline: 'declined', cancel: 'cancelled' })[data.action] };
-                    const reviewed = { action: data.action, offer, review_token: proof }; s.reviews[proof] = reviewed; return structuredClone(reviewed);
+                    const reviewed = { application_id: s.data.application_id, channel: s.data.channel,
+                        operation_id: String(s.serial).padStart(26, '0'), action: data.action, offer, review_token: proof }; s.reviews[proof] = reviewed; return structuredClone(reviewed);
                 }
                 if (stage === 'commit') {
                     if (!s.accepted.includes(data.review_token)) {
@@ -45,7 +57,7 @@ async function fixture(page, action = 'accept', staff = false) {
                         s.data.response_open = s.data.offer.status === 'pending';
                     }
                     if (s.lost) { s.lost = false; throw Object.assign(new Error('Fictional discarded accepted reply.'), { status: 503 }); }
-                    return {};
+                    return structuredClone(s.reviews[data.review_token]);
                 }
                 return structuredClone(s.data);
             } }).mount(document.getElementById('offer'), 'fictional-application', { staff, canIssue: staff, canPolicy: staff });

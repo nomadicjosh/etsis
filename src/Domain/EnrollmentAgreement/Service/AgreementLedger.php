@@ -142,7 +142,11 @@ final readonly class AgreementLedger
                 // A current SQL read can see a new routing row before a repeatable-read snapshot sees its history.
                 $candidate = $this->load(false, $after, $budget) ?? throw new ConcurrentModificationException();
                 if ($candidate['definition']['replaces_id'] === $original['id']) {
-                    if ($candidate['definition']['person_id'] !== $original['definition']['person_id']) {
+                    if (
+                        $candidate['definition']['person_id'] !== $original['definition']['person_id']
+                        || $candidate['definition']['student_id'] !== $student->value
+                        || $candidate['definition']['term_id'] !== $term->value
+                    ) {
                         throw new CorruptHistoryException();
                     }
                     return $candidate['id'];

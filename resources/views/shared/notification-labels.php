@@ -134,6 +134,7 @@ return [
     'publication_clear' => trans_html('Clear publication receipt'),
     'publication_refresh' => trans_html('Open current policy'),
     'publication_saved' => trans_html('Saved policy publication'),
+    'publication_current' => trans_html('Current registration window publication'),
     'publication_original' => trans_html('These are the original published terms. The current policy may differ.'),
     'publication_keep' => trans_html('Keep this reference to look up the receipt after closing this tab.'),
     'publication_missing' => trans_html('Could not verify this publication. Check the reference and try again.'),
@@ -141,6 +142,8 @@ return [
         'A verified published window appears automatically in active students’ notifications while it is open. '
         . 'This does not send email, reserve a seat or bypass registration eligibility.'
     ),
+    'window_history_retry' => trans_html('Retry policy history page'),
+    'window_history_unavailable' => trans_html('The registration policy history page could not be loaded.'),
     'feed_advising' => trans_html('Advising'),
     'feed_announcement' => trans_html('Campus announcement'),
     'feed_feedback' => trans_html('Action feedback'),
@@ -206,6 +209,10 @@ return [
     'admissions_mark' => trans_html('Mark as read'),
     'admissions_open' => trans_html('Read update'),
     'admissions_delete' => trans_html('Delete update'),
+    'admissions_retry_delete' => trans_html('Retry deleting this update'),
+    'admissions_delete_uncertain' => trans_html(
+        'Deletion could not be confirmed. Retry the same update or refresh the list to check for changes.'
+    ),
     'admissions_loaded' => trans_html('Admissions updates loaded. Program and term labels are current.'),
     'admissions_failed' => trans_html('Could not refresh admissions updates. Previous results are still shown.'),
     'admissions_denied' => trans_html('Admissions updates are unavailable for this account.'),
@@ -329,6 +336,9 @@ return [
     "transcript_status_cancelled" => trans_html("Cancelled"),
     'transcript_status_closed' => trans_html('Request closed'),
     'transcript_delivered_at' => trans_html('Recorded delivery time (your local time)'),
+    'transcript_time_order' => trans_html(
+        'The recorded delivery time is earlier than preparation. Contact the registrar to verify the dates.'
+    ),
     'transcript_prepared_at' => trans_html('Recorded preparation time (your local time)'),
     "transcript_next_pending" => trans_html("Check this page for updates while your request is pending."),
     "transcript_next_ready_pickup" => trans_html(
@@ -419,6 +429,11 @@ return [
     'preferences_discard' => trans_html('Close without saving'),
     'preferences_saving' => trans_html('Saving notification preferences…'),
     'preferences_saved' => trans_html('Notification preferences saved.'),
+    'preferences_check' => trans_html('Check saved notification preferences'),
+    'preferences_uncertain' => trans_html(
+        'The save could not be confirmed. Check the current notification preferences.',
+    ),
+    'preferences_not_applied' => trans_html('The saved preferences are unchanged. You can try saving again.'),
     'preferences_changed' => trans_html('Preferences changed elsewhere. Close and reopen this editor before saving.'),
     'preferences_failed' => trans_html(
         'Notification preferences are unavailable. Close and reopen this editor to try again.'

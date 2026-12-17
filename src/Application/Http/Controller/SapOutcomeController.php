@@ -161,7 +161,7 @@ final readonly class SapOutcomeController
         return $this->reviewed($request, 'owner');
     }
 
-    private function confirmed(ServerRequest $request, string $mode): ResponseInterface
+    private function confirmed(ServerRequest $request, string $mode, bool $readOnly = false): ResponseInterface
     {
         $f = FormInput::from($request);
         return $this->json($this->service->confirm(
@@ -172,7 +172,8 @@ final readonly class SapOutcomeController
             $f->bodyText('reason'),
             $f->id('operation_id'),
             $f->text('review_token', 8192),
-            $mode
+            $mode,
+            $readOnly,
         ));
     }
 
@@ -184,5 +185,15 @@ final readonly class SapOutcomeController
     public function ownerConfirm(ServerRequest $request): ResponseInterface
     {
         return $this->confirmed($request, 'owner');
+    }
+
+    public function receipt(ServerRequest $request): ResponseInterface
+    {
+        return $this->confirmed($request, 'staff', readOnly: true);
+    }
+
+    public function ownerReceipt(ServerRequest $request): ResponseInterface
+    {
+        return $this->confirmed($request, 'owner', readOnly: true);
     }
 }

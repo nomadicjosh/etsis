@@ -138,9 +138,13 @@ test('corrected awarded courses and academic dates reach current owner copies wh
     await expect(body(office).getByRole('heading', { name:'Saved academic correction', exact:true })).toBeFocused();
     await expect(body(office)).toContainText('2027-08-19');
     await expect(body(office)).toContainText('27/SP');
+    const currentDates = body(office).getByRole('region', { name: 'Current academic dates and posting term', exact: true });
+    await expect(currentDates).not.toContainText('2027-08-19');
+    await expect(currentDates).toContainText('27/SP');
     const source = await json(office, base + 'grade-choices/', { enrollment_id: s.before.enrollment_id });
     const receiptPath = base + `academic-dates/${source.enrollment_id}/receipts/${dated.receipt.operation_id}/`;
     expect((await json(office, receiptPath)).changes.completed_on.after).toBe('2027-08-19');
+    expect((await json(office, receiptPath)).current).toMatchObject({ completed_on: null, posting_term_code: '27/SP' });
     await json(page, receiptPath, undefined, {}, 403);
     await record(s);
     await button(office, 'Find saved course publication decision').click();
@@ -150,10 +154,19 @@ test('corrected awarded courses and academic dates reach current owner copies wh
     await courseRef.fill(corrected.receipt.operation_id); await courseRef.press('Enter');
     await expect(body(office).getByRole('heading',{name:'Saved course publication decision',exact:true})).toBeFocused();
     await expect(body(office)).toContainText(ids.replacement_code);
+    await expect(body(office).getByRole('region', { name: 'Current awarded course publication', exact: true }))
+        .toContainText(ids.replacement_code);
     const courseReceipt = base + `course-publication/${source.enrollment_id}/receipts/${corrected.receipt.operation_id}/`;
     expect((await json(office, courseReceipt)).kind).toBe('corrected');
     await json(page, courseReceipt, undefined, {}, 403);
-
+    await office.route('**' + courseReceipt, async route => {
+        const response = await route.fetch();
+        const saved = await response.json();
+        await route.fulfill({ response, json: { ...saved, current: { ...saved.current, version: saved.first_version - 1 } } });
+    }, { times: 1 });
+    await courseRef.press('Enter');
+    await expect(body(office)).toContainText('Private workflow details have been cleared');
+    await expect(body(office).getByRole('region', { name: 'Current awarded course publication', exact: true })).toHaveCount(0);
 
     for (const accepted of [corrected, dated, cleared]) expect(await json(office, base + accepted.part + '/commit/', accepted.command)).toEqual(accepted.receipt);
     expect(await facts(page)).toEqual(final); expect((await json(office, base + 'grade-choices/', { enrollment_id: s.before.enrollment_id })).completed_on).toBeNull();

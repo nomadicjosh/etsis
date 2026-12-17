@@ -175,15 +175,21 @@ final readonly class ReportExportService
         if ($bytes !== $manifest['bytes']) {
             throw new \RuntimeException('Export is incomplete.');
         }
-        $this->audit->record($actor, 'report.export_downloaded', $id);
-        $this->authorize($report, $actor, $job);
-        $after = $this->jobs->get($id);
-        if (
-            $after === null || $after['status'] !== 'ready' ||
-            $after['encrypted_manifest'] !== $job['encrypted_manifest']
-        ) {
-            throw new ConcurrentModificationException('This export is no longer available.');
-        }
+        $this->transactions->run(function () use ($report, $id, $actor, $job): void {
+            $this->audit->record($actor, 'report.export_downloaded', $id);
+            if ($this->access->authenticatedUserId()->value !== $actor->value) {
+                throw new AccessDeniedException('Report access is no longer available.');
+            }
+            $after = $this->jobs->get($id);
+            if ($after === null) {
+                throw new ConcurrentModificationException('This export is no longer available.');
+            }
+            $this->owned($after, $report, $actor);
+            if ($after !== $job) {
+                throw new ConcurrentModificationException('This export is no longer available.');
+            }
+            $this->authorize($report, $actor, $after);
+        });
         return new ReportExportDownload($chunks, $bytes);
     }
 

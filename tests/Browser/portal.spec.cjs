@@ -7,11 +7,14 @@ const course = { id: section, term_id: term, course_code: 'MATH.101', course_num
 const transcript = [{ student_id: student, id: id(65), grade_id: id(11), status: 'A', term_code: '26/FA',
     term_label_retained: 1, credit_type: 'institutional', course_code: 'MATH.101', course_title: 'Algebra', completed_milli: 3000, attempted_milli: 3000, grade_points_milli: 12000, grade_code: 'A', counts_gpa: true }];
 
+const scoreDefaults = { bonus_hundredths: 0, excused: false, excluded: false, dropped: false };
+const summaryDefaults = { graded: 1, excused: 0, excluded: 0, bonus_only: 0, bonus_pending: 0 };
+
 test('student coursework explains protected assignments and the category cap', async ({ page }) => {
     await mockServices(page);
     await page.route('**/portal/api/students/*/sections/*/scores/', route => route.fulfill({ json: {
         student_id: student, section_id: section, enrollment_id: id(85),
-        summary: { mode: 'category', percent_hundredths: 10000, coverage_hundredths: 10000,
+        summary: { ...summaryDefaults, graded: 2, bonus_only: 1, mode: 'category', percent_hundredths: 10000, coverage_hundredths: 10000,
             pending: 0, excused: 0, excluded: 0, dropped: 0, bonus_enabled: true,
             categories: [{ title: 'Fictional coursework', percent_hundredths: 10000, raw_percent_hundredths: 17000,
                 cap_at_hundred: true, capped: true, protected_assignments: 1, weight_hundredths: 10000,
@@ -20,10 +23,10 @@ test('student coursework explains protected assignments and the category cap', a
                 regular_bonus_cap_hundredths: 250, regular_bonus_raw_percent_hundredths: 5000,
                 regular_bonus_applied_percent_hundredths: 250, regular_bonus_limited: true,
                 assignments: 2, graded: 2, coverage_hundredths: 10000 }] },
-        items: [{ title: 'Fictional exam', earned_hundredths: 1500, possible_hundredths: 1000,
+        items: [{ ...scoreDefaults, title: 'Fictional exam', earned_hundredths: 1500, possible_hundredths: 1000,
             bonus_hundredths: 500, category_title: 'Fictional coursework', category_weight_hundredths: 10000,
-            drop_protected: true }, { title: 'Fictional optional bonus', earned_hundredths: 200, possible_hundredths: 0,
-            bonus_hundredths: 200, bonus_only: true, category_title: 'Fictional coursework', category_weight_hundredths: 10000 }],
+            drop_protected: true }, { ...scoreDefaults, title: 'Fictional optional bonus', earned_hundredths: 200, possible_hundredths: 0,
+            bonus_hundredths: 200, category_title: 'Fictional coursework', category_weight_hundredths: 10000 }],
     } }));
     await page.goto('/portal/student/grades/');
     await page.getByRole('button', { name: 'MATH.101 · MATH.101.01: assignment scores', exact: true }).click();
@@ -44,12 +47,15 @@ for (const awaiting of [false, true]) test(`student coursework explains an expli
     await mockServices(page);
     await page.route('**/portal/api/students/*/sections/*/scores/', route => route.fulfill({ json: {
         student_id: student, section_id: section, enrollment_id: id(85),
-        summary: { mode: 'category', percent_hundredths: awaiting ? null : 9000, coverage_hundredths: awaiting ? 0 : 10000,
+        summary: { ...summaryDefaults, graded: awaiting ? 1 : 2, bonus_only: 1, mode: 'category', percent_hundredths: awaiting ? null : 9000, coverage_hundredths: awaiting ? 0 : 10000,
             pending: awaiting ? 1 : 0, excused: 0, excluded: 0, dropped: 0, bonus_enabled: true,
             categories: [{ title: 'Fictional coursework', percent_hundredths: awaiting ? null : 9000, weight_hundredths: 10000,
                 [`${kind}_cap_hundredths`]: 0, [`${kind}_raw_percent_hundredths`]: awaiting ? null : 1000,
                 [`${kind}_applied_percent_hundredths`]: awaiting ? null : 0, [`${kind}_limited`]: !awaiting,
-                assignments: 2, graded: awaiting ? 1 : 2, coverage_hundredths: awaiting ? 0 : 10000 }] }, items: [],
+                assignments: 2, graded: awaiting ? 1 : 2, coverage_hundredths: awaiting ? 0 : 10000 }] },
+        items: [1000, 0].map(possible => ({ ...scoreDefaults, title: possible ? 'Regular work' : 'Optional work',
+            category_title: 'Fictional coursework', category_weight_hundredths: 10000, possible_hundredths: possible,
+            earned_hundredths: possible ? (awaiting ? null : 900) : 100, bonus_hundredths: possible ? 0 : 100 })),
     } }));
     await page.goto('/portal/student/grades/');
     await page.getByRole('button', { name: 'MATH.101 · MATH.101.01: assignment scores', exact: true }).click();
@@ -80,7 +86,7 @@ for (const denied of [false, true]) test(`dated address comparison ${denied ? 'c
         }
         if (refused && denied) return route.fulfill({ status: 403, json: { error: 'Fictional private upstream error' } });
         return route.fulfill({ json: {
-            addresses: refused ? [] : [original], new_ids: [id(78)], version: refused ? 2 : 1, mailing_managed: false,
+            person_id: person, addresses: refused ? [] : [original], new_ids: [id(78)], version: refused ? 2 : 1, mailing_managed: false,
             mailing_address: '', earlier_mailing_address: '', today: '2026-08-10',
             purposes: { home: 'Home', mailing: 'Mailing' }, countries: { US: 'United States' },
         } });
@@ -168,7 +174,7 @@ async function mockServices(page, options = {}) {
         else if (path === '/portal/api/accounts/context/') result = options.me ? options.me(me) : me;
         else if (path.endsWith('/degree-programs/')) {
             if (options.pursuitsDenied) return route.fulfill({ status: 403, json: { error: 'Fictional unavailable pursuits.' } });
-            result = { items: options.pursuits || [{ id: id(17), program_code: 'BS.CS',
+            result = { student_id: path.split('/')[4], after: data.after, items: options.pursuits || [{ id: id(17), program_code: 'BS.CS',
                 program_title: 'Computer Science', term_code: '26/FA', status: 'active' }], next_after: null };
         }
         else if (path === '/sis/registration-schedule/review/') result = { status: 'not_rechecked', mode: 'block', blocked: false, conflict_count: 0, unpublished_count: 0, conflicts: [] };
@@ -198,9 +204,9 @@ async function mockServices(page, options = {}) {
         else if (path.includes('/transcript/')) result = { items: transcript };
         else if (path.includes('/scores/')) result = {
             student_id: student, section_id: section, enrollment_id: id(85),
-            summary: { mode: 'points', percent_hundredths: 9500, coverage_hundredths: 10000,
+            summary: { ...summaryDefaults, mode: 'points', percent_hundredths: 9500, coverage_hundredths: 10000,
                 pending: 0, excused: 0, excluded: 0, dropped: 0 },
-            items: [{ title: 'Fictional problem set', earned_hundredths: 9500, possible_hundredths: 10000 }],
+            items: [{ ...scoreDefaults, title: 'Fictional problem set', earned_hundredths: 9500, possible_hundredths: 10000 }],
         };
         else if (path === '/portal/api/emergency-contacts/') {
             if (data && rejectEmergency) {
@@ -208,7 +214,7 @@ async function mockServices(page, options = {}) {
                 return route.fulfill({ status: 409, json: { error: 'This record changed. Reload it before trying again.' } });
             }
             if (data) emergency = { contacts: data.contacts, version: emergency.version + 1 };
-            result = data ? { status: 'saved' } : emergency;
+            result = data ? { status: 'saved' } : { person_id: person, ...emergency };
         }
         else if (path === '/portal/api/contact/' + person + '/') result = { person_id: person,
             contact: { mailing_managed: false, ...me.contact } };
@@ -218,7 +224,7 @@ async function mockServices(page, options = {}) {
         };
         else if (path === '/portal/api/service-fees/prepare/') result = { required: false, fee_id: null, cleared: true };
         else if (path === '/portal/api/transcripts/') { me.transcript_requests = [{ id: requestId, student_id: student, delivery: data.delivery, status: 'pending', requested_at: '2026-11-06T12:00:00Z', version: 0 }]; result = { id: requestId }; }
-        else if (path.endsWith('/status/') && path.includes('/transcripts/')) { me.transcript_requests[0].status = data.status; result = { status: 'changed' }; }
+        else if (path.endsWith('/status/') && path.includes('/transcripts/')) { me.transcript_requests[0].status = data.status; me.transcript_requests[0].version++; result = { status: 'changed' }; }
         else if (path === '/portal/api/payments/status/') result = { enabled: false };
         else if (path === `/portal/api/accounts/${account}/`) result = { id: account, currency: 'USD', balance_minor: 15000, entries: [{ type: 'charge', minor: 15000, currency: 'USD', reversed: false }] };
         else if (path === '/portal/api/tuition/bills/') result = { items: [], next_after: null };
@@ -613,7 +619,7 @@ for (const denied of [false, true]) test(`emergency contact comparison ${denied 
     await page.getByRole('button', { name: 'Save emergency contacts', exact: true }).click();
     await page.route('**/portal/api/emergency-contacts/', route => denied
         ? route.fulfill({ status: 403, json: { error: 'Fictional private upstream refusal' } })
-        : route.fulfill({ json: { version: 1,
+        : route.fulfill({ json: { person_id: person, version: 1,
             contacts: [{ name: 'Fictional saved contact', phone: '00055501200', relationship: '', email: '' }] } }));
     await page.getByRole('button', { name: 'Compare saved emergency contacts', exact: true }).press('Enter');
     if (denied) {
@@ -725,6 +731,27 @@ test('an account statement does not guess at a missing or ambiguous refund payme
     await expect(dialog.getByText('Reversed', { exact: true })).toHaveCount(3);
 });
 
+for (const fault of ['wrong total', 'duplicate payment', 'zero share']) {
+    test(`a malformed refund allocation with ${fault} cannot open an owner statement`, async ({ page }) => {
+        await mockServices(page);
+        const payment = { operation_id: id(71), type: 'payment', minor: 5000, currency: 'USD', reversed: false };
+        const links = [{ payment_operation_id: id(71), amount_minor: fault === 'zero share' ? 0 : 500 },
+            { payment_operation_id: fault === 'duplicate payment' ? id(71) : id(73), amount_minor: fault === 'zero share' ? 1000 : 500 }];
+        await page.route(`**/portal/api/accounts/${account}/`, route => route.fulfill({ json: {
+            id: account, currency: 'USD', balance_minor: -11000, entries: [payment,
+                { ...payment, operation_id: id(73), minor: 7000 },
+                { operation_id: id(72), type: 'refund', minor: fault === 'wrong total' ? 2000 : 1000,
+                    currency: 'USD', reversed: false, refund_allocations: links }],
+        } }));
+        await page.goto('/portal/student/accounts/');
+        await page.getByRole('button', { name: 'View statement' }).click();
+        const dialog = page.locator('#campus-dialog');
+        await expect(dialog.getByRole('alert')).toBeFocused();
+        await expect(dialog.getByRole('table')).toHaveCount(0);
+        await expect(dialog).not.toContainText('-$110.00');
+    });
+}
+
 
 test('student statements explain the retained registration credits and rate', async ({ page }) => {
     await mockServices(page);
@@ -765,10 +792,10 @@ test('campus updates render rich text while removing unsafe elements and keeping
 });
 
 const gradeButton = page => page.getByRole('button', { name: 'MATH.101 · MATH.101.01: assignment scores', exact: true });
-const scoreReply = title => ({ student_id: student, section_id: section, enrollment_id: id(85), summary: { mode: 'points', percent_hundredths: 0, coverage_hundredths: 10000, pending: 1 },
-    items: [{ title, earned_hundredths: 0, possible_hundredths: 1000 },
-        { title: 'Fictional pending work', earned_hundredths: null, possible_hundredths: 1000 },
-        { title: 'Fictional optional work', earned_hundredths: 100, possible_hundredths: 0, bonus_only: true }] });
+const scoreReply = title => ({ student_id: student, section_id: section, enrollment_id: id(85), summary: { ...summaryDefaults, mode: 'points', percent_hundredths: 1000, coverage_hundredths: 5000, pending: 1, graded: 2, bonus_only: 1 },
+    items: [{ ...scoreDefaults, title, earned_hundredths: 0, possible_hundredths: 1000 },
+        { ...scoreDefaults, title: 'Fictional pending work', earned_hundredths: null, possible_hundredths: 1000 },
+        { ...scoreDefaults, title: 'Fictional optional work', earned_hundredths: 100, possible_hundredths: 0, bonus_hundredths: 100 }] });
 const gate = () => { let release; const pending = new Promise(resolve => { release = resolve; }); return { pending, release }; };
 
 test('grade reader recovers records and open assignment scores independently without exposing server errors', async ({ page }) => {
@@ -802,7 +829,7 @@ test('grade reader distinguishes unknown credits, true zero scores, pending work
     await expect(scores.getByRole('row', { name: /Fictional zero score/ }).getByRole('cell').nth(1)).toHaveText('0');
     await expect(scores.getByRole('row', { name: /Fictional pending work/ })).toContainText('Not yet graded');
     await expect(scores.getByRole('row', { name: /Fictional optional work/ })).toContainText('Bonus only');
-    await expect(page.getByRole('dialog')).toContainText('0.00%');
+    await expect(page.getByRole('dialog')).toContainText('10.00%');
 });
 
 for (const source of ['record', 'scores']) for (const response of [401, 403, 404, 'malformed']) {
@@ -990,6 +1017,57 @@ test('grade reader repeated retained course clicks start only the current open s
     await expect(page.getByRole('dialog')).toContainText('Loading the selected course');
     await gradeButton(page).evaluate(control => control.click()); pending.release();
     await expect(page.getByRole('dialog')).toContainText('Fictional single current assignment'); expect(calls).toBe(1);
+});
+
+test('Grades distinguishes saved excusals, unmarked excusals, drops and uncapped bonus work', async ({ page }) => {
+    await mockServices(page);
+    const reply = scoreReply('Counted work');
+    const category = { title: 'Projects', weight_hundredths: 10000, assignments: 6, graded: 3, dropped: 1,
+        excused: 2, drop_lowest: 1, coverage_hundredths: 10000, percent_hundredths: 11000 };
+    Object.assign(reply.summary, { ...category, mode: 'category', categories: [category], graded: 2,
+        bonus_only: 2, bonus_pending: 1, pending: 0, bonus_enabled: true, bonus_earned_hundredths: 100 });
+    reply.items = [
+        { title: 'Counted work', earned_hundredths: 1000 },
+        { title: 'Optional credit', earned_hundredths: 100, possible_hundredths: 0, bonus_hundredths: 100 },
+        { title: 'Optional pending', earned_hundredths: null, possible_hundredths: 0, bonus_hundredths: 100 },
+        { title: 'Dropped project', earned_hundredths: 0, dropped: true },
+        { title: 'Saved project', earned_hundredths: 300, excused: true },
+        { title: 'Unmarked project', earned_hundredths: null, excused: true },
+    ].map(item => ({ ...scoreDefaults, category_title: category.title, category_weight_hundredths: 10000,
+        possible_hundredths: 1000, category_drop_lowest: 1, ...item }));
+    await page.route('**/scores/', route => route.fulfill({ json: reply }));
+    await page.goto('/portal/student/grades/');
+    await gradeButton(page).press('Enter');
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toContainText('110.00%');
+    await expect(dialog.getByRole('row', { name: /Unmarked project/ })).toContainText('No mark recorded');
+    await expect(dialog.getByRole('row', { name: /Saved project/ }).getByRole('cell').nth(1)).toHaveText('3');
+    await expect(dialog.getByRole('row', { name: /Dropped project/ })).toContainText('Dropped from average');
+    await expect(dialog).toContainText('1 optional scores not entered');
+});
+
+for (const [problem, change] of Object.entries({
+    'score above the limit': reply => reply.items[0].earned_hundredths = 1001,
+    'missing bonus allowance': reply => reply.items[2].bonus_hundredths = 0,
+    'overstated coverage': reply => reply.summary.coverage_hundredths = 10001,
+    'missing pending work': reply => reply.summary.pending = 0,
+    'dropped pending assignment': reply => reply.items[1].dropped = true,
+    'average without graded regular work': reply => {
+        reply.items[0].earned_hundredths = null;
+        Object.assign(reply.summary, { graded: 1, pending: 2, coverage_hundredths: 0 });
+    },
+})) test('coursework refresh clears private marks for ' + problem, async ({ page }) => {
+    await mockServices(page);
+    const reply = { ...scoreReply('Private prior score'), course_code: course.course_code, section_code: course.section_code };
+    await page.route(`**/portal/api/coursework/${section}/`, route => route.fulfill({ json: reply }));
+    await page.goto(`/portal/student/coursework/${section}/`);
+    const content = page.locator('#campus-service-content');
+    await expect(content).toContainText('Private prior score');
+    change(reply);
+    await content.getByRole('button', { name: 'Refresh assignment scores', exact: true }).press('Enter');
+    await expect(content.getByRole('alert')).toBeFocused();
+    await expect(content).not.toContainText('Private prior score');
+    await expect(content.getByRole('table')).toHaveCount(0);
 });
 
 test('grade reader rejects malformed nested calculation details before presenting private scores', async ({ page }) => {
@@ -1182,6 +1260,10 @@ test('account reader recovers initial owner-context failure before loading priva
 const planRegion = page => page.getByRole('region', { name: 'Your planned schedule', exact: true });
 const planPursuit = page => page.getByLabel('Program pursuit for this schedule', { exact: true });
 const planReview = page => page.getByRole('button', { name: 'Review schedule', exact: true });
+const pursuitPage = route => ({
+    student_id: new URL(route.request().url()).pathname.split('/')[4],
+    after: JSON.parse(new URLSearchParams(route.request().postData()).get('_workspace_json')).after,
+});
 const programChoice = (key = 17, code = 'BS.CS') => ({ id: id(key), program_code: code, program_title: 'Fictional current program', term_code: '26/FA', status: 'active' });
 
 test('a standing return finds an older owned pursuit only through manual paging', async ({ page }) => {
@@ -1193,8 +1275,8 @@ test('a standing return finds an older owned pursuit only through manual paging'
         const data = JSON.parse(new URLSearchParams(route.request().postData()).get('_workspace_json'));
         cursors.push(data.after);
         return route.fulfill({ json: data.after
-            ? { items: [programChoice(18, 'SECOND')], next_after: null }
-            : { items: [programChoice()], next_after: id(17) } });
+            ? { ...pursuitPage(route), items: [programChoice(18, 'SECOND')], next_after: null }
+            : { ...pursuitPage(route), items: [programChoice()], next_after: id(17) } });
     });
     await page.goto(`/portal/student/progress/#pursuit-${student}-${id(18)}`);
     await expect(page.getByRole('status').filter({ hasText: 'The original pursuit is not on this page.' })).toBeFocused();
@@ -1208,7 +1290,7 @@ test('a standing return finds an older owned pursuit only through manual paging'
 
 test('a standing return does not substitute another pursuit when the original is unlisted', async ({ page }) => {
     await mockServices(page);
-    await page.route('**/degree-programs/', route => route.fulfill({ json: { items: [programChoice()], next_after: null } }));
+    await page.route('**/degree-programs/', route => route.fulfill({ json: { ...pursuitPage(route), items: [programChoice()], next_after: null } }));
     await page.goto(`/portal/student/progress/#pursuit-${student}-${id(90)}`);
     await expect(page.getByRole('status').filter({ hasText: 'The original pursuit is not listed in Degree progress.' })).toBeFocused();
     await expect(page.getByRole('button', { name: /^Review progress ·/ })).not.toBeFocused();
@@ -1233,7 +1315,7 @@ test('registration discovery initial course failure leaves owned registrations a
 test('registration discovery retries current pursuit choices without losing selected course sections', async ({ page }) => {
     await mockServices(page); let reads = 0;
     await page.route('**/degree-programs/', route => ++reads === 1 ? route.fulfill({ status: 409, json: { error: 'Fictional private program trace.' } })
-        : route.fulfill({ json: { items: [programChoice()], next_after: null } }));
+        : route.fulfill({ json: { ...pursuitPage(route), items: [programChoice()], next_after: null } }));
     await page.goto('/portal/student/registration/'); await page.getByRole('button', { name: 'Add to schedule', exact: true }).click();
     await expect(planReview(page)).toBeDisabled(); await expect(planRegion(page)).toContainText('1 of 10 sections selected');
     await planRegion(page).getByRole('button', { name: 'Retry program choices', exact: true }).click();
@@ -1244,7 +1326,7 @@ test('registration discovery retries current pursuit choices without losing sele
 test('registration discovery uses the same local program retry before an individual eligibility review', async ({ page }) => {
     const mutations = await mockServices(page); let reads = 0;
     await page.route('**/degree-programs/', route => ++reads === 2 ? route.fulfill({ status: 503, json: { error: 'Fictional private individual source trace.' } })
-        : route.fulfill({ json: { items: [programChoice()], next_after: null } }));
+        : route.fulfill({ json: { ...pursuitPage(route), items: [programChoice()], next_after: null } }));
     await page.goto('/portal/student/registration/'); await expect(planPursuit(page)).toBeEnabled();
     await page.getByRole('button', { name: 'Review & register', exact: true }).click(); const dialog = page.getByRole('dialog');
     await expect(dialog.getByRole('alert')).toBeFocused(); await expect(dialog.getByRole('button', { name: 'Confirm registration', exact: true })).toBeDisabled();
@@ -1261,8 +1343,8 @@ test('registration discovery retries the exact failed pursuit cursor and keeps t
     await page.route('**/degree-programs/', route => {
         const data = JSON.parse(new URLSearchParams(route.request().postData()).get('_workspace_json')); pages.push(data.after);
         if (data.after && fail) { fail = false; return route.fulfill({ status: 503, json: { error: 'Fictional private next-page trace.' } }); }
-        return route.fulfill({ json: data.after ? { items: [programChoice(18, 'SECOND')], next_after: null }
-            : { items: [programChoice()], next_after: id(17) } });
+        return route.fulfill({ json: data.after ? { ...pursuitPage(route), items: [programChoice(18, 'SECOND')], next_after: null }
+            : { ...pursuitPage(route), items: [programChoice()], next_after: id(17) } });
     });
     await page.goto('/portal/student/registration/'); await expect(planPursuit(page)).toBeEnabled(); await planPursuit(page).selectOption(id(17));
     await page.getByRole('button', { name: 'Add to schedule', exact: true }).click();
@@ -1276,8 +1358,8 @@ for (const stale of ['success', 'denied']) test(`registration discovery ignores 
     const old = gate(); await mockServices(page, { me: me => ({ ...me, students: [...me.students, { ...me.students[0], id: id(81), enrollments: [] }] }) });
     await page.route('**/degree-programs/', async route => {
         if (route.request().url().includes(`/${student}/`)) { await old.pending; return stale === 'denied'
-            ? route.fulfill({ status: 403, json: { error: 'Fictional obsolete owner refusal.' } }) : route.fulfill({ json: { items: [programChoice(17, 'OLD')], next_after: null } }); }
-        return route.fulfill({ json: { items: [programChoice(18, 'CURRENT')], next_after: null } });
+            ? route.fulfill({ status: 403, json: { error: 'Fictional obsolete owner refusal.' } }) : route.fulfill({ json: { ...pursuitPage(route), items: [programChoice(17, 'OLD')], next_after: null } }); }
+        return route.fulfill({ json: { ...pursuitPage(route), items: [programChoice(18, 'CURRENT')], next_after: null } });
     });
     await page.goto('/portal/student/registration/'); const owner = planRegion(page).getByLabel('Student record', { exact: true });
     await owner.selectOption(student); await owner.selectOption(id(81)); await expect(planPursuit(page)).toHaveValue(id(18)); old.release(); await page.waitForTimeout(100);
@@ -1285,13 +1367,20 @@ for (const stale of ['success', 'denied']) test(`registration discovery ignores 
     await expect(page.locator('#campus-main')).not.toContainText('have been cleared');
 });
 
-for (const failure of [401, 403, 404, 'malformed', 'cursor']) test(`registration discovery private pursuit ${failure} clears parent records and draft choices`, async ({ page }) => {
+for (const failure of [401, 403, 404, 'malformed', 'cursor', 'student', 'page', 'last']) test(`registration discovery private pursuit ${failure} clears parent records and draft choices`, async ({ page }) => {
     await mockServices(page);
     await page.route('**/degree-programs/', route => {
         const after = JSON.parse(new URLSearchParams(route.request().postData()).get('_workspace_json')).after;
+        if (['student', 'page', 'last'].includes(failure)) {
+            const json = { ...pursuitPage(route), items: [programChoice()], next_after: null };
+            if (failure === 'student') json.student_id = id(99);
+            if (failure === 'page') json.after = id(99);
+            if (failure === 'last') json.next_after = id(99);
+            return route.fulfill({ json });
+        }
         return typeof failure === 'number' ? route.fulfill({ status: failure, json: { error: 'Fictional private refused choice.' } })
-            : route.fulfill({ json: failure === 'malformed' ? { items: [{ id: 'invalid', status: 'active' }], next_after: null }
-                : { items: [programChoice(after ? 18 : 17)], next_after: id(17) } });
+            : route.fulfill({ json: failure === 'malformed' ? { ...pursuitPage(route), items: [{ id: 'invalid', status: 'active' }], next_after: null }
+                : { ...pursuitPage(route), items: [programChoice(after ? 18 : 17)], next_after: id(17) } });
     });
     await page.goto('/portal/student/registration/');
     if (failure === 'cursor') await planRegion(page).getByRole('button', { name: 'Load more program pursuits', exact: true }).click();
@@ -1359,7 +1448,7 @@ test('registration discovery retries the initial owned overview before loading a
 
 for (const leaving of ['pagehide', 'hidden', 'detached']) test(`registration discovery ${leaving} clears private records and suppresses retained controls and pending choices`, async ({ page }) => {
     const pending = gate(); await mockServices(page); let reads = 0;
-    await page.route('**/degree-programs/', async route => { reads++; await pending.pending; return route.fulfill({ json: { items: [programChoice()], next_after: null } }); });
+    await page.route('**/degree-programs/', async route => { reads++; await pending.pending; return route.fulfill({ json: { ...pursuitPage(route), items: [programChoice()], next_after: null } }); });
     await page.goto('/portal/student/registration/'); await page.getByRole('button', { name: 'Add to schedule', exact: true }).click();
     await page.locator('.student-registration-workspace').evaluate((root, leaving) => {
         window.retiredChoice = root.querySelector('select[id*="plan_student"]');
@@ -1373,7 +1462,7 @@ for (const leaving of ['pagehide', 'hidden', 'detached']) test(`registration dis
 
 for (const theme of ['campus-harbor', 'campus-quad', 'campus-horizon']) test(`registration discovery ${theme} recovers keyboard planning with doubled text and 320px reflow`, async ({ page }) => {
     await mockServices(page); let failed = false;
-    await page.route('**/degree-programs/', route => { if (!failed) { failed = true; return route.fulfill({ status: 409, json: { error: 'Fictional temporary program failure.' } }); } return route.fulfill({ json: { items: [programChoice()], next_after: null } }); });
+    await page.route('**/degree-programs/', route => { if (!failed) { failed = true; return route.fulfill({ status: 409, json: { error: 'Fictional temporary program failure.' } }); } return route.fulfill({ json: { ...pursuitPage(route), items: [programChoice()], next_after: null } }); });
     await page.setViewportSize({ width: 320, height: 950 }); await page.goto(`/portal/student/registration/?theme=${theme}`);
     const original = await page.locator('html').evaluate(element => parseFloat(getComputedStyle(element).fontSize)); await page.addStyleTag({ content: `html { font-size: ${original * 2}px !important; }` });
     await page.getByRole('button', { name: 'Add to schedule', exact: true }).click(); const retry = planRegion(page).getByRole('button', { name: 'Retry program choices', exact: true });
@@ -1385,7 +1474,7 @@ for (const theme of ['campus-harbor', 'campus-quad', 'campus-horizon']) test(`re
 test('registration discovery rejects malformed owned enrollment context before requesting program or course sources', async ({ page }) => {
     await mockServices(page, { me: me => ({ ...me, students: [{ ...me.students[0], enrollments: [{ section_id: 'invalid', course_code: 'Private stale course', section_code: 'Private stale section', status: 'N' }] }] }) });
     let sources = 0;
-    await page.route('**/degree-programs/', route => { sources++; return route.fulfill({ json: { items: [], next_after: null } }); });
+    await page.route('**/degree-programs/', route => { sources++; return route.fulfill({ json: { ...pursuitPage(route), items: [], next_after: null } }); });
     await page.route('**/portal/api/courses/**', route => { sources++; return route.fulfill({ json: { items: [], next_after: null } }); });
     await page.goto('/portal/student/registration/'); await expect(page.getByRole('alert')).toContainText('Private registration details and your schedule draft have been cleared');
     expect(sources).toBe(0); expect(await page.locator('#campus-main').innerText()).not.toContain('Private stale');
@@ -1476,8 +1565,8 @@ test('a section coursework refresh clears private results if a response names an
     let mismatch = false;
     await page.route(`**/portal/api/coursework/${section}/`, route => route.fulfill({ json: {
         section_id: mismatch ? id(91) : section, enrollment_id: id(85), section_code: '01', course_code: 'MATH.101',
-        items: [{ title: 'Fictional private exercise', earned_hundredths: 800, possible_hundredths: 1000 }],
-        summary: { mode: 'points', pending: 0, percent_hundredths: 8000, coverage_hundredths: 10000 },
+        items: [{ ...scoreDefaults, title: 'Fictional private exercise', earned_hundredths: 800, possible_hundredths: 1000 }],
+        summary: { ...summaryDefaults, mode: 'points', pending: 0, percent_hundredths: 8000, coverage_hundredths: 10000 },
     } }));
     await page.goto(`/portal/student/coursework/${section}/`);
     const content = page.locator('#campus-service-content');
@@ -1496,7 +1585,8 @@ test('a delayed applicant contact read cannot restore a panel after access chang
     await page.route('**/portal/api/profile-update-requests/**', route => {
         expect(route.request().headers()['x-profile-person']).toBe(person);
         if (++reads > 1) return route.fulfill({ status: 403, json: {} });
-        return route.fulfill({ json: { items: [{ id: id(30), area: 'contact', status: 'requested',
+        return route.fulfill({ json: { person_id: person, channel: 'owner', area: 'contact', finished: false,
+            after: null, next_after: null, new_id: id(31), items: [{ id: id(30), owner_changed: false, area: 'contact', status: 'requested',
             instructions: 'Fictional contact request', version: 0, created_at: '2026-12-01T12:00:00Z' }] } });
     });
     const endpoint = '/portal/api/contact/' + person + '/';
@@ -1673,4 +1763,56 @@ test('registration refuses a score from a different attempt in the selected sect
     await gradeButton(page).press('Enter');
     await expect(page.getByRole('dialog')).toContainText('Assignment scores are unavailable for this enrollment.');
     await expect(page.locator('body')).not.toContainText('Fictional unrelated assignment');
+});
+
+test('public catalog keeps submitted filters across retries and ignores a late earlier search', async ({ page }) => {
+    await mockServices(page);
+    const old = gate(), reads = [];
+    await page.route('**/portal/api/courses/**', async route => {
+        const params = new URL(route.request().url()).searchParams;
+        if (!params.get('q')) {
+            await old.pending;
+            return route.fulfill({ json: { items: [resultCourse(7, 'OLD.101')], next_after: null } });
+        }
+        reads.push(Object.fromEntries(params));
+        if (reads.length === 2) return route.fulfill({ status: 503, json: { error: 'Fictional diagnostics' } });
+        return route.fulfill({ json: params.get('after')
+            ? { items: [resultCourse(6, 'MATH.102')], next_after: null }
+            : { items: [resultCourse()], next_after: id(5) } });
+    });
+    const initial = page.waitForRequest('**/portal/api/courses/**');
+    await page.goto('/portal/courses/?guest=1&term=' + term);
+    await initial;
+    await page.locator('#campus-course-query').fill('MATH');
+    await page.getByRole('button', { name: 'Find courses' }).click();
+    await expect(page.locator('#campus-course-results')).toContainText('MATH.101');
+    await page.locator('#campus-course-query').fill('Draft');
+    await page.locator('#campus-term').selectOption('');
+    await page.locator('#campus-course-more').click();
+    await page.getByRole('button', { name: 'Retry course search' }).press('Enter');
+    await expect(page.locator('#campus-course-results')).toContainText('MATH.102');
+    const finished = page.waitForResponse('**/portal/api/courses/**');
+    old.release();
+    await (await finished).finished();
+    await expect(page.locator('#campus-course-results article')).toHaveCount(2);
+    await expect(page.locator('#campus-course-results')).not.toContainText('OLD.101');
+    expect(reads).toEqual([{ term, q: 'MATH', section: '', after: '' },
+        ...Array(2).fill({ term, q: 'MATH', section: '', after: id(5) })]);
+});
+
+test('public catalog requires a deliberate replacement for an unavailable term and rejects unrelated rows', async ({ page }) => {
+    await mockServices(page);
+    let reads = 0;
+    await page.route('**/portal/api/courses/**', route => {
+        reads++;
+        return route.fulfill({ json: { items: [{ ...course, term_id: id(9) }], next_after: null } });
+    });
+    await page.goto('/portal/courses/?guest=1&term=unknown');
+    await expect(page.locator('#campus-course-count')).toContainText('The linked term is unavailable');
+    expect(reads).toBe(0);
+    await page.locator('#campus-term').selectOption(term);
+    await page.getByRole('button', { name: 'Find courses' }).click();
+    await expect(page.locator('#campus-course-count')).toContainText('could not be verified');
+    await expect(page.locator('#campus-course-results article')).toHaveCount(0);
+    expect(new URL(page.url()).searchParams.get('term')).toBe(term);
 });

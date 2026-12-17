@@ -38,6 +38,8 @@ return [
     'finding_intakes' => trans_html('Finding available intakes…'),
     'finding_later' => trans_html('Finding later intakes…'),
     'search_changed' => trans_html('Search changed. Choose Find terms.'),
+    'application_changed' => trans_html('The application changed. Reload the intake and review your choice again.'),
+    'reload' => trans_html('Reload entry term'),
     'first' => trans_html('First results'),
     'more' => trans_html('More terms'),
     'choose_reason' => trans_html('Choose an intake, then add the reason.'),

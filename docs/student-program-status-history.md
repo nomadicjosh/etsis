@@ -22,6 +22,8 @@ If confirmation's result is unknown, the original protected token stays in memor
 
 After acceptance, **Accepted program decision** shows the original result separately from **Current program decisions**. A lost current-source read preserves that acknowledgement and supplies **Retry program source**, without another confirmation. Returning from history to the accepted result reads current source again. Thus an earlier accepted closure can remain visible beside a genuinely reopened pursuit, including after a later billed enrollment, without closing it again.
 
+Confirmation and saved lookup verify the protected decision after audit. A new decision also verifies the resulting pursuit version and current primary designation. A damaged receipt rolls back a new closure. An exact retry verifies the original receipt without recording another audit entry.
+
 History pages contain at most ten curated events. **Retry program history page** repeats the failed cursor while keeping the last accepted page. Previous/next navigation and draft returns retain the accepted cursor. Continuation events keep their original cutoff; the current source metadata is independently fresh. **First program history page** explicitly starts current discovery. Browsing stops at fifty pages. Observations, recorded assignments, replacements, status decisions and catalog-cohort decisions remain distinct; retained assignment labels and cohort year/revision are shown without protected reasons. The primary-selection timeline retains its own original labels and selections.
 
 Private source/review/receipt envelopes now include student/person/assignment/operation bindings and current versions for presentation checks. The existing actor, CSRF, no-store and debug-suppression protections remain. This recovery increment adds no migration, token format, event schema, parallel store, production grant or automatic correction. Backdated program intervals, institutional policy/retention, larger native histories/contention, operational rebuilds and independent manual acceptance remain open; Pell and peripheral extensions stay separate.
@@ -48,4 +50,8 @@ Fictional tests cover deterministic replay, stale reviews and close/reopen cycle
 
 ## Find a status decision
 
+The saved lookup verifies the protected receipt after the required audit. A history read also checks that the selected pursuit still belongs to the same student and linked person after audit.
+
 Keep the reference at review. If confirmation is interrupted, choose **Check saved program decision**. To check later, open that pursuit’s **Program status history** and use **Find program decision receipt**. The original registrar needs current student read and registration management access. A receipt confirms the earlier closure or reopening without changing the pursuit’s current status.
+
+Use **Compare current program decision** from the receipt to check the same pursuit. If the current read fails, retry the comparison while the original outcome remains visible.

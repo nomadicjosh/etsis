@@ -26,6 +26,7 @@ function review(options = {}) {
             student: {
                 id: student,
                 assignment_id: options.assignment || id(7),
+                ...(options.variable ? { credits_milli: options.choices?.[section] ?? 3000 } : {}),
                 issues: [],
                 readiness: [],
                 enrollment_id: null,
@@ -105,6 +106,7 @@ async function mock(page, options = {}) {
             if (options.pagedPursuits) result = data.after ? { items: [{ id: id(8), program_code: 'LATER',
                 program_title: 'Fictional later program', term_code: '26/FA', status: 'active' }], next_after: null }
                 : { ...result, next_after: id(7) };
+            Object.assign(result, { student_id: path.split('/')[4], after: data.after });
         }
         else if (path === "/portal/api/courses/" || path === "/sis/ui/data/sections/")
             result = { items: courses, next_after: null };
@@ -139,12 +141,12 @@ async function mock(page, options = {}) {
                 await options.reviewGate;
                 return route.fulfill({ status: 403, json: { error: 'Fictional earlier review denied.' } });
             }
-            if (options.stale)
+            if (options.stale && ++reviewCount === 1)
                 return route.fulfill({
                     status: 409,
-                    json: { error: "The selected schedule changed. Review it again." },
+                    json: { error: "Fictional private server detail." },
                 });
-            result = review({ ...options, assignment: options.wrongPursuit ? id(99) : data.assignment_id });
+            result = review({ ...options, choices: options.swapCredits ? {} : data.credit_choices, assignment: options.wrongPursuit ? id(99) : data.assignment_id });
         } else if (path.includes("registration-plan") && path.endsWith("/commit/")) {
             if (options.commitFailure && !failed) {
                 failed = true;
@@ -158,7 +160,8 @@ async function mock(page, options = {}) {
                 });
             }
             result = { plan_id: id(9), student_id: student, created: data.section_ids.length,
-                registrations: data.section_ids.map((section_id, i) => ({ section_id, enrollment_id: id(70 + i), status: 'N' })) };
+                registrations: data.section_ids.map((section_id, i) => ({ section_id, enrollment_id: id(70 + i),
+                    registered_milli: data.credit_choices?.[section_id] ?? 3000, status: 'N' })) };
         }
         await route.fulfill({ json: result, headers: { "Cache-Control": "private, no-store" } });
     });
@@ -307,7 +310,10 @@ test("a mismatched term count clears the review before allowing confirmation", a
 test("a stale review leaves a path back to the unchanged selection without confirming", async ({ page }) => {
     const f = await staffPlan(page, { stale: true });
     await page.getByRole("button", { name: "Review schedule", exact: true }).click();
-    await expect(page.locator("#drawer-body")).toContainText("The selected schedule changed");
+    const drawer = page.locator('#drawer-body');
+    await expect(drawer.getByRole('alert').filter({ hasText: 'This schedule review is no longer valid.' })).toBeFocused();
+    await expect(drawer).not.toContainText('Fictional private server detail.');
+    await expect(drawer.getByRole('button', { name: 'Confirm schedule', exact: true })).toHaveCount(0);
     await page.getByRole("button", { name: "Revise selection", exact: true }).click();
     await expect(page.locator("#drawer-body")).toContainText("2 of 10 sections selected");
     expect(f.calls.some((c) => c.path.endsWith("/commit/"))).toBe(false);
@@ -334,6 +340,8 @@ test('student chooses different exact quantities per planned section and edits i
     await page.getByRole('button', { name: 'Confirm schedule', exact: true }).click();
     await expect(page.getByRole('dialog')).toBeHidden();
     expect(f.calls.find(call => call.path.endsWith('/commit/')).data.credit_choices).toEqual({ [a]: 1500, [b]: 4500 });
+    await expect(page.getByText('Credits at registration: 1.5', { exact: true })).toBeVisible();
+    await expect(page.getByText('Credits at registration: 4.5', { exact: true })).toBeVisible();
     expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0);
     expect(f.errors).toEqual([]);
 });
@@ -405,13 +413,36 @@ for (const status of [403, 409]) test(`schedule confirmation ${status} clears de
     expect(f.errors).toEqual([]);
 });
 
+test('a student can retry a stale schedule with the original sections and pursuit before confirmation', async ({ page }) => {
+    const f = await mock(page, { stale: true });
+    await page.goto('/portal/student/registration/');
+    const add = page.getByRole('button', { name: 'Add to schedule', exact: true });
+    await expect(add).toHaveCount(2);
+    for (const button of await add.all()) await button.click();
+    await page.getByRole('button', { name: 'Review schedule', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Review schedule' });
+    await expect(dialog.getByRole('alert')).toContainText('This schedule review is no longer valid.');
+    await expect(dialog.getByRole('alert')).toBeFocused();
+    await expect(dialog.getByRole('button', { name: 'Confirm schedule', exact: true })).toHaveCount(0);
+    await dialog.getByRole('button', { name: 'Refresh schedule review', exact: true }).press('Enter');
+    await expect(dialog.getByRole('button', { name: 'Confirm schedule', exact: true })).toBeEnabled();
+    const reads = f.calls.filter(call => call.path.endsWith('/registration-plan/review/'));
+    expect(reads).toHaveLength(2);
+    expect(reads[1].data).toEqual(reads[0].data);
+    expect(f.calls.some(call => call.path.endsWith('/commit/'))).toBe(false);
+    expect(f.errors).toEqual([]);
+});
+
 test('a schedule review for another pursuit cannot enable confirmation', async ({ page }) => {
     const f = await mock(page, { wrongPursuit: true });
     await page.goto('/portal/student/registration/');
     await expect(page.getByRole('button', { name: 'Add to schedule', exact: true })).toHaveCount(2);
     for (const add of await page.getByRole('button', { name: 'Add to schedule', exact: true }).all()) await add.click();
     await page.getByRole('button', { name: 'Review schedule', exact: true }).click();
-    await expect(page.getByRole('alert')).toContainText('Review the selected program pursuit before confirming registration.');
+    const dialog = page.getByRole('dialog', { name: 'Course registration' });
+    await expect(dialog.getByRole('alert')).toContainText('Private registration details and your schedule draft have been cleared');
+    await expect(dialog.getByRole('alert')).toBeFocused();
+    await expect(page.getByLabel('Program pursuit for this schedule', { exact: true })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Confirm schedule', exact: true })).toHaveCount(0);
     expect(f.calls.some(call => call.path.endsWith('/commit/'))).toBe(false);
     expect(f.errors).toEqual([]);
@@ -690,6 +721,57 @@ for (const fault of ['retry', 'mismatch', 'late']) {
             await expect(list).toContainText(chosen);
             await expect(page.locator('[data-planned-section]')).toHaveCount(1);
         }
+        expect(f.errors).toEqual([]);
+    });
+}
+
+for (const office of [false, true]) test(`${office ? 'staff' : 'student'} keep unfinished credits through revision without sending an invalid choice`, async ({ page }) => {
+    const f = office ? await staffPlan(page, { variable: true }) : await mock(page, { variable: true });
+    const button = name => page.getByRole('button', { name, exact: true });
+    if (!office) {
+        await page.goto('/portal/student/registration/');
+        await expect(button('Add to schedule')).toHaveCount(2);
+        for (const add of await button('Add to schedule').all()) await add.click();
+    }
+    const first = page.getByLabel('SEC.1', { exact: true });
+    const second = page.getByLabel('SEC.2', { exact: true });
+    await button('Review schedule').click();
+    await first.fill('1.5');
+    await second.fill('4.2');
+    await button('Revise selection').click();
+    await button('Review schedule').click();
+    await expect(first).toHaveValue('1.5');
+    await expect(second).toHaveValue('4.2');
+    await expect(button('Confirm schedule')).toBeDisabled();
+    await expect(page.getByRole('region', { name: 'Schedule reference' })).toHaveCount(0);
+    expect(f.calls.filter(c => c.path.includes('registration-plan') && c.path.endsWith('review/')).at(-1)
+        .data.credit_choices).toEqual({ [a]: 1500 });
+    await second.fill('4.5');
+    await button('Refresh schedule review').click();
+    await expect(button('Confirm schedule')).toBeEnabled();
+    await button('Confirm schedule').click();
+    await expect.poll(() => f.calls.find(c => c.path.endsWith('/commit/'))?.data.credit_choices)
+        .toEqual({ [a]: 1500, [b]: 4500 });
+    expect(f.errors).toEqual([]);
+});
+
+for (const office of [false, true]) {
+    test((office ? 'staff' : 'student') + ' refuses a plan reviewed for another credit quantity', async ({ page }) => {
+        const options = { variable: true, swapCredits: true };
+        const f = office ? await staffPlan(page, options) : await mock(page, options);
+        const button = name => page.getByRole('button', { name, exact: true });
+        if (!office) {
+            await page.goto('/portal/student/registration/');
+            await expect(button('Add to schedule')).toHaveCount(2);
+            for (const add of await button('Add to schedule').all()) await add.click();
+        }
+        await button('Review schedule').click();
+        await page.getByLabel('SEC.1', { exact: true }).fill('1.5');
+        await button('Refresh schedule review').click();
+        if (office) await expect(page.getByText('Access changed. Private schedule details have been cleared.', { exact: true })).toBeVisible();
+        else await expect(page.getByRole('dialog').getByRole('alert')).toBeFocused();
+        await expect(button('Confirm schedule')).toHaveCount(0);
+        expect(f.calls.some(call => call.path.endsWith('/commit/'))).toBe(false);
         expect(f.errors).toEqual([]);
     });
 }

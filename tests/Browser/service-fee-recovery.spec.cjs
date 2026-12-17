@@ -173,6 +173,7 @@ test('only receipts with remaining money can be selected and a stale refund cann
     s.payments = [7, 8, 9, 10].map(n => ({ payment_id: id(n), minor: 1000, currency: 'USD', method: 'cash' }));
     s.refunds = [{ payment_id: id(7), minor: 1000 }, { payment_id: id(9), minor: 200 }, { payment_id: id(9), minor: 300 }];
     s.bankReturns = [{ payment_id: id(8), minor: 1000 }];
+    s.netMinor = 1500;
     await open(page, s);
     await button(page, actions.refund).click();
     const select = body(page).locator('select[name="payment_id"]');
@@ -187,6 +188,7 @@ test('only receipts with remaining money can be selected and a stale refund cann
     await body(page).getByLabel('Reason', { exact: false }).fill(reason);
     await review(page);
     s.refunds.push({ payment_id: id(9), minor: 500 });
+    s.netMinor = 1000;
     s.version++;
     s.faults.confirm = 409;
     await button(page, 'Confirm decision').click();
@@ -385,7 +387,8 @@ test('staff clear a mismatched assessment lookup before exposing its actions', a
     await expect(button(page, 'View fee')).toHaveCount(0);
 });
 
-for (const mode of ['original', 'different person', 'different decision', 'edited field', 'denied']) {
+for (const mode of ['original', 'different person', 'different decision', 'edited field', 'denied', 'inconsistent balance',
+    'different current fee', 'older current fee', 'invalid current balance', 'denied current fee']) {
     test('staff decision reference without the assessment number handles ' + mode, async ({ page }) => {
         const { person } = require('./support/service-fee-fixture.cjs');
         const state = await fixture(page);
@@ -403,6 +406,7 @@ for (const mode of ['original', 'different person', 'different decision', 'edite
             if (mode === 'denied') return route.fulfill({ status: 403, json: {} });
             return route.fulfill({ json: { fee_id: feeId, operation_id: mode === 'different decision' ? id(66) : operation,
                 person_id: mode === 'different person' ? id(65) : person, action: 'refund', version: 4,
+                balance_after: { basis: 'quote', quote_minor: 2500, due_minor: mode === 'inconsistent balance' ? 0 : 2500, excess_minor: 0 },
                 minor: 500, currency: 'USD', net_minor: 0, payment_id: id(45), recorded_at: '2026-10-02T04:00:00Z' } });
         });
         await field.fill(operation);
@@ -415,20 +419,132 @@ for (const mode of ['original', 'different person', 'different decision', 'edite
             release();
             await expect(button(page, 'Find recorded fee decision')).toBeEnabled();
             await expect(heading).toHaveCount(0);
-        } else if (mode === 'original') {
+        } else if (mode === 'original' || mode.endsWith('current fee') || mode === 'invalid current balance') {
             await expect(heading).toBeFocused();
             await expect(body(page)).toContainText('Refund recorded · $5.00');
             await expect(body(page)).toContainText('Original payment ' + id(45));
+            await expect(body(page)).toContainText('Remaining payment on this fee after the refund · $25.00');
             expect((await new AxeBuilder({ page }).include('#record-drawer')
                 .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations.map(v => v.id)).toEqual([]);
-            await button(page, 'Open original fee assessment').press('Enter');
-            await expect(button(page, 'View fee')).toHaveCount(1);
-            await expect(body(page)).toContainText(feeId);
+            state.version = 5;
+            state.payments = [{ payment_id: id(45), minor: 2500, currency: 'USD' }];
+            state.refunds = [{ payment_id: id(45), minor: 500 }];
+            state.netMinor = 2000;
+            state.detailOverride = mode === 'different current fee' ? { fee_id: id(55) }
+                : mode === 'older current fee' ? { version: 3 }
+                    : mode === 'invalid current balance' ? { net_minor: 2200 } : {};
+            if (mode === 'denied current fee') state.faults.current = 403;
+            if (mode === 'original') {
+                state.faults.current = 500;
+                await button(page, 'Compare with the current fee').press('Enter');
+                await expect(body(page).getByRole('alert')).toBeVisible();
+                await expect(heading).toBeVisible();
+                delete state.faults.current;
+            }
+            await button(page, 'Compare with the current fee').press('Enter');
+            if (mode === 'original') {
+                await expect(body(page).getByRole('heading', { name: 'Current fee balance' })).toBeFocused();
+                await expect(body(page)).toContainText('$20.00');
+                await expect(heading).toBeVisible();
+                await button(page, 'Open original fee assessment').press('Enter');
+                await expect(button(page, 'View fee')).toHaveCount(1);
+                await expect(body(page)).toContainText(feeId);
+            } else {
+                await expect(body(page)).toContainText('Private workflow details have been cleared');
+                await expect(heading).toHaveCount(0);
+                await expect(body(page)).not.toContainText('$20.00');
+            }
         } else {
             await expect(body(page)).toContainText('Private workflow details have been cleared');
             await expect(field).toHaveCount(0);
             await expect(button(page, 'View fee')).toHaveCount(0);
         }
         expect(state.errors).toEqual([]);
+    });
+}
+
+for (const problem of ['incorrect net', 'duplicate payment', 'unrelated refund', 'returned payment']) {
+    test('refund review refuses ' + problem + ' before confirmation', async ({ page }) => {
+        const s = await setup(page, 'refund');
+        if (problem === 'incorrect net') s.netMinor++;
+        if (problem === 'duplicate payment') s.payments.push({ ...s.payments[0] });
+        if (problem === 'unrelated refund') s.refunds.push({ payment_id: id(67), minor: 100 });
+        if (problem === 'returned payment') {
+            s.bankReturns = [{ payment_id: id(7), minor: 2500 }];
+            s.netMinor = 0;
+        }
+        await button(page, 'Review decision').press('Enter');
+        await expect(body(page)).toContainText('Private workflow details have been cleared');
+        await expect(button(page, 'Confirm decision')).toHaveCount(0);
+        expect(s.calls.filter(call => call.path.endsWith('/confirm/'))).toEqual([]);
+    });
+}
+
+test('refund review distinguishes the original receipt from excess across other payments', async ({ page }) => {
+    const s = await setup(page, 'refund');
+    s.payments.push({ payment_id: id(8), minor: 1500, currency: 'USD', method: 'cash' });
+    s.netMinor = 4000;
+    await review(page);
+    const amount = label => body(page).getByText(label, { exact: true }).locator('xpath=following-sibling::dd[1]');
+    await expect(amount('Net payments on this fee after the refund')).toHaveText('$30.00');
+    await expect(amount('Remaining payment on this fee after the refund')).toHaveText('$0.00');
+    await expect(amount('Excess payment on this fee after the refund')).toHaveText('$5.00');
+    await expect(body(page)).toContainText('Remaining on this receipt after the refund: $15.00');
+});
+
+test('staff can retry one historical payment and a changed receipt retires the fee drawer', async ({ page }) => {
+    const s = await fixture(page);
+    s.historyPages = true;
+    await open(page, s);
+    const source = body(page).locator('[data-fee-history] details')
+        .filter({ hasText: 'View payment breakdown 21 · Fee decision 21' });
+    const toggle = source.locator('summary');
+    await expect(toggle).toBeVisible();
+    const requests = [];
+    await page.route('**/sis/service-fees/' + feeId + '/history/', async route => {
+        const data = JSON.parse(new URLSearchParams(route.request().postData()).get('_workspace_json'));
+        requests.push(data);
+        if (requests.length === 1) return route.fulfill({ status: 503, json: {} });
+        const quote = requests.length === 2 ? 2500 : 2400;
+        return route.fulfill({ json: { fee_id: feeId, adjustments: [], refund_minor: 0, bank_return_minor: 0,
+            payment: { version: 21, action: 'payment', currency: 'USD', minor: 10, net_minor: 200, payment_version: null,
+                recorded_at: '2026-08-11T10:00:00Z', balance_after: { basis: 'quote', quote_minor: quote,
+                    due_minor: quote - 200, excess_minor: 0 } } } });
+    });
+    await page.setViewportSize({ width: 320, height: 900 });
+    await toggle.press('Enter');
+    await source.getByRole('button', { name: 'Retry fee read' }).press('Enter');
+    await expect(source).toContainText('Remaining fee after the payment · $23.00');
+    await expect(source.getByRole('status')).toBeFocused();
+    await toggle.press('Space');
+    await expect(source.locator('dl')).toHaveCount(0);
+    await toggle.press('Enter');
+    await expect(body(page)).toContainText('Private workflow details have been cleared');
+    await expect(body(page)).not.toContainText('Fictional private amount evidence');
+    expect(requests).toEqual(Array(3).fill({ payment_version: 21 }));
+    expect(s.calls.filter(call => call.path.endsWith('/confirm/'))).toEqual([]);
+    expect(s.errors).toEqual([]);
+});
+
+for (const [action, currency] of [['payment', 'JPY'], ['waive', 'USD']]) {
+    test('a new fee quote before ' + action + ' review keeps the original draft separate', async ({ page }) => {
+        const s = await setup(page, action);
+        Object.assign(s.policy, { revision: 2, minor: 1500, currency });
+        s.version++;
+        await button(page, 'Review decision').click();
+        await expect(body(page).getByRole('alert').filter({ hasText: 'The assessed fee changed' })).toBeFocused();
+        const draft = body(page).getByRole('region', { name: 'Unsubmitted draft under the previous quote' });
+        await expect(draft).toContainText(reason);
+        if (action === 'payment') {
+            await expect(draft).toContainText('$10.00 · USD');
+            await expect(draft).toContainText('Fictional retained reference.');
+            await expect(draft).not.toContainText('¥');
+        }
+        await expect(button(page, 'Confirm decision')).toHaveCount(0);
+        await expect(button(page, 'Review decision')).toHaveCount(0);
+        await button(page, 'Back to fee').press('Enter');
+        await expect(button(page, actions[action])).toBeVisible();
+        expect(s.receipts.size).toBe(0);
+        expect(s.errors).toEqual([]);
     });
 }

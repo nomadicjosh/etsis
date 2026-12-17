@@ -6803,7 +6803,8 @@ if (
 }
 $updateNotice = $updatesData['items'][0];
 $updateReadPath = '/portal/api/admissions-updates/' . $updateNotice['id'] . '/read/';
-if ($teachingPost($updateReadPath, ['revision' => $updateNotice['revision']])->getStatusCode() !== 200) {
+$updateRead = ['application_id' => $updateNotice['application_id'], 'revision' => $updateNotice['revision']];
+if ($teachingPost($updateReadPath, $updateRead)->getStatusCode() !== 200) {
     throw new RuntimeException('The owner could not mark an admission update read with valid CSRF.');
 }
 $readUpdatesData = json_decode(
@@ -6817,7 +6818,7 @@ if ($readUpdatesData['items'] !== [] || $readUpdatesData['unread_count'] !== 0) 
 $sis->access->actor = $originalSubmissionActor;
 $sis->access->staff = true;
 if (
-    $teachingPost($updateReadPath, ['revision' => $updateNotice['revision']])->getStatusCode() !== 403
+    $teachingPost($updateReadPath, $updateRead)->getStatusCode() !== 403
     || $caseworkEvents !== EventStoreFixture::historyDigest($sis->sql)
 ) {
     throw new RuntimeException('Staff authority overrode update ownership or changed academic events.');
@@ -6955,9 +6956,17 @@ $evidenceReviewResponse = $teachingPost('/sis/applications/' . $caseworkApplicat
 $evidenceReview = json_decode((string) $evidenceReviewResponse->getBody(), true, flags: JSON_THROW_ON_ERROR);
 if (
     $evidenceReviewResponse->getStatusCode() !== 200
-    || ($evidenceReview['evidence'] ?? null) !== [['name' => 'fictional.pdf']]
+    || ($evidenceReview['evidence'] ?? null) !== [[
+        'name' => 'fictional.pdf',
+        'id' => $documentId->value,
+        'version' => (int) $documentRow['version'],
+    ]]
 ) {
-    throw new RuntimeException('The real decision review failed to bind private document selection.');
+    throw new RuntimeException(
+        'The real decision review failed to bind private document selection. HTTP '
+        . $evidenceReviewResponse->getStatusCode()
+        . ' with response fields ' . implode(', ', array_keys($evidenceReview)) . '.'
+    );
 }
 $evidenceCommitResponse = $teachingPost('/sis/applications/' . $caseworkApplication->value . '/decision/commit/', [
     'review_token' => $evidenceReview['review_token'],

@@ -148,6 +148,7 @@ async function fixture(page, options = {}) {
                 from_office_id: id(2), to_office_id: id(1),
                 from_office: 'Earlier Library', to_office: 'Registrar',
                 recorded_at: '2026-08-12T08:45:00+00:00',
+                ...(data.compare ? { current: { id: id(3), office_id: id(1), office_name: 'Registrar' } } : {}),
             };
         } else if (path.endsWith('/history/')) {
             phase = 'history';

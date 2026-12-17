@@ -6,12 +6,14 @@ namespace Tests\Integration;
 
 use Application\Http\Controller\SisOperationsController;
 use Domain\Access\Repository\AccessRepository;
+use Domain\Audit\Repository\AuditTrail;
 use Domain\Communications\Repository\CampaignRepository;
 use Domain\Communications\Service\CampaignService;
 use Domain\Communications\Service\MailTransport;
 use Domain\Communications\Service\MessageCipher;
 use Domain\Gradebook\GradeDefinition;
 use Domain\Shared\Exception\AccessDeniedException;
+use Domain\Shared\Exception\ConcurrentModificationException;
 use Domain\Shared\ValueObject\EntityId;
 use Domain\Workspace\Service\OperationsService;
 use Infrastructure\Persistence\Repository\SqlOperationsRepository;
@@ -20,7 +22,7 @@ use Qubus\Http\ServerRequest;
 
 final class RosterSearchTest extends TestCase
 {
-    private function fixture(?callable $afterRead = null): array
+    private function fixture(?callable $afterRead = null, ?AuditTrail $audit = null): array
     {
         require_once dirname(__DIR__) . "/Support/SisFixture.php";
         $s = new \SisFixture();
@@ -71,6 +73,8 @@ final class RosterSearchTest extends TestCase
             $s->registration,
             $s->admissions,
             $campaigns,
+            $s->transactions,
+            $audit ?? $s->audit,
         );
         return [$s, $section, $service];
     }
@@ -102,6 +106,29 @@ final class RosterSearchTest extends TestCase
         );
         self::assertSame([], $service->page("roster", $section->id, search: "%")["items"]);
         self::assertSame($before, $s->sql->rows("sis_history_events"));
+    }
+
+    public function testRosterDownloadRechecksTheReviewedPageAfterAudit(): void
+    {
+        $audit = $this->createMock(AuditTrail::class);
+        [$s, $section, $service] = $this->fixture(audit: $audit);
+        $student = $s->student();
+        $s->service->register($student->id, $section->id);
+        $page = $service->page('roster', $section->id);
+        $before = $s->audit->forSubject($section->id);
+        $audit->expects(self::once())->method('record')->willReturnCallback(
+            static function (EntityId $actor, string $action, EntityId $subject) use ($s, $student): void {
+                $s->audit->record($actor, $action, $subject);
+                $s->sql->update('sis_persons', ['given_name' => 'Changed'], ['id' => $student->personId->value]);
+            }
+        );
+        try {
+            $service->rosterExport($section->id, $page['export_revision']);
+            self::fail('A different roster could be downloaded after the required audit.');
+        } catch (ConcurrentModificationException) {
+            self::assertSame($before, $s->audit->forSubject($section->id));
+            self::assertSame($page, $service->page('roster', $section->id));
+        }
     }
 
     public function testGradeFiltersAndExportShareTheSameCurrentProjection(): void

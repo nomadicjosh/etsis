@@ -37,6 +37,22 @@ if (
 ) {
     throw new RuntimeException('ISIR HTTP matching did not retain the existing person.');
 }
+$receiptPath = $base . 'decision/receipt/';
+$receiptInput = ['operation_id' => $r['operation_id']];
+$receiptPost = $withoutCsrf
+    ->withUri(new \Laminas\Diactoros\Uri('https://campus.example.invalid' . $receiptPath))
+    ->withParsedBody($receiptInput);
+if ($app->router->match($receiptPost)->getStatusCode() !== 403) {
+    throw new RuntimeException('ISIR receipt lookup lost CSRF protection.');
+}
+$receipt = $isirDecode($teachingPost($receiptPath, $receiptInput))['receipt'];
+if (
+    $receipt['application_id'] !== $id || $receipt['operation_id'] !== $r['operation_id'] ||
+    $receipt['action'] !== 'matched' || $receipt['version'] !== 2 || $receipt['current_version'] !== 2 ||
+    count($receipt) !== 6
+) {
+    throw new RuntimeException('ISIR receipt included the wrong decision or exposed additional evidence.');
+}
 $isirProcessor = $app->make(\Domain\Import\Service\ImportBatchProcessor::class);
 if (!$isirProcessor instanceof \Infrastructure\Import\IsirImportProcessor) {
     throw new RuntimeException('The shared ISIR import processor was not bound.');
@@ -69,11 +85,16 @@ if ($app->router->match($withoutCsrf)->getStatusCode() !== 403) {
     throw new RuntimeException('Verification mutations lost CSRF protection.');
 }
 $review = $isirDecode($teachingPost($verificationBase . 'review/', $requestInput));
+$verificationReceiptInput = ['operation_id' => $review['operation_id']];
 $isirDecode($teachingPost($verificationBase . 'confirm/', $requestInput + [
     'operation_id' => $review['operation_id'], 'review_token' => $review['review_token']]));
 $case = $isirDecode($isirRead($verificationBase));
 if ($case['summary']['reporting']['due_on'] !== '2026-09-30') {
     throw new RuntimeException('Verification HTTP request did not retain its reporting deadline.');
+}
+$verificationReceipt = $isirDecode($teachingPost($base . 'decision/receipt/', $verificationReceiptInput))['receipt'];
+if ($verificationReceipt['action'] !== 'verification_request' || $verificationReceipt['version'] !== $case['version']) {
+    throw new RuntimeException('ISIR verification did not recover its original decision receipt.');
 }
 $resultInput = ['version' => $case['version'], 'action' => 'verification_result',
     'reviewed_on' => '2026-08-05', 'reference' => 'FICTIONAL.HTTP.RESULT',
@@ -179,6 +200,9 @@ if ($teachingPost($verificationBase . 'review/', $exclusionInput)->getStatusCode
 $requestInput['version'] = $case['version'];
 if ($teachingPost($verificationBase . 'review/', $requestInput)->getStatusCode() !== 403) {
     throw new RuntimeException('Verification mutation ignored its independent current SQL duty.');
+}
+if ($teachingPost($base . 'decision/receipt/', $verificationReceiptInput)->getStatusCode() !== 403) {
+    throw new RuntimeException('ISIR verification receipt ignored its independent current SQL duty.');
 }
 $sis->access->staff = false;
 if ($isirRead($base)->getStatusCode() !== 403) {

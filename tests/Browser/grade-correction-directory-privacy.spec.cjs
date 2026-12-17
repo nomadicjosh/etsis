@@ -9,6 +9,7 @@ async function fixture(page, { paged = false } = {}) {
     const state = { calls: [], errors: [], sourceFailure: null, reviewFailure: null, commitFailure: null,
         sourceGate: null, reviewGate: null, commitGate: null, privacyGate: null, privacyFailure: null,
         sourceOverride: {}, reviewOverride: {}, resolved: false };
+    const decisions = new Map();
     page.on('pageerror', error => state.errors.push(error.message));
     await page.route('**/sis/**', async route => {
         const request = route.request(), path = new URL(request.url()).pathname;
@@ -36,19 +37,21 @@ async function fixture(page, { paged = false } = {}) {
             if (path.endsWith('/review/')) {
                 if (n === 1 && state.reviewGate) await state.reviewGate;
                 failure = state.reviewFailure;
-                result = { request_id: requestId(n), student_id: studentId(n), ...data,
+                decisions.set(n, data.outcome);
+                result = { request_id: requestId(n), student_id: studentId(n), ...data, operation_id: id(60 + n), version: 3,
                     before: { code: 'B' }, grade: { code: 'A' }, review_token: 'fictional-original-proof',
                     ...state.reviewOverride };
             } else if (path.endsWith('/commit/')) {
                 if (n === 1 && state.commitGate) await state.commitGate;
                 failure = state.commitFailure;
                 if (!failure) state.resolved = true;
-                result = { request_id: requestId(n), status: 'approved' };
+                result = { operation_id: id(60 + n), first_version: 3, last_version: 3 };
             } else {
                 if (n === 1 && state.sourceGate) await state.sourceGate;
                 failure = state.sourceFailure;
                 result = { id: requestId(n), student_id: studentId(n), institutional_id: `STUDENT-${n}`,
-                    course_code: `FICT.${n}`, status: 'pending', before: { code: 'B' }, grade: { code: 'A' },
+                    course_code: `FICT.${n}`, status: state.resolved && n === 1 ? decisions.get(n) : 'pending',
+                    before: { code: 'B' }, grade: { code: 'A' },
                     reason: `Private fictional request ${n}`, effective_at: '2026-11-20T12:00:00Z',
                     can_approve: true, can_reject: true, can_cancel: false, ...state.sourceOverride };
             }
@@ -169,7 +172,7 @@ for (const stage of ['source', 'review', 'commit']) for (const status of [401, 4
     });
 }
 
-for (const sourceOverride of [{ id: id(99) }, { student_id: '<script>not-a-student</script>' }]) {
+for (const sourceOverride of [{ id: id(99) }, { student_id: studentId(2) }, { student_id: '<script>not-a-student</script>' }]) {
     test(`invalid correction context ${JSON.stringify(sourceOverride)} selects no student privacy or controls`, async ({ page }) => {
         const state = await fixture(page); state.sourceOverride = sourceOverride; await open(page);
         await cleared(page);
@@ -177,7 +180,8 @@ for (const sourceOverride of [{ id: id(99) }, { student_id: '<script>not-a-stude
         expect(state.errors).toEqual([]);
     });
 }
-for (const reviewOverride of [{ request_id: requestId(2) }, { student_id: studentId(2) }]) {
+for (const reviewOverride of [{ request_id: requestId(2) }, { student_id: studentId(2) },
+    { outcome: 'rejected' }, { reason: 'A different private reason' }, { grade: { code: 'B' } }]) {
     test(`mismatched decision context ${JSON.stringify(reviewOverride)} invalidates the earlier identity`, async ({ page }) => {
         const state = await fixture(page); await open(page); state.reviewOverride = reviewOverride;
         await page.getByRole('textbox', { name: 'Reason for decision', exact: true }).fill('Private fictional decision');

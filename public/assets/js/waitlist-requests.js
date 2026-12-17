@@ -66,17 +66,43 @@ window.createWaitlistRequests = function (ui) {
             if (!s.live()) return;
             const turn = s.next();
             const heading = node('h3', { class: 'h5', tabindex: '-1' }, t.saved);
+            const comparison = node('div');
+            const compare = owner ? s.button(t.compare_saved_request, async () => {
+                if (!s.current(turn)) return;
+                comparison.replaceChildren();
+                s.announce(t.request_loading);
+                try {
+                    const data = await request(`/portal/api/waitlists/${student}/requests/${receipt.entry_id}/`);
+                    if (!s.current(turn)) return;
+                    if (!matchesReceiptRequest(data, receipt, section)) return s.deny();
+                    comparison.append(node('section', { 'aria-label': t.current_request_status, class: 'mb-3' },
+                        node('h4', { class: 'h6' }, t.current_request_status), ...outcomeFacts(data)));
+                    s.announce(t.current_request_verified);
+                    s.status.focus();
+                } catch (error) {
+                    if (!s.current(turn)) return;
+                    if ([401, 403, 404].includes(error.status)) return s.deny();
+                    s.announce(t.current_request_failed, true);
+                }
+            }) : null;
             const exact = owner ? s.button(t.view_request_from_change, () => {
-                if (s.current(turn)) showRequest({ entry_id: receipt.entry_id, section_id: section },
+                if (s.current(turn)) showRequest({ entry_id: receipt.entry_id, section_id: section, receipt },
                     null, false, () => showSavedChange(receipt, section, returnTo, owner, true, returnLabel));
             }) : null;
             s.root.replaceChildren(heading, message(t[receipt.action]), message(t.original),
-                node('p', {}, t.reference, node('code', {}, receipt.operation_id)), ...(exact ? [exact] : []),
+                node('p', {}, t.reference, node('code', {}, receipt.operation_id)), s.status,
+                ...(exact ? [compare, comparison, exact] : []),
                 s.button(t.current, () => showPlace(section, returnTo, owner), true),
                 s.button(returnLabel || (returnTo === leave ? backLabel : t.revise), returnTo));
+            s.announce('');
             (focusRequest && exact ? exact : heading).focus();
         }
-        function findSavedChange(draftReference = '') {
+        const matchesReceiptRequest = (result, receipt, section) => validRequest(result, student, receipt.entry_id)
+            && result.section_id === section && (receipt.action !== 'cancelled' || result.status === 'cancelled');
+        const receiptPath = (operation, owner) => owner
+            ? `/portal/api/waitlists/${student}/receipts/${operation}/`
+            : `/sis/students/${student}/waitlist/receipts/${operation}/`;
+        function findSavedChange(owner, draftReference = '') {
             if (!s.live()) return;
             const turn = s.next();
             const field = node('input', { id: 'waitlist-change-reference', class: 'form-control',
@@ -85,7 +111,8 @@ window.createWaitlistRequests = function (ui) {
             const submit = node('button', { type: 'submit', class: 'btn btn-primary' }, t.check_saved_change);
             const form = node('form', { class: 'my-2' },
                 node('label', { for: field.id, class: 'form-label' }, t.change_reference), field, submit);
-            s.root.replaceChildren(s.status, form, s.button(t.back, leave));
+            s.root.replaceChildren(s.status, ...(owner ? [] : [message(t.staff_lookup_help)]),
+                form, s.button(backLabel, leave));
             s.announce('');
             field.focus();
             form.addEventListener('submit', async event => {
@@ -97,14 +124,14 @@ window.createWaitlistRequests = function (ui) {
                 submit.disabled = field.disabled = true;
                 s.announce(t.checking_saved_change);
                 try {
-                    const receipt = await request(`/portal/api/waitlists/${student}/receipts/${operation}/`);
+                    const receipt = await request(receiptPath(operation, owner));
                     if (!s.current(turn)) return;
-                    if (receipt?.status !== 'recorded' || receipt.operation_id !== operation
+                    if (receipt?.status !== 'recorded' || receipt.operation_id !== operation || receipt.student_id !== student
                         || !id(receipt.entry_id) || !id(receipt.section_id)
                         || !['requested', 'cancelled'].includes(receipt.action) || !integer(receipt.accepted_position)) {
                         s.deny(); return;
                     }
-                    showSavedChange(receipt, receipt.section_id, () => findSavedChange(operation), true, false, t.back_to_saved_lookup);
+                    showSavedChange(receipt, receipt.section_id, () => findSavedChange(owner, operation), owner, false, t.back_to_saved_lookup);
                 } catch (error) {
                     if (!s.current(turn)) return;
                     if ([401, 403].includes(error.status)) s.deny();
@@ -204,6 +231,7 @@ window.createWaitlistRequests = function (ui) {
                     if (!s.current(turn)) return;
                     if (!validRequest(result, student, item.entry_id)
                         || (item.section_id && result.section_id !== item.section_id)
+                        || (item.receipt && !matchesReceiptRequest(result, item.receipt, item.section_id))
                         || (item.savedOutcome && !['registered', 'removed'].includes(result.status))) {
                         s.deny(); return;
                     }
@@ -325,11 +353,15 @@ window.createWaitlistRequests = function (ui) {
                     present: data => [node('h3', { class: 'h5' }, action === 'requested' ? t.review_join : t.review_withdraw),
                         explanation(), message(action === 'requested' ? t.join_effect : t.withdraw_effect),
                         ...(chosen === null ? [] : [message(`${creditLabel}: ${chosen / 1000}`)]),
-                        ...(owner ? [node('section', { 'aria-label': t.change_reference },
+                        node('section', { 'aria-label': t.change_reference },
                             node('h3', { class: 'h6' }, t.change_reference), node('p', { class: 'text-break' }, node('code', {}, data.operation_id)),
-                            message(t.change_reference_help))] : [])],
+                            message(t.change_reference_help))],
                     submit: command => request(base + 'confirm/', 'POST', command),
-                    checkReceipt: owner ? command => request(base + `receipts/${command.operation_id}/`) : null,
+                    checkReceipt: async command => {
+                        if (owner) return request(base + `receipts/${command.operation_id}/`);
+                        const saved = await request(receiptPath(command.operation_id, false));
+                        return saved?.student_id === student && saved.section_id === section ? saved : null;
+                    },
                     checkLabel: t.check_saved_change,
                     checkingLabel: t.checking_saved_change,
                     checkFailed: t.saved_change_uncertain,
@@ -399,8 +431,10 @@ window.createWaitlistRequests = function (ui) {
             if (locate !== null && !id(locate)) return;
             const work = start(student, back, t.title, locate); work?.s.begin(() => work.history());
         },
-        recover(student, back) {
-            const work = start(student, back, t.find_saved_change); work?.s.begin(() => work.findSavedChange());
+        recover(student, back, owner = true) {
+            const work = start(student, back, owner ? t.find_saved_change : t.staff_find_change,
+                null, owner ? t.back : t.staff_back);
+            work?.s.begin(() => work.findSavedChange(owner));
         },
         place(student, section, back, owner = false, draft = null, expectedEntry = null, backLabel = t.back) {
             if (!id(section.id)) return;

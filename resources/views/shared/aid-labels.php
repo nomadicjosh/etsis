@@ -105,6 +105,7 @@ return [
     "receipt_missing" => trans("This decision could not be verified. Check the account and reference or try again."),
     "receipt_check" => trans("Check recorded aid decision"),
     "receipt_title" => trans("Original aid decision"),
+    "receipt_current" => trans("Current package status"),
     "receipt_help" => trans("Save this reference to verify your decision later from Institutional financial aid."),
     "receipt_note" => trans("This receipt shows the original decision. Check the package for its current status."),
     "receipt_offered" => trans("Package offered"),

@@ -163,7 +163,7 @@ final readonly class PrerequisiteDecision implements \JsonSerializable
         ) {
             $completed = [];
             foreach (array_keys($this->groups->groups) as $index) {
-                $completed = [...$completed, ...$this->qualifying($index)];
+                $completed = [...$completed, ...array_keys($this->qualifying($index))];
             }
         }
         $supported = array_fill_keys($completed, true);
@@ -183,10 +183,18 @@ final readonly class PrerequisiteDecision implements \JsonSerializable
         $positions = array_flip($this->groups->displayCourses());
         $counts = $this->groups->counts();
         return array_map(function (array $group, int $index) use ($positions, $counts): array {
-            $completed = count($this->qualifying($index));
+            $matches = $this->qualifying($index);
+            $completed = count($matches);
+            $matchedCourses = [];
+            foreach ($matches as $required => $actual) {
+                $matchedCourses[] = [
+                    'required_position' => $positions[$required],
+                    'course_position' => $positions[$actual],
+                ];
+            }
             return ['positions' => array_map(static fn(string $id): int => $positions[$id], $group),
                 'met' => $completed >= $counts[$index], 'required_count' => $counts[$index],
-                'completed_count' => $completed] + ($this->groups->equivalents === null ? [] : [
+                'completed_count' => $completed, 'matches' => $matchedCourses] + ($this->groups->equivalents === null ? [] : [
                     'equivalents' => array_values(array_map(
                         fn(string $id): array => ['required_position' => $positions[$id],
                             'positions' => array_map(
@@ -230,7 +238,7 @@ final readonly class PrerequisiteDecision implements \JsonSerializable
             ))] + $origin;
     }
 
-    /** @return list<string> */
+    /** @return array<string,string> */
     private function qualifying(int $index): array
     {
         $points = [];
@@ -248,7 +256,7 @@ final readonly class PrerequisiteDecision implements \JsonSerializable
                 $points[$course] = max($points[$course] ?? 0, $reference['grade_points_milli'] ?? 0);
             }
         }
-        return $this->groups->completedInGroup(
+        return $this->groups->courseMatches(
             $index,
             array_keys($points),
             $points,

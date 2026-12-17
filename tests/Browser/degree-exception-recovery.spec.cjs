@@ -55,6 +55,41 @@ async function review(page, state) {
     await studio(page).getByRole('button', { name: state.review, exact: true }).click();
     await expect(studio(page).getByRole('button', { name: state.confirm, exact: true })).toBeVisible();
 }
+for (const target of ['', 'preview/', 'routing/']) {
+    test(`a mismatched ${target || 'exceptions/'} response clears the selected pursuit`, async ({ page }) => {
+        const f = await fixture(page, { assigned: true, activeWaiver: true });
+        await page.route('**' + f.adjustmentBase + target, route => route.fulfill({ json: {
+            student_id: '00000000000000000000000001', assignment_id: '00000000000000000000000099', specialization_id: null,
+        } }));
+        await studio(page).getByRole('button', { name: 'Student exceptions', exact: true }).click();
+        if (target) await studio(page).getByRole('button', {
+            name: target === 'preview/' ? 'Preview requirements with approvals' : 'Course routing', exact: true,
+        }).click();
+        await expect(studio(page).locator('.report-workbench-body').getByRole('alert')).toContainText('Private workflow details have been cleared');
+        await expect(studio(page).getByRole('button', { name: 'Approve an exception', exact: true })).toHaveCount(0);
+        expect(f.errors).toEqual([]);
+    });
+}
+
+test('degree exception history retries the exact page and rejects a substituted cursor', async ({ page }) => {
+    const f = await fixture(page, { assigned: true });
+    const requests = [];
+    await page.route('**' + f.adjustmentBase + 'history/', route => {
+        const data = JSON.parse(new URLSearchParams(route.request().postData()).get('_workspace_json'));
+        requests.push(data);
+        if (requests.length === 2) return route.fulfill({ status: 503, json: {} });
+        return route.fulfill({ json: { student_id: '00000000000000000000000001',
+            assignment_id: '00000000000000000000000002', specialization_id: null,
+            cursor: data.cursor ? 'incorrect-page' : null, items: [], next_cursor: data.cursor ? null : 'next-page' } });
+    });
+    await studio(page).getByRole('button', { name: 'Student exceptions', exact: true }).click();
+    await studio(page).getByRole('button', { name: 'Exception history', exact: true }).click();
+    await studio(page).getByRole('button', { name: 'Next page', exact: true }).click();
+    await studio(page).getByRole('button', { name: 'Retry exception history', exact: true }).press('Enter');
+    await expect(studio(page).locator('.report-workbench-body').getByRole('alert')).toContainText('Private workflow details have been cleared');
+    expect(requests).toEqual([{}, { cursor: 'next-page' }, { cursor: 'next-page' }]);
+    expect(f.errors).toEqual([]);
+});
 for (const mode of ['waiver', 'minimum', 'revoke', 'record']) {
     for (const accepted of [false, true]) test(`${mode} recovers the original ${accepted ? 'accepted command after a current-read conflict' : 'uncertain command'} with protected close and keyboard retry`, async ({ page }) => {
         const s = await setup(page, mode); await review(page, s);
@@ -128,7 +163,7 @@ for (const field of ['student_id', 'assignment_id', 'operation_id', 'kind', 'adj
         state.commitFailure = 503;
         await studio(page).getByRole('button', { name: state.confirm, exact: true }).click();
         const receipt = {
-            student_id: state.base.split('/')[3], assignment_id: state.base.split('/')[5],
+            student_id: state.base.split('/')[3], assignment_id: state.base.split('/')[5], specialization_id: null,
             operation_id: operation, adjustment_id: operation, kind: 'waiver', action: 'grant', active: true,
             recorded_at: '2026-08-01T11:00:00Z', effective_at: '2026-08-01T10:00:00Z', version: 1,
         };

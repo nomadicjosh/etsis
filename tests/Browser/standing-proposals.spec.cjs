@@ -222,6 +222,19 @@ test('nested override controls and review reflow at 320px and 200% with keyboard
     expect(state.errors).toEqual([]);
 });
 
+test('a standing policy picker clears the draft after a reply for another target type', async ({ page }) => {
+    const state = await fixture(page);
+    await policy(page);
+    await page.getByLabel('Reason for policy publication', { exact: true }).fill('Fictional private draft.');
+    await page.route('**/proposal-policy/targets/', route => route.fulfill({
+        json: { kind: 'academic_level', search: '', after: null, items: [], next_after: null },
+    }), { times: 1 });
+    await page.getByRole('button', { name: 'Add program policy', exact: true }).click();
+    await expect(page.getByRole('alert')).toContainText('Private workflow details have been cleared');
+    await expect(page.getByLabel('Reason for policy publication', { exact: true })).toHaveCount(0);
+    expect(state.errors).toEqual([]);
+});
+
 
 test('proposal and history show the accepted level labels without substituting a newer policy', async ({ page }) => {
     const state = await fixture(page);

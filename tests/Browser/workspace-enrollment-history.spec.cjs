@@ -7,7 +7,7 @@ async function openStudent(page) {
     await page.locator('#directory-search').press('Enter');
     await page.getByRole("button", { name: "Alex Example", exact: true }).click();
 }
-async function fixture(page, limited = false, archive = false) {
+async function fixture(page, limited = false, archive = false, changeRule = null) {
     const calls = [],
         errors = [],
         student = id(1),
@@ -82,7 +82,11 @@ async function fixture(page, limited = false, archive = false) {
                         earlier_history_unknown: !!data.after,
                         prerequisites: data.after ? { status: 'not_recorded', required_course_count: null,
                             supporting_record_count: null } : { status: 'verified', required_course_count: 2,
-                            supporting_record_count: 2, completion_requirements: [{
+                            supporting_record_count: 2, requirement_group_count: 2, required_group_count: 2,
+                            coursework_requirements: [
+                                { requirement: 1, required_count: 1, completed_count: 1, credit_origin: 'institutional', minimum_grade_points_milli: 2675 },
+                                { requirement: 2, required_count: 1, completed_count: 1, credit_origin: 'transfer', minimum_grade_points_milli: null },
+                            ], completion_requirements: [{
                                 requirement: 1, met: true, window: { from: '2022-01-01', through: null, max_age_months: 60 },
                                 anchor: { starts_on: '2026-08-31', earliest_completion_on: '2021-08-31' },
                             }] },
@@ -105,6 +109,8 @@ async function fixture(page, limited = false, archive = false) {
                 ],
                 next_after: data.after || data.enrollment_id ? null : cursor,
             };
+        if (result.items?.[0]?.prerequisites?.coursework_requirements)
+            changeRule?.(result.items[0].prerequisites.coursework_requirements);
         await route.fulfill({ json: result, headers: { "Cache-Control": "private, no-store" } });
     });
     await page.goto(limited ? "/admin/student-read-fixture/" : archive ? "/admin/removed-attempt-fixture/" : "/admin/registration-plan-fixture/");
@@ -116,7 +122,8 @@ test("registrars read paged enrollment decisions and restricted early drops with
 }) => {
     const f = await fixture(page);
     await page.getByRole("button", { name: "Registration history", exact: true }).click();
-    await expect(page.locator("#drawer-body")).toContainText("2 required courses matched to 2 verified academic records");
+    await expect(page.locator('#drawer-body')).toContainText('Institutional coursework only. Minimum grade points per passing course: 2.675.');
+    await expect(page.locator('#drawer-body')).toContainText('Transfer coursework only. A passing grade was required.');
     await expect(page.locator('#drawer-body')).toContainText('Completion dates for requirement 1 at acceptance.');
     await expect(page.locator('#drawer-body')).toContainText('Completed on or after 2022-01-01.');
     await expect(page.locator('#drawer-body'))
@@ -338,7 +345,7 @@ test('an archived correction reference on a later history page preserves its cur
     expect(f.errors).toEqual([]);
 });
 
-test('retained marks keep the selected page, discard late scores and clear an unrelated attempt', async ({ page }) => {
+test('retained marks keep the selected page, discard late scores and clear an unrelated position', async ({ page }) => {
     const f = await fixture(page, false, true);
     const drawer = page.locator('#drawer-body');
     const button = name => drawer.getByRole('button', { name, exact: true });
@@ -351,7 +358,7 @@ test('retained marks keep the selected page, discard late scores and clear an un
     await page.route('**' + path + 'scores/', async route => {
         entered();
         await gate;
-        await route.fulfill({ json: { ...context, kind: 'scores', next_after: null,
+        await route.fulfill({ json: { ...context, kind: 'scores', after: null, next_after: null,
             items: [{ id: id(9), assignment_id: id(21), version: 2, earned_hundredths: 9100, excused: true }] } });
     });
     const requests = [];
@@ -360,7 +367,8 @@ test('retained marks keep the selected page, discard late scores and clear an un
         requests.push(request);
         if (++attempts === 2) return route.fulfill({ status: 503, json: {} });
         const start = request.after ? 26 : 1;
-        return route.fulfill({ json: { ...context, kind: 'attendance', enrollment_id: attempts > 4 ? id(99) : f.cursor,
+        return route.fulfill({ json: { ...context, kind: 'attendance',
+            after: attempts > 4 ? id(24) : request.after || null,
             items: Array.from({ length: request.after ? 1 : 25 }, (_, i) => ({
                 id: id(start + i), version: 1, held_on: '2026-09-' + String(start + i).padStart(2, '0'), status: 'late',
             })), next_after: request.after ? null : id(25) } });
@@ -398,7 +406,7 @@ for (const mismatch of ['enrollment_id', 'review_enrollment_id', 'section_id', '
         await button('Find enrollment in history').click();
         await page.route('**/marks/unassigned_scores/', route => route.fulfill({ json: {
             student_id: f.student, enrollment_id: null, review_enrollment_id: f.cursor,
-            section_id: id(20), kind: 'unassigned_scores', next_after: null,
+            section_id: id(20), kind: 'unassigned_scores', after: null, next_after: null,
             items: [{ id: id(5), assignment_id: id(6), version: 2, earned_hundredths: 8900, excused: false }],
             [mismatch]: mismatch === 'kind' ? 'scores' : mismatch === 'enrollment_id' ? f.cursor : id(99),
         } }));
@@ -421,7 +429,7 @@ for (const problem of ['reference', 'row', 'additional row', 'continuation']) {
         const mark = { id: id(5), version: 1, held_on: '2026-08-11', status: 'absent' };
         await page.route('**/marks/unassigned_attendance/', route => route.fulfill({ json: {
             student_id: f.student, enrollment_id: null, review_enrollment_id: f.cursor, section_id: id(20),
-            kind: 'unassigned_attendance', mark_id: problem === 'reference' ? id(6) : mark.id,
+            kind: 'unassigned_attendance', after: null, mark_id: problem === 'reference' ? id(6) : mark.id,
             next_after: problem === 'continuation' ? mark.id : null,
             items: problem === 'additional row' ? [mark, { ...mark, id: id(6) }]
                 : [{ ...mark, id: problem === 'row' ? id(6) : mark.id }],
@@ -448,7 +456,7 @@ for (const problem of ['date', 'source', 'attempt', 'unrequested current mark', 
         const scope = { student_id: f.student, review_enrollment_id: f.cursor,
             section_id: id(20), kind: 'unassigned_attendance' };
         await page.route('**/marks/unassigned_attendance/', route => route.fulfill({ json: {
-            ...scope, enrollment_id: null, mark_id: mark.id, items: [mark], next_after: null,
+            ...scope, enrollment_id: null, mark_id: mark.id, items: [mark], after: null, next_after: null,
         } }));
         await page.route('**/marks/unassigned_attendance/compare/', route => route.fulfill({
             status: problem === 'stale' ? 409 : problem === 'revocation' ? 403 : 200,
@@ -568,7 +576,7 @@ for (const fault of ['changed version', 'unassigned', 'missing original', 'other
         const mark = { id: id(5), version: 2, held_on: '2026-08-11', status: 'late' };
         const scope = { student_id: f.student, review_enrollment_id: f.cursor, section_id: id(20), kind: 'attendance' };
         await page.route('**/marks/attendance/', route => route.fulfill({ json: {
-            ...scope, enrollment_id: f.cursor, mark_id: mark.id, items: [mark], next_after: null,
+            ...scope, enrollment_id: f.cursor, mark_id: mark.id, items: [mark], after: null, next_after: null,
         } }));
         const original = { ...mark, enrollment_id: f.cursor };
         if (fault === 'changed version') original.version++;
@@ -617,7 +625,7 @@ for (const sequence of [undefined, 2, 4]) {
             requests.push(JSON.parse(new URLSearchParams(route.request().postData()).get('_workspace_json')));
             if (requests.length === 1) return route.fulfill({ status: 503, json: {} });
             return route.fulfill({ json: { ...scope, review_enrollment_id: f.cursor, kind: 'attendance',
-                withdrawal_sequence: sequence, next_after: null,
+                withdrawal_sequence: sequence, after: null, next_after: null,
                 items: [{ id: id(6), version: 1, held_on: '2026-08-11', status: 'late' }] } });
         });
         await page.getByRole('button', { name: 'Registration history', exact: true }).click();
@@ -627,14 +635,32 @@ for (const sequence of [undefined, 2, 4]) {
         await button('Retry this page').press('Enter');
         if (sequence === 4) {
             await expect(drawer).toContainText('2026-08-11 · Late');
-            await expect(drawer.getByLabel('Which records should be checked?').locator('option')).toHaveCount(2);
-            await expect(button('Review unassigned scores')).toHaveCount(0);
+            const sources = drawer.getByLabel('Which records should be checked?').locator('option');
+            expect(await sources.evaluateAll(options => options.map(option => option.value)))
+                .toEqual(['scores', 'attendance', 'unassigned_scores', 'unassigned_attendance']);
+            await expect(button('Review unassigned scores')).toBeEnabled();
         } else {
             await expect(drawer).toContainText('Private workflow details have been cleared');
             await expect(drawer).not.toContainText('2026-08-11 · Late');
         }
         const query = { section_id: id(20), withdrawal_sequence: 4 };
         expect(requests).toEqual([query, query]);
+        expect(f.errors).toEqual([]);
+    });
+}
+
+for (const [problem, change] of [
+    ['unrecognized origin', rows => { rows[0].credit_origin = 'foreign'; }],
+    ['out-of-range grade', rows => { rows[0].minimum_grade_points_milli = 10001; }],
+    ['duplicate requirement', rows => { rows[1].requirement = rows[0].requirement; }],
+    ['unsupported qualifying count', rows => { rows[1].completed_count = 3; }],
+]) {
+    test('registration history clears a prerequisite summary with ' + problem, async ({ page }) => {
+        const f = await fixture(page, false, false, change);
+        await page.getByRole('button', { name: 'Registration history', exact: true }).press('Enter');
+        const drawer = page.locator('#drawer-body');
+        await expect(drawer.getByText(/Private workflow details have been cleared/)).toBeFocused();
+        await expect(drawer.locator('[data-enrollment-history]')).toHaveCount(0);
         expect(f.errors).toEqual([]);
     });
 }

@@ -28,16 +28,24 @@ window.createWaitlistBypass = function (ui) {
                 fresh: t.fresh, pending: t.pending, saved: t.success, return: t.back_queue } }, title);
         return session;
     }
-    function result(s, receipt, back, recovered = false) {
+    function result(s, receipt, back, recovered = false, restore = false) {
+        const history = s.button(t.enrollment_history, () => {
+            if (!s.live() || !s.beforeLeave()) return;
+            s.dispose();
+            return ui.openHistory(receipt.student_id, receipt.enrollment_id,
+                () => find({ id: receipt.section_id }, back, receipt), { backLabel: t.back_receipt });
+        });
         s.root.replaceChildren(s.status, node('p', { class: 'text-break' }, t.original_result),
             reference(receipt.operation_id),
             node('dl', { class: 'row' }, node('dt', { class: 'col-sm-4' }, t.enrollment),
                 node('dd', { class: 'col-sm-8 text-break' }, receipt.enrollment_id)),
+            history,
             s.button(t.back_queue, () => { if (s.beforeLeave()) { s.dispose(); back(); } }));
         s.announce(recovered ? t.receipt_saved : t.success);
-        s.status.focus({ preventScroll: true });
+        if (restore) history.focus();
+        else s.status.focus({ preventScroll: true });
     }
-    function find(section, back) {
+    function find(section, back, expected = null) {
         if (!id(section.id)) return;
         const s = open(t.receipt_find);
         if (!s) return;
@@ -62,9 +70,11 @@ window.createWaitlistBypass = function (ui) {
                     try {
                         const saved = await request(receiptPath(section.id, operation));
                         if (!s.current(turn)) return;
-                        if (!validSaved(saved, section.id, operation)) { s.deny(); return; }
+                        if (!validSaved(saved, section.id, operation) || expected &&
+                            ['operation_id', 'student_id', 'entry_id', 'enrollment_id', 'accepted_position']
+                                .some(key => saved[key] !== expected[key])) { s.deny(); return; }
                         ui.bindPrivacy?.(s.root, saved.student_id);
-                        result(s, saved, back, true);
+                        result(s, saved, back, true, !!expected);
                     } catch (error) {
                         if (!s.current(turn)) return;
                         if ([401, 403].includes(error.status)) s.deny();
@@ -72,6 +82,11 @@ window.createWaitlistBypass = function (ui) {
                     } finally { if (s.current(turn)) submit.disabled = input.disabled = false; }
                 });
             });
+            if (expected) {
+                input.readOnly = true;
+                input.value = expected.operation_id;
+                form.requestSubmit();
+            }
         });
     }
     function start(section, item, back) {
@@ -138,7 +153,7 @@ window.createWaitlistBypass = function (ui) {
                 validReceipt: (receipt, proof) => receipt && receipt.operation_id === proof.operation_id
                     && receipt.entry_id === proof.entry_id && id(receipt.enrollment_id)
                     && receipt.accepted_position === proof.version + 1,
-                done: receipt => result(s, receipt, back),
+                done: receipt => result(s, { ...receipt, student_id: item.student_id, section_id: section.id }, back),
             });
         }
         function edit(draft = '') {

@@ -31,6 +31,12 @@ final readonly class TranscriptDesignController
         return new JsonResponse($this->service->show(new EntityId($id)));
     }
 
+    public function receipt(ServerRequest $request, string $id): ResponseInterface
+    {
+        $operation = FormInput::from($request)->id('operation_id');
+        return new JsonResponse($this->service->receipt(new EntityId($id), $operation));
+    }
+
     public function levels(ServerRequest $request): ResponseInterface
     {
         $f = new FormInput($request->getQueryParams());

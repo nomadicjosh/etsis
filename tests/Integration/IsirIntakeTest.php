@@ -4,13 +4,16 @@ declare(strict_types=1);
 
 namespace Tests\Integration;
 
+use Closure;
 use Domain\Aid\Service\IsirService;
 use Domain\Aid\ValueObject\IsirSchema;
+use Domain\Audit\Repository\AuditTrail;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
 use Domain\Shared\ValueObject\EntityId;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\IsirFixture;
+use Tests\Support\WorkflowRecoveryFixture;
 
 final class IsirIntakeTest extends TestCase
 {
@@ -57,6 +60,130 @@ final class IsirIntakeTest extends TestCase
         $changed['sai'] = 500;
         $this->expectException(ConcurrentModificationException::class);
         $f->service->receive($changed);
+    }
+
+    public function testOriginalIsirDecisionReceiptSurvivesALaterCorrectionAndRejectsDamagedProof(): void
+    {
+        require_once dirname(__DIR__) . '/Support/WorkflowRecoveryFixture.php';
+        $workflow = new WorkflowRecoveryFixture();
+        try {
+            $this->verifyOriginalDecisionReceipt(new IsirFixture($workflow->sis));
+        } finally {
+            $workflow->close();
+        }
+    }
+
+    private function verifyOriginalDecisionReceipt(IsirFixture $f): void
+    {
+        $source = $f::source();
+        $id = IsirSchema::id($source);
+        $f->service->receive($source);
+        $f->decide($id, 1, 'matched', $f->person->institutionalId->value);
+        $match = $f->service->show($id)['history'][1];
+        $operation = new EntityId($match['operation_id']);
+        $f->decide($id, 2, 'unmatched', 'remove');
+        $case = $f->verification();
+        $expected = ['application_id' => $id->value, 'operation_id' => $operation->value,
+            'action' => 'matched', 'version' => 2, 'current_version' => 3, 'recorded_at' => $match['recorded_at']];
+        self::assertSame($expected, $case->receipt($id, $operation));
+        self::assertNull($case->receipt($id, EntityId::generate()));
+
+        $audit = new class ($f->sis->audit, static function () use ($f, $operation): void {
+            $f->sis->sql->update(
+                'sis_history_operations',
+                ['sealed_receipt' => 'invalid'],
+                ['id' => $operation->value]
+            );
+        }) implements AuditTrail {
+            public function __construct(private AuditTrail $inner, private Closure $damage)
+            {
+            }
+
+            public function record(EntityId $actor, string $action, EntityId $subject): void
+            {
+                $this->inner->record($actor, $action, $subject);
+                if ($action === 'isir.decision_receipt_read') {
+                    ($this->damage)();
+                }
+            }
+
+            public function forSubject(EntityId $subject): array
+            {
+                return $this->inner->forSubject($subject);
+            }
+        };
+        try {
+            $f->verification($audit)->receipt($id, $operation);
+            self::fail('Returned an ISIR decision after its receipt was damaged.');
+        } catch (\Domain\Shared\EventSourcing\CorruptHistoryException) {
+            self::assertSame($expected, $case->receipt($id, $operation));
+        }
+        self::assertNull($f->service->show($id)['state']['person']);
+    }
+
+    public function testQueueVerifiesItsContinuationAndRefusesAnEmptyPageChangedDuringAudit(): void
+    {
+        require_once dirname(__DIR__) . '/Support/WorkflowRecoveryFixture.php';
+        $workflow = new WorkflowRecoveryFixture();
+        try {
+            $this->verifyQueuePage(new IsirFixture($workflow->sis));
+        } finally {
+            $workflow->close();
+        }
+    }
+
+    private function verifyQueuePage(IsirFixture $f): void
+    {
+        $sources = [];
+        foreach (range(1, 22) as $number) {
+            $source = $f::source();
+            $source['application_uuid'] = sprintf('11111111-2222-4333-8444-%012d', $number);
+            $sources[IsirSchema::id($source)->value] = $source;
+        }
+        ksort($sources);
+        $after = new EntityId(array_key_last($sources));
+        $unfiled = array_pop($sources);
+        foreach ($sources as $source) {
+            self::assertTrue($f->service->receive($source));
+        }
+        $first = $f->service->page();
+        self::assertNull($first['after']);
+        self::assertSame(array_slice(array_keys($sources), 0, 20), array_column($first['items'], 'id'));
+        $cursor = new EntityId($first['next_after']);
+        $second = $f->service->page($cursor);
+        self::assertSame($cursor->value, $second['after']);
+        self::assertSame([array_key_last($sources)], array_column($second['items'], 'id'));
+        self::assertNull($second['next_after']);
+
+        $end = new EntityId($second['items'][0]['id']);
+        $empty = ['after' => $end->value, 'items' => [], 'next_after' => null];
+        self::assertSame($empty, $f->service->page($end));
+        $audit = new class ($f->sis->audit, static fn() => $f->service->receive($unfiled)) implements AuditTrail {
+            public function __construct(private AuditTrail $inner, private Closure $publish)
+            {
+            }
+
+            public function record(EntityId $actor, string $action, EntityId $subject): void
+            {
+                $this->inner->record($actor, $action, $subject);
+                if ($action === 'isir.queue_read') {
+                    ($this->publish)();
+                }
+            }
+
+            public function forSubject(EntityId $subject): array
+            {
+                return $this->inner->forSubject($subject);
+            }
+        };
+        try {
+            $f->make($audit)->page($end);
+            self::fail('The audit changed the requested queue position.');
+        } catch (ConcurrentModificationException) {
+            self::assertSame($empty, $f->service->page($end));
+        }
+        self::assertTrue($f->service->receive($unfiled));
+        self::assertSame([$after->value], array_column($f->service->page($end)['items'], 'id'));
     }
 
     public function testRejectedAndVerificationSelectedTransactionsRequireFollowup(): void

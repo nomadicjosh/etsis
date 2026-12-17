@@ -179,9 +179,13 @@ final class ApplicantApplicationHistoryTest extends TestCase
         $s = $this->service($f);
         $first = $s->page($id);
         self::assertCount(10, $first['items']);
+        self::assertSame($id->value, $first['application_id']);
+        self::assertNull($first['cursor']);
         self::assertNotNull($first['next_cursor']);
         $programs->commit($id, $programs->review($id, $target, 'Fictional later correction.')['review_token']);
         $second = $s->page($id, $first['next_cursor']);
+        self::assertSame($id->value, $second['application_id']);
+        self::assertSame($first['next_cursor'], $second['cursor']);
         self::assertCount(3, $second['items']);
         self::assertNull($second['next_cursor']);
         $other = $f->submissionService()->apply(EntityId::generate(), $person->id, $f->program, $f->term)->id;

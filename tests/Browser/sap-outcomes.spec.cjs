@@ -56,6 +56,9 @@ async function fixture(page, owner = false) {
         if (path === '/sis/ui/data/students/') result.items = [student];
         if (path === `/sis/students/${student.id}/record/`) result = { ...student, person_id: id(10), primary_program: program, entry_term: term };
         if (['/portal/api/me/', '/portal/api/student-links/'].includes(path)) result = { person: { id: id(10), given_name: 'Alex', family_name: 'Example', institutional_id: 'FICT.001' }, contact: {}, students: [student], applications: [], restrictions: [], accounts: [], transcript_requests: [], news: [] };
+        if (path === `/portal/api/students/${student.id}/degree-programs/`) {
+            result = { student_id: student.id, after: null, items: [], next_after: null };
+        }
         if (path.includes('/sap-assessments/')) {
             if (path.endsWith('/choices/')) result.items = [term, period];
             else if (path.endsWith(`/${assessment.id}/`)) result = assessment;
@@ -74,7 +77,7 @@ async function fixture(page, owner = false) {
                 s.proposal = action(data); result = { proposal: { id: id(6), version: data.version, definition: s.proposal }, operation_id: id(11), review_token: 'fictional-outcome-proof' };
             } else if (path.endsWith('/confirm/')) {
                 if (s.stale) { s.stale = false; return route.fulfill({ status: 409, json: { error: 'Fictional changed source.' } }); }
-                s.record = record(s.proposal); result = { id: id(6), version: s.record.version };
+                s.record = record(s.proposal); result = { id: id(6), version: s.record.version, operation_id: data.operation_id };
             } else if (owner && s.paged && path !== '/portal/api/sap-outcomes/') {
                 result = { ...visible(s.record), id: path.split('/').at(-2) };
             } else if (path.endsWith(`/${id(6)}/`)) {

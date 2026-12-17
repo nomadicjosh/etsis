@@ -23,6 +23,7 @@ use Domain\Shared\Persistence\UnitOfWork;
 use Domain\Shared\Security\StudentAccess;
 use Domain\Shared\Service\Clock;
 use Domain\Shared\ValueObject\EntityId;
+use Domain\Shared\ValueObject\DerivedIdentity;
 use InvalidArgumentException;
 
 use function Codefy\Framework\Helpers\trans;
@@ -71,6 +72,14 @@ final readonly class EnrollmentUpdatesService
             throw new InvalidArgumentException(trans('Use the complete course-registration notification cursor.'));
         }
         $inventory = $this->updates->page($actor, $person->id, $unreadOnly, $afterAt, $after);
+        $budget = new HistoryReadBudget(maximumBytes: 8388608, maximumMilliseconds: 5000);
+        foreach ($inventory as $row) {
+            if ($row['person_id'] !== $person->id->value) {
+                throw new AccessDeniedException();
+            }
+            $this->source($row, $budget);
+        }
+        $budget->checkTime();
         if (
             $this->person($actor)->id->value !== $person->id->value ||
             $inventory !== $this->updates->page($actor, $person->id, $unreadOnly, $afterAt, $after)
@@ -182,7 +191,8 @@ final readonly class EnrollmentUpdatesService
         );
         if (
             $source['decision_id'] !== $row['decision_id'] || $source['revision'] !== (int) $row['revision'] ||
-            $source['status'] !== $row['status'] || $source['facts']['section_id'] !== $row['section_id']
+            $source['status'] !== $row['status'] || $source['facts']['section_id'] !== $row['section_id'] ||
+            DerivedIdentity::from(new EntityId($source['decision_id']), 'enrollment.notice')->value !== $row['id']
         ) {
             throw new CorruptHistoryException();
         }

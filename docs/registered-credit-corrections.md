@@ -70,6 +70,8 @@ In **Registration history**, find the early removal by enrollment reference. Ope
 
 Read the credits at removal and the corrected archive quantity alongside the later registration’s original and current credits and the attempted and completed credits on its award. The comparison identifies whether each retained course and section publication matches. A missing publication leaves that comparison unresolved. Today’s catalog supplies no replacement evidence.
 
+The comparison reports whether both **original registration decisions** recorded the same program pursuit. If either pursuit is absent, the relationship remains unknown. Reinstatement eligibility cannot replace that original evidence. The later enrollment shows its latest verified status and effective time in UTC. Section seat sequence establishes order, independent of effective dates. Neither matching pursuits nor a later reinstatement authorizes restoration of the earlier attempt.
+
 Both enrollments must belong to the same student and section. The section seat history must place the later registration after the first removal. The default selection checks a retained academic record.
 
 If the later registration also ended in an early drop, select **Another early removal** under **Later enrollment record**. Check each removal date, the credits at removal and the separately reviewed quantity. The later archive shows its own revision and original registered quantity. This check never transfers a correction, restores an award or changes any subsequent enrollment or charge.

@@ -17,7 +17,7 @@ async function fixture(page, options = {}) {
             students: options.prospect ? [] : [{ id: student, enrollments: [], active: 1 }],
             applications: [], restrictions: [], accounts: [], news: [], transcript_requests: [], request_id: id(3),
         };
-        else if (path === '/portal/api/emergency-contacts/') data = { contacts: [], version: 0 };
+        else if (path === '/portal/api/emergency-contacts/') data = { person_id: person, contacts: [], version: 0 };
         else if (path.startsWith('/portal/api/directory-privacy/receipts/')) {
             const accepted = state.accepted?.get(path.split('/').at(-2));
             if (!accepted) return route.fulfill({status:404,json:{}});

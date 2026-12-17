@@ -22,6 +22,8 @@ window.createTranscriptCalculationPolicies = function (ui) {
         && new Set(profiles.map(p => p.id)).size === profiles.length && new Set(profiles.map(p => p.code)).size === profiles.length;
     const same = (first, second) => first.length === second.length && first.every((p, n) => keys.every(key => key === 'levels'
         ? p.levels.length === second[n].levels.length && p.levels.every((value, i) => value === second[n].levels[i]) : p[key] === second[n][key]));
+    const publication = data => data && id(data.publication_id) && integer(data.version) && data.version > 0
+        && definition(data.definition);
     const level = row => row && id(row.id) && typeof row.active === 'boolean' && text(row.code) && text(row.title);
     const editor = data => data && integer(data.version) && (data.version === 0 ? data.publication_id === null && data.definition?.length === 0 : id(data.publication_id))
         && definition(data.definition) && Array.isArray(data.level_labels) && data.level_labels.length <= 400
@@ -44,7 +46,10 @@ window.createTranscriptCalculationPolicies = function (ui) {
         }, L.title);
         const s = session, base = '/sis/transcript-calculations/';
         const action = (turn, label, run) => s.button(label, () => { if (s.current(turn)) return run(); });
-        const levelLabel = value => { const row = labels.get(value); return row?.code ? `${row.code} · ${row.title}` : `${L.unknown_level} · ${value}`; };
+        const levelLabel = value => {
+            const row = labels.get(value);
+            return row?.code ? `${row.code} · ${row.title}` : `${row ? L.unknown_level : L.level_reference} · ${value}`;
+        };
         const labelFor = (key, value) => options[key].find(row => row[0] === value)?.[1] || L.choose;
         const describe = profiles => node('div', {}, ...profiles.map(p => node('section', { class: 'record-section text-break' },
             node('h4', { class: 'h6' }, `${p.code} · ${p.label}`), node('p', {}, Object.keys(options).map(key => labelFor(key, p[key])).join(' · ')),
@@ -103,7 +108,7 @@ window.createTranscriptCalculationPolicies = function (ui) {
             for (const p of models) profiles.append(profile(p, turn, remove => { remove.remove(); models.splice(models.indexOf(p), 1); add.focus(); }));
             form.append(node('fieldset', {}, node('legend', { class: 'visually-hidden' }, L.title), profiles, add, local,
                 field('transcript-calculation-reason', L.reason, reasonField)), actions(submit, action(turn, L.reload, () => load(true)), action(turn, L.replace, () => load(false)),
-                    ...(accepted ? [action(turn, L.show_receipt, receipt)] : [])));
+                    action(turn, L.find_receipt, finder), ...(accepted ? [action(turn, L.show_receipt, receipt)] : [])));
             form.addEventListener('submit', event => {
                 event.preventDefault(); if (!s.current(turn) || !form.reportValidity()) return;
                 if (trim(reason) === '') { reasonField.setCustomValidity(L.reason_required); reasonField.reportValidity(); return; }
@@ -170,7 +175,8 @@ window.createTranscriptCalculationPolicies = function (ui) {
                 try {
                     const page = await request(base + `levels/?search=${encodeURIComponent(query)}${after ? '&after=' + encodeURIComponent(after) : ''}`);
                     if (!active() || ticket !== lookup.serial) return;
-                    if (!page || !Array.isArray(page.items) || page.items.length > 20 || !page.items.every((row, n, rows) => level(row)
+                    if (!page || page.search !== query || page.after !== after || !Array.isArray(page.items)
+                        || page.items.length > 20 || !page.items.every((row, n, rows) => level(row)
                         && (after === null || row.id > after) && (n === 0 || row.id > rows[n - 1].id))
                         || !(page.next_after === null || id(page.next_after) && page.items.length > 0 && page.next_after === page.items.at(-1).id
                             && page.next_after !== after && !previous.includes(page.next_after))
@@ -198,13 +204,74 @@ window.createTranscriptCalculationPolicies = function (ui) {
                     && definition(plan.definition) && same(plan.definition, input.definition) && plan.reason === input.reason && id(plan.operation_id)
                     && typeof plan.revision === 'string' && /^[a-f0-9]{64}$/.test(plan.revision) && text(plan.review_token, 8192) && plan.review_token.length > 0,
                 present: plan => [title(L.review), node('h3', { class: 'h5' }, L.before), describe(plan.before), node('h3', { class: 'h5' }, L.after), describe(plan.definition),
+                    node('p', { class: 'text-break' }, L.reference + ' ', node('code', {}, plan.operation_id)),
                     node('p', { class: 'text-break', style: 'white-space: pre-wrap' }, plan.reason), node('p', { class: 'form-text' }, L.setup_notice)],
                 command: plan => Object.fromEntries(['operation_id', 'version', 'definition', 'reason', 'revision', 'review_token'].map(key => [key, plan[key]])),
                 label: L.confirm, consent: L.consent, returns: [[L.reload, () => load(true)]],
                 submit: original => request(base + 'confirm/', 'POST', original),
+                checkReceipt: async original => {
+                    const saved = await fetchReceipt(original.operation_id);
+                    if (!same(saved.definition, original.definition)) throw Object.assign(new Error(), { status: 403 });
+                    return saved;
+                },
+                checkLabel: L.check_receipt, checkFailed: L.receipt_unconfirmed,
                 validReceipt: (result, original) => result && result.publication_id === original.operation_id && result.version === original.version + 1,
-                done: result => { accepted = { receipt: structuredClone(result), definition: structuredClone(draft) }; models = source = null; reason = ''; return load(false); },
+                done: result => {
+                    accepted = { receipt: structuredClone(result), definition: structuredClone(draft) };
+                    models = source = null; reason = '';
+                    return result.current ? savedPublication(result, () => load(false)) : load(false);
+                },
             });
+        }
+        async function fetchReceipt(reference) {
+            const result = await request(base + 'receipt/', 'POST', { publication_id: reference });
+            if (!publication(result) || result.publication_id !== reference || typeof result.recorded_at !== 'string'
+                || !Number.isFinite(Date.parse(result.recorded_at)) || !publication(result.current)
+                || result.current.version < result.version
+                || (result.current.version === result.version
+                    ? result.current.publication_id !== reference || !same(result.definition, result.current.definition)
+                    : result.current.publication_id === reference)) {
+                throw Object.assign(new Error(), { status: 403 });
+            }
+            return result;
+        }
+        function finder() {
+            const turn = s.next(); if (turn === null || !s.live()) return;
+            const input = node('input', { class: 'form-control', required: true, maxlength: '26',
+                pattern: '[0-7][0-9A-HJKMNP-TV-Z]{25}', autocomplete: 'off', spellcheck: 'false' });
+            const submit = node('button', { type: 'submit', class: 'btn btn-primary' }, L.check_receipt);
+            const form = node('form', {}, field('calculation-publication-reference', L.reference, input), actions(submit,
+                action(turn, L.back_draft, () => edit())));
+            s.root.replaceChildren(s.status, title(L.find_receipt), form);
+            s.announce(''); input.focus();
+            form.addEventListener('submit', event => {
+                event.preventDefault();
+                if (!s.current(turn) || submit.disabled || !form.reportValidity() || !id(input.value)) return;
+                const reference = input.value;
+                submit.disabled = true; input.readOnly = true; s.announce(L.loading);
+                void task(async () => {
+                    try {
+                        const result = await fetchReceipt(reference);
+                        if (s.current(turn)) savedPublication(result, () => edit());
+                    } catch (error) {
+                        if (!s.current(turn)) return;
+                        if ([401, 403].includes(error.status)) s.deny();
+                        else { s.announce(L.receipt_unconfirmed, true); input.focus(); }
+                    } finally {
+                        if (s.current(turn)) { submit.disabled = false; input.readOnly = false; }
+                    }
+                });
+            });
+        }
+        function savedPublication(result, back) {
+            const turn = s.next(); if (turn === null || !s.live()) return;
+            const heading = title(L.saved_publication);
+            s.root.replaceChildren(s.status, heading, node('p', { class: 'text-break' }, L.reference + ' ',
+                node('code', {}, result.publication_id)), node('p', {}, result.recorded_at),
+                title(L.original_profiles.replace('{version}', result.version)), describe(result.definition),
+                title(L.current_profiles.replace('{version}', result.current.version)), describe(result.current.definition),
+                actions(action(turn, L.back_draft, back)));
+            s.announce(''); heading.focus();
         }
         function receipt() {
             const turn = s.next(); if (turn === null || !s.live() || !accepted) return;

@@ -8,6 +8,7 @@ use Domain\Audit\Repository\AuditTrail;
 use Domain\Graduation\Repository\GraduationUpdatesRepository;
 use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\Exception\AccessDeniedException;
+use Domain\Shared\Exception\ConcurrentModificationException;
 use Domain\Shared\ValueObject\EntityId;
 use Infrastructure\Persistence\Repository\SqlGraduationUpdatesRepository;
 use Infrastructure\Persistence\Repository\SqlNotificationEmailRepository;
@@ -96,6 +97,7 @@ final class GraduationUpdatesTest extends TestCase
         $corrected = $f->sis->sql->rows('sis_graduation_updates')[0];
         $this->owner($f);
         $detail = $f->updates()->detail(new EntityId($corrected['id']));
+        self::assertSame(1, $detail['evaluation_version']);
         self::assertSame('With distinction', $detail['credential']['proposal']['honors']);
         $f->updates()->delete(new EntityId($awarded['id']), 2);
         self::assertSame([$corrected], $f->sis->sql->rows('sis_graduation_updates'));
@@ -108,9 +110,33 @@ final class GraduationUpdatesTest extends TestCase
         self::assertSame([$revoked], $f->sis->sql->rows('sis_graduation_updates'));
         $this->owner($f);
         $detail = $f->updates()->detail(new EntityId($revoked['id']));
+        self::assertSame(1, $detail['evaluation_version']);
         self::assertNull($detail['credential']);
         self::assertTrue($detail['ever_awarded']);
         self::assertCount(1, $f->updates()->page()['items']);
+    }
+
+    public function testNotificationListRefusesAnOutcomeThatDiffersFromTheProtectedDecision(): void
+    {
+        require_once dirname(__DIR__) . '/Support/WorkflowRecoveryFixture.php';
+        $workflow = new \Tests\Support\WorkflowRecoveryFixture();
+        try {
+            $f = new GraduationFixture(sis: $workflow->sis);
+            $f->confirm($f->review());
+            $notice = $f->sis->sql->rows('sis_graduation_updates')[0];
+            $this->owner($f);
+            self::assertSame('eligibility', $f->updates()->page()['items'][0]['status']);
+            $f->sis->sql->update('sis_graduation_updates', ['status' => 'confer'], ['id' => $notice['id']]);
+            $before = $f->facts();
+            try {
+                $f->updates()->page();
+                self::fail('The notification list showed an outcome that was never accepted.');
+            } catch (ConcurrentModificationException) {
+                self::assertSame($before, $f->facts());
+            }
+        } finally {
+            $workflow->close();
+        }
     }
 
     public function testStaffPermissionCannotReadSomeoneElsesNoticeAndOwnershipChangesNeverTransferIt(): void

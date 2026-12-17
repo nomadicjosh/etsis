@@ -26,10 +26,11 @@ window.createHoldPlacement = function (ui) {
     function begin(title, back, clear, extra = {}) {
         if (session && !session.beforeLeave()) return null;
         session?.dispose();
-        const { backLabel = T('Back to holds'), ...settings } = extra;
+        const { backLabel = T('Back to holds'), fromStudent = false, ...settings } = extra;
         session = window.createRegistrationChangeSession({ node, request, task: run => task(run),
-            open: () => openDrawer(title, T('PLACE A HOLD')), clear,
-            onDenied: () => {
+            open: () => openDrawer(title, T('PLACE A HOLD'), { skipPrivacy: !fromStudent }), clear,
+            onDenied: root => {
+                ui.invalidate?.(root, { retiredTitle: title });
                 const exit = node('button', { type: 'button', class: 'btn btn-outline-primary' }, backLabel);
                 exit.addEventListener('click', () => { if (exit.isConnected && window.privateWorkflowActive(exit)) task(back); });
                 session.root.append(exit);
@@ -42,7 +43,7 @@ window.createHoldPlacement = function (ui) {
         let source = null, draft = null, operation = null, controls = null, sent = null, acknowledgement = null, officeName = null;
         const backLabel = context.backLabel === 'student' ? T('Back to student') : T('Back to holds');
         const s = begin(T('Place restriction'), back, () => { source = draft = operation = controls = sent = acknowledgement = officeName = context = person = null; }, {
-            backLabel, labels: { ...JSON.parse(document.getElementById('registration-change-labels').textContent),
+            backLabel, fromStudent: context.backLabel === 'student', labels: { ...JSON.parse(document.getElementById('registration-change-labels').textContent),
                 pending: T('Resolve the original placement before changing or leaving this task.'), refresh: T('Refresh placement offices'),
                 loading: T('Reading current office access and preparing the placement…'),
                 fresh: T('The placement was refused. Refresh office access and check your retained fields before saving.'),
@@ -52,6 +53,7 @@ window.createHoldPlacement = function (ui) {
             },
         });
         if (!s) return;
+        if (context.backLabel !== 'student') ui.holdSubjectPrivacy?.(s.root, person);
         const leave = () => { if (s.beforeLeave()) { s.dispose(); return back(); } };
         const personContext = () => node('p', { class: 'fw-semibold text-break' },
             context.name ? T('Selected person: {name}', { name: context.name }) : T('The person selected in the current record.'),

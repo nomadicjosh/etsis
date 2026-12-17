@@ -62,12 +62,12 @@ final class StudentProgramAssignmentTest extends TestCase
                 "Fictional protected assignment reason.",
             );
     }
-    private function year(SisFixture $f): EntityId
+    private function year(SisFixture $f, string $code = '2026-2027'): EntityId
     {
         $id = EntityId::generate();
         $f->sql->insert("sis_catalog_years", [
             "id" => $id->value,
-            "code" => "2026-2027",
+            "code" => $code,
             "title" => "Derived cohort",
             "starts_on" => "2026-08-01",
             "ends_on" => "2027-07-31",
@@ -77,7 +77,7 @@ final class StudentProgramAssignmentTest extends TestCase
             "id" => $id->value,
             "start_year" => 2026,
             "end_year" => 2027,
-            "code" => "2026-2027",
+            "code" => $code,
             "starts_on" => "2026-08-01",
             "ends_on" => "2027-07-31",
             "legacy" => 0,
@@ -342,6 +342,44 @@ final class StudentProgramAssignmentTest extends TestCase
             } catch (AccessDeniedException) {
                 self::assertSame([], $f->sql->rows("sis_history_events"));
             }
+        }
+    }
+
+    public function testAssignmentConfirmationRefusesProtectedEvidenceDamagedDuringAudit(): void
+    {
+        require_once dirname(__DIR__) . '/Support/WorkflowRecoveryFixture.php';
+        $fixture = new \Tests\Support\WorkflowRecoveryFixture();
+        try {
+            $f = $fixture->sis;
+            $student = $f->student();
+            $program = $this->program($f);
+            $this->year($f, '2026');
+            $review = $this->review($f, $student->id, $program);
+            $reference = new EntityId($review['assignment_id']);
+            $before = $f->sql->rows('sis_student_programs');
+            $audit = $this->createMock(AuditTrail::class);
+            $audit->expects(self::once())->method('record')
+                ->with($f->access->actor, 'student.program_assigned', $student->id)
+                ->willReturnCallback(static function () use ($f, $reference): void {
+                    $f->sql->update(
+                        'sis_history_operations',
+                        ['sealed_receipt' => 'fictional invalid assignment evidence'],
+                        ['id' => $reference->value]
+                    );
+                });
+            try {
+                $f->programAssignmentService($audit)->commit($student->id, $review['review_token']);
+                self::fail('A damaged assignment confirmation was returned.');
+            } catch (CorruptHistoryException) {
+                self::assertSame($before, $f->sql->rows('sis_student_programs'));
+                self::assertSame([], $f->sql->rows('sis_student_catalogs'));
+                self::assertNull($f->programAssignmentService()->receipt($student->id, $reference));
+            }
+            $accepted = $f->programAssignmentService()->commit($student->id, $review['review_token']);
+            self::assertSame($reference->value, $accepted['assignment_id']);
+            self::assertSame($accepted, $f->programAssignmentService()->commit($student->id, $review['review_token']));
+        } finally {
+            $fixture->close();
         }
     }
     public function testTokenActorStudentPurposeAndTamperingAreChecked(): void

@@ -458,6 +458,49 @@ final class FinancialReviewWorkflowTest extends TestCase
         );
     }
 
+    public function testFinanceDecisionAndReceiptRefuseEvidenceChangedDuringAudit(): void
+    {
+        require_once dirname(__DIR__) . '/Support/WorkflowRecoveryFixture.php';
+        $workflow = new \Tests\Support\WorkflowRecoveryFixture();
+        try {
+            $h = new HiatusFixture($workflow->sis);
+            $s = $h->sis;
+            [, $id] = $this->claimed($h);
+            $operation = EntityId::generate();
+            $prior = $s->sql->rows('sis_financial_review_actions', ['review_id' => $id->value])[0];
+            $audit = $this->createMock(AuditTrail::class);
+            $audit->expects(self::exactly(2))->method('record')->willReturnCallback(static function () use (
+                $s,
+                $operation,
+                $prior,
+            ): void {
+                $s->sql->update('sis_financial_review_actions', ['encrypted_content' => $prior['encrypted_content']], [
+                    'id' => $operation->value,
+                ]);
+            });
+            $note = 'Fictional completion after reviewing retained evidence.';
+            $service = $this->service($h, $audit);
+            $before = $this->facts($s);
+            try {
+                $service->change($id, $operation, 1, 'complete', $note);
+                self::fail('A changed finance decision committed.');
+            } catch (ConcurrentModificationException) {
+                self::assertSame($before, $this->facts($s));
+            }
+            $expected = $this->service($h)->change($id, $operation, 1, 'complete', $note);
+            $before = $this->facts($s);
+            try {
+                $service->receipt($id, $operation, 1, 'complete', $note);
+                self::fail('A changed finance receipt was returned.');
+            } catch (ConcurrentModificationException) {
+                self::assertSame($before, $this->facts($s));
+            }
+            self::assertSame($expected, $this->service($h)->receipt($id, $operation, 1, 'complete', $note));
+        } finally {
+            $workflow->close();
+        }
+    }
+
     public function testLateFailuresRollBackPostingEvidenceReceiptCaseAndRequiredAudit(): void
     {
         foreach (["audit", "post_permission", "read_permission", "actor", "history_limit"] as $failure) {

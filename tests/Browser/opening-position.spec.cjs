@@ -29,15 +29,24 @@ async function fixture(page) {
             account_count: 2, requires_conversion: !state.book, default_date: '2026-08-10', default_timezone: 'America/Los_Angeles' };
         else if (path === '/sis/accounting/opening/positions/') {
             if (state.denied) return route.fulfill({ status: 403, json: { error: 'Fictional access lost.' } });
-            result.items = [position];
+            result = { currency: 'USD', after: state.wrongPosition ? id(25) : null, next_after: null,
+                items: state.wrongPosition ? [] : [position] };
+        } else if (path === `/sis/accounts/${id(7)}/directory-privacy/`) {
+            expect(new URL(request.url()).searchParams.get('student_id')).toBe(id(8));
+            result = { account_id: id(7), student_id: state.wrongStudent ? id(28) : id(8),
+                person_id: id(22), name: state.wrongStudent ? 'Fictional other student' : 'Alex Example',
+                institutional_id: 'FICT.007', directory_sharing_restricted: true, status: 'restricted',
+                as_of: '2026-08-10', timezone: 'America/Los_Angeles' };
         } else if (path === '/sis/accounting/opening/start/review/') {
             state.review = { action: 'start', rows: [], definition: { currency: 'USD', timezone: value.timezone,
-                receivable: position.receivable, charge: chart[0], payment: chart[1], refund: chart[1],
+                receivable: { ...position.receivable, code: value.receivable_code, title: value.receivable_title },
+                charge: chart[0], payment: chart[1], refund: chart[1],
                 charge_sources: {}, payment_methods: {}, periods: [{ id: id(6), starts_on: value.starts_on, ends_on: value.ends_on }],
                 conversion: { status: 'pending', counterpart: chart[2], posted_on: value.posted_on, period_id: id(6),
                     reference: value.reference, expected_accounts: 2, expected_debits: value.expected_debits,
                     expected_credits: value.expected_credits, cursor: null, accounts: 0, journals: 0,
-                    debits: '0', credits: '0', digest: '0'.repeat(64) } } };
+                    debits: '0', credits: '0', digest: '0'.repeat(64) } },
+                period: { book_id: id(5), label: value.period_label, starts_on: value.starts_on, ends_on: value.ends_on } };
             result = { ...state.review, review_token: 'fictional-opening-review' };
         } else if (path === '/sis/accounting/opening/page/review/') {
             const definition = structuredClone(state.book.definition);
@@ -60,16 +69,24 @@ async function fixture(page) {
                 state.stale = false;
                 return route.fulfill({ status: 409, json: { error: 'Fictional source changed. Review again.' } });
             }
-            state.book = { id: id(5), position: (state.book?.position || 0) + 1, definition: state.review.definition };
+            if (!state.originalConfirmation || state.originalConfirmation.review !== state.review) {
+                state.book = { id: id(5), position: (state.book?.position || 0) + 1, definition: state.review.definition };
+                state.originalConfirmation = { review: state.review, position: state.book.position };
+            }
             result = { id: id(5), action: state.review.action, position: state.book.position,
                 accounts: state.book.definition.conversion.accounts };
+            if (state.wrongConfirmation) { state.wrongConfirmation = false; result.action = 'totals'; }
         } else if (path.endsWith('/reconcile/')) result = { items: [{ journal_id: id(10), reference: 'OPEN.FICTIONAL',
             posted_on: '2026-08-10', ar_effect_minor: 12500 }], checked: 1, total: 1, ar_net_minor: '12500',
             currency: 'USD', done: true, continuation: 'fictional-opening-scan' };
         else if (path === `/sis/accounts/${id(7)}/`) result = { id: id(7), currency: 'USD', balance_minor: 12500,
             position: 2, institutional_id: 'FICT.007', entries: [] };
         else if (request.method() !== 'GET' && !path.startsWith('/sis/ui/data/')) throw Error('Unexpected fictional mutation: ' + path);
-        if (result.review_token) result.reason = value.reason.trim();
+        if (result.review_token) {
+            result.reason = value.reason.trim();
+            result.position = state.book?.position || 0;
+            if (state.wrongReview) { state.wrongReview = false; result.action = 'page'; }
+        }
         await route.fulfill({ json: result, headers: { 'Cache-Control': 'private, no-store' } });
     });
     await page.goto('/admin/workspace/accounts/');
@@ -108,6 +125,13 @@ test('reviewed setup, account pages, retained records and reconciliation lead to
     const state = await fixture(page);
     await readyPage(page);
     await page.getByRole('button', { name: 'Review accounting change', exact: true }).click();
+    const check = drawer(page).getByRole('button', { name: /^Check directory privacy for Alex Example/ });
+    await expect(check).toBeVisible();
+    expect(state.calls.filter(call => call.path.endsWith('/directory-privacy/'))).toHaveLength(0);
+    await check.press('Enter');
+    await expect(drawer(page)).toContainText('Alex Example · FICT.007');
+    await drawer(page).getByRole('button', { name: 'Close privacy notice', exact: true }).press('Enter');
+    await expect(check).toBeFocused();
     await page.setViewportSize({ width: 320, height: 850 });
     await accessible(page);
     await page.screenshot({ path: '/tmp/etsis-opening-phone.png' });
@@ -116,6 +140,11 @@ test('reviewed setup, account pages, retained records and reconciliation lead to
     await page.getByRole('button', { name: 'Recorded opening positions', exact: true }).click();
     await expect(drawer(page)).toContainText('Alex Example <script>');
     await expect(drawer(page).locator('script')).toHaveCount(0);
+    state.wrongStudent = true;
+    await check.click();
+    await expect(drawer(page)).toContainText('Privacy status is unavailable');
+    await expect(drawer(page)).not.toContainText('Fictional other student');
+    await drawer(page).getByRole('button', { name: 'Close privacy notice', exact: true }).click();
     await page.getByRole('button', { name: 'Open student account', exact: true }).click();
     await expect(drawer(page)).toContainText('FICT.007');
     await expect(page.getByRole('button', { name: 'Back to opening positions', exact: true })
@@ -133,6 +162,37 @@ test('reviewed setup, account pages, retained records and reconciliation lead to
         expect(call.csrf).toBe('fictional-test-token');
     expect(state.errors).toEqual([]);
     expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0);
+});
+
+test('recorded opening positions reject an empty page for another cursor', async ({ page }) => {
+    const state = await fixture(page);
+    await readyPage(page);
+    await reviewAndConfirm(page);
+    state.wrongPosition = true;
+    await page.getByRole('button', { name: 'Recorded opening positions', exact: true }).click();
+    await expect(drawer(page).getByRole('alert')).toBeFocused();
+    await expect(drawer(page).getByRole('button', { name: 'Open student account', exact: true })).toHaveCount(0);
+    expect(state.calls.filter(call => call.path.endsWith('/directory-privacy/'))).toHaveLength(0);
+});
+
+test('opening conversion refuses a substituted review and retries an unverified result with its original proof', async ({ page }) => {
+    const state = await fixture(page);
+    await setupForm(page);
+    state.wrongReview = true;
+    await page.getByRole('button', { name: 'Review accounting change', exact: true }).click();
+    await expect(drawer(page)).toContainText('This review can no longer be confirmed');
+    await expect(page.getByRole('button', { name: 'Confirm accounting change', exact: true })).toHaveCount(0);
+    await expect(page.getByLabel('Reviewed source worksheet reference')).toHaveValue('FICTIONAL.REVIEW');
+    state.wrongConfirmation = true;
+    await reviewAndConfirm(page);
+    const retry = page.getByRole('button', { name: 'Retry the same accounting confirmation', exact: true });
+    await expect(retry).toBeEnabled();
+    await expect(page.getByLabel('Reviewed source worksheet reference')).toBeDisabled();
+    await retry.press('Enter');
+    await expect(page.getByRole('button', { name: 'Review next accounts', exact: true })).toBeVisible();
+    expect(state.book.position).toBe(1);
+    expect(state.calls.filter(call => call.path.endsWith('/opening/confirm/')).map(call => call.value))
+        .toEqual(Array(2).fill({ review_token: 'fictional-opening-review' }));
 });
 test('large totals remain exact and edits or stale confirmation require another review', async ({ page }) => {
     const state = await fixture(page); await setupForm(page);

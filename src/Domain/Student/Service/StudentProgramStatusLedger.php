@@ -240,6 +240,13 @@ final readonly class StudentProgramStatusLedger
     {
         return $this->load($assignment, $operation, $actor, standalone: true)['receipt'];
     }
+
+    public function verifyReceiptOperation(EntityId $operation): void
+    {
+        if ($this->history->verifyOperation($operation) !== 1) {
+            throw new CorruptHistoryException();
+        }
+    }
     /** @return array<string,mixed> */
     public function cohortContext(StudentProgram $assignment, ?HistoryReadBudget $budget = null): array
     {
@@ -532,10 +539,12 @@ final readonly class StudentProgramStatusLedger
                         $standalone && (
                             $receipt !== null || $stored->operation?->value !== $operation?->value
                             || $stored->context->origin !== 'command' || $stored->context->reason === null
-                            || $this->history->verifyOperation($operation) !== 1
                         )
                     ) {
                         throw new CorruptHistoryException();
+                    }
+                    if ($standalone) {
+                        $this->verifyReceiptOperation($operation ?? throw new CorruptHistoryException());
                     }
                     $receipt = $this->result(
                         $root,

@@ -4,6 +4,8 @@ const program = '01K00000000000000000000001', term = '01K00000000000000000000002
 async function fixture(page, purpose = 'application') {
     const state = { calls: [], errors: [], cleared: false, waived: false, used: false, methods: ['card'], pending: null, denied: false, bankReturns: [], faults: {}, gates: {}, payments: [], refunds: [], receipts: new Set(), netMinor: null, version: 1, reviews: 0, transcriptRequests: [] };
     const policy = { revision: 1, minor: 2500, currency: 'USD', waivers: true };
+    state.policy = policy;
+    state.policies = { application: { ...policy, purpose: 'application' }, transcript: { ...policy, purpose: 'transcript' } };
     const fee = () => ({ person_id: person, ...(state.linkedStudent ? { linked_student_id: state.linkedStudent } : {}),
         required: true, fee_id: feeId, purpose, labels: { title: 'Fictional <b>program</b>', term: purpose === 'application' ? '26/FA' : '' },
         target: purpose === 'application' ? { program_id: program, term_id: term } : { student_id: student }, policy,
@@ -37,8 +39,15 @@ async function fixture(page, purpose = 'application') {
             result.items = source === 'people' ? [{ id: person, given_name: 'Fictional', family_name: 'Applicant', institutional_id: 'S-FICTIONAL' }]
                 : source === 'programs' ? [{ id: program, code: 'UG', title: 'Fictional program' }] : source === 'terms' ? [{ id: term, code: '26/FA' }] : [];
         } else if (path === `/sis/ui/people/${person}/`) result = { person: { id: { value: person }, givenName: 'Fictional', familyName: 'Applicant', institutionalId: { value: 'S-FICTIONAL' }, ownerUserId: { value: id(9) } } };
-        else if (path === '/sis/service-fees/policies/') result = { application: policy, transcript: policy };
-        else if (/^\/sis\/service-fees\/policies\//.test(path)) result = { ...policy, ...data, revision: 2 };
+        else if (path === '/sis/service-fees/policies/') result = state.policies;
+        else if (/^\/sis\/service-fees\/policies\//.test(path)) {
+            const purpose = path.split('/').at(-2);
+            if (state.policies[purpose].revision !== data.version) return route.fulfill({ status: 409, json: {} });
+            const { minor, currency, waivers, version } = data;
+            result = { purpose, minor, currency, waivers, revision: version + 1 };
+            state.policies[purpose] = result;
+            if (state.losePolicySave) { state.losePolicySave = false; return route.abort('failed'); }
+        }
         else if (path.endsWith('/service-fees/page/')) {
             result = { person_id: state.wrongPerson ? id(99) : person, after: data.after ?? null, items: [fee()], next_after: null };
             if (path.startsWith('/portal/')) Object.assign(result, { person_id: person, purpose });
@@ -61,11 +70,12 @@ async function fixture(page, purpose = 'application') {
         else if (path.endsWith('/service-fees/prepare/')) result = fee();
         else if (path.endsWith(`/service-fees/${feeId}/`)) result = { ...fee(), ...state.detailOverride };
         else if (path.endsWith('/history/')) {
-            result = { items: [{ version: 1, action: 'assess', minor: null, net_minor: 0, payment_version: null, recorded_at: '2026-08-10T10:00:00Z',
+            result = { items: [{ version: 1, action: 'assess', policy: fee().policy, minor: null, net_minor: 0, payment_version: null, recorded_at: '2026-08-10T10:00:00Z',
                 reason: path.startsWith('/sis/') ? 'Fictional assessment.' : null }], next_before: null };
             Object.assign(result, { fee_id: state.wrongHistory ? id(99) : path.split('/').at(-3), before: data.before ?? 201 });
             if (state.historyPages && data.before === 201) {
-                result.items = Array.from({ length: 20 }, (_, i) => ({ version: 21 - i, action: 'payment', minor: 10, net_minor: (20 - i) * 10, payment_version: null,
+                result.items = Array.from({ length: 20 }, (_, i) => ({ version: 21 - i, action: 'payment', currency: 'USD', minor: 10, net_minor: (20 - i) * 10, payment_version: null,
+                    balance_after: { basis: 'quote', quote_minor: 2500, due_minor: 2500 - (20 - i) * 10, excess_minor: 0 },
                     recorded_at: '2026-08-11T10:00:00Z', reason: 'Fictional private amount evidence' }));
                 result.next_before = 2;
             }

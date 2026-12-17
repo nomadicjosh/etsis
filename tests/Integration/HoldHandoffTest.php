@@ -217,6 +217,27 @@ final class HoldHandoffTest extends TestCase
         self::assertNotEmpty($found['from_office']);
         self::assertNotEmpty($found['to_office']);
         self::assertNotEmpty($found['recorded_at']);
+        $comparison = $service->findHandoff($hold->id, new EntityId($original['operation_id']), compare: true);
+        self::assertSame($found, array_diff_key($comparison, ['current' => true]));
+        self::assertSame($hold->id->value, $comparison['current']['id']);
+        self::assertSame($later->value, $comparison['current']['office_id']);
+        $audit = $this->createMock(AuditTrail::class);
+        $audit->expects(self::once())->method('record')->willReturnCallback(
+            static function () use ($f, $original): void {
+                $f->sql->update(
+                    'sis_history_operations',
+                    ['sealed_receipt' => 'fictional invalid handoff receipt'],
+                    ['id' => $original['operation_id']],
+                );
+            }
+        );
+        $reference = new EntityId($original['operation_id']);
+        try {
+            $this->service($f, $audit)->findHandoff($hold->id, $reference, compare: true);
+            self::fail('The handoff lookup returned damaged receipt evidence.');
+        } catch (\Domain\Shared\EventSourcing\CorruptHistoryException) {
+            self::assertSame($comparison, $service->findHandoff($hold->id, $reference, compare: true));
+        }
         try {
             $service->findHandoff($hold->id, EntityId::generate());
             self::fail('An unrelated reference cannot identify a handoff.');

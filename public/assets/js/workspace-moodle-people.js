@@ -2,17 +2,36 @@
 window.createWorkspaceMoodlePeople = function (ui) {
     'use strict';
     const { node, request, task, openDrawer, openPerson, can } = ui;
-    async function open(id) {
+    async function open(id, student = null) {
         if (!can('sis:moodle:link-person') || !can('sis:person:manage')) return;
-        const body = openDrawer('Moodle account link', 'REVIEWED PERSON REFERENCE');
+        const body = openDrawer('Moodle account link', 'REVIEWED PERSON REFERENCE', { skipPrivacy: true });
         let busy = false;
         body.append(node('p', { role: 'status' }, 'Loading saved link…'));
-        const data = await request(`/sis/people/${id}/moodle/`);
-        if (!body.isConnected) return;
+        const refresh = node('button', { type: 'button', class: 'btn btn-outline-secondary', onclick: () => { if (!busy) task(() => open(id, student)); } }, 'Refresh saved link');
+        const live = () => body.isConnected && window.privateWorkflowActive(body);
+        function unavailable() {
+            if (!live()) return;
+            const message = node('p', { role: 'alert', tabindex: '-1' }, ui.unavailable);
+            body.replaceChildren(message);
+            ui.invalidate(body);
+            message.focus();
+        }
+        let data;
+        try {
+            data = await request(`/sis/people/${id}/moodle/`);
+        } catch (error) {
+            if (!live()) return;
+            if ([401, 403, 404].includes(error.status)) return unavailable();
+            body.replaceChildren(node('p', { role: 'alert' }, ui.unavailable), refresh);
+            refresh.focus();
+            return;
+        }
+        if (!live()) return;
+        if (data?.person?.id !== id) return unavailable();
+        if (student && can('sis:student:read')) ui.setStudentPrivacy(body, student, id);
         body.replaceChildren(node('h3', {}, data.person.name),
             node('p', { class: 'muted-text' }, `Institutional ID ${data.person.institutional_id}`),
             node('p', {}, 'This reference does not enable sign-in, assign roles, enroll the person or transfer grades.'));
-        const refresh = node('button', { type: 'button', class: 'btn btn-outline-secondary', onclick: () => { if (!busy) task(() => open(id)); } }, 'Refresh saved link');
         body.append(node('div', { class: 'd-flex flex-wrap gap-2 mb-3' }, node('button', { type: 'button', class: 'btn btn-outline-secondary', onclick: () => task(() => openPerson(id)) }, 'Back to person'), refresh));
         const status = node('p', { role: 'status', 'aria-live': 'polite', tabindex: '-1', 'data-moodle-link-status': '' });
         body.append(status);
@@ -62,13 +81,14 @@ window.createWorkspaceMoodlePeople = function (ui) {
             controls();
         }
         async function act(button, callback) {
-            if (busy || !body.isConnected) return;
+            if (busy || !live()) return;
             busy = true;
             controls();
             button.setAttribute('aria-busy', 'true');
             try { await callback(); }
             catch (error) {
-                if (!body.isConnected) return;
+                if (!live()) return;
+                if ([401, 403, 404].includes(error.status)) return unavailable();
                 clear();
                 status.textContent = 'The link was not confirmed in this screen. Reload saved details before reviewing again.';
                 throw error;
@@ -84,7 +104,8 @@ window.createWorkspaceMoodlePeople = function (ui) {
             task(() => act(review, async () => {
                 status.textContent = 'Checking one account against the approved Moodle installation…';
                 const result = await request(`/sis/people/${id}/moodle/review/`, 'POST', { moodle_user_id: external.value, reason: reason.value });
-                if (!body.isConnected) return;
+                if (!live()) return;
+                if (result?.person_id !== id || result.moodle_user_id !== external.value) return unavailable();
                 pending = result;
                 const flags = node('dl', { class: 'detail-list' });
                 for (const [key, label] of [['suspended', 'Suspended'], ['deleted', 'Deleted']]) {
@@ -112,7 +133,8 @@ window.createWorkspaceMoodlePeople = function (ui) {
             task(() => act(confirm, async () => {
                 status.textContent = 'Rechecking and approving this person link…';
                 const result = await request(`/sis/people/${id}/moodle/confirm/`, 'POST', { review_token: token });
-                if (!body.isConnected) return;
+                if (!live()) return;
+                if (result?.person_id !== id || result.link?.moodle_user_id !== pending.moodle_user_id) return unavailable();
                 clear(); form.remove(); preview.remove(); saved(result.link); status.focus();
             }));
         });

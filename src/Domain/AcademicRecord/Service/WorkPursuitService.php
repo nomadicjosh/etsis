@@ -175,9 +175,12 @@ final readonly class WorkPursuitService
                 $inputs->items,
                 static fn(array $work): bool => $after === null || strcmp($work['id'], $after->value) > 0
             ));
+            if ($after !== null && !isset($refs[$after->value])) {
+                throw new RecordNotFoundException('Current academic work not found.');
+            }
             usort($rows, static fn(array $a, array $b): int => strcmp($a['id'], $b['id']));
             $items = [];
-            foreach (array_slice($rows, 0, 20) as $work) {
+            foreach (array_slice($rows, 0, 21) as $work) {
                 $p = $this->ledger->load(new EntityId($work['id']), $budget)->projection();
                 $ref = $refs[$work['id']];
                 if (
@@ -205,7 +208,8 @@ final readonly class WorkPursuitService
                         )];
             }
             $this->authorize($actor);
-            return ['items' => $items, 'receiving' => $receiving,
+            return ['student_id' => $student->value, 'after' => $after?->value,
+                'items' => array_slice($items, 0, 20), 'receiving' => $receiving,
                 'next_after' => count($rows) > 20 ? $rows[19]['id'] : null];
         });
     }
@@ -220,12 +224,16 @@ final readonly class WorkPursuitService
             $this->admissions->student($student);
             $rows = $this->students->assignments($student, $after, 21);
             $budget = new HistoryReadBudget();
+            if ($after !== null) {
+                $this->target($student, $after, 'read', $budget);
+            }
             $items = [];
-            foreach (array_slice($rows, 0, 20) as $row) {
+            foreach ($rows as $row) {
                 $items[] = $this->target($student, new EntityId($row['id']), 'read', $budget);
             }
             $this->authorize($actor);
-            return ['items' => $items, 'next_after' => count($rows) > 20 ? $rows[19]['id'] : null];
+            return ['student_id' => $student->value, 'after' => $after?->value,
+                'items' => array_slice($items, 0, 20), 'next_after' => count($rows) > 20 ? $rows[19]['id'] : null];
         });
     }
 
@@ -252,7 +260,8 @@ final readonly class WorkPursuitService
             $this->authorize($actor);
             $this->audit->record($actor, 'academic.work_pursuit_history_read', $credit);
             $this->authorize($actor);
-            return ['items' => $items, 'next_cursor' => $page['next_cursor'],
+            return ['student_id' => $student->value, 'credit_id' => $credit->value, 'cursor' => $cursor,
+                'items' => $items, 'next_cursor' => $page['next_cursor'],
                 'through_version' => $page['through_version'], 'pursuit_labels' => 'current'];
         });
     }
@@ -316,6 +325,20 @@ final readonly class WorkPursuitService
             $target = $this->target($student, new EntityId($items[0]['assignment_id']), 'read', $budget);
             $this->audit->record($actor, 'academic.work_pursuit_receipt', $operation);
             $this->authorize($actor);
+            if ($receiving !== null) {
+                $this->ledger->verifyDecisionOperation($operation);
+            }
+            foreach ($ids as $id) {
+                $this->ledger->verifyDecisionOperation(
+                    $receiving === null ? $operation : self::reuseOperation($operation, new EntityId($id))
+                );
+            }
+            if ($this->target($student, new EntityId($items[0]['assignment_id']), 'read', $budget) !== $target) {
+                throw new ConcurrentModificationException(
+                    \Codefy\Framework\Helpers\trans('The pursuit changed. Check the saved decision again.')
+                );
+            }
+            $budget->checkTime();
             return [
                 'student_id' => $student->value,
                 'operation_id' => $operation->value,
@@ -703,6 +726,12 @@ final readonly class WorkPursuitService
                 );
             }
             $this->authorize($actor);
+            foreach ($entries as $entry) {
+                $this->ledger->verifyDecisionOperation(new EntityId($entry['payload']['decision_id']));
+            }
+            if ($grouped) {
+                $this->ledger->verifyDecisionOperation($correlation);
+            }
             if ($accepted && $expires <= $this->clock->now()->getTimestamp()) {
                 throw new ConcurrentModificationException('This scope review expired. Review it again.');
             }

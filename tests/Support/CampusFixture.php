@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . "/SisFixture.php";
 
+use Domain\Audit\Repository\AuditTrail;
 use Domain\Finance\Service\StudentAccountService;
 use Domain\Finance\ValueObject\Money;
 use Domain\Gradebook\Service\GradebookService;
@@ -182,8 +183,11 @@ final class CampusFixture
         );
     }
 
-    public function __construct(?SisFixture $sis = null, ?\Closure $portalRepository = null)
-    {
+    public function __construct(
+        ?SisFixture $sis = null,
+        ?\Closure $portalRepository = null,
+        ?AuditTrail $profileAudit = null,
+    ) {
         $f = $this->sis = $sis ?? new SisFixture();
         $this->repository = new SqlCampusRepository(
             $f->sql,
@@ -234,7 +238,7 @@ final class CampusFixture
             new \Infrastructure\Persistence\Repository\SqlEmergencyContactsRepository($f->sql, $this->cipher),
             $f->profileLedger(),
             $f->transactions,
-            $f->audit,
+            $profileAudit ?? $f->audit,
         );
         $this->addresses = new \Domain\Person\Service\PersonAddressService(
             $addressBooks,
@@ -243,7 +247,7 @@ final class CampusFixture
             $f->profileLedger(),
             $profileAccess,
             $f->transactions,
-            $f->audit,
+            $profileAudit ?? $f->audit,
             $f->clock
         );
         $this->contacts = new \Domain\Person\Service\PersonContactService(
@@ -252,7 +256,7 @@ final class CampusFixture
             $f->profileLedger(),
             $profileAccess,
             $f->transactions,
-            $f->audit,
+            $profileAudit ?? $f->audit,
             $addressBooks,
             $f->clock
         );
@@ -262,7 +266,7 @@ final class CampusFixture
             $f->profileLedger(),
             $profileAccess,
             $f->transactions,
-            $f->audit
+            $profileAudit ?? $f->audit
         );
         $this->education = new \Domain\Person\Service\EducationBackgroundService(
             new \Infrastructure\Persistence\Repository\SqlEducationBackgroundRepository($f->sql, $this->cipher),

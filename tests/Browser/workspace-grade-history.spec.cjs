@@ -22,7 +22,10 @@ async function openHistory(page, mismatch = null) {
             : {};
         calls.push({ path, data, csrf: req.headers()["x-csrf-token"] });
         let result = { items: [], next_after: null };
-        if (path === "/sis/ui/metrics/") result = { cards: [], intake: [], pipeline: [], queue: [] };
+        if (path === `/sis/students/${student}/directory-privacy/`) {
+            result = { student_id: student, name: 'Selected fictional student', institutional_id: 'STUDENT-1',
+                status: 'restricted', directory_sharing_restricted: true, as_of: '2026-08-10', timezone: 'UTC' };
+        } else if (path === "/sis/ui/metrics/") result = { cards: [], intake: [], pipeline: [], queue: [] };
         else if (path === "/sis/ui/data/students/")
             result = {
                 items: [
@@ -50,8 +53,11 @@ async function openHistory(page, mismatch = null) {
             };
         else if (path.endsWith("/transcript/"))
             result = {
+                student_id: student,
                 credits: [
                     {
+                        id: id(81),
+                        student_id: student,
                         credit_type: "institutional",
                         source_id: id(5),
                         section_id: section,
@@ -195,6 +201,8 @@ test("registrar reviews a correction, preserves entries after expiry and reads b
     await expect(page.locator('#drawer-body')).toContainText('Preserve 1.25 CEUs, with verified CEU completion on 2026-08-01');
     await expect(page.locator('#drawer-body')).toContainText('Independent CEU decisions during this withdrawal: 2.');
     await page.getByRole("button", { name: "Check selected academic history", exact: true }).click();
+    await expect(page.getByRole('region', { name: 'Student directory privacy', exact: true }))
+        .toContainText('FERPA directory restriction recorded');
     expect(calls.some(c => c.path.endsWith('/run/'))).toBe(false);
     await page.getByRole('button', {name: 'Run history check', exact: true}).click();
     await expect(page.getByRole('region', {name: 'Current check result', exact: true})).toContainText('Academic sources checked: 1');
@@ -282,7 +290,7 @@ test("registrar reviews a correction, preserves entries after expiry and reads b
     expect(errors).toEqual([]);
 });
 
-for (const mismatch of ['enrollment_id', 'operation_id', 'credit_unit_correction', 'stale enrollment']) {
+for (const mismatch of ['enrollment_id', 'operation_id', 'credit_unit_correction', 'current', 'stale enrollment']) {
     test('grade submission lookup rejects mismatched ' + mismatch, async ({ page }) => {
         const { action, errors, id, student, section } = await openHistory(page);
         const drawer = page.locator('#drawer-body');
@@ -294,8 +302,11 @@ for (const mismatch of ['enrollment_id', 'operation_id', 'credit_unit_correction
                 student_id: student, section_id: section, enrollment_id: id(5), credit_id: id(6),
                 operation_id: id(8), action: 'corrected', version: 4, grade_code: 'WRONG',
                 effective_at: '2026-09-01', credit_unit_correction: null,
-                [mismatch]: mismatch === 'credit_unit_correction'
-                    ? { previous_attempted_milli: 3000, attempted_milli: -500 } : id(9),
+                current: { version: 4, grade_code: 'A', attempted_milli: 3000, request_status: null },
+                [mismatch]: {
+                    credit_unit_correction: { previous_attempted_milli: 3000, attempted_milli: -500 },
+                    current: { version: 3, grade_code: 'A', attempted_milli: 3000, request_status: null },
+                }[mismatch] ?? id(9),
             } });
         });
         await action('Find saved final grade or request').click();

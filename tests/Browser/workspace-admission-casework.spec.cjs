@@ -14,8 +14,13 @@ test('staff maintain checklist progress office routing and applicant instruction
         if (path === '/sis/ui/metrics/') result = { cards: [], intake: [], pipeline: [], queue: [] };
         else if (path.startsWith('/sis/ui/data/')) result = { items: path.includes('/applications/')
             ? [{ id: application, given_name: 'Fictional', family_name: 'Applicant', status: 'submitted' }] : [], next_after: null };
-        else if (path === '/sis/admissions/assignees/') result = { items: [{ id: colleague, given_name: 'Fictional',
-            family_name: 'Colleague', institutional_id: 'STAFF.EXAMPLE' }], next_after: null, search_required: false };
+        else if (path === '/sis/admissions/assignees/') {
+            const query = new URL(request.url()).searchParams;
+            result = { actor_id: id(10), search: query.get('search'), after: query.get('after'),
+                items: [{ id: colleague, person_id: id(11), given_name: 'Fictional', family_name: 'Colleague',
+                    institutional_id: 'STAFF.EXAMPLE' }],
+                next_after: null, search_required: false };
+        }
         else if (path === `/sis/applications/${application}/review/`) result = {
             application: { id: { value: application }, status: 'submitted', version: 0 },
             person: { id: { value: person }, givenName: 'Fictional', familyName: 'Applicant', institutionalId: { value: 'EXAMPLE' } },
@@ -27,7 +32,8 @@ test('staff maintain checklist progress office routing and applicant instruction
                 const body = JSON.parse(new URLSearchParams(request.postData()).get('_workspace_json'));
                 posts.push(body); record = { ...body.values, version: 1, application_id: application, assigned_to: body.assignee_id };
                 result = { status: 'saved' };
-            } else result = { case: record, assignee_name: record.assigned_to ? 'Fictional staff' : 'Unassigned', program_id: program, new_preset_id: id(9) };
+            } else result = { case: record, assignee_name: record.assigned_to ? 'Fictional staff' : 'Unassigned',
+                actor_id: id(10), program_id: program, new_preset_id: id(9) };
         } else if (path.endsWith('/notices/')) result = { items: [] };
         else throw new Error(`Unexpected request: ${path}`);
         await route.fulfill({ json: result, headers: { 'Cache-Control': 'private, no-store' } });
@@ -52,13 +58,31 @@ test('staff maintain checklist progress office routing and applicant instruction
     await expect(work.getByLabel('Private staff notes', { exact: true })).toHaveValue('Fictional staff-only note.');
     expect(posts).toHaveLength(0);
     await work.getByLabel('Assignment', { exact: true }).selectOption('selected');
-    await work.getByLabel('Colleague name or institutional ID', { exact: true }).fill('Fictional');
+    const search = work.getByLabel('Colleague name or institutional ID', { exact: true });
+    let arrived, unseal;
+    const requested = new Promise(resolve => { arrived = resolve; });
+    const held = new Promise(resolve => { unseal = resolve; });
+    await page.route('**/sis/admissions/assignees/**', async route => {
+        if (new URL(route.request().url()).searchParams.get('search') !== 'Older search') return route.fallback();
+        arrived();
+        await held;
+        return route.fulfill({ status: 403, json: { error: 'Fictional delayed denial.' } });
+    });
+    await search.fill('Older search');
+    await work.getByRole('button', { name: 'Find colleague', exact: true }).click();
+    await requested;
+    await search.fill('Fictional');
+    const older = page.waitForResponse(response => new URL(response.url()).searchParams.get('search') === 'Older search');
+    unseal();
+    await older;
+    await expect(work.getByLabel('Private staff notes', { exact: true })).toHaveValue('Fictional staff-only note.');
     await work.getByRole('button', { name: 'Find colleague', exact: true }).click();
     await work.getByRole('radio', { name: 'Fictional Colleague · STAFF.EXAMPLE', exact: true }).check();
     await work.getByRole('button', { name: 'Save casework', exact: true }).click();
     await expect(body).toContainText('Previous transcript');
     expect(posts).toHaveLength(1); expect(posts[0].version).toBe(0); expect(posts[0].claim).toBe('selected');
     expect(posts[0].assignee_id).toBe(colleague);
+    expect(posts[0].assignee_person_id).toBe(id(11));
     expect(posts[0].values.private_notes).toBe('Fictional staff-only note.');
     expect(posts[0].values.items[0].visible).toBe(true);
     const scan = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze();

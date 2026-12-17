@@ -85,14 +85,14 @@ final readonly class TuitionService
         $actor = $this->staff();
         $rows = $this->ledger->records->schedules($after);
         $items = [];
-        foreach (array_slice($rows, 0, 20) as $r) {
+        foreach ($rows as $r) {
             $items[] =
             $this->ledger->setting("schedules", new EntityId($r["id"])) ??
             throw new CorruptHistoryException();
         }
         $this->sameActor($actor);
         return [
-            "items" => $items,
+            "items" => array_slice($items, 0, 20),
             "next_after" => count($rows) > 20 ? $rows[19]["id"] : null,
         ];
     }
@@ -224,18 +224,27 @@ final readonly class TuitionService
             maximumEvents: 2000,
             maximumBytes: 8388608,
         );
-        foreach (array_slice($rows, 0, 20) as $r) {
-            $items[] = $this->bill(
+        foreach ($rows as $r) {
+            $item = $this->bill(
                 new EntityId($r["id"]),
                 $mode,
                 budget: $budget,
             );
+            if (
+                $item['student_id'] !== $r['student_id'] ||
+                $item['term_id'] !== $r['term_id'] ||
+                $item['version'] !== (int) $r['version'] ||
+                ($pending && $item['lines'] === [] && $item['adjustment_minor'] <= 0)
+            ) {
+                throw new CorruptHistoryException();
+            }
+            $items[] = $item;
         }
         if ($this->access->authenticatedUserId()->value !== $actor->value) {
             throw new AccessDeniedException();
         }
         return [
-            "items" => $items,
+            "items" => array_slice($items, 0, 20),
             "next_after" => count($rows) > 20 ? $rows[19]["id"] : null,
         ];
     }
@@ -278,22 +287,32 @@ final readonly class TuitionService
         [$actor, $student, $person, $r] = $this->billScope($id, $mode);
         $root = $this->ledger->bill($id, $budget);
         $state = $root->state();
+        if (
+            $state['student_id'] !== $student->id->value ||
+            $state['term_id'] !== $r['term_id'] ||
+            $root->playhead() !== (int) $r['version']
+        ) {
+            throw new CorruptHistoryException();
+        }
         $pending = $root->pending();
-        $lines =
-        $mode === "staff"
-        ? $pending["lines"]
-        : array_map(self::ownerLine(...), $pending["lines"]);
+        $lines = array_map(
+            static fn(array $line): array => self::displayLine($line, $r['currency'], $mode === 'staff'),
+            $pending['lines'],
+        );
         $invoices = [];
         $issued = $state["invoices"];
         krsort($issued, SORT_STRING);
         if ($invoiceAfter !== null) {
+            $boundary = $issued[$invoiceAfter->value] ?? throw new RecordNotFoundException();
+            $this->verifyInvoiceRoute($id, $invoiceAfter, $boundary);
             $issued = array_filter(
                 $issued,
                 static fn(array $r): bool => $r["invoice_id"] <
                     $invoiceAfter->value,
             );
         }
-        foreach (array_slice($issued, 0, 20, true) as $invoice) {
+        foreach (array_slice($issued, 0, 21, true) as $invoice) {
+            $this->verifyInvoiceRoute($id, new EntityId($invoice['invoice_id']), $invoice);
             $invoices[] = [
                 "id" => $invoice["invoice_id"],
                 "reference" => $invoice["reference"],
@@ -305,7 +324,14 @@ final readonly class TuitionService
             ];
         }
         $account = $this->ledger->records->account($student->id, new EntityId($r['term_id']));
-        $this->billScope($id, $mode, $actor);
+        [, $currentStudent, $currentPerson, $current] = $this->billScope($id, $mode, $actor);
+        if (
+            $currentStudent->id->value !== $student->id->value ||
+            $currentPerson->id->value !== $person->id->value ||
+            $current['event_id'] !== $r['event_id']
+        ) {
+            throw new CorruptHistoryException();
+        }
         return [
             "id" => $id->value,
             "student_id" => $student->id->value,
@@ -326,9 +352,13 @@ final readonly class TuitionService
             "pending_minor" => $pending["total_minor"],
             "adjustment_minor" => $pending["adjustment_minor"],
             "schedule_name" => $state["snapshot"]["definition"]["name"],
+            'tuition_calculation' => TuitionSchema::calculation(
+                $state['snapshot']['definition'],
+                $pending['credits_milli'],
+            ) + $root->invoicedTuition(),
             'account_id' => $account['id'] ?? null,
             "can_reprice" => $state["invoices"] === [],
-            "invoices" => $invoices,
+            "invoices" => array_slice($invoices, 0, 20),
             "next_invoice_after" =>
                 count($issued) > 20 ? $invoices[19]["id"] : null,
             "default_due_on" => $this->clock
@@ -338,12 +368,44 @@ final readonly class TuitionService
         ];
     }
 
-    private static function ownerLine(array $line): array
+    private function verifyInvoiceRoute(EntityId $bill, EntityId $invoice, array $decision): void
     {
-        return array_intersect_key(
+        $row = $this->ledger->records->invoice($invoice);
+        if (
+            $row === null ||
+            $row['bill_id'] !== $bill->value ||
+            $row['reference'] !== $decision['reference'] ||
+            $row['issued_at'] !== $decision['issued_at']
+        ) {
+            throw new CorruptHistoryException();
+        }
+    }
+
+    private static function displayLine(array $line, string $currency, bool $pendingStaff = false): array
+    {
+        $display = $pendingStaff ? $line : array_intersect_key(
             $line,
-            array_flip(["key", "name", "minor", "quoted_minor"]),
+            array_flip(['key', 'name', 'minor', 'quoted_minor']),
         );
+        if ($line['source'] !== 'credit_fee') {
+            return $display;
+        }
+        $price = RegistrationPrice::fromRecorded($line['price']);
+        if (
+            $line['key'] !== 'credit:' . $price->rule->value . ':' . $price->enrollment->value
+            || $line['enrollment_id'] !== $price->enrollment->value
+            || $line['name'] !== $price->name
+            || $currency !== $price->rate->currency
+            || $line['quoted_minor'] > $price->amount->minor
+        ) {
+            throw new \DomainException('The recorded registration price does not match this fee.');
+        }
+        $display['credit_fee'] = [
+            'credits_milli' => $price->creditsMilli,
+            'rate_minor' => $price->rate->minor,
+            'base_minor' => $price->amount->minor,
+        ];
+        return $display;
     }
 
     private function lockedBill(EntityId $id): array
@@ -620,10 +682,10 @@ final readonly class TuitionService
         }
     }
 
-    public function billReceipt(EntityId $bill, EntityId $operation): ?array
+    public function billReceipt(EntityId $bill, EntityId $operation, bool $compare = false): ?array
     {
         $actor = $this->staff(true);
-        return $this->transactions->run(function () use ($actor, $bill, $operation): ?array {
+        return $this->transactions->run(function () use ($actor, $bill, $operation, $compare): ?array {
             [, $student, , $row, $root] = $this->lockedBill($bill);
             $this->sameActor($actor, true);
             $decision = $this->ledger->decisionEvidence($root, $bill, $operation, $actor, $this->evidence);
@@ -659,6 +721,15 @@ final readonly class TuitionService
                     'total_minor' => $invoice['total_minor'],
                     'currency' => $invoice['currency'],
                 ];
+            }
+            if ($compare) {
+                $original = $this->ledger->billAtDecision($bill, $stored);
+                $result['comparison'] = [
+                    'currency' => $row['currency'],
+                    'recorded' => $original->tuitionEvidence(),
+                    'current' => $root->tuitionEvidence(),
+                ];
+                $this->audit->record($actor, 'tuition.billing_comparison_read', $bill);
             }
             $this->billScope($bill, 'staff', $actor);
             $this->sameActor($actor, true, $reprice);
@@ -987,6 +1058,7 @@ final readonly class TuitionService
         if ($student->id->value !== $root->state()['student_id']) {
             throw new CorruptHistoryException();
         }
+        $cap = $root->invoiceTuitionCap($id->value);
         return [
             "id" => $id->value,
             "bill_id" => $bill->value,
@@ -1006,7 +1078,11 @@ final readonly class TuitionService
                 new EntityId($root->state()["term_id"]),
             ),
             "account_id" => $d["account_id"],
-            "lines" => array_map(self::ownerLine(...), $d["lines"]),
+            'lines' => array_map(
+                static fn(array $line): array => self::displayLine($line, $d['currency'])
+                    + ($line['key'] === 'tuition' && $cap !== null ? ['tuition_cap' => $cap] : []),
+                $d['lines'],
+            ),
             "total_minor" => array_sum(array_column($d["lines"], "minor")),
         ];
     }

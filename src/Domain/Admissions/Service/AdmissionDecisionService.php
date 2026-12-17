@@ -65,13 +65,14 @@ final readonly class AdmissionDecisionService
             $source = $this->context->source($a);
             $files = $this->evidence->capture($a, $documents);
             $person = $this->admissions->person($a->personId);
+            $operation = EntityId::generate()->value;
             $token = $this->cipher->seal(
                 json_encode(
                     [
                         "purpose" => "admission-decision.v1",
                         "application" => $a->id->value,
                         "actor" => $actor->value,
-                        "operation" => EntityId::generate()->value,
+                        "operation" => $operation,
                         "accept" => $accept,
                         "evidence" => $files,
                         "checklist" => AdmissionChecklistProof::digest($checklist),
@@ -85,6 +86,10 @@ final readonly class AdmissionDecisionService
             $answersReview = $this->ledger->answerReview($a);
             $this->authorize($actor);
             return [
+                "application_id" => $a->id->value,
+                "person_id" => $a->personId->value,
+                "decision_id" => $operation,
+                "version" => $a->version,
                 "status" => $accept ? "accepted" : "rejected",
                 "source" => AdmissionDecisionSchema::displaySource($source),
                 "answers_review" => $answersReview,
@@ -94,7 +99,7 @@ final readonly class AdmissionDecisionService
                     "family_name" => $person->familyName,
                     "institutional_id" => $person->institutionalId->value,
                 ],
-                "evidence" => \Domain\Admissions\ValueObject\AdmissionEvidence::display($files),
+                "evidence" => \Domain\Admissions\ValueObject\AdmissionEvidence::display($files, includeSelection: true),
                 "review_token" => $token,
                 "effective_on" => $this->clock->now()->format("Y-m-d"),
             ];

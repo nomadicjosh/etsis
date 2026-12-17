@@ -411,8 +411,12 @@ final class StandingPolicyScopeTest extends TestCase
         $service = $s->standingPolicies();
         $first = $service->targets('program', 'scope.');
         self::assertCount(20, $first['items']);
+        self::assertSame('program', $first['kind']);
+        self::assertSame('scope.', $first['search']);
+        self::assertNull($first['after']);
         $second = $service->targets('program', 'scope.', new EntityId($first['next_after']));
         self::assertCount(4, $second['items']);
+        self::assertSame($first['next_after'], $second['after']);
         self::assertNull($second['next_after']);
         self::assertSame([], array_intersect(
             array_column($first['items'], 'id'),

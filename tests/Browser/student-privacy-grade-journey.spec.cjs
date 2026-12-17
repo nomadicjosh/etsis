@@ -360,3 +360,47 @@ test('the person workspace and contact editor verify the linked student before s
     expect(await facts(page)).toEqual(after);
     expect(after.financial_digest).toBe(before.financial_digest);
 });
+
+test('staff reconcile fictional legacy directory evidence without changing the hold or academic facts', async ({ page }) => {
+    const ids = await start(page, '?grade_correction=1&legacy_directory=1');
+    const before = await facts(page);
+    const base = `/sis/students/${ids.student}/directory-privacy/received/`;
+    const office = await privacyOffice(page);
+    const panel = office.locator('#record-drawer');
+    const initial = await privacyRpc(office, base);
+    expect(initial.legacy_restriction_ids).toHaveLength(1);
+    const [restriction] = initial.legacy_restriction_ids;
+    expect(initial.legacy_restriction_dates[restriction]).toEqual({ starts_on: '2026-08-01', ends_on: '2026-08-09' });
+    await expect(panel.getByRole('option', { name: '2026-08-01 through 2026-08-09 · ' + restriction, exact: true })).toHaveCount(1);
+    await panel.getByRole('combobox', { name: 'Receipt action', exact: true }).selectOption('hold_verified');
+    await panel.getByRole('combobox', { name: 'Legacy restriction reference', exact: true }).selectOption(restriction);
+    await receivedReview(office, 'hold_verified');
+    const accessibility = await new AxeBuilder({ page: office }).include('#record-drawer')
+        .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze();
+    expect(accessibility.violations).toEqual([]);
+    const confirmed = office.waitForResponse('**' + base + 'confirm/');
+    await panel.getByRole('button', { name: 'Confirm received record', exact: true }).press('Enter');
+    const confirmation = await confirmed;
+    expect(confirmation.status()).toBe(200);
+    expect(confirmation.headers()['cache-control']).toContain('no-store');
+    const receipt = await confirmation.json();
+    expect(receipt).toMatchObject({ action: 'hold_verified', legacy_restriction_id: restriction });
+    await expect(panel).toContainText('Legacy hold decision verified');
+    await expect(panel).toContainText('No received directory request is currently recorded.');
+    const saved = await privacyRpc(office, base + 'receipts/' + receipt.operation_id + '/');
+    expect(saved).toMatchObject({ action: 'hold_verified', legacy_restriction_id: restriction });
+    expect(saved).not.toHaveProperty('evidence_reference');
+    const after = await privacyRpc(office, base);
+    expect(after).toMatchObject({ legacy_status: initial.legacy_status, legacy_restriction_ids: [restriction],
+        external: null, reviewed_legacy_holds: { [restriction]: initial.today }, pending_legacy_holds: [] });
+    await panel.getByRole('combobox', { name: 'Receipt action', exact: true }).selectOption('hold_voided');
+    await panel.getByRole('combobox', { name: 'Legacy restriction reference', exact: true }).selectOption(restriction);
+    await receivedReview(office, 'hold_voided');
+    const voidedRead = office.waitForResponse('**' + base + 'confirm/');
+    await panel.getByRole('button', { name: 'Confirm received record', exact: true }).press('Enter');
+    expect(await (await voidedRead).json()).toMatchObject({ action: 'hold_voided', legacy_restriction_id: restriction });
+    const pending = await privacyRpc(office, base);
+    expect(pending).toMatchObject({ legacy_status: initial.legacy_status, external: null, pending_legacy_holds: [restriction] });
+    expect(await privacyRpc(office, base + 'receipts/' + receipt.operation_id + '/')).toEqual(saved);
+    unchangedAcademicAndAccount(await facts(page), before);
+});

@@ -15,6 +15,7 @@ use Domain\Shared\Exception\ConcurrentModificationException;
 use Domain\Shared\Persistence\UnitOfWork;
 use Domain\Shared\Security\StudentAccess;
 use Domain\Shared\Service\Clock;
+use Domain\Shared\ValueObject\DerivedIdentity;
 use Domain\Shared\ValueObject\EntityId;
 use Domain\Student\Repository\StandingUpdatesRepository;
 use Domain\Student\Repository\StudentRecordRepository;
@@ -124,12 +125,7 @@ final readonly class StandingUpdatesService
         return $this->transactions->run(function () use ($actor, $person, $notice): array {
             $row = $this->updates->owned($actor, $person->id, $notice) ?? throw new AccessDeniedException();
             $pursuit = $this->lock($actor, $person, $notice, $row);
-            $standing = $this->standing->read(
-                $pursuit->studentId,
-                $pursuit->id,
-                expectedVersion: (int) $row['revision'],
-                expectedOperation: new EntityId($row['operation_id']),
-            );
+            $standing = $this->verifiedStanding($pursuit, $row);
             $this->verify($actor, $person, $notice, $row, $pursuit);
             return [
                 'notice_id' => $notice->value,
@@ -139,6 +135,21 @@ final readonly class StandingUpdatesService
                 'recorded_at' => $row['recorded_at'],
             ] + $standing;
         });
+    }
+
+    private function verifiedStanding(StudentProgram $pursuit, array $row): array
+    {
+        $operation = new EntityId($row['operation_id']);
+        if (DerivedIdentity::from($operation, 'standing.outcome-notification')->value !== $row['id']) {
+            throw new ConcurrentModificationException(trans_html('Reload the current standing notification.'));
+        }
+        return $this->standing->read(
+            $pursuit->studentId,
+            $pursuit->id,
+            expectedVersion: (int) $row['revision'],
+            expectedOperation: $operation,
+            expectedNoticeStatus: $row['status'],
+        );
     }
 
     public function read(EntityId $notice, int $revision): array
@@ -176,6 +187,9 @@ final readonly class StandingUpdatesService
                 $this->audit->record($actor, 'standing.notification_read', $notice);
             }
             $this->verify($actor, $person, $notice, $delete ? null : $row, $pursuit);
+            if (!$delete) {
+                $this->verifiedStanding($pursuit, $row);
+            }
             return $delete ? ['deleted' => true] : ['unread' => false];
         });
     }

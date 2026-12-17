@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Integration;
 
+use Domain\Audit\Repository\AuditTrail;
 use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\EventSourcing\HistoryReadBudget;
 use Domain\Shared\Exception\AccessDeniedException;
@@ -118,7 +119,28 @@ final class AcademicPostingTermTest extends TestCase
             'completed_on' => ['before' => null, 'after' => '2026-05-12'],
             'posting_term_id' => ['before' => null, 'after' => '26/SP'],
         ], $read['changes']);
+        self::assertNull($read['current']['completed_on']);
+        self::assertSame('26/SP', $read['current']['posting_term_code']);
+        self::assertGreaterThan($receipt['last_version'], $read['current']['version']);
         self::assertArrayNotHasKey('reason', $read);
+        $audit = $this->createMock(AuditTrail::class);
+        $audit->expects(self::once())->method('record')->with(
+            $f->access->actor,
+            'academic.date_decision_receipt_read',
+            $credit,
+        )->willReturnCallback(static function () use ($f, $reference): void {
+            $f->sql->update(
+                'sis_history_operations',
+                ['sealed_receipt' => 'fictional invalid academic dates receipt'],
+                ['id' => $reference->value],
+            );
+        });
+        try {
+            $f->academicDates($audit)->decisionReceipt($student, $section, $enrollment, $reference);
+            self::fail('Lookup returned changed protected academic details.');
+        } catch (CorruptHistoryException) {
+            self::assertSame($read, $service->decisionReceipt($student, $section, $enrollment, $reference));
+        }
         self::assertNull($f->academicCredits()->auditFacts($credit, $student)['completed_on']);
         self::assertSame(array_diff_key($before, ['sis_audit' => true]), array_diff_key(
             $this->snapshot($f),

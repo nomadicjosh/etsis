@@ -10,6 +10,7 @@ use Domain\DegreeAudit\Event\DegreeProgressWasRecorded;
 use Domain\DegreeAudit\Repository\DegreeProgressRecordRepository;
 use Domain\DegreeAudit\ValueObject\DegreeProgressRecordId;
 use Domain\DegreeAudit\ValueObject\DegreeProgressSnapshot;
+use Domain\Finance\ValueObject\LedgerSchema;
 use Domain\Shared\EventSourcing\EventContext;
 use Domain\Shared\EventSourcing\HistoricalEventStore;
 use Domain\Shared\EventSourcing\HistoryReadBudget;
@@ -104,6 +105,7 @@ final readonly class DegreeProgressRecordService
         ): array {
             $this->students->lock($student);
             $budget = new HistoryReadBudget();
+            $person = $this->admissions->student($student)->personId;
             $stored = $this->restore($operation, $budget);
             $this->proofs->validate(
                 $token,
@@ -160,8 +162,12 @@ final readonly class DegreeProgressRecordService
                     $event,
                 ]);
                 $this->records->insert($this->projection($operation, $snapshot, $at));
+                $this->assertSameRecord($this->selected($student, $pursuit, $operation, $budget), $event->payload());
             }
             $this->authorize($student, $pursuit, "record", $actor);
+            if ($this->admissions->student($student)->personId->value !== $person->value) {
+                throw new AccessDeniedException();
+            }
             $this->proofs->validate(
                 $token,
                 "degree-progress-record",
@@ -190,10 +196,11 @@ final readonly class DegreeProgressRecordService
             $after,
             $actor,
         ): array {
+            $person = $this->admissions->student($student)->personId;
             $rows = $this->records->page($student, $pursuit, $after);
             $budget = new HistoryReadBudget();
             $items = [];
-            foreach (array_slice($rows, 0, 5) as $row) {
+            foreach ($rows as $row) {
                 $stored = $this->selected($student, $pursuit, new EntityId($row["id"]), $budget);
                 $d = $stored->event->payload()["snapshot"];
                 $items[] = [
@@ -205,6 +212,12 @@ final readonly class DegreeProgressRecordService
                 ];
             }
             $this->authorize($student, $pursuit, $channel, $actor);
+            if ($this->admissions->student($student)->personId->value !== $person->value) {
+                throw new AccessDeniedException();
+            }
+            if ($this->records->page($student, $pursuit, $after) !== $rows) {
+                throw new ConcurrentModificationException('The recorded progress page changed. Load it again.');
+            }
             $canRecord = false;
             if ($channel === "staff") {
                 try {
@@ -217,7 +230,7 @@ final readonly class DegreeProgressRecordService
                 "student_id" => $student->value,
                 "pursuit_id" => $pursuit->value,
                 "after" => $after?->value,
-                "items" => $items,
+                "items" => array_slice($items, 0, 5),
                 "next_after" => count($rows) > 5 ? $rows[4]["id"] : null,
                 "can_record" => $canRecord,
             ];
@@ -234,18 +247,32 @@ final readonly class DegreeProgressRecordService
             $channel,
             $actor,
         ): array {
-            $stored = $this->selected($student, $pursuit, $id, new HistoryReadBudget());
-            $result = new DegreeProgressSnapshot($stored->event->payload()["snapshot"])->summary();
+            $this->students->lock($student);
+            $person = $this->admissions->student($student)->personId;
+            $budget = new HistoryReadBudget();
+            $stored = $this->selected($student, $pursuit, $id, $budget);
             $this->audit->record($actor, "degree.progress_record_read", $id);
             $this->authorize($student, $pursuit, $channel, $actor);
+            if ($this->admissions->student($student)->personId->value !== $person->value) {
+                throw new AccessDeniedException();
+            }
+            $verified = $this->selected($student, $pursuit, $id, $budget);
+            $this->assertSameRecord($verified, $stored->event->payload());
             return [
                 "id" => $id->value,
                 "student_id" => $student->value,
                 "pursuit_id" => $pursuit->value,
-                "recorded_at" => $stored->context->effectiveAt->format(DATE_ATOM),
-                "summary" => $result,
+                "recorded_at" => $verified->context->effectiveAt->format(DATE_ATOM),
+                "summary" => new DegreeProgressSnapshot($verified->event->payload()["snapshot"])->summary(),
             ];
         });
+    }
+
+    private function assertSameRecord(StoredEvent $record, array $payload): void
+    {
+        if (LedgerSchema::hash($record->event->payload()) !== LedgerSchema::hash($payload)) {
+            throw new ConcurrentModificationException('The retained degree progress changed. Load it again.');
+        }
     }
 
     private function context(

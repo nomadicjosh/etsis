@@ -6,6 +6,7 @@ const { Element, node: baseNode, walk } = require('./support/elements.cjs');
 const node = (...args) => { const element = baseNode(...args); element.classList = { add() {} }; return element; };
 
 async function fixture(module, record) {
+    const personId = '01J00000000000000000000001';
     const window = { addEventListener() {}, removeEventListener() {} }, tasks = [];
     const document = { getElementById: id => ({ textContent: JSON.stringify(id === 'admission-casework-labels' ? require('./support/casework-labels.cjs') : {}) }), addEventListener() {}, removeEventListener() {}, body: {} };
     class MutationObserver { observe() {} disconnect() {} }
@@ -15,11 +16,12 @@ async function fixture(module, record) {
     vm.runInNewContext(fs.readFileSync('public/assets/js/private-profile-actions.js', 'utf8'), context, { timeout: 500 });
     vm.runInNewContext(fs.readFileSync(`public/assets/js/${module}.js`, 'utf8'), context, { timeout: 500 });
     const root = new Element('root');
-    const api = { node, labels: require('./support/workflows.cjs').messages('education-recovery-labels'), request: async () => record, notify() {}, task: callback => {
+    const api = { node, labels: require('./support/workflows.cjs').messages('education-recovery-labels'),
+        request: async () => module === 'person-education' ? { person_id: personId, ...record } : record, notify() {}, task: callback => {
         const pending = Promise.resolve().then(callback); tasks.push(pending); return pending;
     } };
     const controller = module === 'admission-casework' ? window.createAdmissionCasework(api) : window.createPersonEducation(api);
-    const guard = controller.mount(root, 'fictional', { canReview: true });
+    const guard = controller.mount(root, 'fictional', { canReview: true, personId });
     const toggle = root.children[0];
     if (toggle.attributes.onclick) await toggle.attributes.onclick({ currentTarget: toggle }); else toggle.events.click();
     await Promise.all(tasks);

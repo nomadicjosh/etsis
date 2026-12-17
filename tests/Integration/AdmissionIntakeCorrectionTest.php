@@ -88,11 +88,24 @@ final class AdmissionIntakeCorrectionTest extends TestCase
         $events = $f->sql->rows('sis_history_events');
         $decision = $f->decisionService();
         $oldDecision = $decision->review($id, true, 'Fictional acceptance review.');
+        $current = $s->current($id);
+        $choices = $s->choices($id, '  ');
         $review = $s->review($id, $later, 'correct', 'Fictional private correction reason.');
+        self::assertSame($id->value, $current['application_id']);
+        self::assertSame($current['application_id'], $choices['application_id']);
+        self::assertSame($current['current']['id'], $choices['term_id']);
+        self::assertSame($current['version'], $choices['version']);
+        self::assertSame('', $choices['search']);
+        self::assertNull($choices['after']);
+        self::assertSame($current['person_id'], $review['person_id']);
+        self::assertSame($current['version'], $review['version']);
+        self::assertSame($later->value, $review['after']['id']);
         self::assertSame($events, $f->sql->rows('sis_history_events'));
         $first = $s->commit($id, $review['review_token']);
         self::assertSame('submitted', $first['status']);
         self::assertSame('correct', $first['kind']);
+        self::assertSame($review['decision_id'], $first['decision_id']);
+        self::assertSame($review['version'] + 1, $first['version']);
         $this->correct($f, $id, $earlier); // An earlier future intake is a correction, not a deferment.
         self::assertSame($first, $s->commit($id, $review['review_token']));
         self::assertSame($earlier->value, $f->admissions->application($id)->entryTermId->value);

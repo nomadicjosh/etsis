@@ -14,7 +14,7 @@ async function fixture(page, kind, owner, options = {}) {
     const drop = operation => ({ student_id: student, section_id: from, enrollment_id: enrollment, version: 0, operation_id: operation,
         revision: 'a'.repeat(64), effective_on: '2026-08-10', section_code: registered.section_code, ...person, id: undefined,
         outcome: { delete_records: true, grade_code: null, counts_gpa: false, term_code: '26/FA', grace_ends_on: '2026-08-15' } });
-    const change = (operation, target) => ({ from: { section_id: from, enrollment_id: enrollment, code: registered.section_code,
+    const change = (operation, target) => ({ from: { registered_milli: 3000, section_id: from, enrollment_id: enrollment, code: registered.section_code,
         effective_on: '2026-08-10', grace_ends_on: '2026-08-15' }, target: {
         section: { id: target, code: 'MATH.101.B', course_code: 'MATH.101', course_title: 'Private fictional <b>algebra</b>', credits_milli: 3000,
             seats_remaining: 12, active: true, prerequisite_courses: [], term_starts_on: '2026-08-01', term_ends_on: '2026-12-18' },
@@ -33,21 +33,25 @@ async function fixture(page, kind, owner, options = {}) {
             if (options.reviewGate && reviews === 1) await options.reviewGate.pending;
             if (options.reviewFail && reviews === 1) return fail(options.reviewFail);
             result = kind === 'drop' ? drop(id(40 + reviews)) : change(id(40 + reviews), data.to_section_id);
+            if (kind === 'change') result.target.students[0].credits_milli = data.credits_milli;
             if (options.badReview) { if (kind === 'drop') result.enrollment_id = 'invalid'; else result.target.students[0].id = id(90); }
         } else if (path.endsWith('/section-changes/choices/')) {
             choices++;
             if (options.choiceGate && data.search === 'old') { await options.choiceGate.pending; return fail(403); }
             if (options.pageFail && data.after && choices === 2) return fail(409);
-            result = { from_enrollment_id: enrollment, from_code: registered.section_code, grace_ends_on: '2026-08-15', next_after: data.after ? null : id(10),
+            result = { student_id: student, from_section_id: from, search: data.search, after: data.after,
+                from_enrollment_id: enrollment, from_code: registered.section_code, grace_ends_on: '2026-08-15', next_after: data.after ? null : id(10),
                 items: [{ id: data.after ? id(6) : to, code: data.after ? 'MATH.101.C' : 'MATH.101.B', capacity: 20, fee_minor: 1500, currency: 'USD',
                     student_selectable_credits: true, credits_milli: 3000, credit_policy: { minimum_milli: 1000, maximum_milli: 6000, increment_milli: 500 } }] };
             if (options.long) result.next_after = id(100 + choices);
             if (options.cycle && data.after) result.next_after = data.after;
+            if (options.wrongChoicePage && data.after) Object.assign(result, { after: null, items: [], next_after: null });
         } else if (path === '/sis/registrations/drop/' || path === '/portal/api/drop/' || path.endsWith('/section-changes/commit/')) {
             commits++;
             if (options.refusal && commits === 1) return fail(options.refusal);
             result = kind === 'drop' ? { ...drop(data.operation_id), academic_records_removed: true, course_charge: 'reversed', cash_refund_issued: false } : {
                 change_id: data.operation_id, student_id: student, from_section_id: from, to_section_id: data.to_section_id,
+                registered_credits: { from_milli: 3000, to_milli: data.credits_milli ?? 3000 },
                 removed_enrollment_id: enrollment, enrollment_id: id(8), effective_on: '2026-08-10', cash_refund_issued: false, financial };
             if (!options.unknown || commits > 1) saved.set(data.operation_id, structuredClone(result));
             if (options.commitGate) await options.commitGate.pending;
@@ -59,6 +63,10 @@ async function fixture(page, kind, owner, options = {}) {
             if (options.receiptDeny) return fail(options.receiptDeny);
             result = saved.get(path.split('/').at(-2));
             if (!result) return fail(404);
+        } else if (path.endsWith('/degree-programs/')) {
+            result = { student_id: student, after: data.after, next_after: null, items: [
+                { id: id(7), program_code: 'BA', program_title: 'Fictional program', term_code: '26/FA', status: 'active' },
+            ] };
         } else if (['/portal/api/student-links/', '/portal/api/registration-context/'].includes(path)) {
             checks++;
             if (options.accessDenied && checks > 1) return fail(404);
@@ -160,6 +168,13 @@ for (const owner of [false, true]) {
         await f.openReview(); await f.confirm.click(); await finished(page, owner);
         const reads = f.calls.filter(call => call.path.endsWith('/section-changes/choices/')); expect(reads[1].data).toEqual(reads[2].data);
         expect(f.commands()[0].data.credits_milli).toBe(2500); expect(f.errors).toEqual([]);
+    });
+    test(`${owner ? 'owner' : 'staff'} replacement paging rejects an empty reply for a different cursor`, async ({ page }) => {
+        const f = await fixture(page, 'change', owner, { wrongChoicePage: true });
+        await page.getByRole('button', { name: 'Next sections', exact: true }).click();
+        await expect(denied(page)).toBeVisible();
+        await expect(page.getByRole('button', { name: 'Review MATH.101.B', exact: true })).toHaveCount(0);
+        expect(f.commands()).toHaveLength(0);
     });
 }
 

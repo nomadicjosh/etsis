@@ -17,9 +17,12 @@ async function fixture(page) {
     state.publish = data => {
         if (!state.receipts.has(data.publication_id)) {
             state.rules = structuredClone(data.rules); state.version++; state.policyPublication = data.publication_id; state.accepted++;
-            state.receipts.set(data.publication_id, { status: 'published', publication_id: data.publication_id, version: state.version });
+            state.receipts.set(data.publication_id, {
+                publication_id: data.publication_id, version: state.version, rules: structuredClone(data.rules),
+            });
         }
-        return state.receipts.get(data.publication_id);
+        const saved = state.receipts.get(data.publication_id);
+        return { status: 'published', publication_id: saved.publication_id, version: saved.version };
     };
     page.on('pageerror', error => state.errors.push(error.message));
     await page.route('**/sis/**', async route => {
@@ -29,6 +32,7 @@ async function fixture(page) {
         const stage = path.endsWith('/proposal-policy/') ? 'view' : path.endsWith('/proposal-policy/targets/') ? data.kind
             : path.endsWith('/definitions/') ? 'definition' : path.endsWith('/proposal-policy/review/') ? 'review'
                 : path.endsWith('/proposal-policy/publish/') ? 'publish'
+                : path.endsWith('/proposal-policy/receipt/') ? 'policy_receipt'
                 : path.endsWith('/standing/') ? 'standing_view' : path.endsWith('/standing/proposal-terms/') ? 'terms'
                 : path.endsWith('/load/determinations/') ? 'loads' : path.endsWith('/standing/propose/') ? 'calculate'
                 : path.endsWith('/standing/review/') ? 'standing_review' : path.endsWith('/standing/commit/') ? 'standing_commit'
@@ -72,7 +76,8 @@ async function fixture(page) {
         else if (path.startsWith('/sis/academic-standing/proposal-policy/') && state.denied) return route.fulfill({ status: 403, json: { error: 'Fictional access denied.' } });
         else if (path.endsWith('/proposal-policy/targets/')) {
             const items = (state.targets[data.kind] || []).filter(item => `${item.code} ${item.title}`.toLowerCase().includes((data.search || '').toLowerCase()) && (!data.after || item.id > data.after));
-            result = { items: items.slice(0, 20), next_after: items.length > 20 ? items[19].id : null };
+            result = { kind: data.kind, search: data.search, after: data.after,
+                items: items.slice(0, 20), next_after: items.length > 20 ? items[19].id : null };
         } else if (path.endsWith('/proposal-policy/')) result = { rules: state.rules, version: state.version, publication_id: state.version ? state.policyPublication || id(20) : null };
         else if (path.endsWith('/proposal-policy/review/')) {
             if (state.failed) return route.fulfill({ status: 409, json: { error: 'Fictional policy changed; review again.' } });
@@ -80,7 +85,14 @@ async function fixture(page) {
         } else if (path.endsWith('/proposal-policy/publish/')) {
             result = state.publish(data);
             if (state.lost) { state.lost = false; return route.abort('failed'); }
-        } else if (path.endsWith('/standing/')) result = { rows: state.rows, revision: 'a'.repeat(64), editable: true, historical_correction: false,
+        } else if (stage === 'policy_receipt') {
+            const saved = state.receipts.get(data.publication_id);
+            if (!saved) return route.fulfill({ status: 404, json: {} });
+            result = { ...saved, current: {
+                publication_id: state.policyPublication, version: state.version, rules: state.rules,
+            } };
+        } else if (path.endsWith('/standing/')) result = { rows: state.rows, version: state.standingReceipts.size,
+            revision: 'a'.repeat(64), editable: true, historical_correction: false,
             program: { code: 'ARTS.UG', title: 'Fictional Arts' }, status: 'active' };
         else if (path.endsWith('/standing/proposal-terms/')) {
             if (state.termsDenied) return route.fulfill({ status: 403, json: { error: 'Fictional standing access lost.' } });
@@ -128,7 +140,29 @@ async function fixture(page) {
                 ...(stage === 'terms' ? { starts_on: '2026-01-01', ends_on: '2026-05-31' } : {}),
                 ...(stage === 'loads' ? { term: { id: data.term_id, code: 'FICT' }, as_of_date: '2026-05-01', credits_milli: 0, classification: null } : {}) }], next_after: next };
         }
+        if (stage === 'loads') {
+            const full = { code: 'FULL', label: 'Fictional full time', min_credits_milli: 12000 };
+            for (const item of result.items) {
+                Object.assign(item.term, { starts_on: '2026-01-01', ends_on: '2026-05-31' });
+                item.program = { code: 'ART', title: 'Fictional Arts' };
+                item.recorded_at = '2026-05-01T12:00:00Z';
+                item.enrollment_count = item.classification ? 4 : 0;
+                item.classification = item.classification ? { ...full } : null;
+                item.policy = { source: 'global', version_id: id(99), definition: { bands: [
+                    { code: 'PART', label: 'Fictional part time', min_credits_milli: 0 }, full,
+                ] } };
+            }
+        }
         result = structuredClone(result);
+        if (['standing_view', 'standing_review', 'standing_history', 'terms', 'loads'].includes(stage)) {
+            Object.assign(result, { student_id: id(1), pursuit_id: id(3) });
+            if (stage === 'standing_history') {
+                result.cursor = data.cursor;
+                result.items.forEach(item => { item.kind ??= 'determination'; });
+            }
+            if (stage === 'terms') Object.assign(result, { search: data.search, after: data.after });
+            if (stage === 'loads') Object.assign(result, { term_id: data.term_id, after: data.after });
+        }
         if (state.damage?.stage === stage) state.damage.change(result, data);
         if (gate) await gate;
         if (fault) return route.fulfill({ status: fault, json: { error: 'Fictional standing policy outage.' } });

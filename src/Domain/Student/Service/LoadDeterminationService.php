@@ -30,6 +30,8 @@ use Domain\Student\ValueObject\LoadDeterminationId;
 use Domain\Student\ValueObject\LoadDeterminationSnapshot;
 use Domain\Student\ValueObject\EnrollmentLoadPolicySelection;
 
+use function Codefy\Framework\Helpers\trans;
+
 final readonly class LoadDeterminationService
 {
     public const string PERMISSION = "sis:load:determine";
@@ -69,7 +71,13 @@ final readonly class LoadDeterminationService
         }
         $result = $this->terms->terms(trim($search), $after);
         $this->authorize($student, $pursuit, $channel, $actor);
-        return $result;
+        return [
+            'student_id' => $student->value,
+            'pursuit_id' => $pursuit->value,
+            'search' => trim($search),
+            'after' => $after?->value,
+            'for_records' => true,
+        ] + $result;
     }
     public function review(
         EntityId $student,
@@ -334,9 +342,22 @@ final readonly class LoadDeterminationService
             $actor,
         ): array {
             $rows = $this->records->page($student, $pursuit, $term, $after);
+            $boundary = $after === null ? null : $this->records->find($after);
+            if ($after !== null && (($boundary['student_id'] ?? null) !== $student->value
+                || $boundary['pursuit_id'] !== $pursuit->value || $boundary['term_id'] !== $term->value)) {
+                throw new RecordNotFoundException();
+            }
+            $this->audit->record($actor, "student.load_determinations_read", $student);
+            $this->authorize($student, $pursuit, $channel, $actor);
+            if (
+                $this->records->page($student, $pursuit, $term, $after) !== $rows
+                || ($after !== null && $this->records->find($after) !== $boundary)
+            ) {
+                throw new ConcurrentModificationException(trans('Enrollment-load history changed. Reload the page.'));
+            }
             $budget = new HistoryReadBudget();
             $items = [];
-            foreach (array_slice($rows, 0, 10) as $row) {
+            foreach ($boundary === null ? $rows : [...$rows, $boundary] as $row) {
                 $stored =
                     $this->ledger->restore(new EntityId($row["id"]), $budget) ??
                     throw new CorruptHistoryException();
@@ -354,14 +375,13 @@ final readonly class LoadDeterminationService
                     $channel === 'staff' ? $row['id'] : null,
                 );
             }
-            $this->audit->record($actor, "student.load_determinations_read", $student);
             $this->authorize($student, $pursuit, $channel, $actor);
             return [
                 "student_id" => $student->value,
                 "pursuit_id" => $pursuit->value,
                 "term_id" => $term->value,
                 "after" => $after?->value,
-                "items" => $items,
+                "items" => array_slice($items, 0, min(10, count($rows))),
                 "next_after" => count($rows) > 10 ? $rows[9]["id"] : null,
             ];
         });

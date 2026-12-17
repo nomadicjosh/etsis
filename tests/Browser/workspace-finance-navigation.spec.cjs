@@ -46,6 +46,8 @@ async function fixture(page, dense = false) {
         else if (path === "/sis/ui/operation-id/") result = { id: id(90) };
         else if (path === "/sis/finance-reviews/")
             result = {
+                status: data.status || null,
+                after: data.after || null,
                 items: dense ? f.tasks : f.tasks.slice(data.after ? 1 : 0, data.after ? 2 : 1),
                 next_after: dense || data.after ? null : id(1),
             };
@@ -62,7 +64,7 @@ async function fixture(page, dense = false) {
             };
         } else if (path.endsWith("/history/"))
             result = {
-                review_id: path.split("/")[3], student_id: id(10),
+                review_id: path.split("/")[3], student_id: id(10), after: data.after || null,
                 items: [
                     {
                         previous_status: "open",
@@ -77,7 +79,7 @@ async function fixture(page, dense = false) {
             };
         else if (path.endsWith("/accounts/"))
             result = {
-                review_id: path.split("/")[3], student_id: id(10),
+                review_id: path.split("/")[3], student_id: id(10), after: data.after || null,
                 items: [
                     {
                         id: id(data.after ? 41 : 40), term_id: id(data.after ? 51 : 50),

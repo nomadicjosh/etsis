@@ -23,6 +23,11 @@ final readonly class SisStudentPrivacyController
         return new JsonResponse($this->privacy->application(new EntityId($id)));
     }
 
+    public function holdSubject(string $id): ResponseInterface
+    {
+        return new JsonResponse($this->privacy->holdSubject(new EntityId($id)));
+    }
+
     public function applicant(string $id): ResponseInterface
     {
         return new JsonResponse($this->privacy->applicant(new EntityId($id)));

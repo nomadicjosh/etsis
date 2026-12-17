@@ -4,9 +4,14 @@ declare(strict_types=1);
 
 namespace Tests\Integration;
 
+use Domain\Audit\Repository\AuditTrail;
+use Domain\Shared\EventSourcing\CorruptHistoryException;
+use Domain\Shared\ValueObject\EntityId;
 use PHPUnit\Framework\TestCase;
+use ReusableGroupFixture;
 use StudentSpecializationFixture;
 use StudentSpecializationRequirementsFixture;
+use Tests\Support\WorkflowRecoveryFixture;
 
 final class StudentSpecializationReadContractTest extends TestCase
 {
@@ -77,5 +82,84 @@ final class StudentSpecializationReadContractTest extends TestCase
         self::assertSame(['choices', 'requirements'], array_column($page['items'], 'kind'));
         self::assertStringNotContainsString('protected assignment reason', json_encode($page, JSON_THROW_ON_ERROR));
         self::assertSame($before, $f->r->sis->sql->rows('sis_history_events', [], 100));
+    }
+
+    public function testSpecializationAndRequirementsProofsRemainExactAfterAudit(): void
+    {
+        require_once dirname(__DIR__) . '/Support/WorkflowRecoveryFixture.php';
+        $workflow = new WorkflowRecoveryFixture();
+        try {
+            $this->verifyAuditedDecisions(new StudentSpecializationRequirementsFixture(
+                new ReusableGroupFixture($workflow->sis),
+                selectInitial: false,
+            ));
+        } finally {
+            $workflow->close();
+        }
+    }
+
+    private function verifyAuditedDecisions(StudentSpecializationRequirementsFixture $f): void
+    {
+        $student = $f->student;
+        $pursuit = $f->assignment;
+        $choice = new EntityId($f->choices['DATA']['id']);
+        $originalView = $f->service->view($student, $pursuit);
+        $selection = $f->service->review(
+            $student,
+            $pursuit,
+            $originalView['revision'],
+            [$choice->value],
+            'Fictional specialization selection.'
+        );
+        $reference = new EntityId($selection['operation_id']);
+        $audit = $this->damageReceipt($f, $reference, 'student.specializations_selected');
+        try {
+            $f->service($audit)->commit($student, $pursuit, $selection['review_token']);
+            self::fail('A damaged specialization selection was accepted.');
+        } catch (CorruptHistoryException) {
+            self::assertSame($originalView, $f->service->view($student, $pursuit));
+            self::assertNull($f->service->receipt($student, $pursuit, $reference));
+        }
+        $f->service->commit($student, $pursuit, $selection['review_token']);
+        $review = $f->review();
+        $reference = new EntityId($review['operation_id']);
+        $audit = $this->damageReceipt($f, $reference, 'student.specialization_requirements_assigned');
+        try {
+            $f->service($audit)->assignRequirements($student, $pursuit, $choice, $review['review_token']);
+            self::fail('A damaged specialization requirements assignment was accepted.');
+        } catch (CorruptHistoryException) {
+            self::assertSame(1, $f->service->view($student, $pursuit)['version']);
+            self::assertNull($f->service->receipt($student, $pursuit, $reference));
+        }
+        $accepted = $f->service->assignRequirements($student, $pursuit, $choice, $review['review_token']);
+        $f->select([]);
+        $audit = $this->damageReceipt($f, $reference, 'student.specialization_receipt');
+        try {
+            $f->service($audit)->receipt($student, $pursuit, $reference);
+            self::fail('A damaged original requirements receipt was displayed.');
+        } catch (CorruptHistoryException) {
+            $saved = $f->service->receipt($student, $pursuit, $reference);
+            self::assertSame($accepted['event_ids'], $saved['event_ids']);
+            self::assertSame($choice->value, $saved['specialization_id']);
+            self::assertSame([], $f->service->view($student, $pursuit)['selection']['specializations']);
+        }
+    }
+
+    private function damageReceipt(
+        StudentSpecializationRequirementsFixture $f,
+        EntityId $reference,
+        string $action,
+    ): AuditTrail {
+        $sis = $f->r->sis;
+        $audit = $this->createMock(AuditTrail::class);
+        $audit->expects(self::once())->method('record')->with($sis->access->actor, $action, $f->assignment)
+            ->willReturnCallback(static function () use ($sis, $reference): void {
+                $sis->sql->update(
+                    'sis_history_operations',
+                    ['sealed_receipt' => 'fictional invalid specialization receipt'],
+                    ['id' => $reference->value]
+                );
+            });
+        return $audit;
     }
 }

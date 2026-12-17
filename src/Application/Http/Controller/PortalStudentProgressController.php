@@ -24,6 +24,10 @@ final readonly class PortalStudentProgressController
     }
     public function review(string $student, string $assignment): ResponseInterface
     {
-        return new JsonResponse($this->service->review(new EntityId($student), new EntityId($assignment)));
+        $review = $this->service->review(new EntityId($student), new EntityId($assignment));
+        // Correlate the reply without including raw identifiers in the degree report.
+        return new JsonResponse([
+            'review_scope' => hash('sha256', "degree-progress:{$student}:{$assignment}"),
+        ] + $review);
     }
 }

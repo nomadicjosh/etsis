@@ -33,6 +33,13 @@ final readonly class SapOutcomeLedger
         return DerivedIdentity::from($pursuit, 'sis.sap_outcome');
     }
 
+    public function verifyOperation(EntityId $operation): void
+    {
+        if ($this->history->verifyOperation($operation) !== 1) {
+            throw new CorruptHistoryException();
+        }
+    }
+
     public function load(EntityId $id, ?HistoryReadBudget $budget = null): ?array
     {
         $row = $this->records->find($id);

@@ -43,6 +43,65 @@ async function requirements(state) {
 async function exceptions(state) {
     await requirements(state); await studio(state.office).getByRole('button', { name: 'Student exceptions', exact: true }).click();
 }
+
+test('temporary degree testing follows the selected student directory restriction without saving a result', async ({ page }) => {
+    test.setTimeout(120000);
+    const ids = await start(page, '?degree_exceptions=1&degree_trials=1');
+    await page.goto('/portal/student/profile/');
+    const choice = page.getByRole('region', { name: 'Your directory-information choice', exact: true });
+    await choice.getByRole('button', { name: 'Request directory restriction', exact: true }).click();
+    await choice.getByRole('checkbox').check();
+    await choice.getByRole('button', { name: 'Confirm directory restriction', exact: true }).click();
+    await expect(choice).toContainText('Your online directory-information restriction is recorded.');
+    const before = await facts(page);
+
+    const office = await page.context().newPage();
+    await office.setExtraHTTPHeaders(staff);
+    await office.goto('/admin/workspace/programs/');
+    const pursuits = await json(office, '/sis/students/' + ids.student + '/programs/', {});
+    expect(pursuits.student_id).toBe(ids.student);
+    const [pursuit] = pursuits.items;
+    await office.getByRole('button', { name: pursuit.program_title, exact: true }).click();
+    await office.getByRole('button', { name: 'Degree audit requirements', exact: true }).click();
+    await studio(office).getByRole('button', { name: /^Edit .* requirements$/ }).first().click();
+    await studio(office).getByRole('button', { name: 'Test with a student', exact: true }).click();
+    const lookup = studio(office).getByLabel('Find a student by name or assigned ID', { exact: true });
+    await lookup.fill('Browser Student');
+    await lookup.press('Enter');
+    const notice = studio(office).getByRole('region', { name: 'Student directory privacy', exact: true });
+    await studio(office).getByRole('button', { name: /^Fictional Browser Student · / }).click();
+    await expect(notice).toHaveCount(0);
+    await studio(office).getByRole('button', {
+        name: [pursuit.program_title, pursuit.term_code, pursuit.status].join(' · '), exact: true,
+    }).click();
+    await expect(notice).toContainText('Fictional Browser Student');
+    await expect(notice).toContainText('FERPA directory restriction recorded');
+    const result = office.waitForResponse(response => response.url().endsWith('/sis/degree-audits/' + ids.degree + '/test/'));
+    await studio(office).getByRole('button', { name: 'Run temporary audit', exact: true }).click();
+    const response = await result;
+    expect(response.status()).toBe(200);
+    expect(response.headers()['cache-control']).toContain('no-store');
+    expect((await response.json()).trial_scope).toMatchObject({
+        student_id: ids.student, assignment_id: pursuit.id, template_id: ids.degree, source: 'draft',
+    });
+    await expect(studio(office).getByRole('heading', { name: 'Temporary degree audit result' })).toBeVisible();
+    await expect(notice).toContainText('Fictional Browser Student');
+    await office.setViewportSize({ width: 320, height: 850 });
+    await office.addStyleTag({ content: 'html { font-size: 200% !important; }' });
+    expect(await studio(office).evaluate(dialog => dialog.scrollWidth <= dialog.clientWidth + 1)).toBe(true);
+    const scan = await new AxeBuilder({ page: office }).include('dialog.degree-audit-studio')
+        .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze();
+    expect(scan.violations).toEqual([]);
+    await office.route('**/sis/students/' + ids.student + '/directory-privacy/', route =>
+        route.fulfill({ status: 403, json: { error: 'Fictional revoked student read access.' } }), { times: 1 });
+    await notice.getByRole('button', { name: 'Refresh privacy status', exact: true }).press('Enter');
+    await expect(studio(office).getByRole('heading', { name: 'Test a degree audit', exact: true })).toBeVisible();
+    await expect(studio(office).getByRole('heading', { name: 'Temporary degree audit result', exact: true })).toHaveCount(0);
+    await expect(notice).toHaveCount(0);
+    await studio(office).getByRole('button', { name: 'Return to degree builder', exact: true }).click();
+    await expect(notice).toHaveCount(0);
+    expect(await facts(page)).toEqual(before);
+});
 async function reviewWaiver(state) {
     const { office, adjustments, ids } = state; await exceptions(state);
     const data = await json(office, adjustments);
@@ -115,6 +174,10 @@ test('separate waiver and minimum decisions reach current progress and retained 
     expect(waived.effective_minimums.waived_course_ids).toContain(state.ids.required_course);
     const minimum = await json(office, base + 'degree-requirements/combined/', {});
     expect(minimum.components[0].progress.minimums.find(item => item.key === 'min_credits_milli')).toMatchObject({ status: 'below_minimum' });
+    await page.goto('/portal/student/progress/');
+    await page.getByRole('button', { name: /^Review progress ·/ }).click();
+    const gap = page.getByText('Remaining earned credits needed for this minimum: 3.', { exact: false });
+    await expect(gap).toBeVisible();
     await reduceMinimum(state);
     const reduced = await recover(office, '**/degree-adjustments/commit/', 'Approve reviewed exception', '**/degree-adjustments/');
     await reduceMinimum(state, true);
@@ -131,6 +194,7 @@ test('separate waiver and minimum decisions reach current progress and retained 
     await page.getByRole('button', { name: /^Review progress ·/ }).click();
     await page.locator('summary').filter({ hasText: 'Course-group details' }).click();
     await expect(page.getByText('Group credit minimum reduced from 3 to 2.')).toBeVisible();
+    await expect(gap).toHaveCount(0);
     await recordProgress(state);
     await office.setViewportSize({ width: 320, height: 950 }); await office.addStyleTag({ content: 'html { font-size: 200%; }' });
     expect((await new AxeBuilder({ page: office }).include('dialog.degree-audit-studio').withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
@@ -149,6 +213,13 @@ test('separate waiver and minimum decisions reach current progress and retained 
     await expect(studio(office)).toContainText('Group credit minimum reduced from 3 to 2.');
     await expect(studio(office)).toContainText('The approved reduction changed the published minimum from 6 to 3.');
     await expect(studio(office)).not.toContainText('Fictional confidential retained progress basis');
+    const staffComparisonRead = office.waitForResponse(response => response.url().endsWith('/degree-requirements/combined/'));
+    await studio(office).getByRole('button', { name: 'Compare with current degree progress', exact: true }).press('Enter');
+    expect((await staffComparisonRead).status()).toBe(200);
+    const staffComparison = studio(office).getByRole('region', { name: 'Course-group placement comparison', exact: true });
+    await expect(staffComparison.getByRole('heading')).toBeFocused();
+    await expect(staffComparison).toContainText('Current degree progress');
+    await expect(staffComparison).toContainText('A complete course-group placement was found.');
     const useReview = studio(office).getByRole('button', { name: 'Use this review for graduation eligibility', exact: true });
     await useReview.press('Enter');
     await expect(office.getByRole('button', { name: 'Review eligibility', exact: true })).toBeVisible();
@@ -225,6 +296,15 @@ test('separate waiver and minimum decisions reach current progress and retained 
     await page.getByRole('button', { name: /^Open review ·/ }).click();
     await expect(page.getByRole('region', { name: 'Recorded progress summary', exact: true })).toContainText('A complete course-group placement was found.');
     await expect(page.getByRole('region', { name: 'Recorded progress summary', exact: true })).toContainText('Courses waived in this group: 1.');
+    const currentRead = page.waitForResponse(response => response.url().endsWith('/degree-progress/'));
+    await page.getByRole('button', { name: 'Compare with current degree progress', exact: true }).press('Enter');
+    const currentProgress = await currentRead;
+    expect(currentProgress.status()).toBe(200);
+    expect(currentProgress.headers()['cache-control']).toContain('no-store');
+    const comparison = page.getByRole('region', { name: 'Course-group placement comparison', exact: true });
+    await expect(comparison.getByRole('heading')).toBeFocused();
+    await expect(comparison).toContainText('A complete course-group placement was found.');
+    await expect(comparison).toContainText('A complete course-group placement was not found.');
     const savedChecklist = page.getByRole('region', { name: 'Recorded progress summary', exact: true })
         .getByText('Recorded requirement checklist', { exact: true });
     await savedChecklist.press('Enter');

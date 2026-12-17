@@ -12,6 +12,7 @@ use Domain\Audit\Repository\AuditTrail;
 use Domain\Finance\ValueObject\LedgerSchema;
 use Domain\Person\ValueObject\InstitutionalId;
 use Domain\Shared\EventSourcing\EventContext;
+use Domain\Shared\EventSourcing\HistoryReadLimitException;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
 use Domain\Shared\Persistence\UnitOfWork;
@@ -111,22 +112,32 @@ final readonly class IsirService
         return $this->transactions->run(function () use ($after, $actor): array {
             $deadline = microtime(true) + 3;
             $rows = $this->ledger->records->page($after);
-            $items = [];
-            foreach (array_slice($rows, 0, 20) as $row) {
-                if (microtime(true) > $deadline) {
-                    throw new \Domain\Shared\EventSourcing\HistoryReadLimitException();
-                }
-                $r = $this->ledger->load(new EntityId($row['id']));
-                $latest = $r['state']['transactions'][$r['state']['latest']];
-                $items[] = ['id' => $r['id'], 'version' => $r['version'], 'year' => $latest['year'],
-                    'given_name' => $latest['given_name'], 'family_name' => $latest['family_name'],
-                    'latest' => $r['state']['latest'], 'matched' => $r['state']['person'] !== null,
-                    'disposition' => $r['state']['disposition']];
-            }
+            $items = $this->queueItems($rows, $deadline);
             $this->audit->record($actor, 'isir.queue_read', $actor);
             $this->actor(expected: $actor);
-            return ['items' => $items, 'next_after' => count($rows) > 20 ? $items[19]['id'] : null];
+            if ($this->ledger->records->page($after) !== $rows || $this->queueItems($rows, $deadline) !== $items) {
+                throw new ConcurrentModificationException();
+            }
+            return ['after' => $after?->value, 'items' => array_slice($items, 0, 20),
+                'next_after' => count($rows) > 20 ? $items[19]['id'] : null];
         });
+    }
+
+    private function queueItems(array $rows, float $deadline): array
+    {
+        $items = [];
+        foreach ($rows as $row) {
+            if (microtime(true) > $deadline) {
+                throw new HistoryReadLimitException();
+            }
+            $record = $this->ledger->load(new EntityId($row['id'])) ?? throw new ConcurrentModificationException();
+            $latest = $record['state']['transactions'][$record['state']['latest']];
+            $items[] = ['id' => $record['id'], 'version' => $record['version'], 'year' => $latest['year'],
+                'given_name' => $latest['given_name'], 'family_name' => $latest['family_name'],
+                'latest' => $record['state']['latest'], 'matched' => $record['state']['person'] !== null,
+                'disposition' => $record['state']['disposition']];
+        }
+        return $items;
     }
 
     public function show(EntityId $id): array
@@ -174,7 +185,8 @@ final readonly class IsirService
                 $issues = array_values(array_filter($issues, static fn(array $item): bool =>
                     strcmp($item['issue']['issue_id'], $after->value) > 0));
             }
-            return ['person' => $basis, 'applications' => $all['applications'], 'issues' => array_slice($issues, 0, 20),
+            return ['person' => $basis, 'after' => $after?->value,
+                'applications' => $all['applications'], 'issues' => array_slice($issues, 0, 20),
                 'next_after' => count($issues) > 20 ? $issues[19]['issue']['issue_id'] : null,
                 'today' => $this->clock->now()->format('Y-m-d')];
         });
@@ -337,6 +349,8 @@ final readonly class IsirService
                     LedgerSchema::hash($p),
                     true,
                 );
+                $this->actor(self::REVIEW, $actor);
+                $this->ledger->verifyOperation($operation);
                 return ['id' => $id->value, 'version' => $old['version'], 'event_id' => $old['event_id']];
             }
             $p = $this->proposal($id, $version, $action, $choice, $reason, $verified);
@@ -375,6 +389,7 @@ final readonly class IsirService
             ) {
                 throw new ConcurrentModificationException();
             }
+            $this->ledger->verifyOperation($operation);
             return $saved;
         });
     }

@@ -63,9 +63,11 @@ final readonly class SisRegistrationWindowController
     }
     public function receipt(ServerRequest $request, string $id): ResponseInterface
     {
+        $input = FormInput::from($request);
         return new JsonResponse($this->service->receipt(
             new EntityId($id),
-            FormInput::from($request)->id('publication_id'),
+            $input->id('publication_id'),
+            $input->optionalBoolean('compare') ?? false,
         ));
     }
 

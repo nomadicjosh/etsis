@@ -128,6 +128,12 @@ return static function (Psr7Router $router): void {
     $router->post('/sis/students/{student}/registration-history/{enrollment}/marks/{kind}/compare/', [
         SisGradebookController::class, 'compareMarks',
     ])->name('sis.registration.history.marks.compare');
+    $router->post('/sis/students/{student}/registration-history/{enrollment}/marks/{kind}/attribute/', [
+        SisGradebookController::class, 'attributeMark',
+    ])->name('sis.registration.history.marks.attribute');
+    $router->post('/sis/students/{student}/registration-history/{enrollment}/marks/{kind}/attribute/receipt/', [
+        SisGradebookController::class, 'markAttributionReceipt',
+    ])->name('sis.registration.history.marks.attribute.receipt');
     $router
         ->map(["POST"], "/sis/grading-scales/global/review/", [
             \Application\Http\Controller\SisGradingScaleController::class,
@@ -435,6 +441,12 @@ return static function (Psr7Router $router): void {
             \Application\Http\Controller\SisTransferAwardController::class, "periodHistory",
         ])->name("sis.transfer.period.history");
     $router
+        ->map(["GET"], "/sis/students/{student}/transfer-awards/{award}/corrections/{operation}/", [
+            \Application\Http\Controller\SisTransferAwardController::class,
+            "correction",
+        ])
+        ->name("sis.transfer.award.correction");
+    $router
         ->map(["GET"], "/sis/students/{student}/transfer-awards/{award}/changes/{operation}/", [
             \Application\Http\Controller\SisTransferAwardController::class,
             "receipt",
@@ -673,6 +685,9 @@ return static function (Psr7Router $router): void {
     $router->get('/sis/accounts/{id}/directory-privacy/', [
         \Application\Http\Controller\SisStudentPrivacyController::class, 'account',
     ])->name('sis.account.directory_privacy');
+    $router->map(['GET'], '/sis/offices/people/{id}/directory-privacy/', [
+        \Application\Http\Controller\SisStudentPrivacyController::class, 'holdSubject',
+    ])->name('sis.hold_subject.directory_privacy');
     $router->map(['GET'], '/sis/people/{id}/admissions/directory-privacy/', [
         \Application\Http\Controller\SisStudentPrivacyController::class, 'applicant',
     ])->name('sis.admissions.directory_privacy');
@@ -842,11 +857,13 @@ return static function (Psr7Router $router): void {
     $router->get('/sis/transcript-calculations/levels/', [$calculations, 'levels']);
     $router->post('/sis/transcript-calculations/review/', [$calculations, 'review']);
     $router->post('/sis/transcript-calculations/confirm/', [$calculations, 'confirm']);
+    $router->post('/sis/transcript-calculations/receipt/', [$calculations, 'publicationReceipt']);
     $designer = \Application\Http\Controller\TranscriptDesignController::class;
     $router->get('/sis/transcript-layouts/', [$designer, 'page']);
     $router->get('/sis/transcript-layouts/levels/', [$designer, 'levels']);
     $router->post('/sis/transcript-layouts/review/', [$designer, 'review']);
     $router->post('/sis/transcript-layouts/confirm/', [$designer, 'confirm']);
+    $router->post('/sis/transcript-layouts/{id}/receipt/', [$designer, 'receipt']);
     $router->get('/sis/transcript-layouts/{id}/', [$designer, 'show']);
     $router->get('/sis/students/{id}/transcript/layouts/', [
         SisTranscriptFulfillmentController::class, 'unofficialChoices',
@@ -984,7 +1001,7 @@ return static function (Psr7Router $router): void {
         [$archivedCeu, 'findReceipt'],
     );
     $archivedCeuPath = '/sis/students/{student}/sections/{section}/enrollments/{enrollment}/' .
-        'earned-ceus/archived-awards/{award}/';
+    'earned-ceus/archived-awards/{award}/';
     foreach (['view', 'review', 'confirm', 'history'] as $method) {
         $router->post($archivedCeuPath . $method . '/', [$archivedCeu, $method]);
     }
@@ -1012,6 +1029,7 @@ return static function (Psr7Router $router): void {
         $router->map(['POST'], '/sis/enrollment-load/policy/' . $method . '/', [$load, $method])
             ->name('sis.load.policy.' . $method);
     }
+    $router->post('/sis/enrollment-load/policy/receipt/', [$load, 'publicationReceipt']);
     $router->map(['POST'], '/sis/students/{student}/programs/{pursuit}/load/terms/', [
         $load, 'staffTerms',
     ])->name('staff.load.terms');
@@ -1020,7 +1038,13 @@ return static function (Psr7Router $router): void {
     ])->name('staff.load.review');
     $standingPolicy = \Application\Http\Controller\StandingProposalPolicyController::class;
     foreach (
-        ['view' => '', 'review' => 'review/', 'publish' => 'publish/', 'targets' => 'targets/'] as $method => $suffix
+        [
+            'view' => '',
+            'review' => 'review/',
+            'publish' => 'publish/',
+            'targets' => 'targets/',
+            'receipt' => 'receipt/',
+        ] as $method => $suffix
     ) {
         $router->post('/sis/academic-standing/proposal-policy/' . $suffix, [$standingPolicy, $method])
             ->name('sis.standing.proposal-policy.' . $method);
@@ -1087,6 +1111,7 @@ return static function (Psr7Router $router): void {
     $router->get('/sis/applications/{id}/change-requests/', [$changes, 'staff']);
     $router->post('/sis/applications/{id}/change-requests/close/', [$changes, 'close']);
     $router->post('/sis/applications/{id}/change-requests/receipts/', [$changes, 'receipts']);
+    $router->post('/sis/applications/{id}/change-requests/thread/', [$changes, 'thread']);
     foreach (['run', 'history'] as $method) {
         $router->map(['POST'], '/sis/history-checks/{kind}/{id}/' . $method . '/', [
             \Application\Http\Controller\HistoryCheckController::class, $method,
@@ -1175,6 +1200,7 @@ return static function (Psr7Router $router): void {
     $router->get('/sis/sections/{id}/waitlist/', [$waitlists, 'listing'])->name('sis.waitlist.queue');
     $router->post('/sis/sections/{id}/waitlist/context/', [$waitlists, 'staffView']);
     $router->post('/sis/sections/{id}/waitlist/review/', [$waitlists, 'staffReview']);
+    $router->get('/sis/students/{student}/waitlist/receipts/{id}/', [$waitlists, 'staffRequestReceipt']);
     $router->get('/sis/sections/{section}/waitlist/removal-receipts/{id}/', [$waitlists, 'staffRemovalReceipt']);
     $router->post('/sis/sections/{id}/waitlist/confirm/', [$waitlists, 'staffConfirm']);
     $router->post('/sis/registrations/review/', [SisRegistrationController::class, 'reviewRegistration'])
@@ -1693,6 +1719,7 @@ return static function (Psr7Router $router): void {
     $router->map(['GET'], '/sis/isir/people/{person}/conflicts/', [$isir, 'person'])
         ->name('sis.isir.person_conflicts');
     $verification = \Application\Http\Controller\IsirCaseController::class;
+    $router->post('/sis/isir/{id}/decision/receipt/', [$verification, 'receipt']);
     $router->map(['GET'], '/sis/isir/{id}/resolution/', [$verification, 'show'])->name('sis.isir.resolution');
     $router->map(['POST'], '/sis/isir/{id}/resolution/review/', [$verification, 'review'])
         ->name('sis.isir.resolution.review');
@@ -1818,6 +1845,7 @@ return static function (Psr7Router $router): void {
     $router->map(['GET'], '/sis/sap-outcomes/', [$sapOutcomes, 'index'])->name('sis.sap_outcomes.index');
     $router->map(['POST'], '/sis/sap-outcomes/review/', [$sapOutcomes, 'review'])->name('sis.sap_outcomes.review');
     $router->map(['POST'], '/sis/sap-outcomes/confirm/', [$sapOutcomes, 'confirm'])->name('sis.sap_outcomes.confirm');
+    $router->map(['POST'], '/sis/sap-outcomes/receipt/', [$sapOutcomes, 'receipt'])->name('sis.sap_outcomes.receipt');
     $router->map(['GET'], '/sis/sap-outcomes/{id}/', [$sapOutcomes, 'show'])->name('sis.sap_outcomes.show');
     $sap = \Application\Http\Controller\SapAssessmentController::class;
     $router->map(['GET'], '/sis/sap-assessments/', [$sap, 'index'])->name('sis.sap_assessments');
@@ -1835,6 +1863,7 @@ return static function (Psr7Router $router): void {
     )->name('sis.sap_assessments.coursework');
     $router->map(['POST'], '/sis/sap-assessments/review/', [$sap, 'review'])->name('sis.sap_assessments.review');
     $router->map(['POST'], '/sis/sap-assessments/confirm/', [$sap, 'confirm'])->name('sis.sap_assessments.confirm');
+    $router->post('/sis/sap-assessments/{id}/publication-receipt/', [$sap, 'publicationReceipt']);
     $router->map(['GET'], '/sis/sap-assessments/{id}/', [$sap, 'show'])->name('sis.sap_assessments.show');
     $costs = \Application\Http\Controller\AttendanceBudgetController::class;
     $router->map(['GET'], '/sis/attendance-budgets/', [$costs, 'index'])->name('sis.attendance_budgets');
@@ -1909,6 +1938,7 @@ return static function (Psr7Router $router): void {
         ->name('sis.tuition.plans.decline');
     $router->map(['POST'], '/sis/tuition/plans/bills/{id}/receipt/', [$plans, 'receipt'])
         ->name('sis.tuition.plans.receipt');
+    $router->post('/sis/tuition/plans/settings/receipt/', [$plans, 'settingReceipt']);
     $router->map(['GET'], '/sis/tuition/plans/bills/{id}/', [$plans, 'show'])
         ->name('sis.tuition.plans.show');
     $router->map(['GET'], '/sis/tuition/plans/templates/', [$plans, 'templates'])
@@ -1930,6 +1960,7 @@ return static function (Psr7Router $router): void {
     $router->map(['POST'], '/sis/tuition/plans/confirm/', [$plans, 'confirm'])
         ->name('sis.tuition.plans.confirm');
     $refunds = \Application\Http\Controller\TuitionRefundController::class;
+    $router->post('/sis/tuition/refunds/settings/receipt/', [$refunds, 'settingReceipt']);
     $router->map(['GET'], '/sis/tuition/refunds/policies/', [$refunds, 'policies'])
         ->name('sis.tuition.refunds.policies');
     $router->map(['GET'], '/sis/tuition/refunds/policies/{id}/', [$refunds, 'policy'])
@@ -2306,4 +2337,6 @@ return static function (Psr7Router $router): void {
     $router->get($moodleGradeBase . '{section}/{candidate}/', [$moodleGrades, 'show']);
     $router->post($moodleGradeBase . '{section}/{candidate}/review/', [$moodleGrades, 'review']);
     $router->post($moodleGradeBase . '{section}/{candidate}/confirm/', [$moodleGrades, 'confirm']);
+    $router->post($moodleGradeBase . '{section}/{candidate}/receipt/', [$moodleGrades, 'receipt']);
+    $router->post($moodleGradeBase . '{section}/{candidate}/receipt/find/', [$moodleGrades, 'findReceipt']);
 };

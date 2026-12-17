@@ -356,6 +356,10 @@ final readonly class StudentRequirementsService
             $this->authorizeActor($actor);
             if ($new) {
                 $this->validateProof($data, $assignment, $actor, $op);
+                $saved = $this->state($assignment, $budget)->selection();
+                if (($saved['decision_id'] ?? null) !== $op->value || $this->history->verifyOperation($op) !== 1) {
+                    throw new CorruptHistoryException();
+                }
             }
             return $receipt + ['student_id' => $student->value, 'assignment_id' => $assignment->value,
                 'person_id' => $person];
@@ -432,8 +436,7 @@ final readonly class StudentRequirementsService
             $this->assertStudentScope($scope, $selected);
             if (
                 $selected['decision_id'] !== $operation->value ||
-                $found->context->correlation?->value !== $operation->value ||
-                $this->history->verifyOperation($operation) !== 1
+                $found->context->correlation?->value !== $operation->value
             ) {
                 throw new CorruptHistoryException();
             }
@@ -442,6 +445,19 @@ final readonly class StudentRequirementsService
             $this->audit->record($actor, 'degree.assignment_receipt', $assignment);
             $this->finishRead($student, $assignment, $actor);
             $this->authorizeActor($actor);
+            $currentScope = $this->scope($student, $assignment, $budget);
+            if (
+                $this->admissions->student($student)->personId->value !== $person ||
+                $this->assignedPublication($currentScope, $selected, $budget) !== $requirements
+            ) {
+                throw new ConcurrentModificationException(
+                    \Codefy\Framework\Helpers\trans('The requirements changed. Check the reference again.')
+                );
+            }
+            if ($this->history->verifyOperation($operation) !== 1) {
+                throw new CorruptHistoryException();
+            }
+            $budget->checkTime();
             return [
                 'student_id' => $student->value,
                 'assignment_id' => $assignment->value,

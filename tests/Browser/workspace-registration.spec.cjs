@@ -1,7 +1,7 @@
 const { test, expect } = require("@playwright/test");
 const AxeBuilder = require("@axe-core/playwright").default;
 
-async function fixture(page, completedInitially = false, missingPrerequisites = false, variable = false) {
+async function fixture(page, completedInitially = false, missingPrerequisites = false, variable = false, wrongQuantity = false) {
     const id = (suffix) => `01K000000000000000000000${suffix}`;
     const section = id("81"),
         first = id("82"),
@@ -80,7 +80,7 @@ async function fixture(page, completedInitially = false, missingPrerequisites = 
                 },
                 students: data.student_ids.map((student) => ({
                     id: student,
-                    ...(variable && student === second ? { credits_milli: data.credit_choices?.[student] ?? null } : {}),
+                    ...(variable && student === second ? { credits_milli: wrongQuantity ? 3000 : data.credit_choices?.[student] ?? null } : {}),
                     given_name: student === first ? "Alex" : "Jamie",
                     family_name: "Example",
                     institutional_id: student === first ? "S-EXAMPLE-1" : "S-EXAMPLE-2",
@@ -126,6 +126,7 @@ async function fixture(page, completedInitially = false, missingPrerequisites = 
                 })),
             };
         else if (path.endsWith("/registration-batches/commit/")) {
+            if (variable) receipt.registrations[1].registered_milli = data.credit_choices?.[second] ?? 3000;
             ++commits;
             completed = true;
             if (commits === 1) {
@@ -278,6 +279,7 @@ test("staff can find an earlier receipt by reference without reselecting or chan
     await expect(page.locator("#drawer-body")).toContainText(
         "1 registration created. 1 existing registration kept.",
     );
+    await expect(page.getByRole('button', { name: /^Check directory privacy for / })).toHaveCount(0);
     await page.getByRole('button', { name: 'Back to registration', exact: true }).click();
     await expect(page.getByRole('combobox', { name: /^Course section/u })).toHaveValue(f.section);
     await expect(page.getByRole('region', { name: 'Selected students', exact: true })).toContainText('1 selected student');
@@ -352,6 +354,7 @@ test('variable group credits require refreshing review and retain exact input fo
     await page.getByRole('button', { name: 'Retry original batch', exact: true }).click();
     const commits = f.sent.filter(call => call.path.endsWith('/commit/'));
     expect(commits[0].data.credit_choices).toEqual({ [f.second]: 2500 });
+    await expect(page.locator('#drawer-body')).toContainText('Credits at registration: 2.5');
     expect(commits[0].data).toEqual(commits[1].data);
     expect(f.errors).toEqual([]);
 });
@@ -426,6 +429,11 @@ for (const mode of ['denied', 'ambiguous', 'incomplete schedule', 'incomplete gr
         if (mode === 'schedule' || mode === 'grouped drop') {
             await expect(drawer.locator('code')).toHaveText(f.operation);
             await expect(button('Back to registration')).toBeVisible();
+            const action = mode === 'schedule' ? 'View registration history for section 1'
+                : 'View original charge outcome for section 1';
+            await expect(button(action)).toBeVisible();
+            await button('Back to registration').press('Enter');
+            await expect(drawer.getByRole('combobox', { name: /^Course section/ })).toBeVisible();
         } else {
             await expect(drawer.getByRole('alert')).toBeFocused();
             await expect(button('Back to registration')).toHaveCount(0);
@@ -435,3 +443,13 @@ for (const mode of ['denied', 'ambiguous', 'incomplete schedule', 'incomplete gr
         expect(f.errors).toEqual([]);
     });
 }
+
+test('group registration refuses a different reviewed quantity for one student', async ({ page }) => {
+    const f = await fixture(page, false, false, true, true);
+    await review(page, f);
+    await page.getByLabel('Jamie Example', { exact: true }).fill('2.5');
+    await page.getByRole('button', { name: 'Refresh review', exact: true }).click();
+    await expect(page.getByText(/The reviewed section or students did not match/)).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Confirm group registration', exact: true })).toBeDisabled();
+    expect(f.sent.filter(call => call.path.endsWith('/review/')).at(-1).data.credit_choices).toEqual({ [f.second]: 2500 });
+});

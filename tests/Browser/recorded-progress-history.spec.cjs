@@ -28,6 +28,7 @@ async function setup(page, options = {}) {
     });
     await page.getByRole('button', { name: 'Recorded progress reviews', exact: true }).click();
     await page.getByRole('button', { name: /^Open review/ }).click();
+    await expect(page.getByText('Remaining earned credits needed for this minimum: 114.', { exact: true })).toBeVisible();
     return { ...source, records, checks: calls, deny: () => { denied = true; } };
 }
 

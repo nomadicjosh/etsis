@@ -56,6 +56,7 @@ final readonly class AcademicPolicyEvaluator
         $issues = [];
         $creditPools = [];
         $gpaGroups = [];
+        $repeatDates = [];
         $earned = $residentMin = $residentMax = 0;
         $quality = $gpaCredits = 0;
         if ($policy->credit === null) {
@@ -141,6 +142,7 @@ final readonly class AcademicPolicyEvaluator
                         $policy->gpa,
                         $policy->attemptOrder,
                         $dispositions,
+                        $repeatDates,
                     );
                     if (isset($group["issue"])) {
                         $issues[] = self::issue(
@@ -199,6 +201,7 @@ final readonly class AcademicPolicyEvaluator
             residentMaximumMilli: $creditKnown ? $residentMax : null,
             gpa: $gpaKnown ? new GpaTotals($quality, $gpaCredits) : null,
             gpaScope: $scope,
+            repeatDates: $repeatDates,
         );
     }
 
@@ -263,6 +266,7 @@ final readonly class AcademicPolicyEvaluator
         RepeatGpaPolicy $policy,
         ?RepeatAttemptOrder $ordering,
         array &$dispositions,
+        array &$repeatDates,
     ): array {
         $chosen = $attempts;
         if ($policy === RepeatGpaPolicy::HighestGrade) {
@@ -288,6 +292,9 @@ final readonly class AcademicPolicyEvaluator
             $on = static fn(PolicyAttempt $a): ?string => $ordering === RepeatAttemptOrder::AcademicPeriod
                 ? $a->academicOn
                 : $a->completedOn;
+            foreach ($attempts as $attempt) {
+                $repeatDates[$attempt->id->value] = $on($attempt);
+            }
             if (array_any($attempts, static fn(PolicyAttempt $a): bool => $on($a) === null)) {
                 foreach ($attempts as $a) {
                     self::reason($dispositions, $a->id->value, "gpa", "chronology_unknown");

@@ -70,6 +70,8 @@ final readonly class GraduateCourseApprovalService
             $current = $root->section($section);
             $this->authorizeRead($student, $selection->id, $actor);
             return [
+                "student_id" => $student->value,
+                "section_id" => $section->value,
                 "pursuit_id" => $selection->id->value,
                 "version" => $root->playhead(),
                 "required" => $assessment["required"],
@@ -109,21 +111,10 @@ final readonly class GraduateCourseApprovalService
                 return null;
             }
             $this->authorize($student, $pursuit, $record['action'], $actor);
-            if ($this->history->verifyOperation($operation) !== 1) {
-                throw new CorruptHistoryException();
-            }
             $this->audit->record($actor, 'registration.graduate_receipt_read', $student);
             $this->authorize($student, $pursuit, $record['action'], $actor);
-            return [
-                'status' => 'recorded',
-                'operation_id' => $operation->value,
-                'student_id' => $student->value,
-                'section_id' => $section->value,
-                'pursuit_id' => $pursuit->value,
-                'version' => $record['position'],
-                'action' => $record['action'],
-                'effective_at' => $record['effective_at'],
-            ];
+            $this->verifyApprovalOperation($operation);
+            return self::confirmation($record, $record['position']);
         });
     }
 
@@ -159,6 +150,9 @@ final readonly class GraduateCourseApprovalService
             );
             $this->authorize($student, $pursuit, $action, $actor);
             return [
+                "student_id" => $student->value,
+                "section_id" => $section->value,
+                "pursuit_id" => $pursuit->value,
                 "operation_id" => $payload["operation_id"],
                 "action" => $action,
                 "version" => $version,
@@ -236,11 +230,8 @@ final readonly class GraduateCourseApprovalService
                     throw new AccessDeniedException();
                 }
                 $this->authorize($student, $pursuit, $action, $actor);
-                return [
-                    "status" => "recorded",
-                    "operation_id" => $operation->value,
-                    "version" => $known["position"],
-                ];
+                $this->verifyApprovalOperation($operation);
+                return self::confirmation($known, $known['position']);
             }
             $payload = $this->proposal(
                 $student,
@@ -309,8 +300,30 @@ final readonly class GraduateCourseApprovalService
                 throw new ConcurrentModificationException();
             }
             $this->proofs->validate($token, 'graduate-course-approval', $action, $pursuit, $actor, $operation, $proof);
-            return ["status" => "recorded", "operation_id" => $operation->value, "version" => $version + 1];
+            $this->verifyApprovalOperation($operation);
+            return self::confirmation($payload, $version + 1);
         });
+    }
+
+    private function verifyApprovalOperation(EntityId $operation): void
+    {
+        if ($this->history->verifyOperation($operation) !== 1) {
+            throw new CorruptHistoryException();
+        }
+    }
+
+    private static function confirmation(#[\SensitiveParameter] array $record, int $position): array
+    {
+        return [
+            'status' => 'recorded',
+            'operation_id' => $record['operation_id'],
+            'student_id' => $record['scope']['student_id'],
+            'section_id' => $record['scope']['section_id'],
+            'pursuit_id' => $record['scope']['pursuit_id'],
+            'version' => $position,
+            'action' => $record['action'],
+            'effective_at' => $record['effective_at'],
+        ];
     }
 
     private function proposal(

@@ -49,17 +49,19 @@ async function fixture(page) {
         else if (path.startsWith('/sis/ui/data/')) result = { items: path.includes('/sections/') ? [section] : path.includes('/students/') ? [student] : [], next_after: null };
         else if (path.endsWith('/eligible-programs/current/')) {
             if (state.deny) return route.fulfill({ status: 403, json: { error: 'Access denied.' } });
-            result = { section_code: section.code, program_ids: state.saved, require_program_campus: state.campus, programs: state.programs.filter(p => state.saved.includes(p.id)).sort((a,b)=>a.id.localeCompare(b.id)), revision: state.revision };
-        } else if (path.endsWith('/eligible-programs/choices/')) result = state.pages.get(`${data.search}|${data.after||''}`) || { items: state.programs, next_after: null };
+            result = { section_id: section.id, section_code: section.code, program_ids: state.saved, require_program_campus: state.campus, programs: state.programs.filter(p => state.saved.includes(p.id)).sort((a,b)=>a.id.localeCompare(b.id)), revision: state.revision };
+        } else if (path.endsWith('/eligible-programs/choices/')) result = { section_id: section.id, search: data.search,
+            after: data.after ?? null, ...(state.pages.get(`${data.search}|${data.after||''}`) || { items: state.programs, next_after: null }) };
         else if (path.endsWith('/eligible-programs/save/')) {
             if (state.failure) return route.fulfill({ status: state.failure, json: { error: 'The policy changed.' } });
             if(!status||status===503)state.change(data.program_ids,data.require_program_campus);
-            result = { program_ids: state.saved, require_program_campus: state.campus, revision: state.revision };
+            result = { section_id: section.id, program_ids: state.saved, require_program_campus: state.campus, revision: state.revision };
         } else if (path === '/sis/graduate-registration-policy/' && state.policyDenied) return route.fulfill({ status: 403, json: { error: 'Access denied.' } });
         else if (path === '/sis/graduate-registration-policy/') result = { policy_reference: '01K00000000000000000000G31', publication_id: null, version: 0,
             rules: { enabled: false, undergraduate_level_id: null, graduate_level_id: null,
                 minimum_gpa_milli: 2000, minimum_graduate_grade_milli: null }, levels: [] };
-        else if (path.endsWith('/graduate-registration-policy/levels/')) result = { items: levels, next_after: null };
+        else if (path.endsWith('/graduate-registration-policy/levels/')) result = { search: data.search, after: data.after ?? null,
+            items: levels, next_after: null };
         else if (path.endsWith('/graduate-registration-policy/review/')) result = { ...data,
             publication_id: id(25), review_token: 'fictional-policy-proof' };
         else if (path.endsWith('/graduate-registration-policy/publish/')) result = { status: 'published', version: 1, publication_id: id(25) };
@@ -78,6 +80,11 @@ async function fixture(page) {
             else state.registrarRecorded=data.action==='registrar_override';
             result = { status: 'recorded', operation_id: data.operation_id, version: state.approvalVersion };
         }
+        if (path.includes('/graduate-courses/')) result = {
+            student_id: path.split('/')[3], section_id: path.split('/')[5],
+            ...(path.endsWith('/confirm/') ? { pursuit_id: data.pursuit_id, action: data.action, effective_at: data.effective_at } : {}),
+            ...result,
+        };
         result=structuredClone(result);
         const held=gates.get(phase);if(held){gates.delete(phase);held.arrive();await held.waiting;}
         if(status)return route.fulfill({status,json:{error:'Fictional private eligibility upstream trace.'}});

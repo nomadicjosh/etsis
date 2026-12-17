@@ -90,7 +90,7 @@ test('an accepted older-page response recovers its exact cursor and selected che
     await expect(region(page)).toContainText('Fictional older student next step.'); await page.getByLabel('Your response', { exact: true }).fill('Fictional older-page response.');
     await page.evaluate(() => { window.checkinState.faults.list = 409; }); await button(page, 'Send response').click(); await expect(button(page, 'Retry original request')).toBeEnabled();
     await page.evaluate(() => { window.checkinState.faults = {}; }); await button(page, 'Retry original request').click(); await expect(button(page, 'Retry original request')).toBeHidden();
-    expect((await calls(page, 'list')).slice(-2).every(call => call.body.after === 'older')).toBe(true);
+    expect((await calls(page, 'list')).slice(-2).every(call => call.body.after === 'original')).toBe(true);
     expect((await calls(page, 'write')).every(call => call.body.checkin_id === 'older')).toBe(true); expect(f.errors).toEqual([]);
 });
 for (const owner of [false, true]) test(`${owner ? 'owner' : 'staff'} recovery supports keyboard and actual doubled text at 320 pixels`, async ({ page }) => {
@@ -144,7 +144,7 @@ test('a mismatched check-in receipt cannot confirm or restore private follow-up'
     expect(f.errors).toEqual([]);
 });
 
-for (const field of ['foreignStudent', 'foreignPursuit']) {
+for (const field of ['foreignStudent', 'foreignPursuit', 'wrongFilter', 'wrongPage', 'wrongSelection', 'wrongNext']) {
     test('check-in list refuses a different context before displaying private details ' + field, async ({ page }) => {
         const f = await fixture(page, 'respond', true, true);
         await page.evaluate(key => { window.checkinState[key] = true; }, field);
@@ -173,6 +173,40 @@ for (const [field, value] of [['id', 'other'], ['version', 2], ['status', 'close
         expect(writes).toHaveLength(2);
         expect(writes[1].body).toEqual(writes[0].body);
         expect(await page.evaluate(() => Object.keys(checkinState.receipts))).toHaveLength(1);
+        expect(f.errors).toEqual([]);
+    });
+}
+
+for (const mismatch of ['student_id', 'pursuit_id', 'id', 'version', 'updated_at', 'recorded_at']) {
+    test(`check-in comparison retries a failed read and clears a mismatched ${mismatch}`, async ({ page }) => {
+        const f = await fixture(page, 'respond', true);
+        await page.evaluate(() => {
+            checkinState.lost = true;
+            checkinState.receiptData = {
+                id: 'original', action: 'respond', status: 'responded', version: 1, recorded_at: '2026-12-05T10:00:00Z',
+            };
+        });
+        await button(page, 'Send response').press('Enter');
+        await button(page, 'Check saved check-in action').press('Enter');
+        const compare = button(page, 'Check current follow-up');
+        await expect(compare).toBeEnabled();
+        await page.evaluate(() => { checkinState.faults.receipt = 503; });
+        await compare.press('Enter');
+        await expect(region(page).getByRole('alert')).toContainText('Try again from the original action');
+        await page.evaluate(key => {
+            checkinState.faults = {};
+            const receipt = checkinState.receiptData = { ...checkinState.receiptData };
+            receipt.current = {
+                id: 'original', student_id: 'student', pursuit_id: 'pursuit', status: 'closed',
+                version: 2, updated_at: '2026-12-06T10:00:00Z',
+            };
+            if (key === 'recorded_at') receipt.recorded_at = '2026-12-04T10:00:00Z';
+            else receipt.current[key] = key === 'version' ? 1 : key === 'updated_at' ? '2026-12-04T10:00:00Z' : 'other';
+        }, mismatch);
+        await compare.press('Enter');
+        await expect(region(page)).toContainText('details have been cleared');
+        await expect(compare).toHaveCount(0);
+        expect(await calls(page, 'write')).toHaveLength(1);
         expect(f.errors).toEqual([]);
     });
 }

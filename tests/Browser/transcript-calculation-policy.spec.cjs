@@ -50,6 +50,16 @@ test('a stale publication reloads its version while preserving and freshly revie
     expect(f.errors).toEqual([]);
 });
 
+test('an empty level page for a different search retires the private draft', async ({ page }) => {
+    await fixture(page);
+    await fill(page);
+    await page.route('**/transcript-calculations/levels/**', route =>
+        route.fulfill({ json: { search: 'different search', after: null, items: [], next_after: null } }));
+    await page.getByRole('button', { name: 'Find levels', exact: true }).click();
+    await expect(page.locator('#drawer-body')).toContainText('Private workflow details have been cleared');
+    await expect(page.getByLabel('Reason for this publication', { exact: true })).toHaveCount(0);
+});
+
 test('an interrupted policy publication freezes its original proof and preserves a later publication', async ({ page }) => {
     const f = await fixture(page, { interruptOnce: true }); await fill(page); await review(page);
     await page.getByRole('button', { name: 'Publish calculation policy', exact: true }).click();

@@ -205,14 +205,9 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
             'program_id' => $s->program->value, 'status' => 'accepted', 'version' => 0,
         ], $where);
         $damaged = $r->facts();
-        $pdo = $s->connection->pdo;
-        $postgres = $s->sql->driver() === 'pgsql';
-        $pdo->exec($postgres ? 'SET default_transaction_read_only = on' : 'PRAGMA query_only = ON');
-        try {
+        $r->withReadOnlyConnection(static function () use ($repair, $id): void {
             self::assertSame('needs_reconciliation', $repair->run($id, false, 500));
-        } finally {
-            $pdo->exec($postgres ? 'SET default_transaction_read_only = off' : 'PRAGMA query_only = OFF');
-        }
+        });
         self::assertSame($damaged, $r->facts());
 
         $matHead = $s->sql->one('sis_history_streams', ['aggregate_id' => $id->value, 'stream_type' => 'matriculation']);
@@ -237,11 +232,16 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
         }
         $s->sql->update('sis_student_programs', ['program_id' => $target->value], $pursuit);
 
+        $pdo = $s->connection->pdo;
+        $postgres = $s->sql->driver() === 'pgsql';
         if ($postgres) {
             $pdo->exec("CREATE FUNCTION reject_fixture_application_route() RETURNS trigger LANGUAGE plpgsql AS
                 'BEGIN RAISE EXCEPTION ''fictional application refusal''; END'");
             $pdo->exec('CREATE TRIGGER reject_fixture_application_route BEFORE UPDATE OF status ON sis_applications
                 FOR EACH ROW EXECUTE FUNCTION reject_fixture_application_route()');
+        } elseif ($s->sql->driver() === 'mysql') {
+            $pdo->exec("CREATE TRIGGER reject_fixture_application_route BEFORE UPDATE ON sis_applications
+                FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'fictional application refusal'");
         } else {
             $pdo->exec("CREATE TRIGGER reject_fixture_application_route BEFORE UPDATE OF status ON sis_applications
                 BEGIN SELECT RAISE(ABORT, 'fictional application refusal'); END");
@@ -1904,6 +1904,10 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
         $firstReceipt = $service->publish(...$first);
         $inherit = $publish($program, null);
         $inheritReceipt = $service->publish(...$inherit);
+        $originalPublication = $service->publicationReceipt($program, $first[1]);
+        self::assertSame($bands, $originalPublication['definition']);
+        self::assertSame($inheritReceipt['version'], $originalPublication['current']['position']);
+        self::assertNull($originalPublication['current']['definition']);
         $actual = $service->view($program);
         self::assertSame('global', $actual['effective']['source']);
 
@@ -1932,15 +1936,10 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
         self::assertSame('applied', $repair->run(null, true, 500));
         self::assertSame($institution, $s->sql->one($table, ['id' => $institutionId]));
         $s->sql->execute('DELETE FROM sis_enrollment_load_policies WHERE id = ?', [$program->value]);
-        $pdo = $s->connection->pdo;
-        $pg = $s->sql->driver() === 'pgsql';
-        $pdo->exec($pg ? 'SET default_transaction_read_only = on' : 'PRAGMA query_only = ON');
-        try {
+        $this->fixture->withReadOnlyConnection(static function () use ($repair, $program, $s, $table): void {
             self::assertSame('needs_reconciliation', $repair->run($program, false, 500));
             self::assertSame([], $s->sql->rows($table, ['id' => $program->value]));
-        } finally {
-            $pdo->exec($pg ? 'SET default_transaction_read_only = off' : 'PRAGMA query_only = OFF');
-        }
+        });
         $window = MaintenanceState::down(300, $s->clock->now());
         $receipt = $s->sql->one('sis_history_operations', ['id' => $first[1]->value]);
         $s->sql->execute('DELETE FROM sis_history_operations WHERE id = ?', [$receipt['id']]);
@@ -1990,6 +1989,7 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
         self::assertSame($firstReceipt, $service->publish(...$first));
         self::assertSame($inheritReceipt, $service->publish(...$inherit));
         self::assertSame($before, $this->fixture->facts());
+        self::assertSame($originalPublication, $service->publicationReceipt($program, $first[1]));
         $service->publish(...$publish($program, $bands));
         self::assertSame('program', $service->view($program)['effective']['source']);
         self::assertSame($determinations, $s->sql->rows('sis_load_determinations'));
@@ -2472,7 +2472,16 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
         $submitted = $ledger->commit($student->id, $section->id, $grade['review_token']);
         $request = new EntityId($submitted['operation_id']);
         self::assertSame($creditBefore, $s->sql->rows('sis_academic_credits'));
+        $requester = $s->access->actor;
+        $readSubmission = fn(): array => $ledger->finalGradeReceipt(
+            $student->id,
+            $section->id,
+            $enrollment->id,
+            $request
+        );
+        self::assertSame('pending', $readSubmission()['current']['request_status']);
         $s->access->actor = $s->user();
+        $approver = $s->access->actor;
         $review = $ledger->reviewGradeChange($request, 'approved', 'Fictional independent registrar approval.');
         $command = ['request' => $request->value, 'token' => $review['review_token']];
         $this->interrupted('resolve_grade', $command, 'academic.grade_change_approved');
@@ -2510,6 +2519,17 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
         $s->clock->time = $s->clock->time->modify('+1 hour');
         self::assertSame($receipt, $ledger->resolveGradeChange($request, $command['token']));
         self::assertSame($before, $r->facts());
+        $s->access->actor = $requester;
+        $original = $readSubmission();
+        self::assertSame('requested', $original['action']);
+        self::assertSame('A', $original['grade_code']);
+        self::assertSame([
+            'version' => $receipt['last_version'] + 1,
+            'grade_code' => 'A',
+            'attempted_milli' => $units ?? 3000,
+            'request_status' => 'approved',
+        ], $original['current']);
+        $s->access->actor = $approver;
         self::assertSame('verified', new SqlAcademicProjectionVerifier(
             $s->sql,
             new SqlAcademicInputRepository($s->sql),
@@ -3717,8 +3737,12 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
             return $policy->publish(new EntityId($r['publication_id']), $r['rules'], $r['version'], $r['reason'],
                 $r['review_token']);
         };
-        $publish();
+        $olderPolicy = $publish();
         $last = $publish();
+        $olderReference = new EntityId($olderPolicy['publication_id']);
+        $olderPublication = $policy->publicationReceipt($olderReference);
+        self::assertSame($olderPolicy['version'], $olderPublication['version']);
+        self::assertSame($last['version'], $olderPublication['current']['version']);
         $policyKey = ['id' => \Domain\Student\StandingProposalPolicy::ID];
         $standingKey = ['pursuit_id' => $pursuit->value];
         $expected = $standing->view($student, $pursuit);
@@ -3741,15 +3765,10 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
         $s->sql->execute('DELETE FROM sis_student_standing WHERE pursuit_id = ?', [$pursuit->value]);
         self::assertSame('maintenance_required', $policyRepair->run(true, 500));
         self::assertSame('maintenance_required', $standingRepair->run($pursuit, true, 500));
-        $pdo = $s->connection->pdo;
-        $pg = $s->sql->driver() === 'pgsql';
-        $pdo->exec($pg ? 'SET default_transaction_read_only = on' : 'PRAGMA query_only = ON');
-        try {
+        $this->fixture->withReadOnlyConnection(static function () use ($policyRepair, $standingRepair, $pursuit): void {
             self::assertSame('needs_reconciliation', $policyRepair->run(false, 500));
             self::assertSame('needs_reconciliation', $standingRepair->run($pursuit, false, 500));
-        } finally {
-            $pdo->exec($pg ? 'SET default_transaction_read_only = off' : 'PRAGMA query_only = OFF');
-        }
+        });
         $window = MaintenanceState::down(300, $s->clock->now());
         $receipt = $s->sql->one('sis_history_operations', ['id' => $first['operation_id']]);
         $s->sql->execute('DELETE FROM sis_history_operations WHERE id = ?', [$receipt['id']]);
@@ -3769,6 +3788,7 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
         self::assertSame('ready', $standingRepair->run($pursuit, false, 500));
         self::assertSame($last['publication_id'], $policy->view()['publication_id']);
         self::assertSame($before, $this->fixture->facts());
+        self::assertSame($olderPublication, $policy->publicationReceipt($olderReference));
         self::assertSame($expected, $standing->view($student, $pursuit));
         self::assertSame($original, $commit($first));
     }

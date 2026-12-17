@@ -114,6 +114,7 @@ final readonly class WorkspaceService
         "sis:hr:manage",
         "sis:hr:primary",
         "sis:finance:read",
+        "sis:finance:tax-forms",
         "sis:finance:post",
         "sis:finance:ledger",
         "sis:payments:configure",

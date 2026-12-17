@@ -18,7 +18,9 @@ async function fixture(page, { staff = false, items = [], retry = false, denied 
         if (path.includes('/change-requests/')) {
             if (req.method() === 'GET') json = { application_id: path.split('/applications/')[1].split('/')[0],
                 channel: staff ? 'staff' : 'owner', finished: url.searchParams.get('finished') === '1',
-                after: url.searchParams.get('after'), items: saved.filter(item => (item.status !== 'requested') === (url.searchParams.get('finished') === '1')),
+                replies_only: url.searchParams.get('replies_only') === '1',
+                after: url.searchParams.get('after'), items: saved.filter(item => url.searchParams.get('replies_only') === '1'
+                    ? item.status === 'closed' : (item.status !== 'requested') === (url.searchParams.get('finished') === '1')),
                 next_after: null, new_id: id(11), application_revision: revision, application_status: 'submitted',
                 requestable_areas: staff ? [] : ['program', 'entry_term', 'checklist', 'documents', ...(form ? ['answers'] : [])]
                     .filter(area => !saved.some(item => item.area === area && item.status === 'requested')),
@@ -29,7 +31,9 @@ async function fixture(page, { staff = false, items = [], retry = false, denied 
                 else saved = saved.map(item => item.id === body.request_id ? { ...item, status: path.endsWith('/cancel/') ? 'cancelled' : 'closed',
                     version: 1, resolution: body.message, resolved_at: '2026-11-24T10:01:00Z' } : item);
                 if (retry && ++attempts === 1) return route.fulfill({ status: 503, json: { message: 'Fictional lost response.' } });
-                json = { id: body.request_id, status: saved[0].status, version: saved[0].version };
+                const accepted = saved.find(item => item.id === body.request_id);
+                json = { id: body.request_id, status: accepted.status, version: accepted.version, area: accepted.area,
+                    application_id: id(1), application_revision: body.application_revision };
             }
         } else if (path === '/portal/api/service-fees/page/') json = { purpose: 'application', items: [], next_after: null, person_id: id(2), after: null };
         else if (path === '/sis/ui/metrics/') json = { cards: [], intake: [], pipeline: [], queue: [] };
@@ -52,29 +56,50 @@ async function fixture(page, { staff = false, items = [], retry = false, denied 
         };
         else if (path === '/portal/api/me/' || path === '/portal/api/applications/') json = {
             person: { id: id(2) }, person_id: id(2), applications: [], students: [], contact: {}, accounts: [], news: [],
-            items: [{ id: id(1), person_id: id(2), submission_id: form ? id(30) : null, program_code: 'SCI-UG', program_title: 'Fictional program', term_code: '27/FA', status: 'submitted' }],
+            items: [{ id: id(1), person_id: id(2), program_id: id(3), entry_term_id: id(4), submission_id: form ? id(30) : null, program_code: 'SCI-UG', program_title: 'Fictional program', term_code: '27/FA', status: 'submitted' }],
         };
         else if (path.startsWith('/portal/api/profile-update-requests/')) json = { items: [], next_after: null, areas: {} };
         else if (path === '/portal/api/education/') json = { entries: [], version: 0 };
         else if (path === '/portal/api/admissions-updates/') json = { items: [{ id: id(20), application_id: id(1),
-            revision: 1, unread: true, program_code: 'SCI-UG', program_title: 'Fictional program', term_code: '27/FA',
+            revision: 1, unread: true, program_id: id(3), entry_term_id: id(4), program_code: 'SCI-UG', program_title: 'Fictional program', term_code: '27/FA',
             updated_at: '2026-11-24T10:01:00.000000Z' }], unread_count: 1, next: null };
-        else if (path.endsWith('/read/')) json = { unread: false };
+        else if (path.endsWith('/read/')) json = { id: id(20), application_id: id(1), revision: 1, unread: false };
         else if (path.endsWith('/next-steps/')) json = { application_id: path.split('/applications/')[1].split('/')[0],
+            program_id: id(3), entry_term_id: id(4),
             ...(saved.some(item => item.status === 'requested') ? { correction_pending: true } : {}),
+            ...(saved.some(item => item.status === 'closed') ? { correction_replied: true } : {}),
             application_status: 'submitted', office: 'Admissions', next_step: 'Review the correction reply.', items: [] };
         else if (path.endsWith('/program/choices/')) json = {
+            application_id: id(1), version: revision, program_id: id(3), search: url.searchParams.get('search'),
+            after: url.searchParams.get('after'),
             items: [{ id: id(4), code: 'ARTS-UG', title: 'Fictional Arts', form_path: 'correction' }], next: null,
         };
         else if (path.endsWith('/program/review/')) json = { person: { given_name: 'Fictional', family_name: 'Applicant', institutional_id: 'F-123' },
-            before: { code: current, title: 'Fictional program' }, after: { code: 'ARTS-UG', title: 'Fictional Arts' }, review_token: 'fictional-program-review' };
-        else if (path.endsWith('/program/commit/')) { revision++; current = 'ARTS-UG'; saved = saved.map(item => ({ ...item, application_changed: true })); json = { status: 'submitted' }; }
-        else if (path.endsWith('/program/')) json = { current: { code: current, title: 'Fictional program' }, status: 'submitted',
+            application_id: id(1), person_id: id(2), version: revision, decision_id: id(12),
+            before: { id: id(3), code: current, title: 'Fictional program' },
+            after: { id: id(4), code: 'ARTS-UG', title: 'Fictional Arts' }, review_token: 'fictional-program-review' };
+        else if (path.endsWith('/program/commit/')) {
+            revision++;
+            current = 'ARTS-UG';
+            saved = saved.map(item => ({ ...item, application_changed: true }));
+            json = { application_id: id(1), version: revision, decision_id: id(12), kind: 'program_correction', status: 'submitted',
+                before: { id: id(3) }, after: { id: id(4) } };
+        }
+        else if (path.endsWith('/program/')) json = {
+            application_id: id(1), person_id: id(2), version: revision,
+            current: { id: current === 'ARTS-UG' ? id(4) : id(3), code: current, title: 'Fictional program' }, status: 'submitted',
             program_form: false, answers_pending: false, withdrawal_pending: false };
-        else if (path.endsWith('/entry/')) json = { application_status: 'submitted', status: 'submitted',
+        else if (path.endsWith('/entry/')) json = { application_id: id(1), person_id: id(2), version: revision,
+            application_status: 'submitted', status: 'submitted',
             person: { given_name: 'Fictional', family_name: 'Applicant', institutional_id: 'F-123' },
-            current: { id: id(8), code: '27/FA', name: 'Fictional fall', starts_on: '2027-08-15', ends_on: '2027-12-15' },
-            choices: [], pending_request: false };
+            current: { id: id(8), code: '27/FA', name: 'Fictional fall', starts_on: '2027-08-15', ends_on: '2027-12-15', year_code: null },
+            approved: null, needs_review: false, answers_pending: false, withdrawal_pending: false };
+        if (path === '/portal/api/admissions-updates/') {
+            const query = new URL(route.request().url()).searchParams;
+            const at = query.get('after_at');
+            json = { include_read: query.get('include_read') === '1',
+                after: at ? { at, id: query.get('after') } : null, ...json };
+        }
         await route.fulfill({ json, headers: { 'Cache-Control': 'private, no-store' } });
     });
     await page.goto(staff ? '/admin/' : `/portal/apply/${theme ? '?theme=' + theme : ''}`);
@@ -91,9 +116,36 @@ async function fixture(page, { staff = false, items = [], retry = false, denied 
     expect(reads.some(path => path.includes('/change-requests/'))).toBe(false);
     await toggle.click();
     const panel = page.getByRole('region', { name: 'Application correction requests', exact: true });
-    await expect(panel.getByRole('button', { name: 'Refresh requests', exact: true })).toBeVisible();
+    await expect(panel.getByRole('button', { name: 'Refresh requests', exact: true })).toBeEnabled();
     return { errors, writes, reads, panel, area };
 }
+for (const problem of ['application', 'account', 'reference', 'area', 'time', 'channel', 'older status']) {
+    test('follow-up lookup clears an unrelated ' + problem + ' before displaying private messages', async ({ page }) => {
+        const { panel, errors } = await fixture(page);
+        const item = pending();
+        const receipt = { application_id: id(1), request_id: item.id, area: item.area, status: item.status, at: item.created_at };
+        const current = problem === 'older status' ? { status: 'closed', version: 1 } : { status: item.status, version: item.version };
+        await page.route('**/change-requests/receipts/', route => route.fulfill({ json: { items: [receipt], current } }));
+        const thread = { application_id: id(1), channel: 'owner', item };
+        if (problem === 'application') thread.application_id = id(9);
+        if (problem === 'channel') thread.channel = 'staff';
+        if (problem === 'account') item.owner_changed = true;
+        if (problem === 'reference') item.id = id(8);
+        if (problem === 'area') item.area = 'documents';
+        if (problem === 'time') item.created_at = '2026-10-01T12:00:00Z';
+        await page.route('**/change-requests/thread/', route => route.fulfill({ json: thread }));
+        await panel.locator('summary').press('Enter');
+        const input = panel.getByRole('textbox', { name: 'Follow-up reference' });
+        await input.fill(receipt.request_id);
+        await input.press('Enter');
+        await panel.getByRole('button', { name: 'Read this follow-up' }).press('Enter');
+        await expect(panel.getByText(/These requests are no longer available/)).toBeFocused();
+        await expect(panel).not.toContainText('Fictional');
+        await expect(panel.locator('textarea, input')).toHaveCount(0);
+        expect(errors).toEqual([]);
+    });
+}
+
 test('owner sends, retries exactly, cancels and reads a safely rendered reply without changing application facts', async ({ page }) => {
     const f = await fixture(page, { retry: true });
     await f.panel.getByLabel('Describe the correction you would like').fill('Fictional <script>private request</script>.');
@@ -268,6 +320,7 @@ test('follow-up queue opens applicant requests without staff checklist work and 
         items: [{ id: id(1), application_id: id(1), given_name: 'Fictional', family_name: 'Applicant',
             institutional_id: 'F-123', office: null, assignee_name: 'Unassigned', work_status: null,
             next_due_on: null, requests_pending: 1, casework_missing: true }], next_after: null, today: '2026-11-24',
+        scope: new URL(route.request().url()).searchParams.get('scope'), due: false, after: null,
     } }));
     await page.locator('#record-drawer .btn-close').click();
     await workspaceTool(page, 'Open admissions follow-up queue');
@@ -285,8 +338,13 @@ test('follow-up queue opens applicant requests without staff checklist work and 
 test('owner reads the staff reply from the existing admissions update without loading student context', async ({ page }) => {
     const f = await fixture(page, { updates: true, items: [{ ...pending(), status: 'closed', version: 1,
         resolution: 'Fictional owner-visible resolution.', resolved_at: '2026-11-24T10:01:00Z' }] });
-    await f.panel.getByRole('button', { name: 'Closed requests', exact: true }).click();
+    const draft = f.panel.getByLabel('Describe the correction you would like');
+    await draft.fill('Fictional question kept while reading an earlier response.');
+    await page.getByRole('button', { name: 'Review admissions replies', exact: true }).press('Enter');
+    await expect(f.panel.getByRole('button', { name: 'Admissions replies', exact: true })).toBeFocused();
     await expect(f.panel).toContainText('Fictional owner-visible resolution.');
+    await f.panel.getByRole('button', { name: 'Open requests', exact: true }).press('Enter');
+    await expect(draft).toHaveValue('Fictional question kept while reading an earlier response.');
     expect(f.reads.some(path => path === '/portal/api/me/')).toBe(false);
     expect(f.writes.filter(write => write.path.endsWith('/read/'))).toHaveLength(1);
     expect(f.errors).toEqual([]);
@@ -460,3 +518,207 @@ test('a correction shortcut waits for the closed list and returns to the active 
     expect(f.writes).toEqual([]);
     expect(f.errors).toEqual([]);
 });
+
+test('admissions replies to a fee question without opening financial details or changing the assessment', async ({ page }) => {
+    const f = await fixture(page, { staff: true, items: [pending('fee')] });
+    const card = f.panel.getByRole('article');
+    await expect(card.getByRole('heading')).toHaveText('Application fee');
+    await expect(card).toContainText('does not change the fee or issue a refund');
+    await expect(card.getByRole('link')).toHaveCount(0);
+    await card.getByLabel('Reply visible to the applicant').fill('Fictional assessment reply.');
+    await card.getByRole('button', { name: 'Reply and close follow-up' }).press('Enter');
+    await expect(card).toHaveCount(0);
+    await f.panel.getByRole('button', { name: 'Closed requests' }).press('Enter');
+    await expect(card).toContainText('Fictional assessment reply.');
+    expect(f.writes.map(row => row.path)).toEqual([`/sis/applications/${id(1)}/change-requests/close/`]);
+    expect(f.reads.some(path => path.includes('service-fees'))).toBe(false);
+    expect(f.errors).toEqual([]);
+});
+
+for (const action of ['request', 'cancel', 'close']) {
+    test('a mismatched ' + action + ' confirmation keeps the captured follow-up until its own receipt verifies', async ({ page }) => {
+        const staff = action === 'close';
+        const f = await fixture(page, { staff, items: action === 'request' ? [] : [pending()] });
+        const draft = f.panel.locator('textarea').first();
+        if (action !== 'cancel') await draft.fill('Fictional retained explanation.');
+        const reference = id(action === 'request' ? 11 : 10);
+        const status = { request: 'requested', cancel: 'cancelled', close: 'closed' }[action];
+        let writes = 0;
+        await page.route('**/change-requests/' + action + '/', route => {
+            writes++;
+            return route.fulfill({ json: { application_id: id(1), application_revision: 0, area: 'program',
+                id: action === 'request' ? id(77) : reference,
+                status: action === 'close' ? 'cancelled' : status, version: action === 'close' ? 1 : 0 } });
+        });
+        const receipt = { application_id: id(1), request_id: reference, status, area: 'program', at: '2026-11-24T10:00:00Z' };
+        const replies = [{ ...receipt, area: 'entry_term' }, { ...receipt, at: '2026-02-30T10:00:00Z' }, receipt];
+        await page.route('**/change-requests/receipts/', route => route.fulfill({ json: { items: [replies.shift()] } }));
+        const name = { request: 'Send request', cancel: 'Cancel request', close: 'Reply and close follow-up' }[action];
+        await f.panel.getByRole('button', { name, exact: true }).press('Enter');
+        const check = f.panel.getByRole('button', { name: 'Check saved follow-up' });
+        await expect(check).toBeEnabled();
+        for (let round = 0; round < 2; round++) {
+            await check.press('Enter');
+            await expect(f.panel.getByText(/No matching receipt/)).toBeFocused();
+            if (action !== 'cancel') await expect(draft).toHaveValue('Fictional retained explanation.');
+        }
+        await check.press('Enter');
+        await expect(f.panel).toContainText('Follow-up saved.');
+        await expect(check).toBeHidden();
+        expect(writes).toBe(1);
+        expect(f.errors).toEqual([]);
+    });
+}
+
+test('loss of verified fee access retires the shortcut without reclassifying a draft', async ({ page }) => {
+    const f = await fixture(page, { form: true });
+    await page.route('**/change-requests/?*', route => route.fulfill({ json: {
+        application_id: id(1), channel: 'owner', finished: false, after: null, items: [], next_after: null,
+        new_id: id(17), application_revision: 0, application_status: 'submitted',
+        areas: ['program', 'entry_term', 'fee'], requestable_areas: ['program', 'entry_term', 'fee'],
+    } }), { times: 1 });
+    const refresh = f.panel.getByRole('button', { name: 'Refresh requests', exact: true });
+    await refresh.press('Enter');
+    const topic = f.panel.getByLabel('What needs attention?');
+    await topic.selectOption('fee');
+    const draft = f.panel.getByLabel('Describe the correction you would like');
+    await draft.fill('Fictional application fee question.');
+    const shortcut = f.panel.getByRole('button', { name: 'Check my application fee' });
+    await expect(shortcut).toBeVisible();
+    await refresh.press('Enter');
+    await expect(shortcut).toHaveCount(0);
+    await expect(topic).toHaveValue('fee');
+    await expect(draft).toHaveValue('Fictional application fee question.');
+    await expect(f.panel.getByRole('button', { name: 'Send request' })).toBeDisabled();
+    expect(f.writes).toEqual([]);
+});
+
+for (const status of ['withdrawn', 'rejected', 'matriculated']) {
+    test('only a verified fee remains available without a recorded decision topic when the application is ' + status, async ({ page }) => {
+        const f = await fixture(page, { form: true });
+        await page.route('**/change-requests/?*', route => route.fulfill({ json: {
+            application_id: id(1), channel: 'owner', finished: false, after: null, items: [], next_after: null,
+            new_id: id(17), application_revision: 2, application_status: status,
+            areas: ['program', 'entry_term', 'offer', 'fee'], requestable_areas: ['fee'],
+        } }));
+        await f.panel.getByRole('button', { name: 'Refresh requests', exact: true }).press('Enter');
+        const topic = f.panel.getByLabel('What needs attention?');
+        await expect(topic).toHaveValue('fee');
+        await expect(topic.locator('option')).toHaveCount(1);
+        await expect(f.panel).toContainText('You can still ask about the original application fee.');
+        await expect(f.panel.getByRole('button', { name: 'Check my application fee' })).toBeVisible();
+        await expect(f.panel.getByRole('button', { name: 'Send request' })).toBeEnabled();
+        expect(f.writes).toEqual([]);
+    });
+}
+
+test('staff can answer a decision question after the application moves on without a correction action', async ({ page }) => {
+    const f = await fixture(page, { staff: true, items: [pending('decision')] });
+    const card = f.panel.getByRole('article');
+    await expect(card.getByRole('heading')).toHaveText('Admission decision');
+    await expect(card).toContainText('does not file an appeal');
+    await expect(card.getByRole('button', { name: 'Review application history', exact: true })).toBeVisible();
+    await expect(card.getByRole('button')).toHaveCount(2);
+    await card.getByLabel('Reply visible to the applicant').fill('Fictional next steps.');
+    await card.getByRole('button', { name: 'Reply and close follow-up' }).press('Enter');
+    await expect(card).toHaveCount(0);
+    await f.panel.getByRole('button', { name: 'Closed requests' }).press('Enter');
+    await expect(card).toContainText('Fictional next steps.');
+    expect(f.writes.map(row => row.path)).toEqual([`/sis/applications/${id(1)}/change-requests/close/`]);
+    expect(f.errors).toEqual([]);
+});
+
+test('questions from stale next steps never direct the applicant to a different topic', async ({ page }) => {
+    const f = await fixture(page);
+    await page.route('**/next-steps/', route => route.fulfill({ json: {
+        application_id: id(1), program_id: id(3), entry_term_id: id(4), application_status: 'accepted', offer_status: 'cancelled',
+        fee_id: id(91), next_step: '', office: 'Admissions', items: [],
+    } }));
+    await page.getByRole('button', { name: /^Next steps/ }).first().press('Enter');
+    for (const topic of ['admission offer', 'application fee']) {
+        const shortcut = page.getByRole('button', { name: 'Review ' + topic + ' questions' });
+        const count = f.reads.length;
+        await shortcut.press('Enter');
+        const alert = f.panel.getByText('This topic is no longer available. Reload next steps to review your options.');
+        await expect(alert).toBeFocused();
+        expect(f.reads.length).toBeGreaterThan(count);
+        await expect(f.panel.getByLabel('What needs attention?')).not.toBeFocused();
+    }
+    expect(f.writes).toEqual([]);
+    expect(f.errors).toEqual([]);
+});
+
+for (const [field, value] of [['application_id', id(2)], ['application_revision', 7], ['area', 'entry_term']]) {
+    test('a follow-up confirmation for another ' + field + ' keeps the original request available for verification', async ({ page }) => {
+        const f = await fixture(page);
+        const text = 'Fictional program correction';
+        const draft = f.panel.getByLabel('Describe the correction you would like');
+        await draft.fill(text);
+        let writes = 0;
+        await page.route('**/change-requests/request/', route => {
+            writes++;
+            return route.fulfill({ json: { application_id: id(1), application_revision: 0, area: 'program',
+                id: id(11), status: 'requested', version: 0, [field]: value } });
+        });
+        await f.panel.getByRole('button', { name: 'Send request', exact: true }).press('Enter');
+        await expect(f.panel.getByRole('button', { name: 'Check saved follow-up' })).toBeEnabled();
+        await expect(f.panel).not.toContainText('Follow-up saved.');
+        await expect(draft).toHaveValue(text);
+        expect(writes).toBe(1);
+        expect(f.errors).toEqual([]);
+    });
+}
+
+for (const change of ['replacement', 'owner', 'history denied']) {
+    test('decision reply does not transfer on history return after ' + change, async ({ page }) => {
+        const items = [pending('decision')];
+        const f = await fixture(page, { staff: true, items });
+        await page.route('**/decision/history/', route => change === 'history denied'
+            ? route.fulfill({ status: 403, json: {} })
+            : route.fulfill({ json: { application_id: id(1), current_version: 0, through_version: 0,
+                current_status: 'submitted', history_recorded: false, earlier_history_unknown: true,
+                items: [], next_cursor: null, submission: null } }));
+        const reply = f.panel.getByLabel('Reply visible to the applicant');
+        await reply.fill('Fictional original decision reply.');
+        await f.panel.getByRole('button', { name: 'Review application history' }).press('Enter');
+        const drawer = page.locator('#drawer-body');
+        const back = drawer.getByRole('button', { name: 'Back to application', exact: true });
+        if (change === 'history denied') {
+            await expect(drawer).toContainText('Private application history has been cleared');
+            await expect(back).toHaveCount(0);
+            await expect(reply).toHaveCount(0);
+        } else {
+            if (change === 'owner') items[0].owner_changed = true;
+            else items[0] = { ...pending('withdrawal'), id: id(18) };
+            await back.press('Enter');
+            await expect(f.panel.getByRole('alert').filter({ hasText: 'The original question' })).toBeFocused();
+            await expect(reply).toHaveValue('');
+        }
+        expect(f.writes).toEqual([]);
+        expect(f.errors).toEqual([]);
+    });
+}
+
+for (const [state, deadline] of [
+    ['pending', '2027-02-30T23:59:59-05:00'],
+    ['accepted', '2027-02-28T23:59:59-05:00'],
+]) {
+    test('next steps retire a mismatched deadline on a ' + state + ' offer', async ({ page }) => {
+        const f = await fixture(page);
+        const current = { application_id: id(1), program_id: id(3), entry_term_id: id(4),
+            application_status: 'accepted', offer_status: 'pending', offer_respond_by: '2027-02-28T23:59:59-05:00',
+            next_step: 'Fictional private guidance', office: 'Admissions', items: [] };
+        await page.route('**/next-steps/', route => route.fulfill({ json: current }));
+        await page.getByRole('button', { name: /^Next steps/ }).first().press('Enter');
+        const region = page.getByRole('region', { name: 'Application next steps', exact: true });
+        await expect(region).toContainText('Offer response deadline · 2027-02-28 23:59:59 UTC-05:00');
+        current.offer_status = state;
+        current.offer_respond_by = deadline;
+        await region.getByRole('button', { name: 'Reload next steps' }).press('Enter');
+        await expect(region.getByRole('alert')).toBeVisible();
+        await expect(region).not.toContainText('Fictional private guidance');
+        await expect(region.locator('time')).toHaveCount(0);
+        expect(f.writes).toEqual([]);
+        expect(f.errors).toEqual([]);
+    });
+}

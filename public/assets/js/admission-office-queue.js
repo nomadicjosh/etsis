@@ -49,7 +49,8 @@ window.createAdmissionOfficeQueue = function (ui) {
         root.append(status); focusAt(status);
     }
     function valid(data, query) {
-        if (!data || !Array.isArray(data.items) || data.items.length > 20 || !withdrawal && !date(data.today)) return false;
+        if (!data || data.after !== (query.after || null) || !Array.isArray(data.items) || data.items.length > 20
+            || !withdrawal && (data.scope !== query.scope || data.due !== query.due || !date(data.today))) return false;
         const next = data[withdrawal ? 'next' : 'next_after'];
         if (!(next === null || id(next))) return false;
         let previous = query.after || null;

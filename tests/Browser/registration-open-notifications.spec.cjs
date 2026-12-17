@@ -124,6 +124,10 @@ test('the registration screen selects only a current configured term from the no
     await expect.poll(() => terms).toEqual([term]);
     await page.goto('/portal/student/registration/?term=unrecognized-value');
     await expect(page.getByRole('combobox', { name: 'Academic term', exact: true })).toHaveValue('');
+    await expect(page.getByText(/The linked term is unavailable/)).toBeVisible();
+    expect(terms).toEqual([term]);
+    await page.getByRole('button', { name: 'Find sections', exact: true }).press('Enter');
     await expect.poll(() => terms).toEqual([term, '']);
+    expect(new URL(page.url()).searchParams.has('term')).toBe(false);
     expect(errors).toEqual([]);
 });

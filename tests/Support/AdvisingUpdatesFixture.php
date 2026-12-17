@@ -31,10 +31,10 @@ final class AdvisingUpdatesFixture
     public SqlAdvisingUpdatesRepository $repository;
     public SqlAdvisingCheckInRepository $records;
 
-    public function __construct()
+    public function __construct(?SisFixture $sis = null)
     {
         require_once __DIR__ . '/SisFixture.php';
-        $this->sis = $s = new SisFixture();
+        $this->sis = $s = $sis ?? new SisFixture();
         $this->staff = $s->access->actor;
         $this->owner = $s->user();
         $student = $s->student($this->owner);

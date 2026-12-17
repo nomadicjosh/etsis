@@ -60,6 +60,62 @@ async function arrangement(page) {
     await drawer(page).getByRole('button', { name: 'Review payment plan decision', exact: true }).click();
 }
 
+test('staff recover an exact payment plan publication after a lost reply and later revision', async ({ page }) => {
+    await start(page, '?payment_plan=1');
+    expect((await page.request.post('/fixture/account-authority/?ledger=1&restore=1')).status()).toBe(200);
+    const before = await facts(page);
+    const base = '/sis/tuition/plans/';
+    const openTemplates = async () => {
+        await page.goto('/admin/workspace/accounts/');
+        await page.getByRole('button', { name: 'Tuition and invoices', exact: false }).click();
+        await drawer(page).getByRole('button', { name: 'Payment plan templates', exact: true }).click();
+    };
+    await page.setExtraHTTPHeaders(staff);
+    await openTemplates();
+    const button = name => drawer(page).getByRole('button', { name, exact: true });
+    await button('Create payment plan template').click();
+    await drawer(page).getByRole('textbox', { name: 'Plan name', exact: true }).fill('Fictional original publication');
+    await drawer(page).getByLabel('Reason for this payment plan decision').fill('Fictional reviewed original template.');
+    const reviewed = page.waitForResponse(response => response.url().endsWith(base + 'template/review/'));
+    await button('Review payment plan decision').press('Enter');
+    const { operation_id: operation } = await (await reviewed).json();
+    await expect(drawer(page)).toContainText(operation);
+    let saved, confirmations = 0;
+    await page.route(`**${base}confirm/`, async route => {
+        ++confirmations;
+        const result = await route.fetch();
+        expect(result.status()).toBe(200);
+        saved = await result.json();
+        await route.abort('failed');
+    });
+    await button('Confirm payment plan decision').press('Enter');
+    await expect(button('Check saved payment plan receipt')).toBeEnabled();
+    await button('Check saved payment plan receipt').press('Enter');
+    await expect(drawer(page).getByRole('heading', { name: 'Original payment plan publication', exact: true })).toBeFocused();
+    await expect(drawer(page)).toContainText('Fictional original publication');
+    expect(confirmations).toBe(1);
+    await page.unroute(`**${base}confirm/`);
+
+    const revised = await post(page, base + 'template/review/', {
+        id: saved.id, version: 1, name: 'Fictional revised publication', currency: 'USD',
+        term_tuition: true, term_fee: false, section_fee: false, credit_fee: false,
+        periods: [{ due_day: 75, basis_points: 10000 }], reason: 'Fictional reviewed new installments.',
+    }, staff);
+    expect(revised.status()).toBe(200);
+    expect((await post(page, base + 'confirm/', { review_token: (await revised.json()).review_token }, staff)).status()).toBe(200);
+    await openTemplates();
+    await drawer(page).locator('summary').filter({ hasText: /^Find a payment plan publication$/ }).press('Enter');
+    await drawer(page).getByLabel('Payment plan reference', { exact: true }).fill(operation);
+    await button('Check saved payment plan receipt').press('Enter');
+    await expect(drawer(page)).toContainText('Fictional original publication');
+    await expect(drawer(page).getByRole('heading', { name: 'Current payment plan settings', exact: true })).toBeVisible();
+    await expect(drawer(page)).toContainText('Fictional revised publication');
+    await expect(drawer(page)).not.toContainText('Fictional reviewed original template.');
+    const after = await facts(page);
+    expect(after.financial_digest).toBe(before.financial_digest);
+    expect(after.balance_minor).toBe(before.balance_minor);
+});
+
 test('an owner request becomes a reviewed arrangement with exact recovery and conservative payment coverage', async ({ page }) => {
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
@@ -405,6 +461,17 @@ test('payment plan receipts survive a decline, new request, arrangement and canc
         await input.press('Enter');
         await expect(root.getByRole('heading', { name: title })).toBeFocused();
         await expect(root).toContainText(operation);
+        const path = root === ownerRoot ? ownerPath : staffPath + 'bills/' + ids.bill + '/';
+        await page.route('**' + path, route => route.fulfill({ status: 503, json: {} }), { times: 1 });
+        await button(root, 'Check current payment plan').press('Enter');
+        await expect(root.getByRole('alert')).toBeFocused();
+        await expect(root.getByRole('heading', { name: title })).toBeVisible();
+        await button(root, 'Check current payment plan').press('Enter');
+        const current = root.getByRole('region', { name: 'Current payment plan', exact: true });
+        await expect(current).toContainText('Cancelled');
+        await expect(current).not.toContainText('Fictional reason for declining.');
+        if (root === ownerRoot) await expect(current).toContainText('Latest request is a separate submission');
+        await expect(root.getByRole('heading', { name: title })).toBeVisible();
         await button(root, 'Back to payment plan').click();
     }
     await ownerPlan(page);
@@ -430,6 +497,17 @@ test('payment plan receipts survive a decline, new request, arrangement and canc
     await reopen(staffRoot, plan, 'Arrangement recorded');
     await reopen(staffRoot, decline, 'Request decline confirmed');
     await reopen(staffRoot, cancel, 'Cancellation recorded');
+    await staffRoot.locator('summary').filter({ hasText: 'Find payment plan receipt' }).click();
+    await staffRoot.getByLabel('Payment plan reference').fill(plan);
+    await staffRoot.getByLabel('Payment plan reference').press('Enter');
+    await expect(staffRoot.getByRole('heading', { name: 'Arrangement recorded' })).toBeFocused();
+    await page.route('**' + staffPath + 'bills/' + ids.bill + '/', async route => {
+        const current = await route.fetch();
+        await route.fulfill({ response: current, json: { ...await current.json(), student_id: ids.bill } });
+    }, { times: 1 });
+    await button(staffRoot, 'Check current payment plan').press('Enter');
+    await expect(staffRoot.getByRole('heading', { name: 'Arrangement recorded' })).toHaveCount(0);
+    await expect(staffRoot.getByRole('region', { name: 'Current payment plan' })).toHaveCount(0);
     await ownerPlan(page);
     await reopen(ownerRoot, original, 'Request submission confirmed');
     await expect(ownerRoot).toContainText('Cancelled');

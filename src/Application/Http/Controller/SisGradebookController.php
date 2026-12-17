@@ -62,6 +62,47 @@ final readonly class SisGradebookController
         ));
     }
 
+    public function markAttributionReceipt(
+        ServerRequest $request,
+        string $student,
+        string $enrollment,
+        string $kind,
+    ): ResponseInterface {
+        $form = FormInput::from($request);
+        return new JsonResponse($this->closedMarks->attributionReceipt(
+            new EntityId($student),
+            $form->id('section_id'),
+            new EntityId($enrollment),
+            $kind,
+            $form->id('mark_id'),
+            $form->id('operation_id'),
+        ));
+    }
+
+    public function attributeMark(
+        ServerRequest $request,
+        string $student,
+        string $enrollment,
+        string $kind,
+    ): ResponseInterface {
+        $form = FormInput::from($request);
+        return new JsonResponse($this->closedMarks->attribute(
+            new EntityId($student),
+            $form->id('section_id'),
+            new EntityId($enrollment),
+            $kind,
+            $form->id('mark_id'),
+            $form->integer('version', 1),
+            $form->id('operation_id'),
+            $form->text('source_hash', 64),
+            $form->text('evidence_reference', 200),
+            $form->text('reason', 1000),
+            $form->requiredBoolean('verified'),
+            $form->integer('attribution_version', 0, 1999),
+            $form->optionalId('target_operation_id'),
+        ));
+    }
+
     public function calculationSetup(string $id): ResponseInterface
     {
         return new JsonResponse($this->service->calculationSetup(new EntityId($id)));

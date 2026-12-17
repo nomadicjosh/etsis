@@ -423,6 +423,9 @@ final class VariableCreditRecoveryTest extends TestCase
         }
         $receipt = $this->confirm($command);
         self::assertSame(5, $receipt['created']);
+        foreach ($receipt['registrations'] as $registration) {
+            self::assertSame($choices[$registration['student_id']], $registration['registered_milli']);
+        }
         $this->verify($f, $choices);
         $f->choose(3000, false);
         $f->amend($f->publish());

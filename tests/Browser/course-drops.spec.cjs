@@ -1,7 +1,19 @@
 const { test, expect } = require('@playwright/test');
 const AxeBuilder = require('@axe-core/playwright').default;
 const id = n => String(n).padStart(26, '0');
-const student = id(1), section = id(2), enrollment = id(3), operation = id(4), term = id(5);
+const student = id(1), section = id(2), enrollment = id(99), operation = id(4), term = id(5);
+function choicePage(data, first, more = !data.after) {
+    const items = [first];
+    if (more) {
+        for (let i = 1; i < 20; i++) {
+            const ref = Number(first.enrollment_id) - i;
+            items.push({ id: id(10000 + ref), enrollment_id: id(ref), code: 'OPT.' + ref + '.A',
+                course_code: 'OPT.' + ref, course_title: 'Optional course ' + ref, term_code: '26/FA' });
+        }
+    }
+    return { student_id: student, search: data.search, after: data.after || null,
+        items, next_after: more ? items.at(-1).enrollment_id : null };
+}
 async function accessible(page) {
     const scan = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze();
     expect(scan.violations.map(v => ({ id: v.id, targets: v.nodes.map(n => n.target) }))).toEqual([]);
@@ -24,13 +36,13 @@ async function fixture(page, late = false, courseCharge = late ? 'kept' : 'rever
         let result = {}, status = 200;
         if (path.includes('/drop-plans/') || path.includes('/drop-plan/')) {
             const second = id(6);
-            if (path.endsWith('/choices/')) result = { items: [{ id: data.after ? second : section, enrollment_id: data.after ? id(11) : enrollment,
+            if (path.endsWith('/choices/')) result = choicePage(data, { id: data.after ? second : section, enrollment_id: data.after ? id(11) : enrollment,
                 code: data.after ? 'CHEM.101L.A' : 'CHEM.101.A', course_code: data.after ? 'CHEM.101L' : 'CHEM.101',
-                course_title: 'Fictional <b>course</b>', term_code: '26/FA' }], next_after: data.after ? null : id(7) };
+                course_title: 'Fictional <b>course</b>', term_code: '26/FA' });
             else if (path.endsWith('/review/')) result = { student_id: student, operation_id: operation, revision: 'a'.repeat(64),
                 review_token: 'fictional-drop-plan-proof', student: { given_name: 'Alex', family_name: 'Example', institutional_id: 'S-FICTIONAL' }, courses: [
                     { ...plan, section_code: 'CHEM.101.A', outcome: { ...plan.outcome, delete_records: true } },
-                    { ...plan, section_id: second, section_code: 'CHEM.101L.A', has_earned_ceus: true,
+                    { ...plan, section_id: second, enrollment_id: id(11), section_code: 'CHEM.101L.A', has_earned_ceus: true,
                         withdrawal_credit: { basis_points: 5000, minor: 5001, currency: 'USD', charge_count: 1 },
                         outcome: { ...plan.outcome, delete_records: false, grade_code: 'W' } },
                 ] };
@@ -51,7 +63,7 @@ async function fixture(page, late = false, courseCharge = late ? 'kept' : 'rever
         else if (path === `/sis/ui/context/enrollments/${student}/`) result = { items: committed && !late ? [] : [{ id: enrollment, course_code: 'MATH.101', section_code: 'MATH.101.A', section_id: section, status: committed ? 'W' : 'N' }], next_after: null };
         else if (path.startsWith('/sis/')) result = { items: [], next_after: null };
         else if (['/portal/api/student-links/', '/portal/api/registration-context/'].includes(path)) result = { person: { id: id(9), given_name: 'Alex', family_name: 'Example', institutional_id: 'S-FICTIONAL' }, students: [{ id: student, enrollments: committed && !late ? [] : [{ id: enrollment, section_id: section, course_code: 'MATH.101', section_code: 'MATH.101.A', status: committed ? 'W' : 'N' }] }], applications: [], restrictions: [], accounts: [], news: [], transcript_requests: [] };
-        else if (path.endsWith('/degree-programs/')) result = { items: [], next_after: null };
+        else if (path.endsWith('/degree-programs/')) result = { student_id: path.split('/')[4], after: null, items: [], next_after: null };
         else if (path === '/portal/api/courses/') result = { items: [], next_after: null };
         await route.fulfill({ status, json: result, headers: { 'Cache-Control': 'private, no-store' } });
     });
@@ -259,7 +271,7 @@ for (const owner of [false, true]) test(`${owner ? 'owner' : 'staff'} deliberate
         const blocked = !data.section_ids.includes(id(6));
         await route.fulfill({ json: { student_id: student, operation_id: operation, revision: 'b'.repeat(64), review_token: 'fictional-linked-drop',
             student: { given_name: 'Alex', family_name: 'Example', institutional_id: 'S-FICTIONAL' },
-            courses: data.section_ids.map(section_id => ({ ...f.plan, section_id, section_code: section_id === section ? 'CHEM.101.A' : 'CHEM.101L.A',
+            courses: data.section_ids.map(section_id => ({ ...f.plan, section_id, enrollment_id: data.enrollment_ids[section_id], section_code: section_id === section ? 'CHEM.101.A' : 'CHEM.101L.A',
                 corequisites: { blocked, warning: blocked, required_sections: blocked ? [id(6)] : [], required_enrollments: { [id(6)]: id(11) } } })) } });
     });
     if (owner) await page.goto('/portal/student/registration/');
@@ -362,14 +374,17 @@ async function recoveryFixture(page, owner, options = {}) {
             reads++; if (options.choiceGate && data.search === 'old') { await options.choiceGate.pending; return route.fulfill({ status: 403, json: { error: 'Fictional obsolete private refusal.' } }); }
             if (options.choiceFailures && reads <= options.choiceFailures) return route.fulfill({ status: 503, json: { error: 'Fictional private choices trace.' } });
             if (options.pageFails && data.after && reads === 2) return route.fulfill({ status: 409, json: { error: 'Fictional private cursor trace.' } });
-            return route.fulfill({ json: { items: rows(data.after), next_after: data.after ? null : id(7) } });
+            const reply = choicePage(data, rows(data.after)[0]);
+            options.changeChoices?.(reply, reads);
+            return route.fulfill({ json: reply });
         }
         if (path.endsWith('/review/')) {
             const packet = { student_id: student, operation_id: id(40 + ++reviews), revision: 'a'.repeat(64), review_token: 'fictional-reviewed-drop-' + reviews,
                 student: { given_name: 'Alex', family_name: 'Example', institutional_id: 'S-FICTIONAL' },
-                courses: data.section_ids.map(section_id => ({ ...f.plan, section_id, section_code: section_id === section ? 'CHEM.101.A' : 'CHEM.101L.A',
+                courses: data.section_ids.map(section_id => ({ ...f.plan, section_id, enrollment_id: data.enrollment_ids[section_id], section_code: section_id === section ? 'CHEM.101.A' : 'CHEM.101L.A',
                     outcome: { ...f.plan.outcome, delete_records: section_id === section, grade_code: section_id === section ? null : 'W' } })) };
             if (options.badPlan) packet.student_id = id(90);
+            if (options.swappedEnrollment) packet.courses[0].enrollment_id = id(90);
             return route.fulfill({ json: packet });
         }
         if (path.endsWith('/commit/')) {
@@ -456,8 +471,8 @@ for (const owner of [false, true]) {
         expect(await page.locator(owner ? '#campus-dialog-body' : '#drawer-body').innerText()).not.toMatch(/Alex Example|CHEM.101|S-FICTIONAL|fictional-reviewed-drop|private confirmation refusal/);
         await expect(page.getByRole('button', { name: 'Confirm selected drops', exact: true })).toHaveCount(0); expect(s.counts().commits).toBe(1);
     });
-    test(`drop recovery ${owner ? 'owner' : 'staff'} rejects a mismatched reviewed student before confirmation`, async ({ page }) => {
-        const s = await recoveryFixture(page, owner, { badPlan: true });
+    for (const error of ['badPlan', 'swappedEnrollment']) test(`drop recovery ${owner ? 'owner' : 'staff'} rejects ${error} before confirmation`, async ({ page }) => {
+        const s = await recoveryFixture(page, owner, { [error]: true });
         await page.getByRole('checkbox', { name: /CHEM.101 ·/ }).check(); await page.getByRole('button', { name: 'Review selected drops', exact: true }).click();
         await expect(page.getByRole('alert').filter({ hasText: /Private .*details.*cleared/ }).last()).toBeVisible(); expect(s.counts().commits).toBe(0);
     });
@@ -556,19 +571,38 @@ test('drop recovery bounds manual choice paging and preserves the draft when a n
     let reads = 0; await fixture(page);
     await page.route('**/portal/api/drop-plan/choices/', route => {
         const data = JSON.parse(new URLSearchParams(route.request().postData()).get('_workspace_json'));
-        const offset = data.after ? Number(data.after) - 200 : 0; reads++;
-        return route.fulfill({ json: { items: [{ id: id(300 + offset), enrollment_id: id(500 + offset), course_code: 'PAGE.' + offset,
-            course_title: 'Fictional bounded choices', code: 'PAGE.' + offset + '.A', term_code: '26/FA' }], next_after: id(201 + offset) } });
+        const offset = data.after ? (2001 - Number(data.after)) / 20 : 0; reads++;
+        return route.fulfill({ json: choicePage(data, { id: id(300 + offset), enrollment_id: id(2000 - offset * 20), course_code: 'PAGE.' + offset,
+            course_title: 'Fictional bounded choices', code: 'PAGE.' + offset + '.A', term_code: '26/FA' }, true) });
     });
     await page.goto('/portal/student/registration/'); await page.getByRole('button', { name: 'Drop selected courses', exact: true }).click();
-    await page.getByRole('checkbox').check();
+    await page.getByRole('checkbox').first().check();
     for (let i = 0; i < 49; i++) {
         await page.getByRole('button', { name: 'More courses', exact: true }).click();
-        await expect(page.getByRole('checkbox')).toHaveAttribute('id', 'drop-course-' + id(301 + i));
+        await expect(page.getByRole('checkbox').first()).toHaveAttribute('id', 'drop-course-' + id(301 + i));
     }
     await page.getByRole('button', { name: 'More courses', exact: true }).click();
     await expect(page.locator('.registration-drops')).toContainText('The course page limit was reached'); expect(reads).toBe(50);
     await expect(page.getByRole('region', { name: 'Selected courses', exact: true })).toContainText('PAGE.0');
     await page.getByLabel('Find a registered course', { exact: true }).fill('narrow'); await page.getByRole('button', { name: 'Search courses', exact: true }).click();
-    await expect(page.getByRole('checkbox')).toHaveAttribute('id', 'drop-course-' + id(300)); expect(reads).toBe(51);
+    await expect(page.getByRole('checkbox').first()).toHaveAttribute('id', 'drop-course-' + id(300)); expect(reads).toBe(51);
 });
+
+for (const [issue, mutate, owner] of [
+    ['another student', reply => { reply.student_id = id(87); }, true],
+    ['another search', reply => { reply.search = 'Other'; }, false],
+    ['a stale cursor', reply => { reply.after = null; }, true],
+    ['a repeated enrollment', reply => { reply.items[0].enrollment_id = enrollment; }, false],
+    ['an invalid continuation', reply => { reply.next_after = id(98); }, true],
+]) {
+    test('grouped drops clear earlier selections on ' + issue, async ({ page }) => {
+        const session = await recoveryFixture(page, owner, {
+            changeChoices(reply, read) { if (read === 2) mutate(reply); },
+        });
+        await page.getByRole('checkbox', { name: /CHEM.101 ·/ }).check();
+        await page.getByRole('button', { name: 'More courses', exact: true }).press('Enter');
+        await expect(page.getByRole('alert').filter({ hasText: /Private .*details.*cleared/ }).last()).toBeVisible();
+        await expect(session.body.getByRole('checkbox')).toHaveCount(0);
+        expect(session.counts()).toMatchObject({ reads: 2, reviews: 0, commits: 0 });
+    });
+}
