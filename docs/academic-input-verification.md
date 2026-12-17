@@ -62,6 +62,8 @@ Program names, entry terms and statuses identify today's verified pursuit record
 
 The same two independent registrar permissions apply on every page. Current academic work, source ownership, pursuit decisions and projections are verified under one student lock and shared replay allowance. A changed or missing projection, invalid continuation, exhausted allowance or lost authority stops the read without partial results or repairs. Another student's work and restricted early removals remain unavailable. Successful reads require a metadata-only access audit; a failed audit or final authority check rolls it back. No events, receipts, academic projections, grades, charges or reuse approvals are created by this view.
 
+The reader verifies the selected student's identity, current authority and attribution evidence after recording the audit. If that evidence changes during the audit, the read is refused and the audit entry rolls back.
+
 The private browser POST route is `/sis/students/{student}/academic-work-pursuits/{credit}/history/`. It retains framework CSRF protection, private/no-store responses and debug suppression. Responses contain curated decision references, current pursuit labels and times; protected reasons, staff identities, payloads, operation references and source hashes are excluded. This adds no schema or event format.
 
 ## Understanding the result

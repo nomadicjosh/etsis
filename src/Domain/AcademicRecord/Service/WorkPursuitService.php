@@ -246,6 +246,12 @@ final readonly class WorkPursuitService
         return $this->transactions->run(function () use ($student, $credit, $cursor, $actor): array {
             $this->students->lock($student);
             $this->authorize($actor);
+            $person = $this->admissions->student($student)->personId;
+            $this->audit->record($actor, 'academic.work_pursuit_history_read', $credit);
+            $this->authorize($actor);
+            if ($this->admissions->student($student)->personId->value !== $person->value) {
+                throw new AccessDeniedException();
+            }
             $budget = new HistoryReadBudget();
             // Current verified work is required: restricted early removals have no office work card.
             $work = $this->work($student, $credit, $budget);
@@ -257,8 +263,6 @@ final readonly class WorkPursuitService
                 unset($item['assignment_id']);
                 $items[] = $item + ['pursuit' => $pursuits[$id]];
             }
-            $this->authorize($actor);
-            $this->audit->record($actor, 'academic.work_pursuit_history_read', $credit);
             $this->authorize($actor);
             return ['student_id' => $student->value, 'credit_id' => $credit->value, 'cursor' => $cursor,
                 'items' => $items, 'next_cursor' => $page['next_cursor'],

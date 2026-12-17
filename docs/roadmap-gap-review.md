@@ -1403,3 +1403,7 @@ Registrar history records an access audit and rechecks independent audit authori
 ## Audited same-institution transfer history
 
 Receiving history records an access audit and rechecks the registrar's authority and selected award. The connected fictional journey verified that revoking transfer authority blocks the private history while the student still sees the corrected receiving credit. Restoring authority reopens the same accepted decisions. [Transfer read recovery](same-institution-transfers.md#retry-transfer-reads).
+
+## Coursework attribution history verification after audit
+
+The registrar history verifies the selected student, current authority and attribution evidence after recording the read audit. A changed projection rolls back the read audit. The connected fictional program replacement journey verified that independent authority loss blocks history and that restored authority returns the original attribution, reuse approval and later revocation. The transcript and charges remained unchanged. [Attribution and reuse history](academic-input-verification.md#attribution-and-reuse-history).

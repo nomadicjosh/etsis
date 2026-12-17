@@ -206,6 +206,29 @@ final class WorkPursuitHistoryTest extends TestCase
         }
     }
 
+    public function testHistoryRejectsEvidenceChangedDuringItsRequiredAudit(): void
+    {
+        [$s, $student, $credit] = $this->fixture();
+        $original = $s->workPursuits()->history($student, $credit);
+        $before = $this->facts($s);
+        $audits = $s->sql->rows('sis_audit');
+        $audit = $this->createMock(AuditTrail::class);
+        $audit->expects(self::once())->method('record')
+            ->with($s->access->actor, 'academic.work_pursuit_history_read', $credit)
+            ->willReturnCallback(static function (EntityId $actor, string $action, EntityId $subject) use ($s): void {
+                $s->audit->record($actor, $action, $subject);
+                $s->sql->update('sis_work_pursuit_scopes', ['projection_json' => '{}'], ['id' => $subject->value]);
+            });
+        try {
+            $s->workPursuits($audit)->history($student, $credit);
+            self::fail('The history accepted attribution evidence that changed during audit.');
+        } catch (CorruptHistoryException) {
+            self::assertSame($before, $this->facts($s));
+            self::assertSame($audits, $s->sql->rows('sis_audit'));
+        }
+        self::assertSame($original, $s->workPursuits()->history($student, $credit));
+    }
+
     public function testHistoryPermissionRemainsIndependentAndCurrentThroughTheRequiredAudit(): void
     {
         [$s, $student, $credit] = $this->fixture();

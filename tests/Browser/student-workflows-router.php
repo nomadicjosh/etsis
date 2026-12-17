@@ -1087,8 +1087,12 @@ try {
         echo '{}';
         return;
     }
-    if ($path === '/fixture/transfer-authority/' && $_SERVER['REQUEST_METHOD'] === 'POST') {
-        $permission = $httpSis->sql->rows('sis_access_permissions', ['name' => 'sis:transfer:manage'], 1)[0];
+    if (
+        in_array($path, ['/fixture/transfer-authority/', '/fixture/coursework-attribution-authority/'], true)
+        && $_SERVER['REQUEST_METHOD'] === 'POST'
+    ) {
+        $duty = $path === '/fixture/transfer-authority/' ? 'sis:transfer:manage' : 'sis:academic-work:scope';
+        $permission = $httpSis->sql->rows('sis_access_permissions', ['name' => $duty], 1)[0];
         new Infrastructure\Persistence\Repository\SqlAccessRepository($httpSis->sql)->assign(
             Domain\Access\Enum\GrantKind::UserPermission,
             new EntityId($state['staff']),
