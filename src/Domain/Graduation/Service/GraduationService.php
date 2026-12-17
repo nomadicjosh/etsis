@@ -21,6 +21,7 @@ use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\EventSourcing\EventContext;
 use Domain\Shared\EventSourcing\HistoricalEventStore;
 use Domain\Shared\EventSourcing\HistoryReadBudget;
+use Domain\Shared\EventSourcing\HistoryReadLimitException;
 use Domain\Shared\EventSourcing\StreamReference;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
@@ -41,6 +42,8 @@ final readonly class GraduationService
 {
     public const string REVIEW = "sis:graduation:review";
     public const string CONFER = "sis:graduation:confer";
+    private const int HISTORY_LIMIT = 2000;
+    private const int HISTORY_PAGE_SIZE = 10;
 
     public function __construct(
         private GraduationReader $reader,
@@ -143,12 +146,16 @@ final readonly class GraduationService
             } else {
                 $this->authorize($student, $pursuit, $channel, $actor);
             }
-            $budget = new HistoryReadBudget();
+            $budget = new HistoryReadBudget(maximumEvents: self::HISTORY_LIMIT + self::HISTORY_PAGE_SIZE);
             $root = $this->reader->load($student, $pursuit, $budget);
-            $page = $this->history->page(
+            if ($root->playhead() > self::HISTORY_LIMIT) {
+                throw new HistoryReadLimitException();
+            }
+            $page = $budget->page(
+                $this->history,
                 GraduationReader::stream($pursuit),
                 $cursor,
-                10,
+                self::HISTORY_PAGE_SIZE,
             );
             if ($page->throughVersion > $root->playhead()) {
                 throw new \Domain\Shared\EventSourcing\CorruptHistoryException();
@@ -179,6 +186,7 @@ final readonly class GraduationService
                 'student_id' => $student->value,
                 'pursuit_id' => $pursuit->value,
                 'channel' => $channel,
+                'cursor' => $cursor,
                 'current_version' => $root->playhead(),
                 'through_version' => $page->throughVersion,
                 'items' => $items,

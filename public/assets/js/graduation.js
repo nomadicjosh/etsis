@@ -380,7 +380,7 @@ window.createGraduation = function (ui) {
         const life = lifecycle(root,scope,() => { accepted = null; failed = null; generation++; });
         const fresh = () => ({ cursor:null,after:0,through:null,stack:[] });
         function valid(page, query) {
-            if (!bound(page,path) || !integer(page.current_version) || page.current_version > 2000
+            if (!bound(page,path) || page.cursor !== query.cursor || !integer(page.current_version) || page.current_version > 2000
                 || !integer(page.through_version) || page.through_version > page.current_version
                 || !Array.isArray(page.items) || page.items.length > 10
                 || !(page.next_cursor === null || label(page.next_cursor,4096))

@@ -41,6 +41,17 @@ for (const owner of [false,true]) {
         await b(page,'Read fresh credential history').click(); await expect(history(page)).toContainText('Entries through 13');
         expect(s.errors).toEqual([]);
     });
+    test(`${kind} history clears private details when a continuation echoes a different cursor`, async ({page}) => {
+        const s = await setup(page,owner,s => {s.timeline = entries(12);});
+        await b(page,'Credential decision history').click();
+        await expect(b(page,'More decisions')).toBeVisible();
+        s.alterHistory = data => {data.cursor = '9:12';};
+        await b(page,'More decisions').click();
+        await expect(current(page)).toHaveCount(0);
+        await expect(b(page,'More decisions')).toHaveCount(0);
+        expect(reads(s,'/history/').at(-1).data).toEqual({cursor:'10:12'});
+        expect(s.errors).toEqual([]);
+    });
     test(`${kind} initial history failure keeps the separate current credential and can retry`,async ({page}) => {
         const s = await setup(page,owner); s.faults.history = 503; await b(page,'Credential decision history').click();
         await expect(b(page,'Retry credential history page')).toBeVisible(); await expect(current(page)).toContainText('Bachelor of Arts');

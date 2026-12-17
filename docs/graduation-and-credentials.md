@@ -129,6 +129,8 @@ separately. For a ceremony selection, use the separate group reference.
 
 In **Degree progress**, students can open **Graduation & credentials** for their own pursuit. They see current credential details and a bounded decision history. Original conferrals remain visible after correction/revocation. Protected reasons, actor identities, full audit inputs and raw events are withheld.
 
+Every credential history response must match the requested cursor. A mismatched response clears the private record. Retrying a failed continuation keeps the original history boundary even after a newer credential decision. **Read fresh credential history** starts a new review that includes later decisions.
+
 Open **Credential decision history → View recorded evaluation** on an eligibility decision to inspect its original academic result. The view shows the recorded time, proposed credential and graduation date, eligibility outcome, retained requirement versions, academic minimums, GPA and course-group placement. It remains available after a later eligibility decision, conferral, wording correction or revocation. A later academic correction can make a fresh review unavailable without changing this earlier observation. Use current Degree progress for a fresh calculation; the recorded evaluation does not establish a current credential.
 
 On a correction or revocation, use **View original evaluation for the corrected credential** or **View original evaluation for the revoked credential**. The recorded proposal keeps the title and honors reviewed before conferral. Viewing the evidence leaves the current award status unchanged.

@@ -281,7 +281,9 @@ test('real credential pages recover locally and preserve original eligibility an
     const path = c.base + 'history/', reads = []; let lose = true;
     await office.route('**' + path,async route => {
         const command = payload(route.request()); reads.push(command); const response = await route.fetch(); expect(response.status()).toBe(200);
-        expect(JSON.stringify(await response.json())).not.toContain('confidential verified');
+        const page = await response.json();
+        expect(page.cursor).toBe(command.cursor);
+        expect(JSON.stringify(page)).not.toContain('confidential verified');
         if (lose && command.cursor) {lose = false;return route.abort('failed');}
         return route.fulfill({response});
     });
@@ -297,7 +299,7 @@ test('real credential pages recover locally and preserve original eligibility an
         const reviewed = await json(office,c.base + 'review/',{action,request,reason}); await json(office,c.base + 'confirm/',reviewed);
     }
     const final = await facts(page), old = await json(office,path,frozen);
-    expect(old).toMatchObject({through_version:12,current_version:15}); expect(old.items.every(row => row.action === 'eligibility')).toBe(true);
+    expect(old).toMatchObject({cursor:frozen.cursor,through_version:12,current_version:15}); expect(old.items.every(row => row.action === 'eligibility')).toBe(true);
     expect(await json(office,c.base + 'confirm/',conferred.command)).toEqual(conferred.receipt);
     expect((await json(office,c.base)).credential).toBeNull(); await unchanged(s,page); expect(await artifacts(s,original.base)).toEqual(original.bytes);
     await page.goto('/portal/student/progress/'); const ownerPath = c.base.replace('/sis/','/portal/api/');

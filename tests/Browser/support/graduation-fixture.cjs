@@ -68,7 +68,7 @@ async function fixture(page, { eligible = true, awarded = false, stale = false }
             const [after,through] = data.cursor ? data.cursor.split(':').map(Number) : [0,rows.length];
             result = { student_id: path.split('/')[3 + (path.startsWith('/portal/') ? 1 : 0)],
                 pursuit_id: path.split('/')[5 + (path.startsWith('/portal/') ? 1 : 0)], channel: path.startsWith('/sis/') ? 'staff' : 'owner',
-                current_version: rows.length, through_version: through,
+                cursor: data.cursor ?? null, current_version: rows.length, through_version: through,
                 items: rows.slice(after,Math.min(after + 10,through)).map((item,n) => ({ ...item,position:after + n + 1 })),
                 next_cursor: after + 10 < through ? `${after + 10}:${through}` : null };
             if (state.alterHistory) state.alterHistory(result);

@@ -1391,3 +1391,7 @@ Program and academic-level target searches verify the target type, query, cursor
 ## Matriculation cohort publication choices
 
 The picker verifies its requested cursor and checks the displayed publications and next candidate in one bounded replay. Fictional qualification rejected changed publication labels, recovered exact picker pages and reopened the original cohort receipt after a later change and tab closure. [Cohort recovery](student-program-assignments.md#recover-a-cohort-decision-and-its-evidence).
+
+## Credential history continuation
+
+Owner and registrar history require each response to match the requested cursor. The page read shares the protected replay allowance. Connected fictional qualification retried the same cursor through conferral, correction and revocation while preserving the original evaluation and transcript bytes. [Student portal and transcripts](graduation-and-credentials.md#student-portal-and-transcripts).
