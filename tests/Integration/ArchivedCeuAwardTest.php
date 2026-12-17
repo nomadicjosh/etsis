@@ -440,14 +440,18 @@ final class ArchivedCeuAwardTest extends TestCase
         $first = $service->history(...$scope);
         self::assertSame(range(1, 20), array_column($first['items'], 'version'));
         self::assertIsString($first['next_cursor']);
+        self::assertSame(21, $first['through_version']);
 
         $record(21);
         $second = $service->history(...[...$scope, $first['next_cursor']]);
         self::assertSame([21], array_column($second['items'], 'version'));
+        self::assertSame(22, $second['version']);
+        self::assertSame(21, $second['through_version']);
         self::assertNull($second['next_cursor']);
 
         $latestFirst = $service->history(...$scope);
         $latestSecond = $service->history(...[...$scope, $latestFirst['next_cursor']]);
         self::assertSame([21, 22], array_column($latestSecond['items'], 'version'));
+        self::assertSame(22, $latestSecond['through_version']);
     }
 }

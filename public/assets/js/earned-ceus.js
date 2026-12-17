@@ -304,12 +304,21 @@ window.createEarnedCeus = function (ui) {
                 const label = L.earned_archive_history;
                 const reopen = () => correctArchived(decision, original);
                 const retry = () => correctionHistory(cursor, previous);
+                const priorPage = previous.at(-1);
+                const offset = priorPage?.last.version ?? 0;
                 if (previous.length >= 50) { s.announce(L.earned_page_limit, true); return; }
                 return read(s, path + 'history/', cursor ? { cursor } : {}, result =>
                     matchesSource(result) && result.cursor === cursor && Array.isArray(result.items)
-                    && result.items.length <= 20 && result.items.every((entry, index, items) => {
+                    && integer(result.version) && integer(result.through_version)
+                    && result.through_version <= result.version
+                    && (priorPage
+                        ? result.through_version === priorPage.throughVersion && result.through_version > offset
+                        : result.through_version === result.version)
+                    && result.items.length === Math.min(20, result.through_version - offset)
+                    && (result.next_cursor !== null) === (offset + 20 < result.through_version)
+                    && result.items.every((entry, index, items) => {
                         if (!validCorrection(entry)) return false;
-                        const prior = index ? items[index - 1] : previous.at(-1)?.last;
+                        const prior = index ? items[index - 1] : priorPage?.last;
                         if (!prior) return entry.version === 1;
                         return entry.version === prior.version + 1 && entry.effective_at === prior.effective_at
                             && sameAward(entry.before, prior.after);
@@ -329,7 +338,9 @@ window.createEarnedCeus = function (ui) {
                             ...(previous.length ? [action(s, turn, L.earned_previous,
                                 () => correctionHistory(previous.at(-1).cursor, previous.slice(0, -1)))] : []),
                             ...(result.next_cursor ? [action(s, turn, L.earned_archive_history_next,
-                                () => correctionHistory(result.next_cursor, [...previous, { cursor, last: result.items.at(-1) }]))] : []),
+                                () => correctionHistory(result.next_cursor, [...previous, {
+                                    cursor, last: result.items.at(-1), throughVersion: result.through_version,
+                                }]))] : []),
                             action(s, turn, L.earned_archive_correct, reopen)));
                     title.focus();
                 }, retry, [[L.earned_archive_correct, reopen]]);

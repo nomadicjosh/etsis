@@ -135,8 +135,9 @@ archived CEU correction**. This lookup also requires the receipt to match that a
 
 Open **Archived CEU correction history** from the original award to compare saved quantities and
 completion dates, with the effective date and recording time for each change. The history is
-paged and requires the same closed-record duties. It keeps the reason and personal receipt
-references out of the list.
+paged and requires the same closed-record duties. Continuations retain the original cutoff and
+each page must contain every correction for its position. Reopen the history to see corrections
+recorded since the original page. The list excludes reasons and personal receipt references.
 
 The correction adds an attributed event to protected history. The revocation and early removal
 remain effective, and the correction leaves current enrollment, billing, and transcripts unchanged.

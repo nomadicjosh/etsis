@@ -224,8 +224,12 @@ final readonly class ArchivedCeuCorrectionService
     ): array {
         return $this->transactions->run(function () use ($student, $section, $enrollment, $award, $cursor): array {
             $budget = $this->budget();
-            [$basis] = $this->state($student, $section, $enrollment, $award, $budget);
+            [$basis, $archive] = $this->state($student, $section, $enrollment, $award, $budget);
             $page = $budget->page($this->history, $this->stream($award), $cursor, 20);
+            $version = $archive->playhead();
+            if ($page->throughVersion > $version || ($cursor === null && $page->throughVersion !== $version)) {
+                throw new CorruptHistoryException();
+            }
             $items = [];
             foreach ($page->events as $record) {
                 $items[] = [
@@ -254,6 +258,8 @@ final readonly class ArchivedCeuCorrectionService
                 'enrollment_id' => $enrollment->value,
                 'award_decision_id' => $award->value,
                 'cursor' => $cursor,
+                'version' => $version,
+                'through_version' => $page->throughVersion,
                 'items' => $items,
                 'next_cursor' => $page->nextCursor,
             ];

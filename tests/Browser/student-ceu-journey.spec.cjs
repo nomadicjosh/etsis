@@ -626,7 +626,8 @@ test('staff correct an archived CEU award and recover its receipt after response
         const response = await route.fetch();
         const history = await response.json();
         expect(history.items).toHaveLength(4);
-        history.items.splice(1, 1);
+        expect(history.through_version).toBe(4);
+        history.items.pop();
         await route.fulfill({ response, json: history });
     }, { times: 1 });
     await click('Archived CEU correction history');

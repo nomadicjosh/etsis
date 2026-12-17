@@ -1412,3 +1412,8 @@ The registrar history verifies the selected student, current authority and attri
 ## Specialization selection and requirements history continuation
 
 The page read shares the protected replay allowance and verifies its cutoff against the current stream. The browser checks the original cutoff and each decision position before displaying a continuation. The connected fictional journey retried its cursor after a temporary failure and kept the same two decisions after a new selection. Browser recovery tests also cleared private details when a response substituted a later cutoff. [Specialization history recovery](student-program-assignments.md#recover-specialization-selections-and-history).
+
+
+## Archived CEU correction history completeness
+
+The registrar drawer verifies how many corrections belong to each page and retains the original cutoff when continuing. The connected fictional journey rejected a response missing its final correction and recovered the saved receipt after reopening. The integration test kept a later correction outside the original continuation, then found it on a fresh browse. [Archived CEU corrections](earned-ceu-records.md#find-a-saved-archived-ceu-correction-by-reference).
