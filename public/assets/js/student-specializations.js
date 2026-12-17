@@ -164,7 +164,7 @@ window.createStudentSpecializations = function (ui) {
             draft = null,
             acknowledged = null,
             needsRead = true,
-            accepted = { cursor: null, trail: [] };
+            accepted = { cursor: null, trail: [], throughVersion: null };
         session = window.createRegistrationChangeSession(
             {
                 node,
@@ -1144,6 +1144,7 @@ window.createStudentSpecializations = function (ui) {
             const turn = s.next();
             if (turn === null || !s.live()) return;
             let after = accepted.cursor,
+                throughVersion = accepted.throughVersion,
                 trail = [...accepted.trail],
                 next = null,
                 busy = false,
@@ -1234,13 +1235,20 @@ window.createStudentSpecializations = function (ui) {
                         candidate === null ? {} : { cursor: candidate },
                     );
                     if (!s.current(turn)) return;
+                    const offset = stack.length * 10;
                     if (
                         !bound(value) ||
                         value.cursor !== candidate ||
                         !integer(value.version) ||
+                        !integer(value.through_version) ||
+                        value.through_version < offset ||
+                        value.through_version > value.version ||
+                        (candidate === null
+                            ? value.through_version !== value.version
+                            : value.through_version !== throughVersion) ||
                         !Array.isArray(value.items) ||
-                        value.items.length > 10 ||
-                        value.items.length > value.version ||
+                        value.items.length !== Math.min(10, value.through_version - offset) ||
+                        (value.next_cursor !== null) !== (offset + 10 < value.through_version) ||
                         !cursor(value.next_cursor) ||
                         (value.next_cursor !== null &&
                             (value.next_cursor === candidate ||
@@ -1248,11 +1256,7 @@ window.createStudentSpecializations = function (ui) {
                         !value.items.every(
                             (row, i) =>
                                 row &&
-                                integer(row.version) &&
-                                row.version > 0 &&
-                                row.version <= value.version &&
-                                (!i ||
-                                    row.version > value.items[i - 1].version) &&
+                                row.version === offset + i + 1 &&
                                 (row.effective_at === null ||
                                     instant(row.effective_at)) &&
                                 instant(row.recorded_at) &&
@@ -1270,7 +1274,8 @@ window.createStudentSpecializations = function (ui) {
                     }
                     after = candidate;
                     trail = [...stack];
-                    accepted = { cursor: after, trail: [...trail] };
+                    throughVersion = value.through_version;
+                    accepted = { cursor: after, trail: [...trail], throughVersion };
                     next = value.next_cursor;
                     hasPage = true;
                     content.replaceChildren();

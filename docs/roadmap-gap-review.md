@@ -1407,3 +1407,8 @@ Receiving history records an access audit and rechecks the registrar's authority
 ## Coursework attribution history verification after audit
 
 The registrar history verifies the selected student, current authority and attribution evidence after recording the read audit. A changed projection rolls back the read audit. The connected fictional program replacement journey verified that independent authority loss blocks history and that restored authority returns the original attribution, reuse approval and later revocation. The transcript and charges remained unchanged. [Attribution and reuse history](academic-input-verification.md#attribution-and-reuse-history).
+
+
+## Specialization selection and requirements history continuation
+
+The page read shares the protected replay allowance and verifies its cutoff against the current stream. The browser checks the original cutoff and each decision position before displaying a continuation. The connected fictional journey retried its cursor after a temporary failure and kept the same two decisions after a new selection. Browser recovery tests also cleared private details when a response substituted a later cutoff. [Specialization history recovery](student-program-assignments.md#recover-specialization-selections-and-history).

@@ -281,6 +281,35 @@ test('exact failed frozen pages and mixed requirement decisions retain their cur
     expect(historyReads(f).at(-1).data).toEqual({});
     expect(writes(f)).toEqual([]);
 });
+test('a continuation with a substituted cutoff clears the private selection', async ({ page }) => {
+    const f = await fixture(page);
+    f.seed(
+        Array.from({ length: 12 }, (_, n) => ({
+            kind: 'choices',
+            selection: f.summary([]),
+            version: n + 1,
+            effective_at: stamp,
+            recorded_at: stamp,
+        })),
+    );
+    await b(page, 'Specialization history').click();
+    await expect(b(page, 'Next specialization history page')).toBeEnabled();
+    f.later([]);
+    f.damage('history', (value) => ({
+        ...value,
+        through_version: value.version,
+        items: [...value.items, { ...value.items.at(-1), version: value.version }],
+    }));
+    await b(page, 'Next specialization history page').click();
+    await expect(page.locator('#drawer-body')).toContainText(
+        'Private workflow details have been cleared',
+    );
+    await expect(
+        page.getByRole('region', { name: 'Decision 13', exact: true }),
+    ).toHaveCount(0);
+    expect(writes(f)).toEqual([]);
+});
+
 test('expired history retains accepted evidence and offers explicit first discovery', async ({
     page,
 }) => {

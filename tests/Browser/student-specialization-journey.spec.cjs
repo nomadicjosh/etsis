@@ -272,7 +272,8 @@ test('frozen specialization history and retained drafts reject actual assignment
         .fill(raw);
     await b(office, 'Specialization history').click();
     await expect(b(office, 'Next specialization history page')).toBeEnabled();
-    const reads = [];
+    const reads = [],
+        pages = [];
     let fail = true;
     await office.route(`**${base}history/`, async (route) => {
         const command = payload(route.request());
@@ -286,6 +287,7 @@ test('frozen specialization history and retained drafts reject actual assignment
                 json: { error: 'Fictional unavailable history.' },
             });
         }
+        pages.push(await response.json());
         await route.fulfill({ response });
     });
     await b(office, 'Next specialization history page').click();
@@ -300,6 +302,14 @@ test('frozen specialization history and retained drafts reject actual assignment
     await expect(office.locator('#drawer-body')).toContainText(
         'Decisions on this page: 2.',
     );
+    expect(pages.map(({ version, through_version }) => [version, through_version])).toEqual([
+        [12, 12],
+        [13, 12],
+    ]);
+    expect(pages.map(({ items }) => items.map(({ version }) => version))).toEqual([
+        [11, 12],
+        [11, 12],
+    ]);
     await b(office, 'Back to specializations').click();
     await expect(
         office.getByLabel('Reason for this selection change', { exact: true }),

@@ -58,12 +58,16 @@ final class StudentSpecializationReadContractTest extends TestCase
         }
         $page = $f->service->history($f->student, $f->assignment);
         self::assertCount(10, $page['items']);
+        self::assertSame(12, $page['through_version']);
         self::assertNotNull($page['next_cursor']);
         $f->select([$f->choices[1]['id']]);
         $later = $f->sis->sql->rows('sis_history_events', [], 100);
         $next = $f->service->history($f->student, $f->assignment, $page['next_cursor']);
         self::assertCount(2, $next['items']);
         self::assertSame(13, $next['version']);
+        self::assertSame(12, $next['through_version']);
+        self::assertSame([11, 12], array_column($next['items'], 'version'));
+        self::assertSame(13, $f->service->history($f->student, $f->assignment)['through_version']);
         foreach (['student_id', 'person_id', 'assignment_id'] as $key) {
             self::assertSame($page[$key], $next[$key]);
         }

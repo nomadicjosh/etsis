@@ -16,6 +16,7 @@ use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\EventSourcing\EventContext;
 use Domain\Shared\EventSourcing\HistoricalEventStore;
 use Domain\Shared\EventSourcing\HistoryReadBudget;
+use Domain\Shared\EventSourcing\HistoryReadLimitException;
 use Domain\Shared\EventSourcing\StoredEvent;
 use Domain\Shared\EventSourcing\StreamReference;
 use Domain\Shared\Exception\AccessDeniedException;
@@ -301,7 +302,14 @@ final readonly class StudentSpecializationService
             $this->audit->record($actor, 'student.specializations_history_read', $assignment);
             $this->checkScope($actor, $student, $assignment, $scope, $subject, $budget);
             $root = $this->load($assignment, $scope, $budget)['root'];
-            $page = $this->history->page($this->stream($assignment), $cursor, 10);
+            $page = $budget->page($this->history, $this->stream($assignment), $cursor, 10);
+            $version = $root->playhead();
+            if ($page->throughVersion > $version || ($cursor === null && $page->throughVersion !== $version)) {
+                throw new CorruptHistoryException();
+            }
+            if ($page->nextCursor !== null && count($page->events) !== 10) {
+                throw new HistoryReadLimitException('This verification exceeds its replay limit.');
+            }
             $items = $publications = [];
             foreach ($page->events as $stored) {
                 if ($stored->event instanceof StudentSpecializationRequirementsWereAssigned) {
@@ -332,8 +340,13 @@ final readonly class StudentSpecializationService
                 ];
             }
             $this->authorize($actor);
-            return $subject + ['version' => $root->playhead(), 'cursor' => $cursor, 'items' => $items,
-                'next_cursor' => $page->nextCursor];
+            return $subject + [
+                'version' => $version,
+                'through_version' => $page->throughVersion,
+                'cursor' => $cursor,
+                'items' => $items,
+                'next_cursor' => $page->nextCursor,
+            ];
         });
     }
 
