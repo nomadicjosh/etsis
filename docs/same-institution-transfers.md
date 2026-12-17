@@ -66,6 +66,8 @@ Use **Retry transfer read** to reload the failed page, search, publication list,
 
 Receiving award pages verify the continuation and the next protected award against the selected pursuit. A cursor from another pursuit cannot open its records.
 
+Opening receiving decision history records an access audit. The reader rechecks transfer authority and the selected award after the audit. A refused read rolls back its audit entry. Students retain access to their accepted credit in Degree progress.
+
 ## Authority and retained evidence
 
 Staff need both `sis:student:read` and `sis:transfer:manage`. Student ownership does not grant evaluation authority. Private browser routes retain framework CSRF protection, current authorization checks, no-store responses and debug suppression. This migration grants no roles or accounts additional permissions.

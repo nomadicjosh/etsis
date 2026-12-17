@@ -495,6 +495,16 @@ final readonly class InternalTransferService
             $actor,
         ): array {
             $this->lock($student, $actor);
+            $route = $this->records->internal($award)
+                ?? throw new RecordNotFoundException(trans('Receiving transfer not found.'));
+            if ($route['student_id'] !== $student->value || $route['receiving_assignment_id'] !== $assignment->value) {
+                throw new AccessDeniedException();
+            }
+            $this->audit->record($actor, 'transfer.receiving_history_read', $award);
+            $this->authorize($actor);
+            if ($this->records->internal($award) !== $route) {
+                throw new ConcurrentModificationException(trans('The receiving award changed. Reload its history.'));
+            }
             $budget = new HistoryReadBudget();
             $record = $this->read($student, $assignment, $award, $budget);
             $page = $budget->page($this->history, $this->stream($award), $cursor);

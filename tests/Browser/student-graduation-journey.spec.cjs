@@ -726,6 +726,25 @@ test('an awarded pursuit supports a separate receiving transfer and exact privat
     }
     const unchanged = await owner.request.get(savedPath, { headers: { Accept: 'application/json' } });
     expect(await unchanged.json()).toEqual(originalSummary);
+    const historyPath = base + award + '/history/';
+    const historyRequest = { cursor: null };
+    const originalHistory = await post(page, historyPath, historyRequest, staff);
+    expect(originalHistory.status()).toBe(200);
+    expect(originalHistory.headers()['cache-control']).toContain('no-store');
+    const savedHistory = await originalHistory.json();
+    expect(savedHistory.items).toEqual(expect.arrayContaining([
+        expect.objectContaining({ action: 'grant', reason: 'Fictional receiving decision.' }),
+    ]));
+    const authority = '/fixture/transfer-authority/';
+    expect((await page.request.post(authority)).ok()).toBe(true);
+    expect((await post(page, historyPath, historyRequest, staff)).status()).toBe(403);
+    const ownerAfterRevocation = await post(owner, targetPath + 'degree-progress/', {});
+    expect(ownerAfterRevocation.status()).toBe(200);
+    expect((await ownerAfterRevocation.json()).records).toMatchObject([{ recorded_earned_milli: 1000 }]);
+    expect((await page.request.post(authority + '?restore=1')).ok()).toBe(true);
+    const reopened = await post(page, historyPath, historyRequest, staff);
+    expect(reopened.status()).toBe(200);
+    expect(await reopened.json()).toEqual(savedHistory);
     await owner.close();
     const history = region('Receiving decision history');
     await expect(history.getByText('Previous receiving course', { exact: true })).toBeVisible();

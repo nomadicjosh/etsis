@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Integration;
 
 use Domain\Registration\ValueObject\EnrollmentHistoryId;
+use Domain\Audit\Repository\AuditTrail;
 use Domain\Registration\ValueObject\RegistrationBatchSelection;
 use Domain\Registration\RegistrationWindow;
 use Domain\Shared\EventSourcing\CorruptHistoryException;
@@ -172,6 +173,33 @@ final class InternalTransferTest extends TestCase
         $this->expectException(ValidationException::class);
         $this->grant($g, $student, $target, $r);
     }
+    public function testReceivingHistoryReadRollsBackWhenTransferAuthorityIsRevoked(): void
+    {
+        [$g, $student, $target, $request] = $this->fixture();
+        $s = $g->sis;
+        $award = new EntityId($this->grant($g, $student, $target, $request)['award_id']);
+        $s->access->staff = false;
+        $s->access->grants = ['sis:student:read', 'sis:transfer:manage'];
+        $before = $s->audit->forSubject($award);
+        $audit = $this->createMock(AuditTrail::class);
+        $audit->expects(self::once())->method('record')
+            ->with($s->access->actor, 'transfer.receiving_history_read', $award)
+            ->willReturnCallback(static function (EntityId $actor, string $action, EntityId $subject) use ($s): void {
+                $s->audit->record($actor, $action, $subject);
+                $s->access->grants = ['sis:student:read'];
+            });
+        try {
+            $s->internalTransfers($audit)->timeline($student, $target, $award);
+            self::fail('The receiving history was returned after transfer authority was revoked.');
+        } catch (AccessDeniedException) {
+            self::assertSame($before, $s->audit->forSubject($award));
+        }
+        $s->access->grants[] = 'sis:transfer:manage';
+        $history = $s->internalTransfers()->timeline($student, $target, $award);
+        self::assertSame(['grant'], array_column($history['items'], 'action'));
+        self::assertCount(count($before) + 1, $s->audit->forSubject($award));
+    }
+
     public function testAwardPageVerifiesTheNextAwardAndRejectsAForeignPursuitCursor(): void
     {
         if (getenv('ETSIS_WORKFLOW_NATIVE_QUALIFICATION') === '1') {

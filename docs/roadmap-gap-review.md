@@ -1399,3 +1399,7 @@ Owner and registrar history require each response to match the requested cursor.
 ## Audited standing history
 
 Registrar history records an access audit and rechecks independent audit authority and the selected student and pursuit before returning the page. The connected fictional journey verified that revoking the registrar's audit duty blocks history while the student can still see their own standing. Restoring the duty reopens the original recorded evidence after a later correction. [Standing history recovery](academic-standing.md#recover-proposal-evidence-calculations-and-history).
+
+## Audited same-institution transfer history
+
+Receiving history records an access audit and rechecks the registrar's authority and selected award. The connected fictional journey verified that revoking transfer authority blocks the private history while the student still sees the corrected receiving credit. Restoring authority reopens the same accepted decisions. [Transfer read recovery](same-institution-transfers.md#retry-transfer-reads).
