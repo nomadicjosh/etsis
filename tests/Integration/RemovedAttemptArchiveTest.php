@@ -416,6 +416,15 @@ final class RemovedAttemptArchiveTest extends TestCase
         self::assertSame(4500, $confirm($corrections, $review)['registered_milli']);
         $operation = new EntityId($review['operation_id']);
         $beforeFailedReads = array_map($sis->sql->rows(...), $tables);
+        try {
+            $this->corrections($sis, $changedSource)->history($student, $section, $enrollment);
+            self::fail('The archive returned history after its removal receipt disappeared during audit.');
+        } catch (CorruptHistoryException) {
+            self::assertSame($beforeFailedReads, array_map($sis->sql->rows(...), $tables));
+        }
+        $recovered = $corrections->history($student, $section, $enrollment);
+        self::assertSame([4500], array_column($recovered['items'], 'registered_milli'));
+        $beforeFailedReads = array_map($sis->sql->rows(...), $tables);
         $reads = [
             fn () => $broken->findReceipt($student, $operation),
             fn () => $broken->receipt($student, $section, $enrollment, $operation),

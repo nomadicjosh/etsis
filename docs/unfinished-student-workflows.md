@@ -67,6 +67,7 @@ Staff can record evidence-backed attribution for a tracked registration and veri
 - [x] Reopen an original registered-credit correction after an early drop without restoring the removed attempt or attaching it to a later registration. [Workflow](registered-credit-corrections.md#find-a-saved-correction-after-early-removal)
 - [x] Review, confirm and recover a protected [archive correction to registered credits](registration-history.md#review-a-correction-to-an-early-removed-attempt), preserving the original quantity, attempt and financial outcome.
 - [x] [Find a correction made to archived registered credits](registered-credit-corrections.md#find-a-correction-made-to-the-archive) from the student’s registration history using only its correction reference.
+- [x] [Verify archived registered-credit history after its access audit](registered-credit-corrections.md#find-a-correction-made-to-the-archive). Refuse changed removal evidence and recover the original history after restoring registrar duty.
 - [x] [Compare original course charge decisions](registration-history.md#compare-charge-decisions-for-two-early-drops) after two early drops. Require both registration and Finance duties and preserve the current balance.
 - [x] [Compare two early removals](registered-credit-corrections.md#compare-a-later-enrollment) in verified seat order, keeping the corrected quantities separate from a subsequent enrollment.
 - [ ] Define and implement protected corrections to other eligible archived facts, with separate academic restoration and financial decisions.

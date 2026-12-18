@@ -56,6 +56,10 @@ Open the student's **Registration history** and choose **Find an archived regist
 
 Only the submitting registrar with current student-read, registration, registered-credit amendment and closed-record duties can retrieve the receipt. The read verifies the original removal and archived correction history, records the access and returns the original enrollment reference, before and after quantities, recorded position and dates. A later decision leaves that receipt unchanged. The lookup cannot change enrollment, academic awards or billing.
 
+The archived correction history records its own access audit. Before showing a page, it checks the
+registrar's current duties, the original removal evidence and the protected receipts for the page.
+
+
 If the quantity was corrected while the enrollment was still active and removed later, use the attempt-specific lookup below.
 
 ## Find a saved correction after early removal

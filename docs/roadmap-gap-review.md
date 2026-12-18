@@ -1417,3 +1417,8 @@ The page read shares the protected replay allowance and verifies its cutoff agai
 ## Archived CEU correction history completeness
 
 The registrar drawer verifies how many corrections belong to each page and retains the original cutoff when continuing. The connected fictional journey rejected a response missing its final correction and recovered the saved receipt after reopening. The integration test kept a later correction outside the original continuation, then found it on a fresh browse. [Archived CEU corrections](earned-ceu-records.md#find-a-saved-archived-ceu-correction-by-reference).
+
+
+## Archived registered-credit history verification after audit
+
+The history verifies current authority, original removal evidence and page receipts after recording access. An integration test removed the source receipt during audit and verified rollback. The connected fictional journey denied history after duty loss and reopened the original correction after restoring authority and registering the student on a separate attempt. [Archived registered-credit corrections](registered-credit-corrections.md#find-a-correction-made-to-the-archive).

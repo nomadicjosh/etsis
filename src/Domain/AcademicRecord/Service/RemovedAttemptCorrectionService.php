@@ -190,6 +190,8 @@ final readonly class RemovedAttemptCorrectionService
         return $this->transactions->run(function () use ($student, $section, $enrollment, $cursor, $actor): array {
             $this->lock($student, $section, $actor);
             $budget = $this->budget();
+            $this->audit->record($actor, 'registration.archived_credits_history_read', $enrollment);
+            $this->authorize($actor);
             $this->state($student, $section, $enrollment, $budget);
             $page = $budget->page($this->history, $this->stream($enrollment), $cursor, 20);
             $items = [];
@@ -206,8 +208,8 @@ final readonly class RemovedAttemptCorrectionService
                     'recorded_at' => $record->recordedAt->format(DATE_ATOM),
                 ];
             }
-            $this->audit->record($actor, 'registration.archived_credits_history_read', $enrollment);
             $this->authorize($actor);
+            $budget->checkTime();
             return [
                 'student_id' => $student->value,
                 'section_id' => $section->value,

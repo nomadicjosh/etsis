@@ -1713,6 +1713,7 @@ test('staff reopen a protected archived registered-credit correction after a lat
     await reopened.getByRole('button', { name: 'Find saved registered-credit correction', exact: true }).click();
     await reopened.getByLabel('Registered-credit correction reference', { exact: true }).fill(operation);
     expect((await page.request.post('/fixture/registered-credit-authority/')).ok()).toBe(true);
+    await json(fresh, archive + 'history/', {}, staff, 403);
     const denied = fresh.waitForResponse(response => response.url().endsWith(`/receipts/${operation}/`));
     await reopened.getByRole('button', { name: 'Check saved registered-credit correction', exact: true }).click();
     expect((await denied).status()).toBe(403);
@@ -1721,6 +1722,9 @@ test('staff reopen a protected archived registered-credit correction after a lat
     expect((await page.request.post('/fixture/registered-credit-authority/?restore=1')).ok()).toBe(true);
     const verification = await openArchive(await page.context().newPage());
     const verificationPage = verification.page();
+    await verification.getByRole('button', { name: 'Archived registered-credit correction history', exact: true }).click();
+    await expect(verification.getByRole('article').last()).toContainText('4.5');
+    await verification.getByRole('button', { name: 'Back to correction', exact: true }).click();
     await verification.getByLabel('Corrected registered credits', { exact: true }).fill('5');
     await verification.getByLabel('Reason and institutional evidence', { exact: true })
         .fill('Fictional evidence for a mismatched review response.');
