@@ -146,6 +146,77 @@ final class HistoricalEventStoreTest extends TestCase
         $this->store->append($this->stream, $op, 0, $this->context, [$this->opened()]);
     }
 
+    private function acceptedAt(DateTimeImmutable $at, string $reason = "Fictional confidential approval reason"): EventContext
+    {
+        return new EventContext(
+            $this->context->actor,
+            $at,
+            $this->context->correlation,
+            $this->context->causation,
+            $reason,
+            $this->context->approval,
+        );
+    }
+
+    private function reopened(StudentAccountWasOpened $event): StudentAccountWasOpened
+    {
+        return StudentAccountWasOpened::occur($this->stream->aggregateId, $event->payload(), [
+            Metadata::AGGREGATE_TYPE => "student_account",
+            "policy_version_id" => $event->metaParam("policy_version_id"),
+        ]);
+    }
+
+    public function testRetryAcceptedAtALaterClockTimeReturnsTheOriginalReceipt(): void
+    {
+        $event = $this->opened();
+        $op = EntityId::generate();
+        $receipt = $this->store->append($this->stream, $op, 0, $this->acceptedAt($this->f->clock->time), [$event]);
+        $this->store->append($this->stream, EntityId::generate(), 1, $this->context, [$this->posted(2)]);
+
+        $this->f->clock->time = $this->f->clock->time->modify("+90 seconds");
+        $retry = $this->acceptedAt($this->f->clock->time->setTimezone(new DateTimeZone("America/Chicago")));
+
+        self::assertSame($receipt, $this->store->append($this->stream, $op, 0, $retry, [$this->reopened($event)]));
+        self::assertCount(2, $this->f->sql->rows("sis_history_events"));
+        self::assertSame(1, $this->store->verifyOperation($op));
+    }
+
+    public function testRetryCannotChangeABackdatedEffectiveDateReasonOrMoveAcceptanceEarlier(): void
+    {
+        $event = $this->opened();
+        $backdated = EntityId::generate();
+        // The fixture context is effective in August while the clock records it in November.
+        $receipt = $this->store->append($this->stream, $backdated, 0, $this->context, [$event]);
+        $this->f->clock->time = $this->f->clock->time->modify("+90 seconds");
+        self::assertSame(
+            $receipt,
+            $this->store->append($this->stream, $backdated, 0, $this->context, [$this->reopened($event)]),
+        );
+        $attempts = [
+            [$backdated, $this->acceptedAt($this->f->clock->time)],
+            [$backdated, $this->acceptedAt($this->context->effectiveAt->modify("+1 day"))],
+        ];
+
+        $stream = $this->stream;
+        $this->stream = new StreamReference(new AccountId(), "student_account");
+        $current = $this->opened();
+        $accepted = EntityId::generate();
+        $this->store->append($this->stream, $accepted, 0, $this->acceptedAt($this->f->clock->time), [$current]);
+        $attempts[] = [$accepted, $this->acceptedAt($this->f->clock->time->modify("+1 minute"), "Another reason")];
+        $attempts[] = [$accepted, $this->acceptedAt($this->f->clock->time->modify("-1 second"))];
+
+        foreach ($attempts as $index => [$op, $context]) {
+            $this->stream = $op === $backdated ? $stream : $this->stream;
+            $retried = $this->reopened($op === $backdated ? $event : $current);
+            try {
+                $this->store->append($this->stream, $op, 0, $context, [$retried]);
+                self::fail("Retry {$index} reused a receipt for a different intent.");
+            } catch (ConcurrentModificationException) {
+                self::assertCount(2, $this->f->sql->rows("sis_history_events"));
+            }
+        }
+    }
+
     public function testReceiptCannotBeReusedByAnotherActorOrAnotherStream(): void
     {
         $event = $this->opened();
@@ -482,6 +553,58 @@ final class HistoricalEventStoreTest extends TestCase
             self::assertCount(count($events), $read->events);
         }
         self::assertCount(7, $this->f->sql->rows("sis_history_events"));
+    }
+
+    public function testAFinancialCommandWritesOneReceiptPerStreamBatchThatARetryReturns(): void
+    {
+        $writer = new \Infrastructure\EventSourcing\FinancialEventWriter($this->store, new HistoricalSchemaRegistry());
+        $actor = $this->context->actor;
+        $account = StudentAccount::open(new AccountId(), EntityId::generate(), $this->f->term, "USD");
+        $account->post(EntityId::generate(), EntryType::Charge, new Money(1250, "USD"), $actor);
+        $account->post(EntityId::generate(), EntryType::Charge, new Money(300, "USD"), $actor);
+        $context = $this->acceptedAt($this->f->clock->time);
+        $stream = new StreamReference($account->aggregateId(), "student_account");
+        $events = iterator_to_array($account->getRecordedEvents());
+
+        $writer->append($account, $context);
+
+        $operation = \Infrastructure\EventSourcing\FinancialEventWriter::operation($context, $stream, 0);
+        self::assertCount(1, $this->f->sql->rows("sis_history_operations"));
+        self::assertSame(3, $this->store->verifyOperation($operation));
+        $stored = $this->store->page($stream)->events;
+        foreach ($stored as $index => $event) {
+            self::assertSame($operation->value, $event->operation?->value);
+            self::assertTrue(\Infrastructure\EventSourcing\FinancialEventWriter::recordedBy(
+                $event,
+                $stream,
+                $stored[$index - 1] ?? null,
+            ));
+        }
+
+        $this->f->clock->time = $this->f->clock->time->modify("+30 seconds");
+        $receipt = $this->store->append(
+            $stream,
+            $operation,
+            0,
+            $context->withEffectiveAt($this->f->clock->time),
+            $events,
+        );
+        self::assertSame([1, 3], [$receipt["first_version"], $receipt["last_version"]]);
+        self::assertCount(3, $this->f->sql->rows("sis_history_events"));
+
+        $other = $this->acceptedAt($this->f->clock->time);
+        self::assertFalse(\Infrastructure\EventSourcing\FinancialEventWriter::recordedBy(
+            new \Domain\Shared\EventSourcing\StoredEvent(
+                EntityId::generate(),
+                $stored[0]->event,
+                $other,
+                $stored[0]->recordedAt,
+                $stored[0]->hash,
+                EntityId::generate(),
+            ),
+            $stream,
+            null,
+        ));
     }
 
     public function testCaughtNestedValidationFailureStillAbortsTheEnclosingFinancialTransaction(): void

@@ -24,6 +24,7 @@ use Domain\Shared\Operations\MaintenanceMode;
 use Domain\Shared\Persistence\UnitOfWork;
 use Domain\Shared\ValueObject\DerivedIdentity;
 use Domain\Shared\ValueObject\EntityId;
+use Infrastructure\EventSourcing\FinancialEventWriter;
 use Infrastructure\Persistence\SqlRecords;
 use InvalidArgumentException;
 
@@ -139,7 +140,7 @@ final readonly class SqlSettlementJournalRecovery
             if (
                 $event->playhead() !== $offset + 1 ||
                 ($offset === 0 ? !$event instanceof JournalWasPosted : !$event instanceof JournalWasReversed) ||
-                $stored->operation?->value !== (string) $event->eventId() ||
+                !FinancialEventWriter::recordedBy($stored, $stream, $page->events[$offset - 1] ?? null) ||
                 $stored->context->origin !== 'command' || $stored->context->reason === null ||
                 $stored->context->actor?->value !== $event->payload()['actor_id']
             ) {

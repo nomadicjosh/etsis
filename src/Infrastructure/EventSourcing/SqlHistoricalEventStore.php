@@ -32,6 +32,9 @@ final class SqlHistoricalEventStore implements HistoricalEventStore, HistoricalE
 
     private const string ZERO = "0000000000000000000000000000000000000000000000000000000000000000";
 
+    /** An original effective time this close before its recording is treated as the acceptance time. */
+    private const int ACCEPTANCE_WINDOW_SECONDS = 300;
+
     public function __construct(
         private readonly SqlRecords $sql,
         private readonly UnitOfWork $transactions,
@@ -100,7 +103,7 @@ final class SqlHistoricalEventStore implements HistoricalEventStore, HistoricalE
                         $old["stream_id"] !== $head["id"] ||
                         ($saved["stream_id"] ?? null) !== $head["id"] ||
                         ($saved["operation_id"] ?? null) !== $operation->value ||
-                        ($saved["fingerprint"] ?? null) !== $fingerprint ||
+                        !is_string($saved["fingerprint"] ?? null) ||
                         !is_array($saved["result"] ?? null)
                     ) {
                         throw new ConcurrentModificationException("This operation reference has already been used.");
@@ -108,6 +111,21 @@ final class SqlHistoricalEventStore implements HistoricalEventStore, HistoricalE
                     $result = $this->receiptResult($saved["result"]);
                     if ($result["operation_id"] !== $operation->value || $result["last_version"] > $head["version"]) {
                         throw new CorruptHistoryException();
+                    }
+                    if (
+                        !hash_equals($saved["fingerprint"], $fingerprint) &&
+                        !$this->sameIntentAcceptedLater(
+                            $stream,
+                            $operation,
+                            $expectedVersion,
+                            $context,
+                            $events,
+                            $head,
+                            $saved["fingerprint"],
+                            $result,
+                        )
+                    ) {
+                        throw new ConcurrentModificationException("This operation reference has already been used.");
                     }
                     return $result;
                 }
@@ -190,6 +208,54 @@ final class SqlHistoricalEventStore implements HistoricalEventStore, HistoricalE
             }
             throw $error;
         }
+    }
+
+    /**
+     * A retry whose only difference is a later clock-derived acceptance time is the same operation.
+     * Backdated or chosen effective times, and every other context or event difference, must match exactly.
+     *
+     * @param list<DomainEvent> $events
+     * @param array<string, mixed> $head
+     * @param array{operation_id: string, first_version: int, last_version: int, event_ids: list<string>} $result
+     */
+    private function sameIntentAcceptedLater(
+        StreamReference $stream,
+        EntityId $operation,
+        int $expectedVersion,
+        #[\SensitiveParameter] EventContext $context,
+        #[\SensitiveParameter] array $events,
+        array $head,
+        string $fingerprint,
+        array $result,
+    ): bool {
+        if ($context->effectiveAt === null || $expectedVersion !== $result["first_version"] - 1) {
+            return false;
+        }
+        $row = $this->current("sis_history_events", [
+            "stream_id" => $head["id"],
+            "position" => $result["first_version"],
+        ]);
+        if ($row === null || $row["event_id"] !== $result["event_ids"][0]) {
+            throw new CorruptHistoryException();
+        }
+        $original = $this->decode($stream, $row, $operation);
+        $acceptedAt = $original->context->effectiveAt;
+        if (
+            $acceptedAt === null ||
+            $acceptedAt > $original->recordedAt ||
+            $acceptedAt < $original->recordedAt->modify("-" . self::ACCEPTANCE_WINDOW_SECONDS . " seconds") ||
+            $context->effectiveAt < $acceptedAt
+        ) {
+            return false;
+        }
+        [, $retried] = $this->prepare(
+            $stream,
+            $operation,
+            $expectedVersion,
+            $context->withEffectiveAt($acceptedAt),
+            $events,
+        );
+        return hash_equals($fingerprint, $retried);
     }
 
     /**

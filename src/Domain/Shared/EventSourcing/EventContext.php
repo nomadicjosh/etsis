@@ -51,6 +51,22 @@ final readonly class EventContext implements \JsonSerializable
         }
     }
 
+    /** The same attributed intent at another effective time, including its timezone. */
+    public function withEffectiveAt(DateTimeImmutable $effectiveAt): self
+    {
+        return new self(
+            $this->actor,
+            $effectiveAt,
+            $this->correlation,
+            $this->causation,
+            $this->reason,
+            $this->approval,
+            $this->origin,
+            $this->sourceTransactionId,
+            $this->legacyRecord,
+        );
+    }
+
     /** @return array{actor_id: ?string, effective_at: ?string, effective_timezone: ?string, correlation_id: ?string, causation_id: ?string, reason: ?string, approval_id: ?string, origin: string, source_transaction_id: ?string, legacy_record: ?array<string, mixed>} */
     public function describe(): array
     {
