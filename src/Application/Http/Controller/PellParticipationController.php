@@ -12,8 +12,10 @@ use Qubus\Http\ServerRequest;
 
 final readonly class PellParticipationController
 {
-    public function __construct(private PellParticipationService $service)
-    {
+    public function __construct(
+        private PellParticipationService $service,
+        private \Application\View\ActorNames $names,
+    ) {
     }
 
     public function view(): ResponseInterface
@@ -31,8 +33,13 @@ final readonly class PellParticipationController
         ));
     }
 
+    /** Screens show who changed Pell as a name; the account reference stays on the server. */
     private function json(array $data): ResponseInterface
     {
+        $data['changes'] = array_map(static function (array $change): array {
+            unset($change['actor_id']);
+            return $change;
+        }, $this->names->attach($data['changes'] ?? []));
         return new JsonResponse($data, 200, ['Cache-Control' => 'private, no-store']);
     }
 }

@@ -309,13 +309,14 @@ test('a repeated history cursor cannot loop the private stream browser', async (
     await b(page, 'Next history page').click();
     await denied(page);
 });
-test('unknown actor names retain a bounded staff reference and do not invent a personal name', async ({
+test('unknown actor names show no account reference and do not invent a personal name', async ({
     page,
 }) => {
     const f = await fixture(page);
     f.notes([{ ...note(8000), actor_name: '' }]);
     await b(page, 'Refresh note page').click();
-    await expect(notes(page)).toContainText('Staff account …00000008');
+    await expect(notes(page)).toContainText('Unavailable account');
+    await expect(notes(page)).not.toContainText('00000008');
     await expect(notes(page).locator('article')).toHaveCount(1);
 });
 test('closed detail refresh ignores its held successful response and never starts notes', async ({

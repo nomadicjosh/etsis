@@ -93,6 +93,7 @@ final readonly class PellParticipationService
                 'enabled' => $c['enabled'],
                 'changed_at' => $c['changed_at'],
                 'reason' => $c['reason'],
+                'actor_id' => $c['actor_id'],
             ], $this->records->changes(20)),
         ];
     }

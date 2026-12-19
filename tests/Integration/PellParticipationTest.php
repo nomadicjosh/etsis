@@ -107,6 +107,17 @@ final class PellParticipationTest extends TestCase
         self::assertCount(1, $this->sis->sql->rows('sis_pell_participation_changes'));
     }
 
+    public function testOnlyTheSuperRoleHoldsThePellDuty(): void
+    {
+        $sql = $this->sis->sql;
+        $duty = $sql->rows('sis_access_permissions', ['name' => PellParticipationService::PERMISSION], 1)[0];
+        self::assertSame([], $sql->rows('sis_access_role_permissions', ['permission_id' => $duty['id']]));
+        self::assertSame([], $sql->rows('sis_access_user_permissions', ['permission_id' => $duty['id']]));
+        // Only its own identity edge: no broader duty implies it.
+        $edges = $sql->rows('sis_access_implications', ['descendant_id' => $duty['id']]);
+        self::assertSame([$duty['id']], array_column($edges, 'ancestor_id'));
+    }
+
     public function testStaleVersionsUnchangedStateShortReasonsAndMissingDutyAreRefused(): void
     {
         try {

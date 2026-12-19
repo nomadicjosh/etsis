@@ -158,7 +158,7 @@ final class RosterSearchTest extends TestCase
                 "student_id",
             ),
         );
-        $response = new SisOperationsController($service)->rosterCsv(
+        $response = new SisOperationsController($service, $this->actorNames())->rosterCsv(
             new ServerRequest([], [], "/fixture/", "POST")->withParsedBody([
                 "grade_status" => "graded",
                 "export_revision" => $service->page("roster", $section->id, gradeStatus: "graded")["export_revision"],
@@ -197,7 +197,7 @@ final class RosterSearchTest extends TestCase
             }
         }
         $this->expectException(AccessDeniedException::class);
-        new SisOperationsController($service)->rosterCsv(
+        new SisOperationsController($service, $this->actorNames())->rosterCsv(
             new ServerRequest([], [], "/fixture/", "POST")->withParsedBody(["grade_status" => "graded"]),
             $section->id->value,
         );
@@ -247,5 +247,10 @@ final class RosterSearchTest extends TestCase
                 self::assertTrue(true);
             }
         }
+    }
+
+    private function actorNames(): \Application\View\ActorNames
+    {
+        return new \Application\View\ActorNames($this->createStub(\Domain\Audit\Repository\ActorDirectory::class));
     }
 }

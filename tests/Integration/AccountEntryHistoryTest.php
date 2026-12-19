@@ -146,7 +146,7 @@ final class AccountEntryHistoryTest extends TestCase
         self::assertSame($facts, $this->monetaryFacts($s));
         self::assertSame(["reversed", "corrected", "posted"], array_column($page["items"], "action"));
         self::assertSame([5, 4, 2], array_column($page["items"], "sequence"));
-        self::assertSame("Fictional Finance Reviewer", $page["items"][0]["recorded_by"]);
+        self::assertSame("Fictional F.", $page["items"][0]["recorded_by"]);
         self::assertSame("command", $page["items"][0]["actor_source"]);
         self::assertSame("Fictional reversal reason.", $page["items"][0]["reason"]);
         self::assertSame(1250, $page["items"][1]["amount_minor"]);

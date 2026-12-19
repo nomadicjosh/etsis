@@ -408,7 +408,7 @@ window.createStaffWaitlists = function (ui) {
                     const cards = data.items.map(item => {
                         const details = node('dl', { class: 'row mb-0' });
                         for (const [label, value] of [[b.recorded_at, item.effective_at], [b.earlier, String(item.earlier_requests)],
-                            [b.reason, item.reason], [b.actor, item.actor_id], [b.enrollment, item.enrollment_id]])
+                            [b.reason, item.reason], [b.actor, item.actor_name || b.actor_unknown], [b.enrollment, item.enrollment_id]])
                             details.append(node('dt', { class: 'col-sm-4' }, label), node('dd', { class: 'col-sm-8 text-break' }, value));
                         const card = node('article', { class: 'record-section', 'aria-label': item.current_name,
                             'data-bypass-operation': item.operation_id, tabindex: '-1' },

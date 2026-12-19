@@ -18,6 +18,7 @@ final readonly class SisTransferAwardController
         private TransferAwardService $service,
         private \Domain\Transfer\Service\TransferAcademicDetailsService $academicDetails,
         private \Domain\Transfer\Service\TransferCourseService $courses,
+        private \Application\View\ActorNames $names,
     ) {
     }
     public function show(string $student, string $award): ResponseInterface
@@ -46,13 +47,15 @@ final readonly class SisTransferAwardController
     }
     public function history(ServerRequest $request, string $student, string $award): ResponseInterface
     {
-        return new JsonResponse(
-            $this->service->history(
-                new EntityId($student),
-                new EntityId($award),
-                FormInput::from($request)->optionalId("after"),
-            ),
+        $history = $this->service->history(
+            new EntityId($student),
+            new EntityId($award),
+            FormInput::from($request)->optionalId("after"),
         );
+        if (is_array($history["items"] ?? null)) {
+            $history["items"] = $this->names->attach($history["items"]);
+        }
+        return new JsonResponse($history);
     }
     public function correction(string $student, string $award, string $operation): ResponseInterface
     {

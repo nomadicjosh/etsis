@@ -54,7 +54,7 @@ final class EmploymentHistoryReviewTest extends TestCase
         self::assertFalse($page['items'][0]['active']);
         self::assertSame('Fictional assistant', $page['items'][1]['job_title']);
         self::assertSame('Employment created', $page['items'][1]['action']);
-        self::assertSame('Fictional Reviewer', $page['items'][0]['recorded_by']);
+        self::assertSame('Fictional R.', $page['items'][0]['recorded_by']);
         self::assertSame(
             $s->clock->now()->setTimezone(new \DateTimeZone('UTC'))->format('Y-m-d\TH:i:s.u\Z'),
             $page['items'][0]['effective_at']

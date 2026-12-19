@@ -791,7 +791,7 @@ window.createWorkspaceHiatus = function (ui) {
                                   node(
                                       "p",
                                       { class: "form-text" },
-                                      `${item.created_at} · ${item.actor_name || item.actor_id}`,
+                                      `${item.created_at} · ${item.actor_name || 'Unavailable account'}`,
                                   ),
                                   node(
                                       "p",

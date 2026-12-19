@@ -191,7 +191,7 @@ window.createIsirIntake = function (ui) {
         for (const s of Object.values(state.transactions).sort((a, b) => b.number - a.number)) corrections.append(sourceCard(s));
         const history = node('details', { class: 'card card-body bg-white' }, node('summary', { class: 'fw-semibold' }, L.history));
         for (const event of r.history) history.append(card(`${event.version} · ${L[event.action] || L.history}`,
-            text(`${event.recorded_at} · ${L.actor}: ${event.actor_id}`), text(event.reason),
+            text(`${event.recorded_at} · ${L.actor}: ${event.actor_name || L.actor_unknown}`), text(event.reason),
             ...(event.action.startsWith('verification_') || ['conflict_opened', 'conflict_decided', 'conflict_year_added', 'source_clearance', 'exclusion_voided'].includes(event.action) ? [
                 ...['requested_on', 'voided_on', 'reviewed_on', 'reported_on', 'aware_on', 'acted_on'].filter(key => event.data[key])
                     .map(key => text(`${L[key]}: ${event.data[key]}`)),

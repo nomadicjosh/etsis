@@ -19,8 +19,11 @@ use Qubus\Http\ServerRequest;
 
 final readonly class SisCampaignController
 {
-    public function __construct(private CampaignService $service, private CampaignBackgroundService $background)
-    {
+    public function __construct(
+        private CampaignService $service,
+        private CampaignBackgroundService $background,
+        private \Application\View\ActorNames $names,
+    ) {
     }
 
     public function create(ServerRequest $request): ResponseInterface
@@ -180,7 +183,11 @@ final readonly class SisCampaignController
 
     public function deliveryDecision(string $id, string $delivery): ResponseInterface
     {
-        return new JsonResponse($this->background->deliveryReviewState(new EntityId($id), new EntityId($delivery)));
+        $state = $this->background->deliveryReviewState(new EntityId($id), new EntityId($delivery));
+        if (is_array($state['decision'] ?? null)) {
+            $state['decision'] = $this->names->attach([$state['decision']])[0];
+        }
+        return new JsonResponse($state);
     }
 
     public function reviewDeliveryDecision(ServerRequest $request, string $id, string $delivery): ResponseInterface

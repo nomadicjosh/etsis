@@ -28,6 +28,7 @@
                 list.append(node('li', { class: 'mb-2 text-break' },
                     node('strong', {}, change.enabled ? l.turned_on : l.turned_off), ' · ',
                     node('time', { datetime: change.changed_at }, Number.isNaN(when.getTime()) ? change.changed_at : when.toLocaleString()),
+                    ' · ', l.changed_by.replace('{name}', change.actor_name || l.unknown_actor),
                     node('div', { class: 'form-text', style: 'white-space:pre-wrap' }, change.reason)));
             }
             section.append(list);

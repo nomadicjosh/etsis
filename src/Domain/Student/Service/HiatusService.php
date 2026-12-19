@@ -320,11 +320,10 @@ final readonly class HiatusService
                 "history_tracked" => $verified[$row["id"]],
                 "action" => $row["action"],
                 "actor_id" => $row["actor_id"],
-                "actor_name" => trim(
-                    (string) $row["actor_given_name"] .
-                        " " .
-                        (string) $row["actor_family_name"],
-                ),
+                "actor_name" => \Domain\Shared\ValueObject\ActorName::short(
+                    (string) $row["actor_given_name"],
+                    (string) $row["actor_family_name"],
+                ) ?? "",
                 "created_at" => $row["created_at"],
                 "note" => $data["request"]["note"],
                 "previous_ends_on" => $data["previous_ends_on"],

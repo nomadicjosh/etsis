@@ -13,7 +13,7 @@ use Qubus\Http\ServerRequest;
 
 final readonly class IsirController
 {
-    public function __construct(private IsirService $service)
+    public function __construct(private IsirService $service, private \Application\View\ActorNames $names)
     {
     }
     private function json(array $data): ResponseInterface
@@ -34,7 +34,11 @@ final readonly class IsirController
 
     public function show(string $id): ResponseInterface
     {
-        return $this->json($this->service->show(new EntityId($id)));
+        $record = $this->service->show(new EntityId($id));
+        if (is_array($record['history'] ?? null)) {
+            $record['history'] = $this->names->attach($record['history']);
+        }
+        return $this->json($record);
     }
     public function review(ServerRequest $request, string $id): ResponseInterface
     {

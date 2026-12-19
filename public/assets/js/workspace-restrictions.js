@@ -452,15 +452,7 @@ window.createWorkspaceRestrictions = function (ui) {
                                               T("{actor} · {time}", {
                                                   actor:
                                                       note.actor_name ||
-                                                      T(
-                                                          "Staff account …{reference}",
-                                                          {
-                                                              reference:
-                                                                  note.actor_id.slice(
-                                                                      -8,
-                                                                  ),
-                                                          },
-                                                      ),
+                                                      T("Unavailable account"),
                                                   time: new Date(
                                                       note.created_at,
                                                   ).toLocaleString(),

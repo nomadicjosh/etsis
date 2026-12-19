@@ -30,6 +30,8 @@ return [
     'no_history' => trans('No changes have been recorded.'),
     'turned_on' => trans('Turned on'),
     'turned_off' => trans('Turned off'),
+    'changed_by' => trans('Changed by {name}'),
+    'unknown_actor' => trans('an unavailable account'),
     'refresh' => trans('Refresh'),
     'loading' => trans('Loading the Pell setting.'),
     'denied' => trans('You do not have access to the Pell setting.'),

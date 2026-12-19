@@ -328,7 +328,10 @@ final readonly class RestrictionService
         $rows = array_slice($rows, 0, 50);
         $items = array_map(fn (array $row): array => ['id' => $row['id'], 'actor_id' => $row['actor_id'],
             'created_at' => $row['created_at'],
-            'actor_name' => trim((string) $row['actor_given_name'] . ' ' . (string) $row['actor_family_name']),
+            'actor_name' => \Domain\Shared\ValueObject\ActorName::short(
+                (string) $row['actor_given_name'],
+                (string) $row['actor_family_name'],
+            ) ?? '',
             'content' => $this->noteText($row['encrypted_content'])], $rows);
 
         $this->audit->record($actor, 'restriction.notes_read', $id);

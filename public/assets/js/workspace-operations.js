@@ -2044,7 +2044,7 @@ window.createWorkspaceOperations = function (ui) {
             body.append(node("h3", { class: "h5" }, saved.decision === "confirmed_sent" ? "Staff confirmed sending" : "Closed without resending"),
                 node("p", { class: "private-text message-preview" }, saved.reason),
                 node("p", { class: "private-text" }, saved.evidence ? `Evidence reference: ${saved.evidence}` : "No evidence reference recorded."),
-                node("p", { class: "form-text" }, `Recorded ${saved.decided_at} by account …${saved.actor_id.slice(-8)}.`));
+                node("p", { class: "form-text" }, `Recorded ${saved.decided_at} by ${saved.actor_name || 'an unavailable account'}.`));
             return;
         }
         if (state.worker_active) {
@@ -2476,11 +2476,11 @@ window.createWorkspaceOperations = function (ui) {
         );
         await paged(surface, "audit", subjectId, (rows) =>
             scrollTable(
-                ["Action", "Recorded at (UTC)", "Actor account"],
+                ["Action", "Recorded at (UTC)", "Recorded by"],
                 rows.map((item) => [
                     item.action,
                     item.recorded_at,
-                    item.actor_id,
+                    item.actor_name || "Unavailable account",
                 ]),
                 "Audit events",
             ),

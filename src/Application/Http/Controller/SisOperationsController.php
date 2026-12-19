@@ -16,21 +16,25 @@ use Laminas\Diactoros\Response\TextResponse;
 
 final readonly class SisOperationsController
 {
-    public function __construct(private OperationsService $service)
-    {
+    public function __construct(
+        private OperationsService $service,
+        private \Application\View\ActorNames $names,
+    ) {
     }
 
     public function page(ServerRequest $request, string $context, string $id): ResponseInterface
     {
-        return new JsonResponse(
-            $this->service->page(
-                $context,
-                new EntityId($id),
-                FormInput::from($request)->optionalId("after"),
-                FormInput::from($request)->search(maximum: 80),
-                FormInput::from($request)->optionalText("grade_status", 16) ?? "all",
-            ),
+        $page = $this->service->page(
+            $context,
+            new EntityId($id),
+            FormInput::from($request)->optionalId("after"),
+            FormInput::from($request)->search(maximum: 80),
+            FormInput::from($request)->optionalText("grade_status", 16) ?? "all",
         );
+        if ($context === "audit" && is_array($page["items"] ?? null)) {
+            $page["items"] = $this->names->attach($page["items"]);
+        }
+        return new JsonResponse($page);
     }
 
     public function rosterCsv(ServerRequest $request, string $id): ResponseInterface

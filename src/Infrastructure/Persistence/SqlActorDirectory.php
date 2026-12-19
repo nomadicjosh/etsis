@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Infrastructure\Persistence;
 
 use Domain\Audit\Repository\ActorDirectory;
+use Domain\Shared\ValueObject\ActorName;
 use InvalidArgumentException;
 
 final readonly class SqlActorDirectory implements ActorDirectory
@@ -27,8 +28,8 @@ final readonly class SqlActorDirectory implements ActorDirectory
             . ' FROM ' . $q('users') . ' WHERE ' . $q('user_id') . ' IN (' . $placeholders . ')', $ids, 20);
         $names = [];
         foreach ($rows as $row) {
-            $name = trim((string) $row['first_name'] . ' ' . (string) $row['last_name']);
-            if ($name !== '') {
+            $name = ActorName::short((string) $row['first_name'], (string) $row['last_name']);
+            if ($name !== null) {
                 $names[(string) $row['user_id']] = $name;
             }
         }

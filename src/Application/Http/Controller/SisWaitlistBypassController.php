@@ -14,18 +14,24 @@ use Qubus\Http\ServerRequest;
 
 final readonly class SisWaitlistBypassController
 {
-    public function __construct(private WaitlistBypassService $service)
-    {
+    public function __construct(
+        private WaitlistBypassService $service,
+        private \Application\View\ActorNames $names,
+    ) {
     }
 
     public function history(ServerRequest $request, string $id): ResponseInterface
     {
         $f = new FormInput($request->getQueryParams());
-        return new JsonResponse($this->service->history(
+        $history = $this->service->history(
             new EntityId($id),
             $f->optionalInteger('before'),
             $f->optionalInteger('through'),
-        ));
+        );
+        if (is_array($history['items'] ?? null)) {
+            $history['items'] = $this->names->attach($history['items']);
+        }
+        return new JsonResponse($history);
     }
 
     public function receipt(string $section, string $operation): ResponseInterface

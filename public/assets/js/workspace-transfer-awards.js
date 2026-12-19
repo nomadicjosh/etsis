@@ -1192,7 +1192,7 @@ window.createWorkspaceTransferAwards = function (ui) {
                     node(
                         "p",
                         { class: "form-text" },
-                        `${item.created_at} · Staff reference ${item.actor_id}`,
+                        `${item.created_at} · Recorded by ${item.actor_name || 'an unavailable account'}`,
                     ),
                     node(
                         "p",

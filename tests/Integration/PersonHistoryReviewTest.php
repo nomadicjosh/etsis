@@ -123,7 +123,7 @@ final class PersonHistoryReviewTest extends TestCase
         self::assertSame(['Emergency contact details or priority order'], $page['items'][0]['fields']);
         self::assertSame(['Phone number'], $page['items'][1]['fields']);
         self::assertSame(['Given name', 'Family name', 'Directory privacy'], $page['items'][3]['fields']);
-        self::assertSame('Fictional Reviewer', $page['items'][0]['recorded_by']);
+        self::assertSame('Fictional R.', $page['items'][0]['recorded_by']);
         self::assertTrue($page['items'][4]['earlier_details_unknown']);
         self::assertSame('Existing details first recorded', $page['items'][4]['action']);
         self::assertSame([], $page['items'][4]['fields']);

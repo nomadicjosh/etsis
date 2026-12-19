@@ -73,7 +73,10 @@ final class TeachingWorkflowTest extends TestCase
     {
         $f = new SisFixture();
         $section = $f->section(20, 0, $f->access->actor);
-        $controller = new SisOperationsController($this->operations($f));
+        $controller = new SisOperationsController(
+            $this->operations($f),
+            new \Application\View\ActorNames($this->createStub(\Domain\Audit\Repository\ActorDirectory::class)),
+        );
         $request = new ServerRequest([], [], '/sis/ui/context/roster/' . $section->id->value . '/', 'POST')
             ->withParsedBody(['after' => '', 'search' => '', 'grade_status' => 'all']);
         $response = $controller->page($request, 'roster', $section->id->value);
@@ -233,7 +236,10 @@ final class TeachingWorkflowTest extends TestCase
             ["institutional_id" => "00001234"],
             ["person_id" => $student->personId->value],
         );
-        $controller = new SisOperationsController($this->operations($f));
+        $controller = new SisOperationsController(
+            $this->operations($f),
+            new \Application\View\ActorNames($this->createStub(\Domain\Audit\Repository\ActorDirectory::class)),
+        );
         $request = new ServerRequest(
             [],
             [],

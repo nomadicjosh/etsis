@@ -320,7 +320,10 @@ final readonly class FinancialReviewService
                     "created_at" => $row["created_at"],
                     "action" => $data["request"]["action"],
                     "note" => $data["request"]["note"],
-                    "actor_name" => trim($row["given_name"] . " " . $row["family_name"]),
+                    "actor_name" => \Domain\Shared\ValueObject\ActorName::short(
+                        $row["given_name"],
+                        $row["family_name"],
+                    ) ?? "",
                     "previous_status" => $data["previous_status"],
                     "status" => $data["result"]["status"],
                     "postings" => $readAccounts ? $data["postings"] ?? [] : [],
