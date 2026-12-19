@@ -12,6 +12,7 @@ use PHPUnit\Framework\TestCase;
 use Domain\Shared\ValueObject\EntityId;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\Exception\ValidationException;
 use Domain\Shared\EventSourcing\CorruptHistoryException;
 
@@ -427,6 +428,47 @@ final class EnrollmentReinstatementTest extends TestCase
             self::assertSame($before, $this->facts($f));
         }
     }
+    public function testConfirmationReadRepeatsTheReplayChecksAndRecordsNothing(): void
+    {
+        $f = new EnrollmentReinstatementFixture();
+        $s = $f->sis;
+        $r = $f->review();
+        $read = fn (array $review) => $s->reinstatements()->confirmation(
+            $f->student->id,
+            $f->section->id,
+            $f->enrollment->id,
+            new EntityId($review["operation_id"]),
+            $review["revision"],
+            $review["reason"],
+            $review["review_token"],
+        );
+        try {
+            $read($r);
+            self::fail("An unconfirmed reinstatement returned a result.");
+        } catch (RecordNotFoundException) {
+            self::assertTrue(true);
+        }
+        $result = $f->confirm($r);
+        $before = $this->facts($f);
+        $audits = count($s->sql->rows("sis_audit"));
+        self::assertSame($result, $read($r));
+        self::assertSame($before, $this->facts($f));
+        self::assertSame($audits, count($s->sql->rows("sis_audit")));
+        try {
+            $read(["reason" => "Fictional changed intent."] + $r);
+            self::fail("A changed reason read the confirmed reinstatement.");
+        } catch (ValidationException) {
+            self::assertSame($before, $this->facts($f));
+        }
+        $s->access->actor = $s->user();
+        try {
+            $read($r);
+            self::fail("Another registrar read the confirmed reinstatement.");
+        } catch (AccessDeniedException) {
+            self::assertSame($before, $this->facts($f));
+        }
+    }
+
     public function testProofBindsReasonActorAndExactAttemptAndUnknownOriginalCourseCannotBeGuessed(): void
     {
         $f = new EnrollmentReinstatementFixture();

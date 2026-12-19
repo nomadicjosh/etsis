@@ -137,6 +137,56 @@ final class PrerequisitePermissionTest extends TestCase
         );
     }
 
+    public function testConfirmationReadReturnsOnlyTheActorsRecordedDecisionAndRecordsNothing(): void
+    {
+        [$s, $student, $pursuit, $section] = $this->institution();
+        $service = $s->prerequisitePermissions();
+        $r = $this->review($s, $student, $pursuit, $section->id);
+        $read = static fn(array $review): array => $service->confirmation(
+            $student,
+            $pursuit,
+            $section->id,
+            new EntityId($review["stream_id"]),
+            new EntityId($review["operation_id"]),
+            $review["approval"],
+            $review["revision"],
+            $review["reason"],
+            $review["review_token"],
+        );
+        $facts = static fn(): array => array_map($s->sql->rows(...), [
+            "sis_history_events",
+            "sis_history_operations",
+            "sis_prerequisite_permissions",
+            "sis_audit",
+        ]);
+        $before = $facts();
+        try {
+            $read($r);
+            self::fail("An unrecorded exception decision was read as recorded.");
+        } catch (RecordNotFoundException) {
+            self::assertSame($before, $facts());
+        }
+        $result = $this->confirm($service, $student, $pursuit, $section->id, $r);
+        $after = $facts();
+        self::assertSame($result, $read($r));
+        self::assertSame($after, $facts());
+        $changed = $r;
+        $changed["reason"] = "A different fictional approval.";
+        try {
+            $read($changed);
+            self::fail("A changed exception instruction was read as recorded.");
+        } catch (AccessDeniedException) {
+            self::assertSame($after, $facts());
+        }
+        $s->access->actor = $s->user();
+        try {
+            $read($r);
+            self::fail("Another registrar read the exception decision.");
+        } catch (RecordNotFoundException | AccessDeniedException | ValidationException) {
+            self::assertSame($after, $facts());
+        }
+    }
+
     public function testReceiptIsActorBoundAndDoesNotReinstateRevokedEligibility(): void
     {
         [$s, $student, $pursuit, $section] = $this->institution();

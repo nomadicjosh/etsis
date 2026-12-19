@@ -5,7 +5,12 @@ declare(strict_types=1);
 namespace Application\Http\Controller;
 
 use Application\Http\FormInput;
-use Domain\Registration\Service\SectionChangeService;
+use Codefy\CommandBus\CommandBus;
+use Codefy\QueryBus\QueryBus;
+use Domain\Registration\Command\ChangeSectionCommand;
+use Domain\Registration\Query\SectionChangeChoicesQuery;
+use Domain\Registration\Query\SectionChangeReceiptQuery;
+use Domain\Registration\Query\SectionChangeReviewQuery;
 use Domain\Registration\ValueObject\SectionChangeSelection;
 use Domain\Shared\ValueObject\EntityId;
 use Laminas\Diactoros\Response\JsonResponse;
@@ -15,7 +20,7 @@ use Qubus\Http\ServerRequest;
 /** Browser entry points fix the authorization channel; clients cannot select staff authority. */
 final readonly class SectionChangeController
 {
-    public function __construct(private SectionChangeService $service)
+    public function __construct(private CommandBus $commands, private QueryBus $queries)
     {
     }
 
@@ -31,12 +36,12 @@ final readonly class SectionChangeController
 
     public function staffReview(ServerRequest $request): ResponseInterface
     {
-        return new JsonResponse($this->service->review($this->selection($request), true));
+        return $this->review($request, true);
     }
 
     public function studentReview(ServerRequest $request): ResponseInterface
     {
-        return new JsonResponse($this->service->review($this->selection($request), false));
+        return $this->review($request, false);
     }
 
     public function staffCommit(ServerRequest $request): ResponseInterface
@@ -51,26 +56,26 @@ final readonly class SectionChangeController
 
     public function staffReceipt(string $student, string $id): ResponseInterface
     {
-        return new JsonResponse($this->service->receipt(new EntityId($student), new EntityId($id), true));
+        return $this->receipt(new EntityId($student), new EntityId($id), true);
     }
 
     public function studentReceipt(string $student, string $id): ResponseInterface
     {
-        return new JsonResponse($this->service->receipt(new EntityId($student), new EntityId($id), false));
+        return $this->receipt(new EntityId($student), new EntityId($id), false);
     }
 
     private function choices(ServerRequest $request, bool $byStaff): ResponseInterface
     {
         $f = FormInput::from($request);
         return new JsonResponse(
-            $this->service->choices(
+            $this->queries->execute(new SectionChangeChoicesQuery(
                 $f->id("student_id"),
                 $f->id("from_section_id"),
                 $f->id("from_enrollment_id"),
                 $byStaff,
                 $f->search("search", 80),
                 $f->optionalId("after"),
-            ),
+            )),
         );
     }
 
@@ -89,14 +94,27 @@ final readonly class SectionChangeController
     private function commit(ServerRequest $request, bool $byStaff): ResponseInterface
     {
         $f = FormInput::from($request);
-        return new JsonResponse(
-            $this->service->commit(
-                $f->id("operation_id"),
-                $this->selection($request),
-                $f->text("revision", 64),
-                $f->text("review_token", 8192),
-                $byStaff,
-            ),
-        );
+        $selection = $this->selection($request);
+        $operation = $f->id("operation_id");
+        $this->commands->execute(new ChangeSectionCommand(
+            $operation,
+            $selection,
+            $f->text("revision", 64),
+            $f->text("review_token", 8192),
+            $byStaff,
+        ));
+        return $this->receipt($selection->student, $operation, $byStaff);
+    }
+
+    private function review(ServerRequest $request, bool $byStaff): ResponseInterface
+    {
+        $review = new SectionChangeReviewQuery($this->selection($request), $byStaff);
+        return new JsonResponse($this->queries->execute($review));
+    }
+
+    private function receipt(EntityId $student, EntityId $operation, bool $byStaff): ResponseInterface
+    {
+        $receipt = new SectionChangeReceiptQuery($student, $operation, $byStaff);
+        return new JsonResponse($this->queries->execute($receipt));
     }
 }

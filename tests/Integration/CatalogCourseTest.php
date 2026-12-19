@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 require_once dirname(__DIR__) . '/Support/SisFixture.php';
+require_once dirname(__DIR__) . '/Support/ServiceBuses.php';
 
 use Application\Http\Controller\SisRegistrationController;
 use Application\Http\Middleware\SisPrivacyMiddleware;
@@ -19,7 +20,7 @@ final class CatalogCourseTest extends TestCase
     public function testHyphenatedCourseCodeSavesAndCanBeFoundInCatalog(): void
     {
         $fixture = new SisFixture();
-        $controller = new SisRegistrationController(
+        $buses = new \ServiceBuses(
             $fixture->service,
             new RegistrarCatalogService(
                 $fixture->registration,
@@ -29,6 +30,7 @@ final class CatalogCourseTest extends TestCase
             ),
             $fixture->registrationBatches(),
         );
+        $controller = new SisRegistrationController($buses->commands(), $buses->queries());
         $request = new ServerRequest([], [], '/sis/courses/', 'POST')
             ->withHeader('Content-Type', 'application/json')->withBody(new Stream('php://temp', 'w+'));
         $request->getBody()->write(json_encode(['code' => 'MATH-101', 'title' => 'College Algebra',

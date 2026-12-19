@@ -27,6 +27,8 @@ use Domain\Access\Repository\AccessRepository;
 use Domain\Student\Service\StudentActivityLedger;
 use Domain\Student\Service\StudentPrimaryProgramLedger;
 
+use function Codefy\Framework\Helpers\trans;
+
 /** Same-attempt reinstatement of a verified late withdrawal. Never posts, reverses or replaces money. */
 final readonly class EnrollmentReinstatementService
 {
@@ -168,6 +170,9 @@ final readonly class EnrollmentReinstatementService
                 throw new AccessDeniedException();
             }
             $accepted = $this->enrollments->reinstatementReceipt($enrollment, $operation, $budget);
+            if ($accepted !== null) {
+                return $this->accepted($accepted, $enrollment, $operation, $intent, $token, $actor, $budget);
+            }
             $this->proofs->validate(
                 $token,
                 "enrollment-reinstatement",
@@ -176,19 +181,7 @@ final readonly class EnrollmentReinstatementService
                 $actor,
                 $operation,
                 $intent,
-                $accepted !== null,
             );
-            if ($accepted !== null) {
-                if (
-                    $accepted["actor_id"] !== $actor->value ||
-                    !hash_equals($accepted["intent"], $intent)
-                ) {
-                    throw new AccessDeniedException();
-                }
-                $r = $this->verifyReceipt($accepted["result"], $enrollment, $operation, $budget);
-                $this->authorize($actor);
-                return $r;
-            }
             $context = $this->context($student, $section, $enrollment, $person, $budget);
             if (!hash_equals($revision, $this->revision($context))) {
                 throw new ConcurrentModificationException(
@@ -290,6 +283,81 @@ final readonly class EnrollmentReinstatementService
             ];
         });
     }
+    /**
+     * The result of the reinstatement this actor already confirmed under the reviewed proof. It repeats
+     * confirm's permission, lock, routing and replay checks and records nothing.
+     *
+     * @return array<string,mixed>
+     */
+    public function confirmation(
+        EntityId $student,
+        EntityId $section,
+        EntityId $enrollment,
+        EntityId $operation,
+        string $revision,
+        #[\SensitiveParameter] string $reason,
+        #[\SensitiveParameter] string $token,
+    ): array {
+        $actor = $this->authorize();
+        $reason = $this->reason($reason);
+        $intent = ReinstatementIntent::hash($student, $section, $enrollment, $operation, $revision, $reason);
+        return $this->transactions->run(function () use (
+            $student,
+            $section,
+            $enrollment,
+            $operation,
+            $intent,
+            $token,
+            $actor,
+        ): array {
+            $this->lock($student, $section);
+            $budget = self::budget();
+            $routing = $this->enrollments->evaluationFacts($enrollment, $student, $budget)["facts"];
+            if ($routing["section_id"] !== $section->value) {
+                throw new AccessDeniedException();
+            }
+            $accepted = $this->enrollments->reinstatementReceipt($enrollment, $operation, $budget)
+                ?? throw new RecordNotFoundException(trans('This reinstatement was not recorded. Review it again.'));
+            return $this->accepted($accepted, $enrollment, $operation, $intent, $token, $actor, $budget);
+        });
+    }
+
+    /**
+     * Confirm's replay: the accepted operation must carry this actor's proof and instruction.
+     *
+     * @param array<string,mixed> $accepted
+     * @return array<string,mixed>
+     */
+    private function accepted(
+        array $accepted,
+        EntityId $enrollment,
+        EntityId $operation,
+        string $intent,
+        #[\SensitiveParameter] string $token,
+        EntityId $actor,
+        HistoryReadBudget $budget,
+    ): array {
+        $this->proofs->validate(
+            $token,
+            "enrollment-reinstatement",
+            "staff",
+            $enrollment,
+            $actor,
+            $operation,
+            $intent,
+            true,
+        );
+        if (
+            $accepted["actor_id"] !== $actor->value ||
+            !hash_equals($accepted["intent"], $intent)
+        ) {
+            throw new AccessDeniedException();
+        }
+        $r = $this->verifyReceipt($accepted["result"], $enrollment, $operation, $budget);
+        $this->authorize($actor);
+        return $r;
+    }
+
     private function verifyReceipt(
         array $result,
         EntityId $enrollment,

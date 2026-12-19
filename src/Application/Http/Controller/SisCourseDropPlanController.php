@@ -6,7 +6,12 @@ namespace Application\Http\Controller;
 
 use Application\Http\FormInput;
 use Application\Http\RegistrationPlanInput;
-use Domain\Registration\Service\CourseDropService;
+use Codefy\CommandBus\CommandBus;
+use Codefy\QueryBus\QueryBus;
+use Domain\Registration\Command\DropCoursesCommand;
+use Domain\Registration\Query\CourseDropChoicesQuery;
+use Domain\Registration\Query\CourseDropPlanReceiptQuery;
+use Domain\Registration\Query\CourseDropPlanReviewQuery;
 use Domain\Shared\Exception\ValidationException;
 use Domain\Shared\ValueObject\EntityId;
 use Laminas\Diactoros\Response\JsonResponse;
@@ -15,7 +20,7 @@ use Qubus\Http\ServerRequest;
 
 final readonly class SisCourseDropPlanController
 {
-    public function __construct(private CourseDropService $drops)
+    public function __construct(private CommandBus $commands, private QueryBus $queries)
     {
     }
     public function staffChoices(ServerRequest $request): ResponseInterface
@@ -44,25 +49,25 @@ final readonly class SisCourseDropPlanController
     }
     public function staffReceipt(string $id): ResponseInterface
     {
-        return new JsonResponse($this->drops->planReceipt(new EntityId($id), true));
+        return $this->receipt(new EntityId($id), true);
     }
     public function studentReceipt(string $student, string $id): ResponseInterface
     {
-        return new JsonResponse($this->drops->planReceipt(new EntityId($id), true, new EntityId($student)));
+        return $this->receipt(new EntityId($id), true, new EntityId($student));
     }
     public function ownerReceipt(string $id): ResponseInterface
     {
-        return new JsonResponse($this->drops->planReceipt(new EntityId($id), false));
+        return $this->receipt(new EntityId($id), false);
     }
     private function choices(ServerRequest $request, bool $staff): ResponseInterface
     {
         $f = FormInput::from($request);
-        return new JsonResponse($this->drops->planChoices(
+        return new JsonResponse($this->queries->execute(new CourseDropChoicesQuery(
             $f->id('student_id'),
             $staff,
             $f->search(maximum: 80),
-            $f->optionalId('after')
-        ));
+            $f->optionalId('after'),
+        )));
     }
     private function review(ServerRequest $request, bool $staff): ResponseInterface
     {
@@ -79,17 +84,26 @@ final readonly class SisCourseDropPlanController
             }
             $expected[$section->value] = new EntityId($value);
         }
-        return new JsonResponse($this->drops->reviewPlan($selection, $staff, expectedEnrollments: $expected));
+        return new JsonResponse($this->queries->execute(new CourseDropPlanReviewQuery($selection, $staff, $expected)));
     }
     private function commit(ServerRequest $request, bool $staff): ResponseInterface
     {
         $f = FormInput::from($request);
-        return new JsonResponse($this->drops->commitPlan(
-            RegistrationPlanInput::selection($request),
-            $f->id('operation_id'),
+        $selection = RegistrationPlanInput::selection($request);
+        $operation = $f->id('operation_id');
+        $this->commands->execute(new DropCoursesCommand(
+            $selection,
+            $operation,
             $f->text('revision', 64),
             $f->text('review_token', 8192),
-            $staff
+            $staff,
         ));
+        // Staff read back only their own confirmation for this student; owners read their own.
+        return $this->receipt($operation, $staff, $staff ? $selection->student : null);
+    }
+
+    private function receipt(EntityId $operation, bool $staff, ?EntityId $student = null): ResponseInterface
+    {
+        return new JsonResponse($this->queries->execute(new CourseDropPlanReceiptQuery($operation, $staff, $student)));
     }
 }

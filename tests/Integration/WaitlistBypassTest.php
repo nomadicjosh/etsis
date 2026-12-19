@@ -11,6 +11,7 @@ use Domain\Registration\Waitlist\WaitlistService;
 use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\Exception\ValidationException;
 use Domain\Shared\ValueObject\EntityId;
 use PHPUnit\Framework\TestCase;
@@ -297,6 +298,43 @@ final class WaitlistBypassTest extends TestCase
             self::fail('A priority bypass exceeded section capacity.');
         } catch (ValidationException) {
             self::assertSame($before, $this->facts($f));
+        }
+    }
+
+    public function testTheConfirmationReadReturnsOnlyTheActorsRecordedBypassAndRecordsNothing(): void
+    {
+        [$f, $section, $students, $entries] = $this->fixture();
+        $service = $f->waitlistBypasses();
+        $r = $service->review($students[1]->id, $section, new EntityId($entries[1]), 'Fictional reason');
+        $input = $this->input($section, $r);
+        $before = $this->facts($f);
+        try {
+            $service->confirmation($input);
+            self::fail('An unrecorded bypass was read as recorded.');
+        } catch (RecordNotFoundException) {
+            self::assertSame($before, $this->facts($f));
+        }
+        $result = $service->confirm($input);
+        $after = $this->facts($f);
+        self::assertSame($result, $service->confirmation($input));
+        self::assertSame($after, $this->facts($f));
+        $changed = $r;
+        $changed['reason'] = 'Changed reason';
+        try {
+            $service->confirmation($this->input($section, $changed));
+            self::fail('A changed bypass instruction was read as recorded.');
+        } catch (ValidationException | ConcurrentModificationException) {
+            self::assertSame($after, $this->facts($f));
+        }
+        $actor = $f->access->actor;
+        $f->access->actor = $f->user();
+        try {
+            $service->confirmation($input);
+            self::fail('Another staff member read the bypass result.');
+        } catch (AccessDeniedException | ValidationException) {
+            self::assertSame($after, $this->facts($f));
+        } finally {
+            $f->access->actor = $actor;
         }
     }
 

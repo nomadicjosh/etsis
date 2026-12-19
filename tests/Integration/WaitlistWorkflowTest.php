@@ -372,6 +372,106 @@ final class WaitlistWorkflowTest extends TestCase
         $s->waitlists()->requestReceiptByReference($student, $operation, true);
     }
 
+    public function testPolicyConfirmationReadReturnsOnlyTheActorsRecordedPolicyAndRecordsNothing(): void
+    {
+        [$s, $section] = $this->fixture();
+        $service = $s->waitlists();
+        $r = $service->reviewPolicy(
+            $section->id,
+            new WaitlistPolicy(true, 50)->describe(),
+            $service->policy($section->id)["version"],
+            "Fictional section waitlisting approval.",
+        );
+        $read = static fn(array $review): array => $service->policyConfirmation(
+            $section->id,
+            new EntityId($review["operation_id"]),
+            $review["policy"],
+            $review["version"],
+            $review["reason"],
+            $review["review_token"],
+        );
+        $before = $this->allFacts($s);
+        try {
+            $read($r);
+            self::fail("An unrecorded policy was read as recorded.");
+        } catch (RecordNotFoundException) {
+            self::assertSame($before, $this->allFacts($s));
+        }
+        $result = $service->confirmPolicy(
+            $section->id,
+            new EntityId($r["operation_id"]),
+            $r["policy"],
+            $r["version"],
+            $r["reason"],
+            $r["review_token"],
+        );
+        $after = $this->allFacts($s);
+        self::assertSame($result, $read($r));
+        self::assertSame($after, $this->allFacts($s));
+        $changed = $r;
+        $changed["reason"] = "A different fictional approval.";
+        try {
+            $read($changed);
+            self::fail("A changed policy instruction was read as recorded.");
+        } catch (ValidationException | AccessDeniedException) {
+            self::assertSame($after, $this->allFacts($s));
+        }
+        $s->access->actor = $s->user();
+        try {
+            $read($r);
+            self::fail("Another staff member read the policy result.");
+        } catch (ValidationException | AccessDeniedException) {
+            self::assertSame($after, $this->allFacts($s));
+        }
+    }
+
+    public function testChangeConfirmationReadReturnsOnlyTheActorsRecordedChangeAndRecordsNothing(): void
+    {
+        [$s, $section] = $this->fixture();
+        $this->policy($s, $section->id);
+        $owner = $s->user();
+        $student = $s->student($owner);
+        $s->access->actor = $owner;
+        $s->access->staff = false;
+        $r = $s->waitlists()->review($student->id, $section->id, "requested", false, null);
+        $read = static fn(array $review, bool $staff = false): array => $s->waitlists()->confirmation(
+            $student->id,
+            $section->id,
+            new EntityId($review["operation_id"]),
+            $review["action"],
+            $staff,
+            $review["revision"],
+            $review["review_token"],
+            $review["reason"],
+        );
+        $before = $this->allFacts($s);
+        try {
+            $read($r);
+            self::fail("An unrecorded waitlist change was read as recorded.");
+        } catch (RecordNotFoundException) {
+            self::assertSame($before, $this->allFacts($s));
+        }
+        $result = $this->confirm($s, $student->id, $section->id, $r, false);
+        $after = $this->allFacts($s);
+        self::assertSame($result, $read($r));
+        self::assertSame($after, $this->allFacts($s));
+        $forged = $r;
+        $forged["revision"] = str_repeat("a", 64);
+        try {
+            $read($forged);
+            self::fail("A changed waitlist instruction was read as recorded.");
+        } catch (ValidationException | AccessDeniedException) {
+            self::assertSame($after, $this->allFacts($s));
+        }
+        $s->access->actor = $s->user();
+        try {
+            $read($r);
+            self::fail("Another account read the student's waitlist result.");
+        } catch (ValidationException | AccessDeniedException) {
+            self::assertSame($after, $this->allFacts($s));
+        }
+    }
+
     public function testOwnerScopeOriginalExpiredRetryAndStaffDutiesAreIndependent(): void
     {
         [$s, $section] = $this->fixture();

@@ -6,6 +6,8 @@ namespace Tests\Integration;
 
 use Domain\Audit\Repository\AuditTrail;
 use Domain\Shared\EventSourcing\CorruptHistoryException;
+use Domain\Shared\Exception\AccessDeniedException;
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\Exception\ValidationException;
 use Domain\Shared\ValueObject\EntityId;
 use PHPUnit\Framework\TestCase;
@@ -79,6 +81,60 @@ final class GraduateRegistrationTest extends TestCase
         $this->expectException(CorruptHistoryException::class);
         $service->confirm(...$arguments);
     }
+    public function testConfirmedReadReturnsOnlyTheActorsRecordedDecisionAndRecordsNothing(): void
+    {
+        $f = $this->fixture();
+        $s = $f->sis;
+        $s->access->actor = $f->advisorUser;
+        $service = $s->graduateApprovals();
+        $section = $f->target->section->id;
+        $review = $service->review(
+            $f->student,
+            $section,
+            $f->pursuit,
+            'advisor_approve',
+            $service->view($f->student, $section, $f->pursuit)['version'],
+            'Fictional graduate decision.',
+        );
+        $s->clock->time = $s->clock->time->modify('+1 minute');
+        $arguments = [
+            $f->student, $section, $f->pursuit, new EntityId($review['operation_id']), $review['action'],
+            $review['version'], $review['reason'], $review['revision'], $review['effective_at'],
+            $review['review_token'],
+        ];
+        $facts = static fn(): array => array_map($s->sql->rows(...), [
+            'sis_history_events',
+            'sis_history_operations',
+            'sis_audit',
+        ]);
+        $before = $facts();
+        try {
+            $service->confirmed(...$arguments);
+            self::fail('An unrecorded graduate decision was read as recorded.');
+        } catch (RecordNotFoundException) {
+            self::assertSame($before, $facts());
+        }
+        $result = $service->confirm(...$arguments);
+        $after = $facts();
+        self::assertSame($result, $service->confirmed(...$arguments));
+        self::assertSame($after, $facts());
+        $changed = $arguments;
+        $changed[6] = 'A different fictional graduate decision.';
+        try {
+            $service->confirmed(...$changed);
+            self::fail('A changed graduate instruction was read as recorded.');
+        } catch (AccessDeniedException | ValidationException) {
+            self::assertSame($after, $facts());
+        }
+        $s->access->actor = $f->registrar;
+        try {
+            $service->confirmed(...$arguments);
+            self::fail('Another account read the advisor decision.');
+        } catch (AccessDeniedException | ValidationException) {
+            self::assertSame($after, $facts());
+        }
+    }
+
     public function testAboveExactGpaFloorCannotBeWaivedAndDoesNotWriteDecisions(): void
     {
         $f = $this->fixture();

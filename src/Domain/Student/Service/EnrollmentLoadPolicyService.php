@@ -228,20 +228,8 @@ final readonly class EnrollmentLoadPolicyService
         ): array {
             $this->records->lockScope($program);
             $root = $this->load($program);
-            $receipt = $root->receipt($operation, $actor, $intent);
-            $this->proofs->validate(
-                $token,
-                "enrollment-load",
-                "publish",
-                $this->scopeId($program),
-                $actor,
-                $operation,
-                $intent,
-                $receipt !== null,
-            );
-            $this->authorize($actor);
+            $receipt = $this->accepted($root, $program, $operation, $intent, $token, $actor);
             if ($receipt !== null) {
-                $this->verifyPublicationOperation($operation);
                 return $receipt;
             }
             $this->check($this->context($program, $root->state())["revision"], $revision);
@@ -295,6 +283,65 @@ final readonly class EnrollmentLoadPolicyService
             $this->verifyPublicationOperation($operation);
             return $root->receipt($operation, $actor, $intent) ?? throw new CorruptHistoryException();
         });
+    }
+
+    /**
+     * The receipt of the publication this actor already confirmed under the reviewed proof. It repeats
+     * publish's permission, lock and replay checks and records nothing.
+     *
+     * @return array<string,mixed>
+     */
+    public function publication(
+        ?EntityId $program,
+        EntityId $operation,
+        ?array $definition,
+        string $revision,
+        #[\SensitiveParameter] string $reason,
+        #[\SensitiveParameter] string $token,
+    ): array {
+        $actor = $this->authorize();
+        $definition = $definition === null ? null : new EnrollmentLoadBands($definition)->definition;
+        $this->reason($reason);
+        $intent = $this->intent($program, $definition, $revision, trim($reason));
+        return $this->transactions->run(function () use ($program, $operation, $intent, $token, $actor): array {
+            $this->records->lockScope($program);
+            return $this->accepted($this->load($program), $program, $operation, $intent, $token, $actor)
+                ?? throw new RecordNotFoundException(
+                    \Codefy\Framework\Helpers\trans('Saved load policy publication not found.'),
+                );
+        });
+    }
+
+    /**
+     * Publish's replay: validates the proof (as accepted when this actor's instruction is recorded) and
+     * returns that receipt, or null when the operation has not been published.
+     *
+     * @return array<string,mixed>|null
+     */
+    private function accepted(
+        EnrollmentLoadPolicy $root,
+        ?EntityId $program,
+        EntityId $operation,
+        string $intent,
+        #[\SensitiveParameter] string $token,
+        EntityId $actor,
+    ): ?array {
+        $receipt = $root->receipt($operation, $actor, $intent);
+        $this->proofs->validate(
+            $token,
+            "enrollment-load",
+            "publish",
+            $this->scopeId($program),
+            $actor,
+            $operation,
+            $intent,
+            $receipt !== null,
+        );
+        $this->authorize($actor);
+        if ($receipt !== null) {
+            $this->verifyPublicationOperation($operation);
+        }
+        return $receipt;
     }
 
     public function publicationReceipt(?EntityId $program, EntityId $operation): array

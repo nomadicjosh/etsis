@@ -21,6 +21,7 @@ use Domain\Shared\EventSourcing\HistoricalEventStore;
 use Domain\Shared\EventSourcing\HistoryReadBudget;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\Persistence\UnitOfWork;
 use Domain\Shared\Security\StudentAccess;
 use Domain\Shared\Service\Clock;
@@ -203,6 +204,22 @@ final readonly class GraduateCourseApprovalService
             $root = $this->ledger->read($pursuit, self::budget());
             $known = $root->record($operation);
             $proof = GraduateRegistrationRules::hash([$revision, $version]);
+            if ($known !== null) {
+                return $this->accepted(
+                    $known,
+                    $student,
+                    $section,
+                    $pursuit,
+                    $operation,
+                    $action,
+                    $version,
+                    $reason,
+                    $revision,
+                    $effectiveAt,
+                    $token,
+                    $actor,
+                );
+            }
             $this->proofs->validate(
                 $token,
                 "graduate-course-approval",
@@ -211,28 +228,8 @@ final readonly class GraduateCourseApprovalService
                 $actor,
                 $operation,
                 $proof,
-                $known !== null,
+                false,
             );
-            if ($known !== null) {
-                if (
-                    $known["scope"]["student_id"] !== $student->value ||
-                    $known["scope"]["section_id"] !== $section->value ||
-                    $known["effective_at"] !== $effectiveAt ||
-                    $known["action"] !== $action ||
-                    $known["actor_id"] !== $actor->value ||
-                    $known["intent"] !== $revision ||
-                    $known["position"] !== $version + 1 ||
-                    GraduateCourseApprovals::intent(
-                        array_intersect_key($known, array_flip(GraduateCourseApprovals::FIELDS)),
-                        $reason,
-                    ) !== $revision
-                ) {
-                    throw new AccessDeniedException();
-                }
-                $this->authorize($student, $pursuit, $action, $actor);
-                $this->verifyApprovalOperation($operation);
-                return self::confirmation($known, $known['position']);
-            }
             $payload = $this->proposal(
                 $student,
                 $section,
@@ -303,6 +300,107 @@ final readonly class GraduateCourseApprovalService
             $this->verifyApprovalOperation($operation);
             return self::confirmation($payload, $version + 1);
         });
+    }
+
+    /**
+     * The confirmation of the decision this actor already recorded under the reviewed proof. It repeats
+     * confirm's authorization, locks, proof and record checks and records nothing.
+     *
+     * @return array<string,mixed>
+     */
+    public function confirmed(
+        EntityId $student,
+        EntityId $section,
+        EntityId $pursuit,
+        EntityId $operation,
+        string $action,
+        int $version,
+        #[\SensitiveParameter] string $reason,
+        string $revision,
+        string $effectiveAt,
+        #[\SensitiveParameter] string $token,
+    ): array {
+        $actor = $this->authorize($student, $pursuit, $action);
+        $reason = GraduateRegistrationRules::reason($reason);
+        return $this->transactions->run(function () use (
+            $student,
+            $section,
+            $pursuit,
+            $operation,
+            $action,
+            $version,
+            $reason,
+            $revision,
+            $token,
+            $actor,
+            $effectiveAt,
+        ): array {
+            $this->lock($student, $section);
+            $this->roles->lock();
+            $known = $this->ledger->read($pursuit, self::budget())->record($operation)
+                ?? throw new RecordNotFoundException(
+                    trans("This graduate-course decision was not recorded. Review it again."),
+                );
+            return $this->accepted(
+                $known,
+                $student,
+                $section,
+                $pursuit,
+                $operation,
+                $action,
+                $version,
+                $reason,
+                $revision,
+                $effectiveAt,
+                $token,
+                $actor,
+            );
+        });
+    }
+
+    /** The replay of an accepted decision: the same proof, scope, action, actor and intent, or nothing. */
+    private function accepted(
+        array $known,
+        EntityId $student,
+        EntityId $section,
+        EntityId $pursuit,
+        EntityId $operation,
+        string $action,
+        int $version,
+        #[\SensitiveParameter] string $reason,
+        string $revision,
+        string $effectiveAt,
+        #[\SensitiveParameter] string $token,
+        EntityId $actor,
+    ): array {
+        $this->proofs->validate(
+            $token,
+            "graduate-course-approval",
+            $action,
+            $pursuit,
+            $actor,
+            $operation,
+            GraduateRegistrationRules::hash([$revision, $version]),
+            true,
+        );
+        if (
+            $known["scope"]["student_id"] !== $student->value ||
+            $known["scope"]["section_id"] !== $section->value ||
+            $known["effective_at"] !== $effectiveAt ||
+            $known["action"] !== $action ||
+            $known["actor_id"] !== $actor->value ||
+            $known["intent"] !== $revision ||
+            $known["position"] !== $version + 1 ||
+            GraduateCourseApprovals::intent(
+                array_intersect_key($known, array_flip(GraduateCourseApprovals::FIELDS)),
+                $reason,
+            ) !== $revision
+        ) {
+            throw new AccessDeniedException();
+        }
+        $this->authorize($student, $pursuit, $action, $actor);
+        $this->verifyApprovalOperation($operation);
+        return self::confirmation($known, $known['position']);
     }
 
     private function verifyApprovalOperation(EntityId $operation): void

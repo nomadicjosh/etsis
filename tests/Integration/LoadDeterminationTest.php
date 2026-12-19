@@ -190,6 +190,68 @@ final class LoadDeterminationTest extends TestCase
         $this->reject($read, RecordNotFoundException::class);
     }
 
+    public function testRecordedDeterminationReadRepeatsTheReplayChecksAndRecordsNothing(): void
+    {
+        $s = new SisFixture();
+        [$student, $pursuit] = $this->setupStudent($s);
+        $service = $this->service($s);
+        $review = $service->review($student, $pursuit, $s->term, 'Fictional recorded determination.');
+        $read = fn (array $r) => $service->determination(
+            $student,
+            $pursuit,
+            $s->term,
+            new EntityId($r['operation_id']),
+            $r['revision'],
+            $r['reason'],
+            $r['review_token'],
+        );
+        $this->reject(fn () => $read($review), RecordNotFoundException::class);
+        $result = $this->confirm($s, $student, $pursuit, $review);
+        $events = $s->sql->rows('sis_history_events');
+        $audits = count($s->sql->rows('sis_audit'));
+        self::assertSame($result, $read($review));
+        self::assertSame($events, $s->sql->rows('sis_history_events'));
+        self::assertSame($audits, count($s->sql->rows('sis_audit')));
+        $this->reject(
+            fn () => $read(['reason' => 'Fictional different reason.'] + $review),
+            ValidationException::class,
+        );
+        $s->access->actor = $s->user();
+        $this->reject(fn () => $read($review), AccessDeniedException::class);
+        self::assertSame($events, $s->sql->rows('sis_history_events'));
+    }
+
+    public function testPolicyPublicationReadRepeatsTheReplayChecksAndRecordsNothing(): void
+    {
+        $s = new SisFixture();
+        $service = $s->loadPolicies();
+        $definition = ['bands' => [
+            ['code' => 'PART', 'label' => 'Part time', 'min_credits_milli' => 0],
+            ['code' => 'FULL', 'label' => 'Full time', 'min_credits_milli' => 3000],
+        ]];
+        $r = $service->review(null, $definition, $service->view()['revision'], 'Fictional approved credit bands.');
+        $arguments = [
+            null,
+            new EntityId($r['operation_id']),
+            $r['definition'],
+            $r['revision'],
+            $r['reason'],
+            $r['review_token'],
+        ];
+        $this->reject(fn () => $service->publication(...$arguments), RecordNotFoundException::class);
+        $published = $service->publish(...$arguments);
+        $events = $s->sql->rows('sis_history_events');
+        $audits = count($s->sql->rows('sis_audit'));
+        self::assertSame($published, $service->publication(...$arguments));
+        self::assertSame($events, $s->sql->rows('sis_history_events'));
+        self::assertSame($audits, count($s->sql->rows('sis_audit')));
+        $changed = $arguments;
+        $changed[4] = 'Fictional different reason.';
+        $this->reject(fn () => $service->publication(...$changed), AccessDeniedException::class);
+        $s->access->actor = $s->user();
+        $this->reject(fn () => $service->publication(...$arguments), AccessDeniedException::class);
+    }
+
     public function testAdvisorExactReadUsesTheSamePrivateViewAndRechecksTheAssignment(): void
     {
         $s = new SisFixture();

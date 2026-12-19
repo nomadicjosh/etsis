@@ -5,14 +5,15 @@ declare(strict_types=1);
 namespace Application\Http\Controller;
 
 use Application\Http\FormInput;
-use Domain\Registration\Service\SectionEnrollmentReviewService;
+use Codefy\QueryBus\QueryBus;
+use Domain\Registration\Query\SectionEnrollmentReviewQuery;
 use Laminas\Diactoros\Response\JsonResponse;
 use Psr\Http\Message\ResponseInterface;
 use Qubus\Http\ServerRequest;
 
 final readonly class SisSectionEnrollmentReviewController
 {
-    public function __construct(private SectionEnrollmentReviewService $service)
+    public function __construct(private QueryBus $queries)
     {
     }
 
@@ -20,13 +21,13 @@ final readonly class SisSectionEnrollmentReviewController
     {
         $f = FormInput::from($request);
         return new JsonResponse(
-            $this->service->page(
+            $this->queries->execute(new SectionEnrollmentReviewQuery(
                 $f->optionalText("state", 8) ?? "below",
                 $f->search("search", 80),
                 $f->boolean("include_inactive"),
                 $f->optionalId("term_id"),
                 $f->optionalId("after"),
-            ),
+            )),
         );
     }
 }

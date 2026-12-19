@@ -117,10 +117,7 @@ final readonly class WaitlistService
         #[\SensitiveParameter] string $token,
     ): array {
         $actor = $this->policyAuthority();
-        $reason = $this->reason($reason);
-        $policy = WaitlistPolicy::from($policy)->describe();
-        $payload = ["operation_id" => $operation->value, "policy" => $policy];
-        $intent = SectionWaitlist::intent($payload, $reason);
+        [$reason, $payload, $intent] = $this->policyInstruction($operation, $policy, $reason);
         return $this->transactions->run(function () use (
             $section,
             $operation,
@@ -137,6 +134,9 @@ final readonly class WaitlistService
             $root = $this->ledger->load($section, $budget);
             $accepted = $root->receipt($operation);
             $revision = WaitlistPolicy::hash([$intent, $version]);
+            if ($accepted !== null) {
+                return $this->acceptedPolicy($section, $operation, $actor, $revision, $intent, $token, $accepted);
+            }
             $this->proofs->validate(
                 $token,
                 "waitlist",
@@ -145,13 +145,8 @@ final readonly class WaitlistService
                 $actor,
                 $operation,
                 $revision,
-                $accepted !== null,
+                false,
             );
-            if ($accepted !== null) {
-                $this->sameReceipt($accepted, $actor, $intent);
-                $this->policyAuthority($actor);
-                return $this->verifiedResult($operation, $accepted);
-            }
             if ($root->playhead() !== $version || $version >= 1900) {
                 throw new ConcurrentModificationException(
                     "The waitlist changed. Review its policy again.",
@@ -193,6 +188,66 @@ final readonly class WaitlistService
             return $this->verifiedResult($operation, $root->receipt($operation));
         });
     }
+    /**
+     * The result of the waitlist policy this actor already recorded under the reviewed proof. It repeats
+     * confirmPolicy's authority, lock, proof and receipt checks and records nothing.
+     *
+     * @return array<string,mixed>
+     */
+    public function policyConfirmation(
+        EntityId $section,
+        EntityId $operation,
+        array $policy,
+        int $version,
+        #[\SensitiveParameter] string $reason,
+        #[\SensitiveParameter] string $token,
+    ): array {
+        $actor = $this->policyAuthority();
+        [, , $intent] = $this->policyInstruction($operation, $policy, $reason);
+        return $this->transactions->run(function () use (
+            $section,
+            $operation,
+            $version,
+            $token,
+            $actor,
+            $intent,
+        ): array {
+            $this->roles->lock();
+            $this->registration->lockSection($section);
+            $accepted = $this->ledger->load($section, WaitlistLedger::budget())->receipt($operation)
+                ?? throw new RecordNotFoundException(
+                    \Codefy\Framework\Helpers\trans("This waitlist policy was not recorded. Review it again."),
+                );
+            $revision = WaitlistPolicy::hash([$intent, $version]);
+            return $this->acceptedPolicy($section, $operation, $actor, $revision, $intent, $token, $accepted);
+        });
+    }
+
+    /** @return array{0: string, 1: array<string,mixed>, 2: string} reason, payload and intent */
+    private function policyInstruction(EntityId $operation, array $policy, #[\SensitiveParameter] string $reason): array
+    {
+        $reason = $this->reason($reason);
+        $policy = WaitlistPolicy::from($policy)->describe();
+        $payload = ["operation_id" => $operation->value, "policy" => $policy];
+        return [$reason, $payload, SectionWaitlist::intent($payload, $reason)];
+    }
+
+    /** The replay of an accepted policy decision: the same proof, actor and intent, or nothing. */
+    private function acceptedPolicy(
+        EntityId $section,
+        EntityId $operation,
+        EntityId $actor,
+        string $revision,
+        string $intent,
+        #[\SensitiveParameter] string $token,
+        array $accepted,
+    ): array {
+        $this->proofs->validate($token, "waitlist", "policy", $section, $actor, $operation, $revision, true);
+        $this->sameReceipt($accepted, $actor, $intent);
+        $this->policyAuthority($actor);
+        return $this->verifiedResult($operation, $accepted);
+    }
+
     public function policyReceipt(EntityId $section, EntityId $operation): array
     {
         $actor = $this->policyAuthority();
@@ -624,6 +679,22 @@ final readonly class WaitlistService
             $budget = WaitlistLedger::budget();
             $root = $this->ledger->load($section, $budget);
             $accepted = $root->receipt($operation);
+            if ($accepted !== null) {
+                return $this->acceptedChange(
+                    $student,
+                    $section,
+                    $operation,
+                    $action,
+                    $staff,
+                    $revision,
+                    $token,
+                    $reason,
+                    $creditsMilli,
+                    $actor,
+                    $root,
+                    $accepted,
+                );
+            }
             $this->proofs->validate(
                 $token,
                 "waitlist",
@@ -632,35 +703,8 @@ final readonly class WaitlistService
                 $actor,
                 $operation,
                 $revision,
-                $accepted !== null,
+                false,
             );
-            if ($accepted !== null) {
-                $entry =
-                    $root->entries()[$accepted["entry_id"]] ?? throw new CorruptHistoryException();
-                $payload = [
-                    "operation_id" => $operation->value,
-                    "action" => $action,
-                    "entry_id" => $entry["id"],
-                    "student_id" => $student->value,
-                    "person_id" => $this->admissions->student($student)->personId->value,
-                    "policy_position" => $entry["policy_position"],
-                    "enrollment_id" => null,
-                ];
-                if ($action === 'requested' && isset($entry['student_credit_choice'])) {
-                    $choice = \Domain\Registration\ValueObject\SelectedRegistrationCredits::from(
-                        $entry['student_credit_choice']
-                    );
-                    \Domain\Registration\ValueObject\SelectedRegistrationCredits::retry($choice, $creditsMilli);
-                    $payload['student_credit_choice'] = $choice->values();
-                } elseif ($action === 'requested' && $creditsMilli !== null) {
-                    throw new ConcurrentModificationException(\Codefy\Framework\Helpers\trans(
-                        'The accepted waitlist request has no student credit choice.'
-                    ));
-                }
-                $this->sameReceipt($accepted, $actor, SectionWaitlist::intent($payload, $reason));
-                $this->authorize($student, $staff, $actor);
-                return $this->verifiedResult($operation, $accepted);
-            }
             [$payload, $current] = $this->change(
                 $student,
                 $section,
@@ -725,6 +769,114 @@ final readonly class WaitlistService
             return $this->verifiedResult($operation, $fresh->receipt($operation));
         });
     }
+    /**
+     * The result of the waitlist change this actor already recorded under the reviewed proof. It repeats
+     * confirm's authorization, locks, proof and receipt checks and records nothing.
+     *
+     * @return array<string,mixed>
+     */
+    public function confirmation(
+        EntityId $student,
+        EntityId $section,
+        EntityId $operation,
+        string $action,
+        bool $staff,
+        string $revision,
+        #[\SensitiveParameter] string $token,
+        #[\SensitiveParameter] ?string $reason = null,
+        ?int $creditsMilli = null,
+    ): array {
+        $actor = $this->authorize($student, $staff);
+        $this->action($action, $staff);
+        $reason =
+        $action === "removed" ? $this->reason($reason ?? "") : $this->standardReason($action);
+        return $this->transactions->run(function () use (
+            $student,
+            $section,
+            $operation,
+            $action,
+            $staff,
+            $revision,
+            $token,
+            $reason,
+            $actor,
+            $creditsMilli,
+        ): array {
+            $this->lock($student, $section);
+            $this->authorize($student, $staff, $actor);
+            $root = $this->ledger->load($section, WaitlistLedger::budget());
+            $accepted = $root->receipt($operation) ?? throw new RecordNotFoundException(
+                \Codefy\Framework\Helpers\trans("This waitlist change was not recorded. Review it again."),
+            );
+            return $this->acceptedChange(
+                $student,
+                $section,
+                $operation,
+                $action,
+                $staff,
+                $revision,
+                $token,
+                $reason,
+                $creditsMilli,
+                $actor,
+                $root,
+                $accepted,
+            );
+        });
+    }
+
+    /** The replay of an accepted waitlist change: the same proof, actor, entry and intent, or nothing. */
+    private function acceptedChange(
+        EntityId $student,
+        EntityId $section,
+        EntityId $operation,
+        string $action,
+        bool $staff,
+        string $revision,
+        #[\SensitiveParameter] string $token,
+        #[\SensitiveParameter] string $reason,
+        ?int $creditsMilli,
+        EntityId $actor,
+        SectionWaitlist $root,
+        array $accepted,
+    ): array {
+        $this->proofs->validate(
+            $token,
+            "waitlist",
+            $staff ? "staff" : "owner",
+            $section,
+            $actor,
+            $operation,
+            $revision,
+            true,
+        );
+        $entry =
+        $root->entries()[$accepted["entry_id"]] ?? throw new CorruptHistoryException();
+        $payload = [
+            "operation_id" => $operation->value,
+            "action" => $action,
+            "entry_id" => $entry["id"],
+            "student_id" => $student->value,
+            "person_id" => $this->admissions->student($student)->personId->value,
+            "policy_position" => $entry["policy_position"],
+            "enrollment_id" => null,
+        ];
+        if ($action === 'requested' && isset($entry['student_credit_choice'])) {
+            $choice = \Domain\Registration\ValueObject\SelectedRegistrationCredits::from(
+                $entry['student_credit_choice']
+            );
+            \Domain\Registration\ValueObject\SelectedRegistrationCredits::retry($choice, $creditsMilli);
+            $payload['student_credit_choice'] = $choice->values();
+        } elseif ($action === 'requested' && $creditsMilli !== null) {
+            throw new ConcurrentModificationException(\Codefy\Framework\Helpers\trans(
+                'The accepted waitlist request has no student credit choice.'
+            ));
+        }
+        $this->sameReceipt($accepted, $actor, SectionWaitlist::intent($payload, $reason));
+        $this->authorize($student, $staff, $actor);
+        return $this->verifiedResult($operation, $accepted);
+    }
+
     private function change(
         EntityId $student,
         EntityId $section,

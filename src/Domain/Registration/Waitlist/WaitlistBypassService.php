@@ -177,19 +177,15 @@ final readonly class WaitlistBypassService
 
     public function confirm(#[\SensitiveParameter] WaitlistBypass $bypass): array
     {
-        $actor = $this->authorize();
-        if ($this->reason($bypass->reason) !== $bypass->reason) {
-            throw new ValidationException([['field' => 'reason', 'message' => 'Review the exact reason again.']]);
-        }
+        $actor = $this->reviewedActor($bypass);
         return $this->transactions->run(function () use ($bypass, $actor): array {
-            $person = $this->lock($bypass->student, $bypass->section);
-            if ($person->value !== $bypass->person->value) {
-                throw new ConcurrentModificationException('The selected student identity changed. Review again.');
-            }
-            $this->authorize($actor);
+            $person = $this->lockReviewed($bypass, $actor);
             $budget = WaitlistLedger::budget();
             $root = $this->ledger->load($bypass->section, $budget);
             $accepted = $root->receipt($bypass->operation);
+            if ($accepted !== null) {
+                return $this->accepted($bypass, $actor, $accepted);
+            }
             $this->proofs->validate(
                 $bypass->token,
                 'waitlist',
@@ -198,20 +194,8 @@ final readonly class WaitlistBypassService
                 $actor,
                 $bypass->operation,
                 $bypass->revision(),
-                $accepted !== null,
+                false,
             );
-            if ($accepted !== null) {
-                if (
-                    ($accepted['bypass_revision'] ?? null) !== $bypass->revision() ||
-                    $accepted['actor_id'] !== $actor->value || $accepted['entry_id'] !== $bypass->entry->value ||
-                    $accepted['student_id'] !== $bypass->student->value ||
-                    $accepted['person_id'] !== $bypass->person->value
-                ) {
-                    throw new ConcurrentModificationException('This bypass operation has another accepted outcome.');
-                }
-                $this->authorize($actor);
-                return $this->result($bypass, $accepted);
-            }
             if ($root->playhead() !== $bypass->version) {
                 throw new ConcurrentModificationException('The waitlist changed. Review the bypass again.');
             }
@@ -284,6 +268,70 @@ final readonly class WaitlistBypassService
             $this->authorize($actor);
             return $this->result($bypass, $receipt);
         });
+    }
+
+    /**
+     * The result of the bypass this actor already recorded under the reviewed proof. It repeats confirm's
+     * authorization, locks, identity, proof and receipt checks and records nothing.
+     *
+     * @return array<string,mixed>
+     */
+    public function confirmation(#[\SensitiveParameter] WaitlistBypass $bypass): array
+    {
+        $actor = $this->reviewedActor($bypass);
+        return $this->transactions->run(function () use ($bypass, $actor): array {
+            $this->lockReviewed($bypass, $actor);
+            $accepted = $this->ledger->load($bypass->section, WaitlistLedger::budget())->receipt($bypass->operation)
+                ?? throw new RecordNotFoundException(
+                    \Codefy\Framework\Helpers\trans('This waitlist bypass was not recorded. Review it again.'),
+                );
+            return $this->accepted($bypass, $actor, $accepted);
+        });
+    }
+
+    private function reviewedActor(#[\SensitiveParameter] WaitlistBypass $bypass): EntityId
+    {
+        $actor = $this->authorize();
+        if ($this->reason($bypass->reason) !== $bypass->reason) {
+            throw new ValidationException([['field' => 'reason', 'message' => 'Review the exact reason again.']]);
+        }
+        return $actor;
+    }
+
+    /** Locks the reviewed student, person and section and returns the person, which must not have changed. */
+    private function lockReviewed(#[\SensitiveParameter] WaitlistBypass $bypass, EntityId $actor): EntityId
+    {
+        $person = $this->lock($bypass->student, $bypass->section);
+        if ($person->value !== $bypass->person->value) {
+            throw new ConcurrentModificationException('The selected student identity changed. Review again.');
+        }
+        $this->authorize($actor);
+        return $person;
+    }
+
+    /** The replay of an accepted bypass: the same proof, actor, entry, student and person, or nothing. */
+    private function accepted(#[\SensitiveParameter] WaitlistBypass $bypass, EntityId $actor, array $accepted): array
+    {
+        $this->proofs->validate(
+            $bypass->token,
+            'waitlist',
+            'priority_bypass',
+            $bypass->section,
+            $actor,
+            $bypass->operation,
+            $bypass->revision(),
+            true,
+        );
+        if (
+            ($accepted['bypass_revision'] ?? null) !== $bypass->revision() ||
+            $accepted['actor_id'] !== $actor->value || $accepted['entry_id'] !== $bypass->entry->value ||
+            $accepted['student_id'] !== $bypass->student->value ||
+            $accepted['person_id'] !== $bypass->person->value
+        ) {
+            throw new ConcurrentModificationException('This bypass operation has another accepted outcome.');
+        }
+        $this->authorize($actor);
+        return $this->result($bypass, $accepted);
     }
 
     private function selected(SectionWaitlist $root, EntityId $student, EntityId $person, EntityId $entry): void

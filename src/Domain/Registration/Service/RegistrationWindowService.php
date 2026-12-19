@@ -158,38 +158,7 @@ final readonly class RegistrationWindowService
         #[\SensitiveParameter] string $token,
     ): array {
         $actor = $this->authorize();
-        try {
-            if (strlen($token) > 32768) {
-                throw new \InvalidArgumentException();
-            }
-            $data = json_decode(
-                $this->cipher->open($token),
-                true,
-                12,
-                JSON_THROW_ON_ERROR,
-            );
-            if (
-                !is_array($data) ||
-                ($data["kind"] ?? null) !== "registration-window" ||
-                ($data["term_id"] ?? null) !== $term->value
-            ) {
-                throw new \InvalidArgumentException();
-            }
-            $definition = new RegistrationWindowDefinition($data["definition"]);
-            $operation = new EntityId($data["operation_id"]);
-        } catch (\Throwable) {
-            throw new ValidationException([
-                [
-                    "field" => "review_token",
-                    "message" => "Review this registration policy again.",
-                ],
-            ]);
-        }
-        if ($data["actor_id"] !== $actor->value) {
-            throw new AccessDeniedException(
-                "This review belongs to another staff member.",
-            );
-        }
+        [$data, $definition, $operation] = $this->reviewed($term, $actor, $token);
         return $this->transactions->run(function () use (
             $term,
             $data,
@@ -203,16 +172,7 @@ final readonly class RegistrationWindowService
             [$root, $accepted] = $this->replay($term, $operation, $actor);
             $hash = hash("sha256", json_encode($data, JSON_THROW_ON_ERROR));
             if ($accepted !== null) {
-                $old = $root->operation($operation->value) ?? throw new CorruptHistoryException();
-                if (!hash_equals($old["review_hash"], $hash)) {
-                    throw new ConcurrentModificationException(
-                        "This operation belongs to another review.",
-                    );
-                }
-                return array_intersect_key(
-                    $old,
-                    array_flip(["publication_id", "version"]),
-                );
+                return $this->accepted($root, $operation, $hash);
             }
             $this->fresh($term, $data, $definition, $actor);
             if ($root->playhead() !== $data["expected_version"]) {
@@ -281,6 +241,88 @@ final readonly class RegistrationWindowService
             ];
         });
     }
+    /**
+     * The publication this staff member already confirmed under the reviewed proof, as publish() returned
+     * it. It repeats publish's proof, actor and replay checks and records nothing.
+     *
+     * @return array<string, mixed>
+     */
+    public function published(EntityId $term, #[\SensitiveParameter] string $token): array
+    {
+        $actor = $this->authorize();
+        [$data, , $operation] = $this->reviewed($term, $actor, $token);
+        return $this->transactions->run(function () use ($term, $data, $operation, $actor): array {
+            $this->records->lock($term);
+            $this->authorize($actor);
+            [$root, $accepted] = $this->replay($term, $operation, $actor);
+            if ($accepted === null) {
+                throw new RecordNotFoundException(
+                    \Codefy\Framework\Helpers\trans('This registration window was not published. Review it again.'),
+                );
+            }
+            $result = $this->accepted($root, $operation, hash("sha256", json_encode($data, JSON_THROW_ON_ERROR)));
+            $this->authorize($actor);
+            return $result;
+        });
+    }
+
+    /**
+     * Opens a review proof issued to this staff member for this term.
+     *
+     * @return array{0: array<string, mixed>, 1: RegistrationWindowDefinition, 2: EntityId}
+     */
+    private function reviewed(EntityId $term, EntityId $actor, #[\SensitiveParameter] string $token): array
+    {
+        try {
+            if (strlen($token) > 32768) {
+                throw new \InvalidArgumentException();
+            }
+            $data = json_decode(
+                $this->cipher->open($token),
+                true,
+                12,
+                JSON_THROW_ON_ERROR,
+            );
+            if (
+                !is_array($data) ||
+                ($data["kind"] ?? null) !== "registration-window" ||
+                ($data["term_id"] ?? null) !== $term->value
+            ) {
+                throw new \InvalidArgumentException();
+            }
+            $definition = new RegistrationWindowDefinition($data["definition"]);
+            $operation = new EntityId($data["operation_id"]);
+        } catch (\Throwable) {
+            throw new ValidationException([
+                [
+                    "field" => "review_token",
+                    "message" => "Review this registration policy again.",
+                ],
+            ]);
+        }
+        if ($data["actor_id"] !== $actor->value) {
+            throw new AccessDeniedException(
+                "This review belongs to another staff member.",
+            );
+        }
+        return [$data, $definition, $operation];
+    }
+
+    /** @return array<string, mixed> */
+    private function accepted(RegistrationWindowHistory $root, EntityId $operation, string $hash): array
+    {
+        $old = $root->operation($operation->value) ?? throw new CorruptHistoryException();
+        if (!hash_equals($old["review_hash"], $hash)) {
+            throw new ConcurrentModificationException(
+                "This operation belongs to another review.",
+            );
+        }
+        return array_intersect_key(
+            $old,
+            array_flip(["publication_id", "version"]),
+        );
+    }
+
     /** @return array<string, mixed> */
     public function receipt(EntityId $term, EntityId $publication, bool $compare = false): array
     {

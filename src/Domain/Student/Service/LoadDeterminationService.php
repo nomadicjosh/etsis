@@ -11,6 +11,7 @@ use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\EventSourcing\EventContext;
 use Domain\Shared\EventSourcing\HistoricalEventStore;
 use Domain\Shared\EventSourcing\HistoryReadBudget;
+use Domain\Shared\EventSourcing\StoredEvent;
 use Domain\Shared\EventSourcing\StreamReference;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
@@ -149,6 +150,19 @@ final readonly class LoadDeterminationService
             $this->students->lock($student);
             $budget = new HistoryReadBudget();
             $stored = $this->ledger->restore($operation, $budget);
+            if ($stored !== null) {
+                return $this->recorded(
+                    $stored,
+                    $student,
+                    $pursuit,
+                    $term,
+                    $operation,
+                    $intent,
+                    $token,
+                    $actor,
+                    $selection,
+                );
+            }
             $this->proofs->validate(
                 $token,
                 "load-determination",
@@ -157,30 +171,7 @@ final readonly class LoadDeterminationService
                 $actor,
                 $operation,
                 $intent,
-                $stored !== null,
             );
-            if ($stored !== null) {
-                $payload = $stored->event->payload();
-                $snapshot = new LoadDeterminationSnapshot($payload["snapshot"]);
-                $policy = $snapshot->data['policy'];
-                $retainedSelection = ($policy['basis'] ?? null) === 'selected_publication'
-                    ? new EnrollmentLoadPolicySelection($policy['source'], new EntityId($policy['version_id']))
-                    : null;
-                $this->authorizeSelection($retainedSelection, $actor);
-                if (
-                    $retainedSelection?->describe() !== $selection?->describe() ||
-                    $stored->context->actor?->value !== $actor->value ||
-                    $payload["intent"] !== $intent ||
-                    $snapshot->data["student_id"] !== $student->value ||
-                    $snapshot->data["pursuit_id"] !== $pursuit->value ||
-                    $snapshot->data["term"]["id"] !== $term->value
-                ) {
-                    throw new AccessDeniedException();
-                }
-                $this->authorize($student, $pursuit, "staff", $actor);
-                $this->authorizeSelection($retainedSelection, $actor);
-                return ["status" => "recorded", "operation_id" => $operation->value];
-            }
             $snapshot = $this->context($student, $pursuit, $term, $budget, $selection);
             $this->same($revision, $snapshot->fingerprint());
             $this->audit->record($actor, "student.load_determined", $operation);
@@ -231,6 +222,104 @@ final readonly class LoadDeterminationService
             return ["status" => "recorded", "operation_id" => $operation->value];
         });
     }
+    /**
+     * The result of the determination this actor already confirmed under the reviewed proof. It repeats
+     * confirm's permission, lock and replay checks and records nothing.
+     *
+     * @return array{status: string, operation_id: string}
+     */
+    public function determination(
+        EntityId $student,
+        EntityId $pursuit,
+        EntityId $term,
+        EntityId $operation,
+        string $revision,
+        #[\SensitiveParameter] string $reason,
+        #[\SensitiveParameter] string $token,
+        ?EnrollmentLoadPolicySelection $selection = null,
+    ): array {
+        $actor = $this->authorize($student, $pursuit, "staff");
+        $this->authorizeSelection($selection, $actor);
+        $this->reason($reason);
+        $intent = $this->intent($student, $pursuit, $term, $revision, $reason);
+        return $this->transactions->run(function () use (
+            $student,
+            $pursuit,
+            $term,
+            $operation,
+            $token,
+            $actor,
+            $intent,
+            $selection,
+        ): array {
+            $this->students->lock($student);
+            $stored = $this->ledger->restore($operation, new HistoryReadBudget())
+                ?? throw new RecordNotFoundException(
+                    trans('This load determination was not recorded. Review it again.'),
+                );
+            return $this->recorded(
+                $stored,
+                $student,
+                $pursuit,
+                $term,
+                $operation,
+                $intent,
+                $token,
+                $actor,
+                $selection,
+            );
+        });
+    }
+
+    /**
+     * Confirm's replay: the stored determination must carry this actor's proof, instruction, scope and
+     * policy selection.
+     *
+     * @return array{status: string, operation_id: string}
+     */
+    private function recorded(
+        StoredEvent $stored,
+        EntityId $student,
+        EntityId $pursuit,
+        EntityId $term,
+        EntityId $operation,
+        string $intent,
+        #[\SensitiveParameter] string $token,
+        EntityId $actor,
+        ?EnrollmentLoadPolicySelection $selection,
+    ): array {
+        $this->proofs->validate(
+            $token,
+            "load-determination",
+            "registrar",
+            $student,
+            $actor,
+            $operation,
+            $intent,
+            true,
+        );
+        $payload = $stored->event->payload();
+        $snapshot = new LoadDeterminationSnapshot($payload["snapshot"]);
+        $policy = $snapshot->data['policy'];
+        $retainedSelection = ($policy['basis'] ?? null) === 'selected_publication'
+        ? new EnrollmentLoadPolicySelection($policy['source'], new EntityId($policy['version_id']))
+        : null;
+        $this->authorizeSelection($retainedSelection, $actor);
+        if (
+            $retainedSelection?->describe() !== $selection?->describe() ||
+            $stored->context->actor?->value !== $actor->value ||
+            $payload["intent"] !== $intent ||
+            $snapshot->data["student_id"] !== $student->value ||
+            $snapshot->data["pursuit_id"] !== $pursuit->value ||
+            $snapshot->data["term"]["id"] !== $term->value
+        ) {
+            throw new AccessDeniedException();
+        }
+        $this->authorize($student, $pursuit, "staff", $actor);
+        $this->authorizeSelection($retainedSelection, $actor);
+        return ["status" => "recorded", "operation_id" => $operation->value];
+    }
+
     /** @return array{status: string, operation_id: string, item: array<string,mixed>} */
     public function receipt(EntityId $student, EntityId $pursuit, EntityId $term, EntityId $operation): array
     {
@@ -343,8 +432,10 @@ final readonly class LoadDeterminationService
         ): array {
             $rows = $this->records->page($student, $pursuit, $term, $after);
             $boundary = $after === null ? null : $this->records->find($after);
-            if ($after !== null && (($boundary['student_id'] ?? null) !== $student->value
-                || $boundary['pursuit_id'] !== $pursuit->value || $boundary['term_id'] !== $term->value)) {
+            if (
+                $after !== null && (($boundary['student_id'] ?? null) !== $student->value
+                || $boundary['pursuit_id'] !== $pursuit->value || $boundary['term_id'] !== $term->value)
+            ) {
                 throw new RecordNotFoundException();
             }
             $this->audit->record($actor, "student.load_determinations_read", $student);

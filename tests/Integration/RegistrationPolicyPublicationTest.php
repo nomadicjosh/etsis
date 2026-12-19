@@ -188,6 +188,33 @@ final class RegistrationPolicyPublicationTest extends TestCase
         }
     }
 
+    public function testPublishedReadReturnsOnlyThisStaffMembersConfirmedPublicationAndRecordsNothing(): void
+    {
+        $f = new SisFixture();
+        $review = $f->windowPolicies()->review($f->term, $this->window($f), 0, "Fictional read-back policy.");
+        try {
+            $f->windowPolicies()->published($f->term, $review["review_token"]);
+            self::fail("An unpublished review returned a publication.");
+        } catch (RecordNotFoundException) {
+        }
+        $accepted = $f->windowPolicies()->publish($f->term, $review["review_token"]);
+        $events = $f->sql->rows("sis_history_events");
+        $audits = $f->sql->rows("sis_audit");
+        self::assertSame($accepted, $f->windowPolicies()->published($f->term, $review["review_token"]));
+        self::assertSame($events, $f->sql->rows("sis_history_events"));
+        self::assertSame($audits, $f->sql->rows("sis_audit"));
+        $actor = $f->access->actor;
+        $f->access->actor = $f->user();
+        try {
+            $f->windowPolicies()->published($f->term, $review["review_token"]);
+            self::fail("Another staff account read this publication.");
+        } catch (AccessDeniedException) {
+        }
+        $f->access->actor = $actor;
+        $this->expectException(\Domain\Shared\Exception\ValidationException::class);
+        $f->windowPolicies()->published($f->term, $review["review_token"] . "x");
+    }
+
     public function testReviewIsBoundToActorAndExpiresBeforeFirstAcceptance(): void
     {
         $f = new SisFixture();

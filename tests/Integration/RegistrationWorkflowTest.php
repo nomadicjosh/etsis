@@ -238,12 +238,10 @@ final class RegistrationWorkflowTest extends TestCase
             $f->transactions,
             $f->audit,
         );
+        require_once dirname(__DIR__) . '/Support/ServiceBuses.php';
+        $buses = new \ServiceBuses($f->service, $catalog, $f->registrationBatches());
         $container->share(
-            new \Application\Http\Controller\SisRegistrationController(
-                $f->service,
-                $catalog,
-                $f->registrationBatches(),
-            ),
+            new \Application\Http\Controller\SisRegistrationController($buses->commands(), $buses->queries()),
         );
         $router = new \Qubus\Routing\Router(new \Qubus\Routing\Route\RouteCollector(), $container);
         $register = require dirname(__DIR__, 2) . "/routes/web/sis-workflows.php";

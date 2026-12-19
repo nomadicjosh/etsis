@@ -154,20 +154,16 @@ final readonly class PrerequisitePermissionService
         #[\SensitiveParameter] string $token,
     ): array {
         $actor = $this->authorize();
-        $reason = $this->reason($reason);
-        if ($approval !== null) {
-            PrerequisitePermission::validate([
-                "operation_id" => $operation->value,
-                "previous_operation_id" => null,
-                "before_hash" => PrerequisitePermission::hash(null),
-                "scope" => $this->scopeData($student, $pursuit, $section),
-                "approval" => $approval,
-                "intent" => str_repeat("0", 64),
-            ]);
-            $approval = PrerequisitePermission::approval($approval);
-        }
-        $scope = $this->scopeData($student, $pursuit, $section);
-        $intent = $this->intent($scope, $id, $approval, $revision, $reason);
+        [$reason, $approval, $scope, $intent] = $this->instruction(
+            $student,
+            $pursuit,
+            $section,
+            $id,
+            $operation,
+            $approval,
+            $revision,
+            $reason,
+        );
         return $this->transactions->run(function () use (
             $student,
             $pursuit,
@@ -182,15 +178,7 @@ final readonly class PrerequisitePermissionService
             $intent,
             $scope,
         ): array {
-            $this->lock($student, $section);
-            $this->scope($student, $pursuit, false);
-            $current = $this->ledger->current($student, $pursuit, $section);
-            if ($current !== null && $current["id"] !== $id->value) {
-                throw new ConcurrentModificationException(
-                    "This prerequisite exception changed. Review it again.",
-                );
-            }
-            $root = $this->ledger->load($id, $scope);
+            $root = $this->opened($student, $pursuit, $section, $id, $scope);
             $receipt = $root->receipt($operation, $actor, $intent);
             $this->proofs->validate(
                 $token,
@@ -282,6 +270,112 @@ final readonly class PrerequisitePermissionService
             }
             return $root->receipt($operation, $actor, $intent) ?? throw new CorruptHistoryException();
         });
+    }
+
+    /**
+     * The receipt of the exception decision this actor already recorded under the reviewed proof. It repeats
+     * commit's authorization, locks, scope, proof and receipt checks and records nothing.
+     *
+     * @return array<string,mixed>
+     */
+    public function confirmation(
+        EntityId $student,
+        EntityId $pursuit,
+        EntityId $section,
+        EntityId $id,
+        EntityId $operation,
+        ?array $approval,
+        string $revision,
+        #[\SensitiveParameter] string $reason,
+        #[\SensitiveParameter] string $token,
+    ): array {
+        $actor = $this->authorize();
+        [, , $scope, $intent] = $this->instruction(
+            $student,
+            $pursuit,
+            $section,
+            $id,
+            $operation,
+            $approval,
+            $revision,
+            $reason,
+        );
+        return $this->transactions->run(function () use (
+            $student,
+            $pursuit,
+            $section,
+            $id,
+            $operation,
+            $token,
+            $actor,
+            $intent,
+            $scope,
+        ): array {
+            $root = $this->opened($student, $pursuit, $section, $id, $scope);
+            $receipt = $root->receipt($operation, $actor, $intent) ?? throw new RecordNotFoundException(
+                \Codefy\Framework\Helpers\trans(
+                    "This prerequisite exception decision was not recorded. Review it again.",
+                ),
+            );
+            $this->proofs->validate(
+                $token,
+                "prerequisite-permission",
+                "record",
+                $id,
+                $actor,
+                $operation,
+                $intent,
+                true,
+            );
+            $this->authorize($actor);
+            return $receipt;
+        });
+    }
+
+    /** @return array{0: string, 1: ?array<string,mixed>, 2: array<string,mixed>, 3: string} */
+    private function instruction(
+        EntityId $student,
+        EntityId $pursuit,
+        EntityId $section,
+        EntityId $id,
+        EntityId $operation,
+        ?array $approval,
+        string $revision,
+        #[\SensitiveParameter] string $reason,
+    ): array {
+        $reason = $this->reason($reason);
+        if ($approval !== null) {
+            PrerequisitePermission::validate([
+                "operation_id" => $operation->value,
+                "previous_operation_id" => null,
+                "before_hash" => PrerequisitePermission::hash(null),
+                "scope" => $this->scopeData($student, $pursuit, $section),
+                "approval" => $approval,
+                "intent" => str_repeat("0", 64),
+            ]);
+            $approval = PrerequisitePermission::approval($approval);
+        }
+        $scope = $this->scopeData($student, $pursuit, $section);
+        return [$reason, $approval, $scope, $this->intent($scope, $id, $approval, $revision, $reason)];
+    }
+
+    /** Locks the student and section, checks the scope and that the exception is still this stream. */
+    private function opened(
+        EntityId $student,
+        EntityId $pursuit,
+        EntityId $section,
+        EntityId $id,
+        array $scope,
+    ): PrerequisitePermission {
+        $this->lock($student, $section);
+        $this->scope($student, $pursuit, false);
+        $current = $this->ledger->current($student, $pursuit, $section);
+        if ($current !== null && $current["id"] !== $id->value) {
+            throw new ConcurrentModificationException(
+                "This prerequisite exception changed. Review it again.",
+            );
+        }
+        return $this->ledger->load($id, $scope);
     }
 
     public function savedDecision(

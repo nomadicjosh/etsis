@@ -163,37 +163,7 @@ final readonly class DropPolicyService
         ?EntityId $section = null,
     ): array {
         $actor = $this->access->requirePermission("sis:catalog:manage");
-        try {
-            if (strlen($token) > 65536) {
-                throw new \InvalidArgumentException();
-            }
-            $data = json_decode(
-                $this->cipher->open($token),
-                true,
-                20,
-                JSON_THROW_ON_ERROR,
-            );
-            if (
-                !is_array($data) ||
-                ($data["kind"] ?? null) !== "term-drop-policy-review" ||
-                ($data["term_id"] ?? null) !== $term->value ||
-                ($data['section_id'] ?? null) !== $section?->value
-            ) {
-                throw new \InvalidArgumentException();
-            }
-        } catch (Throwable) {
-            throw new ValidationException([
-                [
-                    "field" => "review_token",
-                    "message" => "Review this drop policy again.",
-                ],
-            ]);
-        }
-        if ($data["actor_id"] !== $actor->value) {
-            throw new AccessDeniedException(
-                "This review belongs to another staff member.",
-            );
-        }
+        $data = $this->reviewed($term, $token, $section, $actor);
         return $this->transactions->run(function () use (
             $term,
             $data,
@@ -350,7 +320,7 @@ final readonly class DropPolicyService
         }
         $items = [];
         $eventClass = $section === null ? DropPolicyWasPublished::class :
-            \Domain\Registration\Event\SectionDropPolicyWasPublished::class;
+        \Domain\Registration\Event\SectionDropPolicyWasPublished::class;
         foreach ($page->events as $stored) {
             $p = $stored->event->payload();
             if (
@@ -595,6 +565,92 @@ final readonly class DropPolicyService
         }
         return ['definition' => $definition->data, 'grading' => $grades] +
         ($inherit ? ['inherited_revision' => $inherited] : []);
+    }
+
+    /**
+     * The publication this staff member already recorded from the reviewed proof. It repeats commit's
+     * permission, proof, actor, history and review-hash checks and records nothing.
+     *
+     * @return array{publication_id:string,version:int}
+     */
+    public function publication(
+        EntityId $term,
+        #[\SensitiveParameter] string $token,
+        ?EntityId $section = null,
+    ): array {
+        $actor = $this->access->requirePermission("sis:catalog:manage");
+        $data = $this->reviewed($term, $token, $section, $actor);
+        return $this->transactions->run(function () use ($term, $data, $actor, $section): array {
+            $this->policies->lockTerm($term, $section);
+            $current = $this->current($term, $section);
+            [$root] = $this->replay($term, $section, $actor, new EntityId($data['operation_id']));
+            if (
+                $root->playhead() !== $current["head"] ||
+                $root->current() !== $current["event"]
+            ) {
+                throw new CorruptHistoryException();
+            }
+            $financial = $this->financial(
+                $data['inputs']['definition']['windows'],
+                [...($data['previous_policy']['windows'] ?? []), ...($data['credit_source']['windows'] ?? [])]
+            );
+            $this->authorize($actor, $financial);
+            $old = $root->operation($data["operation_id"]) ?? throw new RecordNotFoundException(
+                \Codefy\Framework\Helpers\trans('This drop policy was not published. Review it again.'),
+            );
+            if (!hash_equals($old["review_hash"], hash("sha256", json_encode($data, JSON_THROW_ON_ERROR)))) {
+                throw new ConcurrentModificationException("Review this policy again.");
+            }
+            return [
+                "publication_id" => $old["publication_id"],
+                "version" => $old["version"],
+            ];
+        });
+    }
+
+    /**
+     * Opens a drop policy review proof for this term or section and checks that it belongs to this actor.
+     *
+     * @return array<string,mixed>
+     */
+    private function reviewed(
+        EntityId $term,
+        #[\SensitiveParameter] string $token,
+        ?EntityId $section,
+        EntityId $actor,
+    ): array {
+        try {
+            if (strlen($token) > 65536) {
+                throw new \InvalidArgumentException();
+            }
+            $data = json_decode(
+                $this->cipher->open($token),
+                true,
+                20,
+                JSON_THROW_ON_ERROR,
+            );
+            if (
+                !is_array($data) ||
+                ($data["kind"] ?? null) !== "term-drop-policy-review" ||
+                ($data["term_id"] ?? null) !== $term->value ||
+                ($data['section_id'] ?? null) !== $section?->value
+            ) {
+                throw new \InvalidArgumentException();
+            }
+        } catch (Throwable) {
+            throw new ValidationException([
+                [
+                    "field" => "review_token",
+                    "message" => "Review this drop policy again.",
+                ],
+            ]);
+        }
+        if ($data["actor_id"] !== $actor->value) {
+            throw new AccessDeniedException(
+                "This review belongs to another staff member.",
+            );
+        }
+        return $data;
     }
 
     public function receipt(EntityId $term, EntityId $publication, ?EntityId $section = null): array

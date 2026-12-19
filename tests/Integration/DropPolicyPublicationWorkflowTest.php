@@ -18,6 +18,7 @@ use Domain\Shared\EventSourcing\HistoricalEventStore;
 use Domain\Shared\EventSourcing\StreamReference;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\Exception\ValidationException;
 use Domain\Shared\ValueObject\EntityId;
 use PHPUnit\Framework\TestCase;
@@ -107,6 +108,34 @@ final class DropPolicyPublicationWorkflowTest extends TestCase
         $summary = $f->dropPolicies->history($f->term)["items"][0];
         self::assertArrayNotHasKey("reason", $summary);
         self::assertArrayNotHasKey("actor_id", $summary);
+    }
+
+    public function testPublicationReadReturnsOnlyThisActorsRecordedPublicationAndRecordsNothing(): void
+    {
+        $f = $this->fixture();
+        $review = $this->review($f);
+        try {
+            $f->dropPolicies->publication($f->term, $review["review_token"]);
+            self::fail("An unpublished review has no publication.");
+        } catch (RecordNotFoundException) {
+        }
+        $saved = $f->dropPolicies->commit($f->term, $review["review_token"]);
+        $events = $f->sql->rows("sis_history_events");
+        $audits = $f->sql->rows("sis_audit");
+        self::assertSame($saved, $f->dropPolicies->publication($f->term, $review["review_token"]));
+        self::assertSame($events, $f->sql->rows("sis_history_events"));
+        self::assertSame($audits, $f->sql->rows("sis_audit"));
+        try {
+            $f->dropPolicies->publication($f->term, "forged");
+            self::fail("A forged proof is refused.");
+        } catch (ValidationException) {
+        }
+        $f->access->actor = EntityId::generate();
+        try {
+            $f->dropPolicies->publication($f->term, $review["review_token"]);
+            self::fail("Another staff member cannot read this publication.");
+        } catch (AccessDeniedException) {
+        }
     }
 
     public function testAcceptedRetryReturnsOriginalAfterLaterPublicationAndExpiryWithoutChangingNewPolicy(): void

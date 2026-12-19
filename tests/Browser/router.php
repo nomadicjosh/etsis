@@ -36,6 +36,41 @@ if (is_string($path) && (str_starts_with($path, '/assets/') || str_starts_with($
 
 require $root . '/vendor/autoload.php';
 
+// Pell is an institutional switch; screens under test see it on unless a test asks for ?pell=0.
+$browserPell = ($_GET['pell'] ?? '1') !== '0';
+$browserPellFeature = new \Application\Aid\PellFeature(
+    new class ($browserPell) implements \Domain\Aid\Repository\PellParticipationRepository {
+        public function __construct(private bool $on)
+        {
+        }
+
+        public function enabled(): bool
+        {
+            return $this->on;
+        }
+
+        public function participation(): \Domain\Aid\ValueObject\PellParticipation
+        {
+            throw new \LogicException('The browser router does not record Pell participation.');
+        }
+
+        public function change(
+            bool $enabled,
+            int $expectedVersion,
+            \Domain\Shared\ValueObject\EntityId $actor,
+            string $reason,
+            \DateTimeImmutable $at,
+        ): void {
+            throw new \LogicException('The browser router does not record Pell participation.');
+        }
+
+        public function changes(int $limit): array
+        {
+            return [];
+        }
+    },
+);
+
 // Supply only the view facade used by layout language/charset attributes; do not boot services.
 $viewConfig = \Qubus\Config\Collection::factory([]);
 $viewConfig->setConfigKey('app', ['language' => 'en', 'charset' => 'UTF-8', 'locale_domain' => 'etsis']);
@@ -252,7 +287,7 @@ if ($path === '/' || str_starts_with($path, '/portal/') || in_array($path, ['/lo
             return $this->signedIn;
         }
     };
-    $renderer = new \Application\View\CampusRenderer($config, $gate);
+    $renderer = new \Application\View\CampusRenderer($config, $gate, pell: $browserPellFeature);
     $public = ['terms' => [['id' => '01K00000000000000000000002', 'code' => '26/FA']],
         'programs' => [
             ['id' => '01K00000000000000000000001', 'code' => 'BS.CS',
@@ -449,6 +484,7 @@ $pellPermissions = match ($_GET['pell_posting_role'] ?? '') {
     default => $pellPermissions,
 };
 echo $loader->render('framework::backend/workspace/index', [
+    'pellEnabled' => $browserPell,
     'consoleAvailable' => $path === '/admin/workspace/operations/',
     'title' => 'Fictional campus · Workspace test',
     'section' => preg_match('~^/admin/workspace/([^/]+)/?$~', (string) $path, $workspaceMatch) === 1

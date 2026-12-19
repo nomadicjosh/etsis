@@ -1,0 +1,23 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Domain\Registration\Query;
+
+use Codefy\QueryBus\Query;
+use Codefy\QueryBus\QueryHandler;
+use Domain\Registration\Service\RegistrationService;
+
+final readonly class ClosureChargeQueryHandler implements QueryHandler
+{
+    public function __construct(
+        private RegistrationService $registration,
+    ) {
+    }
+
+    public function handle(ClosureChargeQuery|Query $query): array
+    {
+        /** @var ClosureChargeQuery $query */
+        return $this->registration->ownerClosureCharge($query->student, $query->enrollment);
+    }
+}

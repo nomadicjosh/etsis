@@ -63,6 +63,7 @@ async function fixture(page, mode = 'student', recorded = false, extended = fals
         s.calls.push({ path, url: path + u.search, data, csrf: req.headers()['x-csrf-token'] });
         let result = { items: [], next_after: null };
         if (path === '/sis/ui/metrics/') result = { cards: [], intake: [], pipeline: [], queue: [] };
+        if (path.endsWith('/degree-programs/')) result = { student_id: student.id, after: data.after ?? null, items: [], next_after: null };
         if (path === '/sis/ui/data/students/') result.items = [student];
         if (path === `/sis/students/${student.id}/record/`) result = { ...student, person_id: id(8), primary_program: program, entry_term: term };
         if (['/portal/api/me/', '/portal/api/student-links/'].includes(path)) result = { person: { id: id(8), given_name: 'Alex', family_name: 'Example', institutional_id: 'FICT.001' }, contact: {}, students: [student], applications: [], restrictions: [], accounts: [], transcript_requests: [], news: [] };
