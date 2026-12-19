@@ -143,6 +143,36 @@ final class GradingScaleTest extends TestCase
         }
     }
 
+    public function testConfirmationReadsOnlyThisStaffMembersRecordedChangeAndRecordsNothing(): void
+    {
+        $f = new ReusableGroupFixture();
+        $s = $f->gradingScales();
+        $review = $s->review(null, $this->definition(), 'Fictional grading policy approval', $s->view()['revision']);
+        try {
+            $s->confirmation(null, $review['review_token']);
+            self::fail('An unconfirmed grading-scale review was read as recorded.');
+        } catch (RecordNotFoundException) {
+        }
+        $receipt = $s->commit(null, $review['review_token']);
+        $events = $f->sis->sql->rows('sis_history_events');
+        $audit = $f->sis->sql->rows('sis_audit');
+        self::assertSame($receipt, $s->confirmation(null, $review['review_token']));
+        self::assertSame($events, $f->sis->sql->rows('sis_history_events'));
+        self::assertSame($audit, $f->sis->sql->rows('sis_audit'));
+        try {
+            $s->confirmation(null, $review['review_token'] . 'x');
+            self::fail('A forged grading-scale proof was accepted.');
+        } catch (\InvalidArgumentException) {
+        }
+        $f->sis->access->actor = $f->sis->user();
+        try {
+            $s->confirmation(null, $review['review_token']);
+            self::fail('Another staff member read this grading-scale confirmation.');
+        } catch (AccessDeniedException) {
+        }
+        self::assertSame($events, $f->sis->sql->rows('sis_history_events'));
+    }
+
     public function testReceiptRechecksTheReaderAfterRequiredAuditing(): void
     {
         $f = new ReusableGroupFixture();

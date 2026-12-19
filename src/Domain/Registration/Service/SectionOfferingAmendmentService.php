@@ -20,6 +20,7 @@ use Domain\Shared\EventSourcing\HistoryReadBudget;
 use Domain\Shared\EventSourcing\StoredEvent;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\Exception\ValidationException;
 use Domain\Shared\Persistence\UnitOfWork;
 use Domain\Shared\Security\StudentAccess;
@@ -105,36 +106,7 @@ final readonly class SectionOfferingAmendmentService
     public function commit(EntityId $section, #[\SensitiveParameter] string $token): array
     {
         $actor = $this->access->requirePermission("sis:catalog:manage");
-        try {
-            if (strlen($token) > 32768) {
-                throw new InvalidArgumentException();
-            }
-            $r = json_decode($this->cipher->open($token), true, 8, JSON_THROW_ON_ERROR);
-            if (
-                !is_array($r) ||
-                ($r["kind"] ?? null) !== "section-offering-amendment.v1" ||
-                ($r["section_id"] ?? null) !== $section->value ||
-                !is_int($r["expected_version"] ?? null) ||
-                $r["expected_version"] < 1 ||
-                !is_int($r["expires_at"] ?? null) ||
-                !is_int($r["enrolled"] ?? null) ||
-                !is_int($r["seat_sequence"] ?? null) ||
-                !is_string($r["reason"] ?? null) ||
-                !is_string($r["source_hash"] ?? null) ||
-                !is_string($r["before_hash"] ?? null) ||
-                !is_string($r["definition_hash"] ?? null)
-            ) {
-                throw new InvalidArgumentException();
-            }
-            $operation = new EntityId($r["operation_id"]);
-            $publication = new EntityId($r["publication_id"]);
-            new EntityId($r["previous_publication_id"]);
-        } catch (Throwable) {
-            throw new InvalidArgumentException("Review the future offering amendment again.");
-        }
-        if (($r["actor_id"] ?? null) !== $actor->value) {
-            throw new AccessDeniedException("This offering review belongs to another staff member.");
-        }
+        [$r, $operation, $publication] = $this->reviewed($section, $token, $actor);
         return $this->transactions->run(function () use (
             $section,
             $operation,
@@ -150,24 +122,7 @@ final readonly class SectionOfferingAmendmentService
                 "definition_hash" => $r["definition_hash"],
             ];
             if ($accepted !== null) {
-                $p = $accepted->event->payload();
-                if (
-                    !($accepted->event instanceof SectionOfferingVersionWasAmended) ||
-                    $accepted->context->actor?->value !== $actor->value ||
-                    $accepted->context->reason !== $r["reason"] ||
-                    $accepted->event->playhead() !== $r["expected_version"] + 1 ||
-                    count($p) !== count($payload) ||
-                    array_diff_assoc($p, $payload) !== []
-                ) {
-                    throw new ConcurrentModificationException("This amendment operation was already used.");
-                }
-                $position = $accepted->event->playhead();
-                return [
-                    "operation_id" => $operation->value,
-                    "first_version" => $position,
-                    "last_version" => $position,
-                    "event_ids" => [(string) $accepted->event->eventId()],
-                ];
+                return $this->accepted($accepted, $operation, $actor, $r, $payload);
             }
             if (
                 $r["expires_at"] <= $this->clock->now()->getTimestamp() ||
@@ -226,6 +181,106 @@ final readonly class SectionOfferingAmendmentService
             );
             return $receipt;
         });
+    }
+
+    /**
+     * The amendment this staff member already recorded under the reviewed proof. It repeats commit's
+     * permission, proof, lock and replay checks and records nothing.
+     *
+     * @return array{operation_id: string, first_version: int, last_version: int, event_ids: list<string>}
+     */
+    public function amended(EntityId $section, #[\SensitiveParameter] string $token): array
+    {
+        $actor = $this->access->requirePermission("sis:catalog:manage");
+        [$r, $operation, $publication] = $this->reviewed($section, $token, $actor);
+        return $this->transactions->run(function () use ($section, $operation, $publication, $r, $actor): array {
+            $this->lock($section, $actor);
+            [, , $accepted] = $this->load($section, $operation);
+            if ($accepted === null) {
+                throw new RecordNotFoundException(
+                    trans('This offering amendment was not recorded. Review it again.'),
+                );
+            }
+            return $this->accepted($accepted, $operation, $actor, $r, [
+                "previous_publication_id" => $r["previous_publication_id"],
+                "publication_id" => $publication->value,
+                "definition_hash" => $r["definition_hash"],
+            ]);
+        });
+    }
+
+    /**
+     * Opens an amendment proof issued to this actor for this section.
+     *
+     * @return array{0: array<string,mixed>, 1: EntityId, 2: EntityId}
+     */
+    private function reviewed(EntityId $section, #[\SensitiveParameter] string $token, EntityId $actor): array
+    {
+        try {
+            if (strlen($token) > 32768) {
+                throw new InvalidArgumentException();
+            }
+            $r = json_decode($this->cipher->open($token), true, 8, JSON_THROW_ON_ERROR);
+            if (
+                !is_array($r) ||
+                ($r["kind"] ?? null) !== "section-offering-amendment.v1" ||
+                ($r["section_id"] ?? null) !== $section->value ||
+                !is_int($r["expected_version"] ?? null) ||
+                $r["expected_version"] < 1 ||
+                !is_int($r["expires_at"] ?? null) ||
+                !is_int($r["enrolled"] ?? null) ||
+                !is_int($r["seat_sequence"] ?? null) ||
+                !is_string($r["reason"] ?? null) ||
+                !is_string($r["source_hash"] ?? null) ||
+                !is_string($r["before_hash"] ?? null) ||
+                !is_string($r["definition_hash"] ?? null)
+            ) {
+                throw new InvalidArgumentException();
+            }
+            $operation = new EntityId($r["operation_id"]);
+            $publication = new EntityId($r["publication_id"]);
+            new EntityId($r["previous_publication_id"]);
+        } catch (Throwable) {
+            throw new InvalidArgumentException("Review the future offering amendment again.");
+        }
+        if (($r["actor_id"] ?? null) !== $actor->value) {
+            throw new AccessDeniedException("This offering review belongs to another staff member.");
+        }
+        return [$r, $operation, $publication];
+    }
+
+    /**
+     * The replay of an accepted amendment: the same event type, actor, reason, version and payload.
+     *
+     * @param array<string,mixed> $r
+     * @param array<string,mixed> $payload
+     * @return array{operation_id: string, first_version: int, last_version: int, event_ids: list<string>}
+     */
+    private function accepted(
+        StoredEvent $accepted,
+        EntityId $operation,
+        EntityId $actor,
+        array $r,
+        array $payload,
+    ): array {
+        $p = $accepted->event->payload();
+        if (
+            !($accepted->event instanceof SectionOfferingVersionWasAmended) ||
+            $accepted->context->actor?->value !== $actor->value ||
+            $accepted->context->reason !== $r["reason"] ||
+            $accepted->event->playhead() !== $r["expected_version"] + 1 ||
+            count($p) !== count($payload) ||
+            array_diff_assoc($p, $payload) !== []
+        ) {
+            throw new ConcurrentModificationException("This amendment operation was already used.");
+        }
+        $position = $accepted->event->playhead();
+        return [
+            "operation_id" => $operation->value,
+            "first_version" => $position,
+            "last_version" => $position,
+            "event_ids" => [(string) $accepted->event->eventId()],
+        ];
     }
 
     /** Curated history only; protected reasons and raw event envelopes are never returned.

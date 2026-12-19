@@ -48,7 +48,6 @@ PellReturnCodController
 PellSettingsController
 ProcessorSettlementController
 ProcessorStatementController
-ProgramDiscoveryController
 ReceivedDirectoryPrivacyController
 RegisterController
 SapAssessmentController
@@ -64,18 +63,6 @@ SisBookingCalendarController
 SisBookingCategoryController
 SisBookingController
 SisCampaignController
-SisCatalogController
-SisCatalogEditorController
-SisCatalogWorkflowController
-SisClassificationController
-SisContinuingEducationController
-SisCourseAssistanceController
-SisCourseGroupAssistanceController
-SisCourseGroupController
-SisCoursePrerequisiteController
-SisCoursePublicationController
-SisCourseRuleController
-SisCourseTextController
 SisCreditPolicyController
 SisDegreeAssistanceController
 SisDegreeAuditController
@@ -89,8 +76,6 @@ SisGradebookController
 SisGradeCertificationController
 SisGradeChangeController
 SisGradeComparisonPolicyController
-SisGradingScaleController
-SisGraduatePolicyController
 SisGraduationController
 SisHiatusController
 SisHiatusReturnController
@@ -107,7 +92,6 @@ SisMoodleController
 SisMoodleGradeImportController
 SisMoodlePersonLinkController
 SisMoodleSectionController
-SisOfferingTemplateController
 SisOfficeController
 SisOpeningPositionController
 SisOperationsController
@@ -118,9 +102,6 @@ SisPortalController
 SisPortalEditorController
 SisPositionController
 SisPrimaryPositionController
-SisProgramAssistanceController
-SisProgramPublicationController
-SisProgramSpecializationController
 SisRelationalReportController
 SisRemovedAttemptCorrectionController
 SisReportController
@@ -129,12 +110,6 @@ SisReportRequestController
 SisRequirementAdjustmentController
 SisRestrictionController
 SisRoomController
-SisRulesController
-SisSectionAssistanceController
-SisSectionContactController
-SisSectionCourseBindingController
-SisSectionMeetingPlanController
-SisSectionPublicationController
 SisServiceFeeController
 SisStudentActivityController
 SisStudentCatalogController
@@ -146,7 +121,6 @@ SisStudentRecordController
 SisStudentRequirementsController
 SisStudentSpecializationController
 SisStudentStandingController
-SisSubjectController
 SisTimePolicyController
 SisTimesheetController
 SisTranscriptFulfillmentController

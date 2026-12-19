@@ -26,6 +26,7 @@ use Domain\Shared\EventSourcing\StoredEvent;
 use Domain\Shared\EventSourcing\StreamReference;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\EventSourcing\HistoryReadBudget;
 use Domain\Shared\Exception\ValidationException;
 use Domain\Shared\Persistence\UnitOfWork;
@@ -223,44 +224,7 @@ final readonly class SectionPublicationService
         #[\SensitiveParameter] string $token,
     ): array {
         $actor = $this->access->requirePermission("sis:catalog:manage");
-        try {
-            if (strlen($token) > 32768) {
-                throw new InvalidArgumentException();
-            }
-            $r = json_decode(
-                $this->cipher->open($token),
-                true,
-                16,
-                JSON_THROW_ON_ERROR,
-            );
-            if (
-                !is_array($r) ||
-                ($r["kind"] ?? null) !== "section-publication-review.v1" ||
-                ($r["section_id"] ?? null) !== $section->value ||
-                !is_string($r["actor_id"] ?? null) ||
-                !is_string($r["operation_id"] ?? null) ||
-                !is_int($r["expected_version"] ?? null) ||
-                $r["expected_version"] < 0 ||
-                !is_int($r["expires_at"] ?? null) ||
-                !is_string($r["source_hash"] ?? null) ||
-                !is_string($r["reason"] ?? null) ||
-                !is_array($r["definition"] ?? null) ||
-                !array_key_exists("previous_version_id", $r)
-            ) {
-                throw new InvalidArgumentException();
-            }
-            new SectionDefinitionV1($r["definition"]);
-            $operation = new EntityId($r["operation_id"]);
-        } catch (Throwable) {
-            throw new InvalidArgumentException(
-                "Review this section again before publishing.",
-            );
-        }
-        if ($r["actor_id"] !== $actor->value) {
-            throw new AccessDeniedException(
-                "This section review belongs to another staff member.",
-            );
-        }
+        [$r, $operation] = $this->publicationReview($section, $token, $actor);
         return $this->transactions->run(function () use (
             $section,
             $actor,
@@ -276,30 +240,7 @@ final readonly class SectionPublicationService
                 "definition" => $r["definition"],
             ];
             if ($accepted !== null) {
-                if (
-                    $this->fingerprint($accepted->event->payload()) !==
-                        $this->fingerprint($payload) ||
-                    $this->fingerprint([
-                        $accepted->event->metaParam(
-                            "offering_classifications",
-                            null,
-                        ),
-                    ]) !==
-                        $this->fingerprint([$r["classifications"] ?? null]) ||
-                    $accepted->context->actor?->value !== $actor->value ||
-                    $accepted->context->reason !== $r["reason"] ||
-                    $accepted->event->playhead() !== $r["expected_version"] + 1
-                ) {
-                    throw new ConcurrentModificationException(
-                        "This publication operation was already used.",
-                    );
-                }
-                return [
-                    "operation_id" => $operation->value,
-                    "first_version" => $accepted->event->playhead(),
-                    "last_version" => $accepted->event->playhead(),
-                    "event_ids" => [(string) $accepted->event->eventId()],
-                ];
+                return $this->acceptedPublication($accepted, $operation, $actor, $r);
             }
             $course = $this->verifiedCourse($section);
             if (
@@ -399,6 +340,116 @@ final readonly class SectionPublicationService
             );
             return $receipt;
         });
+    }
+
+    /**
+     * The publication this staff member already recorded under the reviewed proof. It repeats publish's
+     * permission, proof, lock and replay checks and records nothing.
+     *
+     * @return array{operation_id: string, first_version: int, last_version: int, event_ids: list<string>}
+     */
+    public function published(EntityId $section, #[\SensitiveParameter] string $token): array
+    {
+        $actor = $this->access->requirePermission("sis:catalog:manage");
+        [$r, $operation] = $this->publicationReview($section, $token, $actor);
+        return $this->transactions->run(function () use ($section, $actor, $operation, $r): array {
+            $this->lock($section);
+            $this->authorize($actor);
+            [, $accepted] = $this->load($section, $operation);
+            if ($accepted === null) {
+                throw new RecordNotFoundException(
+                    trans('This section publication was not recorded. Review it again.'),
+                );
+            }
+            return $this->acceptedPublication($accepted, $operation, $actor, $r);
+        });
+    }
+
+    /**
+     * Opens a publication review proof issued to this actor for this section.
+     *
+     * @return array{0: array<string,mixed>, 1: EntityId}
+     */
+    private function publicationReview(EntityId $section, #[\SensitiveParameter] string $token, EntityId $actor): array
+    {
+        try {
+            if (strlen($token) > 32768) {
+                throw new InvalidArgumentException();
+            }
+            $r = json_decode(
+                $this->cipher->open($token),
+                true,
+                16,
+                JSON_THROW_ON_ERROR,
+            );
+            if (
+                !is_array($r) ||
+                ($r["kind"] ?? null) !== "section-publication-review.v1" ||
+                ($r["section_id"] ?? null) !== $section->value ||
+                !is_string($r["actor_id"] ?? null) ||
+                !is_string($r["operation_id"] ?? null) ||
+                !is_int($r["expected_version"] ?? null) ||
+                $r["expected_version"] < 0 ||
+                !is_int($r["expires_at"] ?? null) ||
+                !is_string($r["source_hash"] ?? null) ||
+                !is_string($r["reason"] ?? null) ||
+                !is_array($r["definition"] ?? null) ||
+                !array_key_exists("previous_version_id", $r)
+            ) {
+                throw new InvalidArgumentException();
+            }
+            new SectionDefinitionV1($r["definition"]);
+            $operation = new EntityId($r["operation_id"]);
+        } catch (Throwable) {
+            throw new InvalidArgumentException(
+                "Review this section again before publishing.",
+            );
+        }
+        if ($r["actor_id"] !== $actor->value) {
+            throw new AccessDeniedException(
+                "This section review belongs to another staff member.",
+            );
+        }
+        return [$r, $operation];
+    }
+
+    /**
+     * The replay of an accepted publication: the same payload, classifications, actor, reason and version.
+     *
+     * @param array<string,mixed> $r
+     * @return array{operation_id: string, first_version: int, last_version: int, event_ids: list<string>}
+     */
+    private function acceptedPublication(StoredEvent $accepted, EntityId $operation, EntityId $actor, array $r): array
+    {
+        $payload = [
+            "version_id" => $operation->value,
+            "previous_version_id" => $r["previous_version_id"],
+            "definition" => $r["definition"],
+        ];
+        if (
+            $this->fingerprint($accepted->event->payload()) !==
+                $this->fingerprint($payload) ||
+            $this->fingerprint([
+                $accepted->event->metaParam(
+                    "offering_classifications",
+                    null,
+                ),
+            ]) !==
+                $this->fingerprint([$r["classifications"] ?? null]) ||
+            $accepted->context->actor?->value !== $actor->value ||
+            $accepted->context->reason !== $r["reason"] ||
+            $accepted->event->playhead() !== $r["expected_version"] + 1
+        ) {
+            throw new ConcurrentModificationException(
+                "This publication operation was already used.",
+            );
+        }
+        return [
+            "operation_id" => $operation->value,
+            "first_version" => $accepted->event->playhead(),
+            "last_version" => $accepted->event->playhead(),
+            "event_ids" => [(string) $accepted->event->eventId()],
+        ];
     }
 
     /** Internal offering-plan preview. Reviewing creates no binding, publication or selection.
@@ -645,40 +696,7 @@ final readonly class SectionPublicationService
         #[\SensitiveParameter] string $token,
     ): array {
         $actor = $this->access->requirePermission("sis:catalog:manage");
-        try {
-            if (strlen($token) > 32768) {
-                throw new InvalidArgumentException();
-            }
-            $r = json_decode(
-                $this->cipher->open($token),
-                true,
-                8,
-                JSON_THROW_ON_ERROR,
-            );
-            if (
-                !is_array($r) ||
-                ($r["kind"] ?? null) !== "section-offering-selection.v1" ||
-                ($r["section_id"] ?? null) !== $section->value ||
-                !is_int($r["expires_at"] ?? null) ||
-                !is_string($r["reason"] ?? null) ||
-                !is_string($r["definition_hash"] ?? null) ||
-                !is_string($r["source_hash"] ?? null) ||
-                !is_string($r["actor_id"] ?? null)
-            ) {
-                throw new InvalidArgumentException();
-            }
-            $operation = new EntityId($r["operation_id"]);
-            $publication = new EntityId($r["publication_id"]);
-        } catch (Throwable) {
-            throw new InvalidArgumentException(
-                "Review this offering selection again.",
-            );
-        }
-        if ($r["actor_id"] !== $actor->value) {
-            throw new AccessDeniedException(
-                "This offering review belongs to another staff member.",
-            );
-        }
+        [$r, $operation, $publication] = $this->selectionReview($section, $token, $actor);
         return $this->transactions->run(function () use (
             $section,
             $publication,
@@ -695,30 +713,7 @@ final readonly class SectionPublicationService
                 "definition_hash" => $r["definition_hash"],
             ];
             if ($page->events !== []) {
-                SectionOfferingSelection::verify(
-                    $section,
-                    $this->versions,
-                    $this->history,
-                );
-                $accepted = $page->events[0];
-                if (
-                    $accepted->context->correlation?->value !==
-                        $operation->value ||
-                    $accepted->context->actor?->value !== $actor->value ||
-                    $accepted->context->reason !== $r["reason"] ||
-                    $this->fingerprint($accepted->event->payload()) !==
-                        $this->fingerprint($payload)
-                ) {
-                    throw new ConcurrentModificationException(
-                        "This section already has a selected offering version.",
-                    );
-                }
-                return [
-                    "operation_id" => $operation->value,
-                    "first_version" => 1,
-                    "last_version" => 1,
-                    "event_ids" => [(string) $accepted->event->eventId()],
-                ];
+                return $this->acceptedSelection($section, $page->events[0], $operation, $actor, $r, $payload);
             }
             $this->canSelect($section);
             $course = $this->verifiedCourse($section);
@@ -787,6 +782,116 @@ final readonly class SectionPublicationService
             $this->assertOfferingCompletion($section, $definition, $actor, $r['source_hash'], $r['expires_at']);
             return $receipt;
         });
+    }
+
+    /**
+     * The offering selection this staff member already recorded under the reviewed proof. It repeats
+     * select's permission, proof, lock and replay checks and records nothing.
+     *
+     * @return array{operation_id: string, first_version: int, last_version: int, event_ids: list<string>}
+     */
+    public function selected(EntityId $section, #[\SensitiveParameter] string $token): array
+    {
+        $actor = $this->access->requirePermission("sis:catalog:manage");
+        [$r, $operation, $publication] = $this->selectionReview($section, $token, $actor);
+        return $this->transactions->run(function () use ($section, $publication, $operation, $actor, $r): array {
+            $this->lock($section);
+            $this->authorize($actor);
+            $page = $this->history->page(SectionOfferingSelection::stream($section), null, 2);
+            if ($page->events === []) {
+                throw new RecordNotFoundException(
+                    trans('This offering selection was not recorded. Review it again.'),
+                );
+            }
+            return $this->acceptedSelection($section, $page->events[0], $operation, $actor, $r, [
+                "publication_id" => $publication->value,
+                "definition_hash" => $r["definition_hash"],
+            ]);
+        });
+    }
+
+    /**
+     * Opens an offering selection proof issued to this actor for this section.
+     *
+     * @return array{0: array<string,mixed>, 1: EntityId, 2: EntityId}
+     */
+    private function selectionReview(EntityId $section, #[\SensitiveParameter] string $token, EntityId $actor): array
+    {
+        try {
+            if (strlen($token) > 32768) {
+                throw new InvalidArgumentException();
+            }
+            $r = json_decode(
+                $this->cipher->open($token),
+                true,
+                8,
+                JSON_THROW_ON_ERROR,
+            );
+            if (
+                !is_array($r) ||
+                ($r["kind"] ?? null) !== "section-offering-selection.v1" ||
+                ($r["section_id"] ?? null) !== $section->value ||
+                !is_int($r["expires_at"] ?? null) ||
+                !is_string($r["reason"] ?? null) ||
+                !is_string($r["definition_hash"] ?? null) ||
+                !is_string($r["source_hash"] ?? null) ||
+                !is_string($r["actor_id"] ?? null)
+            ) {
+                throw new InvalidArgumentException();
+            }
+            $operation = new EntityId($r["operation_id"]);
+            $publication = new EntityId($r["publication_id"]);
+        } catch (Throwable) {
+            throw new InvalidArgumentException(
+                "Review this offering selection again.",
+            );
+        }
+        if ($r["actor_id"] !== $actor->value) {
+            throw new AccessDeniedException(
+                "This offering review belongs to another staff member.",
+            );
+        }
+        return [$r, $operation, $publication];
+    }
+
+    /**
+     * The replay of an accepted selection: the same operation, actor, reason and selected publication.
+     *
+     * @param array<string,mixed> $r
+     * @param array<string,mixed> $payload
+     * @return array{operation_id: string, first_version: int, last_version: int, event_ids: list<string>}
+     */
+    private function acceptedSelection(
+        EntityId $section,
+        StoredEvent $accepted,
+        EntityId $operation,
+        EntityId $actor,
+        array $r,
+        array $payload,
+    ): array {
+        SectionOfferingSelection::verify(
+            $section,
+            $this->versions,
+            $this->history,
+        );
+        if (
+            $accepted->context->correlation?->value !==
+                $operation->value ||
+            $accepted->context->actor?->value !== $actor->value ||
+            $accepted->context->reason !== $r["reason"] ||
+            $this->fingerprint($accepted->event->payload()) !==
+                $this->fingerprint($payload)
+        ) {
+            throw new ConcurrentModificationException(
+                "This section already has a selected offering version.",
+            );
+        }
+        return [
+            "operation_id" => $operation->value,
+            "first_version" => 1,
+            "last_version" => 1,
+            "event_ids" => [(string) $accepted->event->eventId()],
+        ];
     }
 
     /** Internal final source fence. The coordinating writer owns the transaction and required audit. */

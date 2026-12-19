@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 require_once dirname(__DIR__) . "/Support/ProgramPublicationFixture.php";
+require_once dirname(__DIR__) . "/Support/ServiceBuses.php";
 
 use Domain\Assistance\Exception\AssistanceUnavailableException;
 use Domain\Assistance\Service\AuthoringAssistant;
@@ -195,7 +196,9 @@ final class ProgramAssistanceTest extends TestCase
         $this->assistant->duringCall = static fn() => throw new AssistanceUnavailableException(
             AssistanceFailure::Authentication,
         );
-        $controller = new \Application\Http\Controller\SisProgramAssistanceController($this->service);
+        $controller = new \Application\Http\Controller\SisProgramAssistanceController(
+            new \ServiceBuses($this->service)->queries(),
+        );
         $request = new \Qubus\Http\ServerRequest()->withParsedBody([
             "task" => "description",
             "consent" => true,

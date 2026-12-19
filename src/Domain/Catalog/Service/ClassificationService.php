@@ -59,10 +59,11 @@ final readonly class ClassificationService
         bool $active,
         ?string $revision,
         ?EntityId $school = null,
+        ?EntityId $newId = null,
     ): array {
         $actor = $this->access->requirePermission("sis:catalog:manage");
         $value = new ClassificationSnapshot(
-            $id ?? EntityId::generate(),
+            $id ?? $newId ?? EntityId::generate(),
             strtoupper(trim($code)),
             trim($title),
         );
@@ -74,6 +75,7 @@ final readonly class ClassificationService
             $revision,
             $actor,
             $school,
+            $newId,
         ): array {
             $old = $id === null ? null : $this->classifications->get($id);
             $references = array_filter([$id?->value, $school?->value, $old["school_id"] ?? null]);
@@ -89,6 +91,10 @@ final readonly class ClassificationService
                         "Reload the classification before saving.",
                     );
                 }
+            } elseif ($newId !== null && $this->exists($newId)) {
+                throw new ConcurrentModificationException(
+                    "This classification was already created. Reload before saving again.",
+                );
             }
             $this->authorize($actor);
             $schoolBefore = $this->school($kind, $school, $old["school_id"] ?? null);
@@ -116,6 +122,24 @@ final readonly class ClassificationService
             }
             return $row + ["revision" => $this->rowRevision($row)];
         });
+    }
+
+    /**
+     * One classification of the given category with its edit revision, as save() returns it; records nothing.
+     *
+     * @return array<string, mixed>
+     */
+    public function classification(ClassificationKind $kind, EntityId $id): array
+    {
+        $actor = $this->access->requirePermission("sis:catalog:manage");
+        $row = $this->classifications->get($id);
+        if ($row["kind"] !== $kind->value) {
+            throw new \Domain\Shared\Exception\RecordNotFoundException(
+                \Codefy\Framework\Helpers\trans("Classification not found."),
+            );
+        }
+        $this->authorize($actor);
+        return $row + ["revision" => $this->rowRevision($row)];
     }
 
     /** @return array<string, mixed> */
@@ -199,6 +223,16 @@ final readonly class ClassificationService
             ]);
         }
         return $row;
+    }
+
+    private function exists(EntityId $id): bool
+    {
+        try {
+            $this->classifications->get($id);
+            return true;
+        } catch (\Domain\Shared\Exception\RecordNotFoundException) {
+            return false;
+        }
     }
 
     private function authorize(EntityId $actor): void

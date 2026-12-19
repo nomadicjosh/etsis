@@ -16,10 +16,11 @@ final readonly class CatalogService
     {
     }
 
-    public function createProgram(string $code, string $title): Program
+    /** The caller may supply the new program's identity, so a command can name the record it creates. */
+    public function createProgram(string $code, string $title, ?EntityId $id = null): Program
     {
         $this->access->requirePermission("sis:catalog:manage");
-        $program = new Program(EntityId::generate(), $code, $title);
+        $program = new Program($id ?? EntityId::generate(), $code, $title);
         $this->repository->addProgram($program);
 
         return $program;

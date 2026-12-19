@@ -107,6 +107,43 @@ final class ProgramPublicationTest extends TestCase
         self::assertSame($receipt, $p->service->publish($f->program, $review["review_token"]));
     }
 
+    public function testPublicationReadReturnsOnlyTheRecordedReceiptAndRecordsNothing(): void
+    {
+        $p = new ProgramPublicationFixture();
+        $f = $p->sis;
+        $year = $p->calendar->year(2024);
+        $review = $p->service->review($f->program, new EntityId($year["id"]), "Fictional read-back approval");
+        $facts = static fn (): array => array_map(
+            static fn (string $table): array => $f->sql->rows($table),
+            ["sis_history_events" => "sis_history_events", "sis_history_operations" => "sis_history_operations",
+                "sis_program_catalogs" => "sis_program_catalogs", "sis_audit" => "sis_audit"],
+        );
+        $before = $facts();
+        try {
+            $p->service->publication($f->program, $review["review_token"]);
+            self::fail("An unrecorded program publication was read back.");
+        } catch (\Domain\Shared\Exception\RecordNotFoundException) {
+            self::assertSame($before, $facts());
+        }
+        $receipt = $p->service->publish($f->program, $review["review_token"]);
+        $after = $facts();
+        self::assertSame($receipt, $p->service->publication($f->program, $review["review_token"]));
+        self::assertSame($after, $facts());
+        try {
+            $p->service->publication($f->program, "Fictional forged proof");
+            self::fail("A forged proof read a program publication.");
+        } catch (\InvalidArgumentException) {
+            self::assertSame($after, $facts());
+        }
+        $f->access->actor = $f->user();
+        try {
+            $p->service->publication($f->program, $review["review_token"]);
+            self::fail("Another staff member read a program publication.");
+        } catch (\Domain\Shared\Exception\AccessDeniedException) {
+            self::assertSame($after, $facts());
+        }
+    }
+
     public function testExpiredOrStaleReviewDoesNotCreateAnyCohortOrPublication(): void
     {
         $p = new ProgramPublicationFixture();

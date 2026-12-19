@@ -233,24 +233,7 @@ final readonly class GradingScaleService
     public function commit(?EntityId $program, #[\SensitiveParameter] string $token): array
     {
         $actor = $this->access->requirePermission("sis:catalog:manage");
-        try {
-            if (strlen($token) > 65536) {
-                throw new InvalidArgumentException();
-            }
-            $data = json_decode($this->cipher->open($token), true, 12, JSON_THROW_ON_ERROR);
-            if (
-                !is_array($data) ||
-                ($data["kind"] ?? null) !== "grading-scale-review.v1" ||
-                ($data["program_id"] ?? null) !== $program?->value
-            ) {
-                throw new InvalidArgumentException();
-            }
-        } catch (Throwable) {
-            throw new InvalidArgumentException("Review this grading scale again.");
-        }
-        if ($data["actor_id"] !== $actor->value) {
-            throw new AccessDeniedException("This review belongs to another staff member.");
-        }
+        $data = $this->reviewed($program, $actor, $token);
         return $this->transactions->run(function () use ($program, $data, $actor): array {
             $this->lockEditor($program, $actor);
             $state = $this->state($program);
@@ -303,26 +286,7 @@ final readonly class GradingScaleService
         return $this->transactions->run(function () use ($program, $operation, $actor): array {
             $this->repository->lockScope($program);
             $this->requireActor($actor);
-            $match = null;
-            $this->state($program, observe: static function (StoredEvent $entry) use (&$match, $operation): void {
-                if ($entry->event->payload()['version_id'] !== $operation->value) {
-                    return;
-                }
-                if (
-                    $match !== null || $entry->operation?->value !== $operation->value
-                    || $entry->context->correlation?->value !== $operation->value
-                    || $entry->context->origin !== 'command'
-                ) {
-                    throw new CorruptHistoryException();
-                }
-                $match = $entry;
-            });
-            if ($match === null || $match->context->actor?->value !== $actor->value) {
-                throw new RecordNotFoundException();
-            }
-            if ($this->history->verifyOperation($operation) !== 1) {
-                throw new CorruptHistoryException();
-            }
+            $match = $this->recorded($program, $operation, $actor);
             $definition = $match->event->payload()['definition'];
             $this->audit->record($actor, 'grading_scale.receipt_read', $operation);
             $this->requireActor($actor);
@@ -336,6 +300,84 @@ final readonly class GradingScaleService
                 'grade_count' => count($definition['grades'] ?? []),
             ];
         });
+    }
+
+    /**
+     * The change this actor recorded under the reviewed proof, exactly as commit() returns it: the store's
+     * one-event receipt. It repeats commit's proof checks and editor lock and records nothing.
+     *
+     * @return array{operation_id:string,first_version:int,last_version:int,event_ids:list<string>}
+     */
+    public function confirmation(?EntityId $program, #[\SensitiveParameter] string $token): array
+    {
+        $actor = $this->access->requirePermission("sis:catalog:manage");
+        $data = $this->reviewed($program, $actor, $token);
+        return $this->transactions->run(function () use ($program, $data, $actor): array {
+            $this->lockEditor($program, $actor);
+            $operation = new EntityId($data["operation_id"]);
+            $match = $this->recorded($program, $operation, $actor);
+            $this->requireActor($actor);
+            return [
+                "operation_id" => $operation->value,
+                "first_version" => $match->event->playhead(),
+                "last_version" => $match->event->playhead(),
+                "event_ids" => [(string) $match->event->eventId()],
+            ];
+        });
+    }
+
+    /**
+     * Opens a grading-scale review proof issued to this actor for this scope.
+     *
+     * @return array<string, mixed>
+     */
+    private function reviewed(?EntityId $program, EntityId $actor, #[\SensitiveParameter] string $token): array
+    {
+        try {
+            if (strlen($token) > 65536) {
+                throw new InvalidArgumentException();
+            }
+            $data = json_decode($this->cipher->open($token), true, 12, JSON_THROW_ON_ERROR);
+            if (
+                !is_array($data) ||
+                ($data["kind"] ?? null) !== "grading-scale-review.v1" ||
+                ($data["program_id"] ?? null) !== $program?->value
+            ) {
+                throw new InvalidArgumentException();
+            }
+        } catch (Throwable) {
+            throw new InvalidArgumentException("Review this grading scale again.");
+        }
+        if ($data["actor_id"] !== $actor->value) {
+            throw new AccessDeniedException("This review belongs to another staff member.");
+        }
+        return $data;
+    }
+
+    /** The one verified command event recorded for this operation by this actor, or not found. */
+    private function recorded(?EntityId $program, EntityId $operation, EntityId $actor): StoredEvent
+    {
+        $match = null;
+        $this->state($program, observe: static function (StoredEvent $entry) use (&$match, $operation): void {
+            if ($entry->event->payload()['version_id'] !== $operation->value) {
+                return;
+            }
+            if (
+                $match !== null || $entry->operation?->value !== $operation->value
+                || $entry->context->correlation?->value !== $operation->value
+                || $entry->context->origin !== 'command'
+            ) {
+                throw new CorruptHistoryException();
+            }
+            $match = $entry;
+        });
+        if ($match === null || $match->context->actor?->value !== $actor->value) {
+            throw new RecordNotFoundException();
+        }
+        if ($this->history->verifyOperation($operation) !== 1) {
+            throw new CorruptHistoryException();
+        }
+        return $match;
     }
 
     private function requireActor(EntityId $actor): void

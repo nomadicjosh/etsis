@@ -2,9 +2,8 @@
 
 declare(strict_types=1);
 
-namespace Application\Workflow;
+namespace Domain\Registration\Service;
 
-use Domain\Registration\Service\SectionPublicationService;
 use Domain\Lms\Service\MoodleCourseProvisioningService;
 use Domain\Communications\Service\MessageCipher;
 use Domain\Shared\Persistence\UnitOfWork;
@@ -49,6 +48,45 @@ final readonly class SectionPublicationWorkflow
     /** @return array<string,mixed> */
     public function publish(EntityId $section, #[\SensitiveParameter] string $token): array
     {
+        $r = $this->reviewed($section, $token);
+        return $this->transactions->run(function () use ($section, $r): array {
+            if ($r["moodle"] !== null) {
+                $this->moodle->prepare($section, new EntityId($r["publication"]), $r["moodle"]);
+            }
+            $result = $this->sections->publish($section, $r["academic"]);
+            if ($result["operation_id"] !== $r["publication"]) {
+                throw new \InvalidArgumentException("Publication review changed.");
+            }
+            if ($r["moodle"] !== null) {
+                $this->moodle->enqueue($section, new EntityId($r["publication"]), $r["moodle"]);
+            }
+            return $result + ["moodle_creation_queued" => $r["moodle"] !== null];
+        });
+    }
+
+    /**
+     * The publication this staff member already confirmed under the reviewed workflow proof, with whether
+     * Moodle course creation was queued with it. It records nothing.
+     *
+     * @return array<string,mixed>
+     */
+    public function published(EntityId $section, #[\SensitiveParameter] string $token): array
+    {
+        $r = $this->reviewed($section, $token);
+        $result = $this->sections->published($section, $r["academic"]);
+        if ($result["operation_id"] !== $r["publication"]) {
+            throw new \InvalidArgumentException("Publication review changed.");
+        }
+        return $result + ["moodle_creation_queued" => $r["moodle"] !== null];
+    }
+
+    /**
+     * Opens a workflow proof issued to the signed-in staff member for this section.
+     *
+     * @return array<string,mixed>
+     */
+    private function reviewed(EntityId $section, #[\SensitiveParameter] string $token): array
+    {
         $actor = $this->access->requirePermission("sis:catalog:manage");
         try {
             $r = json_decode($this->cipher->open($token), true, 16, JSON_THROW_ON_ERROR);
@@ -67,18 +105,6 @@ final readonly class SectionPublicationWorkflow
         } catch (\Throwable) {
             throw new \InvalidArgumentException("Review this section again before publishing.");
         }
-        return $this->transactions->run(function () use ($section, $r): array {
-            if ($r["moodle"] !== null) {
-                $this->moodle->prepare($section, new EntityId($r["publication"]), $r["moodle"]);
-            }
-            $result = $this->sections->publish($section, $r["academic"]);
-            if ($result["operation_id"] !== $r["publication"]) {
-                throw new \InvalidArgumentException("Publication review changed.");
-            }
-            if ($r["moodle"] !== null) {
-                $this->moodle->enqueue($section, new EntityId($r["publication"]), $r["moodle"]);
-            }
-            return $result + ["moodle_creation_queued" => $r["moodle"] !== null];
-        });
+        return $r;
     }
 }

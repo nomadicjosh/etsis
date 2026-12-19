@@ -6,7 +6,14 @@ namespace Application\Http\Controller;
 
 use Application\Http\FormInput;
 use Application\View\CampusRenderer;
-use Domain\Portal\Service\ProgramDiscoveryService;
+use Codefy\CommandBus\CommandBus;
+use Codefy\QueryBus\QueryBus;
+use Domain\Portal\Command\PublishProgramListingCommand;
+use Domain\Portal\Query\ProgramListingChoicesQuery;
+use Domain\Portal\Query\ProgramListingQuery;
+use Domain\Portal\Query\ProgramListingReviewQuery;
+use Domain\Portal\Query\ProgramListingsQuery;
+use Domain\Portal\Query\ProgramListingStateQuery;
 use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\ValueObject\EntityId;
 use Laminas\Diactoros\Response\JsonResponse;
@@ -17,8 +24,11 @@ use function Codefy\Framework\Helpers\trans;
 
 final readonly class ProgramDiscoveryController
 {
-    public function __construct(private ProgramDiscoveryService $service, private CampusRenderer $renderer)
-    {
+    public function __construct(
+        private CommandBus $commands,
+        private QueryBus $queries,
+        private CampusRenderer $renderer,
+    ) {
     }
 
     public function page(ServerRequest $request): ResponseInterface
@@ -29,7 +39,7 @@ final readonly class ProgramDiscoveryController
         return $this->renderer->render(
             'programs',
             trans('Explore academic programs'),
-            $this->service->page($search, $after) + [
+            $this->queries->execute(new ProgramListingsQuery($search, $after)) + [
                 'search' => $search, 'after' => $after?->value, 'hasPrevious' => $after !== null,
             ]
         );
@@ -38,7 +48,7 @@ final readonly class ProgramDiscoveryController
     public function detail(ServerRequest $request, string $id): ResponseInterface
     {
         try {
-            $program = $this->service->detail(new EntityId($id));
+            $program = $this->queries->execute(new ProgramListingQuery(new EntityId($id)));
         } catch (RecordNotFoundException) {
             return $this->renderer->render('not-found', trans('Program unavailable'))->withStatus(404);
         }
@@ -53,33 +63,34 @@ final readonly class ProgramDiscoveryController
 
     public function current(string $id): ResponseInterface
     {
-        return new JsonResponse($this->service->current(new EntityId($id)));
+        return new JsonResponse($this->queries->execute(new ProgramListingStateQuery(new EntityId($id))));
     }
 
     public function choices(ServerRequest $request, string $id): ResponseInterface
     {
-        return new JsonResponse($this->service->choices(
+        return new JsonResponse($this->queries->execute(new ProgramListingChoicesQuery(
             new EntityId($id),
             new FormInput($request->getQueryParams())->optionalId('after'),
-        ));
+        )));
     }
 
     public function review(ServerRequest $request, string $id): ResponseInterface
     {
         $f = FormInput::from($request);
-        return new JsonResponse($this->service->review(
+        return new JsonResponse($this->queries->execute(new ProgramListingReviewQuery(
             new EntityId($id),
             $f->requiredNullableId('catalog_id'),
             $f->requiredBoolean('visible'),
             $f->integer('version'),
-        ));
+        )));
     }
 
     public function commit(ServerRequest $request, string $id): ResponseInterface
     {
         $f = FormInput::from($request);
-        return new JsonResponse($this->service->commit(
-            new EntityId($id),
+        $program = new EntityId($id);
+        $this->commands->execute(new PublishProgramListingCommand(
+            $program,
             $f->requiredNullableId('catalog_id'),
             $f->requiredBoolean('visible'),
             $f->integer('version'),
@@ -87,5 +98,6 @@ final readonly class ProgramDiscoveryController
             $f->text('revision', 64),
             $f->text('review_token', 8192),
         ));
+        return new JsonResponse($this->queries->execute(new ProgramListingStateQuery($program)));
     }
 }

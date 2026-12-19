@@ -19,6 +19,7 @@ use Domain\Shared\EventSourcing\StoredEvent;
 use Domain\Shared\EventSourcing\StreamReference;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\Exception\ValidationException;
 use Domain\Shared\Persistence\UnitOfWork;
 use Domain\Shared\Security\StudentAccess;
@@ -26,6 +27,8 @@ use Domain\Shared\Service\Clock;
 use Domain\Shared\ValueObject\EntityId;
 use InvalidArgumentException;
 use Throwable;
+
+use function Codefy\Framework\Helpers\trans;
 
 final readonly class SectionMeetingPlanService
 {
@@ -129,12 +132,7 @@ final readonly class SectionMeetingPlanService
     /** @return array{operation_id: string, first_version: int, last_version: int, event_ids: list<string>} */
     public function publish(EntityId $section, #[\SensitiveParameter] string $token): array
     {
-        $actor = $this->authorize();
-        $review = $this->decode($section, $token);
-        if ($review["actor_id"] !== $actor->value) {
-            throw new AccessDeniedException("This meeting-plan review belongs to another staff member.");
-        }
-        $operation = new EntityId($review["operation_id"]);
+        [$actor, $operation, $review] = $this->reviewed($section, $token);
         return $this->transactions->run(function () use ($section, $actor, $operation, $review): array {
             $this->faculty->lock();
             $this->plans->lock($section, $review);
@@ -142,26 +140,7 @@ final readonly class SectionMeetingPlanService
             $this->current($section);
             $this->authorize($actor);
             if ($accepted !== null) {
-                $payload = $accepted->event->payload();
-                $recorded = $accepted->event->metadata()["faculty_assessment"] ?? null;
-                $reviewed = $review["faculty_assessment"] ?? null;
-                if (
-                    $this->assessmentHash($recorded) !== $this->assessmentHash($reviewed) ||
-                    $payload["previous_version_id"] !== $review["previous_version_id"] ||
-                    new SectionMeetingPlanDefinition($payload["definition"])->fingerprint() !==
-                        new SectionMeetingPlanDefinition($review["definition"])->fingerprint() ||
-                    $accepted->context->actor?->value !== $actor->value ||
-                    $accepted->context->reason !== $review["reason"] ||
-                    $accepted->event->playhead() !== $review["expected_version"] + 1
-                ) {
-                    throw new ConcurrentModificationException("This publication operation was already used.");
-                }
-                return [
-                    "operation_id" => $operation->value,
-                    "first_version" => $accepted->event->playhead(),
-                    "last_version" => $accepted->event->playhead(),
-                    "event_ids" => [(string) $accepted->event->eventId()],
-                ];
+                return $this->accepted($accepted, $operation, $actor, $review);
             }
             if (
                 !isset($review["faculty_assessment"]) ||
@@ -225,6 +204,76 @@ final readonly class SectionMeetingPlanService
             $this->reviewedFaculty($review);
             return $receipt;
         });
+    }
+
+    /**
+     * The meeting plan this staff member already published under the reviewed proof. It repeats publish's
+     * permission, proof, lock and replay checks and records nothing.
+     *
+     * @return array{operation_id: string, first_version: int, last_version: int, event_ids: list<string>}
+     */
+    public function published(EntityId $section, #[\SensitiveParameter] string $token): array
+    {
+        [$actor, $operation, $review] = $this->reviewed($section, $token);
+        return $this->transactions->run(function () use ($section, $actor, $operation, $review): array {
+            $this->faculty->lock();
+            $this->plans->lock($section, $review);
+            [, $accepted] = $this->load($section, $operation);
+            $this->current($section);
+            $this->authorize($actor);
+            if ($accepted === null) {
+                throw new RecordNotFoundException(
+                    trans('This meeting plan publication was not recorded. Review it again.'),
+                );
+            }
+            return $this->accepted($accepted, $operation, $actor, $review);
+        });
+    }
+
+    /**
+     * Opens a meeting-plan review proof issued to the signed-in staff member.
+     *
+     * @return array{0: EntityId, 1: EntityId, 2: array<string,mixed>}
+     */
+    private function reviewed(EntityId $section, #[\SensitiveParameter] string $token): array
+    {
+        $actor = $this->authorize();
+        $review = $this->decode($section, $token);
+        if ($review["actor_id"] !== $actor->value) {
+            throw new AccessDeniedException("This meeting-plan review belongs to another staff member.");
+        }
+        $operation = new EntityId($review["operation_id"]);
+        return [$actor, $operation, $review];
+    }
+
+    /**
+     * The replay of an accepted publication: the same faculty assessment, definition, actor, reason and version.
+     *
+     * @param array<string,mixed> $review
+     * @return array{operation_id: string, first_version: int, last_version: int, event_ids: list<string>}
+     */
+    private function accepted(StoredEvent $accepted, EntityId $operation, EntityId $actor, array $review): array
+    {
+        $payload = $accepted->event->payload();
+        $recorded = $accepted->event->metadata()["faculty_assessment"] ?? null;
+        $reviewed = $review["faculty_assessment"] ?? null;
+        if (
+            $this->assessmentHash($recorded) !== $this->assessmentHash($reviewed) ||
+            $payload["previous_version_id"] !== $review["previous_version_id"] ||
+            new SectionMeetingPlanDefinition($payload["definition"])->fingerprint() !==
+                new SectionMeetingPlanDefinition($review["definition"])->fingerprint() ||
+            $accepted->context->actor?->value !== $actor->value ||
+            $accepted->context->reason !== $review["reason"] ||
+            $accepted->event->playhead() !== $review["expected_version"] + 1
+        ) {
+            throw new ConcurrentModificationException("This publication operation was already used.");
+        }
+        return [
+            "operation_id" => $operation->value,
+            "first_version" => $accepted->event->playhead(),
+            "last_version" => $accepted->event->playhead(),
+            "event_ids" => [(string) $accepted->event->eventId()],
+        ];
     }
 
     /** Frozen, small pages for authorized academic staff. Working bookings are never replayed.

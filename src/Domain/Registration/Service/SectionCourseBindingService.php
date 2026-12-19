@@ -18,6 +18,7 @@ use Domain\Shared\EventSourcing\HistoricalEventStore;
 use Domain\Shared\EventSourcing\StreamReference;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\Persistence\UnitOfWork;
 use Domain\Shared\Security\StudentAccess;
 use Domain\Shared\Service\Clock;
@@ -25,6 +26,8 @@ use Domain\Shared\ValueObject\EntityId;
 use DomainException;
 use InvalidArgumentException;
 use Throwable;
+
+use function Codefy\Framework\Helpers\trans;
 
 final readonly class SectionCourseBindingService
 {
@@ -114,24 +117,7 @@ final readonly class SectionCourseBindingService
     public function commit(EntityId $section, #[\SensitiveParameter] string $token): array
     {
         $actor = $this->access->requirePermission("sis:catalog:manage");
-        try {
-            if (strlen($token) > 65536) {
-                throw new InvalidArgumentException();
-            }
-            $data = json_decode($this->cipher->open($token), true, 16, JSON_THROW_ON_ERROR);
-            if (
-                !is_array($data) ||
-                ($data["kind"] ?? null) !== "section-course-binding-review" ||
-                ($data["section_id"] ?? null) !== $section->value
-            ) {
-                throw new InvalidArgumentException();
-            }
-        } catch (Throwable) {
-            throw new InvalidArgumentException("Review the section course definition again.");
-        }
-        if ($data["actor_id"] !== $actor->value) {
-            throw new AccessDeniedException("This section review belongs to another staff member.");
-        }
+        $data = $this->reviewed($section, $token, $actor);
         return $this->transactions->run(function () use ($section, $data, $actor): array {
             $row = $this->lock($section);
             $course = new EntityId((string) $row["course_id"]);
@@ -173,6 +159,78 @@ final readonly class SectionCourseBindingService
             }
             return $receipt;
         });
+    }
+
+    /**
+     * The binding this staff member already recorded under the reviewed proof. It repeats commit's permission,
+     * proof and lock checks, requires the recorded binding to match the reviewed instruction, and records nothing.
+     *
+     * @return array{operation_id: string, first_version: int, last_version: int, event_ids: list<string>}
+     */
+    public function bound(EntityId $section, #[\SensitiveParameter] string $token): array
+    {
+        $actor = $this->access->requirePermission("sis:catalog:manage");
+        $data = $this->reviewed($section, $token, $actor);
+        return $this->transactions->run(function () use ($section, $data, $actor): array {
+            $row = $this->lock($section);
+            $operation = new EntityId($data["operation_id"]);
+            $stream = new StreamReference(new SectionCourseBindingId($section->value), "section_course_binding");
+            $recorded = null;
+            foreach ($this->history->page($stream, null, 2)->events as $stored) {
+                if ($stored->operation?->value === $operation->value) {
+                    $recorded = $stored;
+                }
+            }
+            if ($recorded === null) {
+                throw new RecordNotFoundException(
+                    trans('This section course binding was not recorded. Review it again.'),
+                );
+            }
+            if (
+                !($recorded->event instanceof SectionCourseVersionWasBound) ||
+                $recorded->context->actor?->value !== $actor->value ||
+                $recorded->context->reason !== $data["reason"] ||
+                $recorded->context->correlation?->value !== ($data["correlation_id"] ?? $operation->value) ||
+                ($recorded->event->payload()["course_id"] ?? null) !== (string) $row["course_id"] ||
+                ($recorded->event->payload()["course_version_id"] ?? null) !== $data["selected"]["version_id"]
+            ) {
+                throw new ConcurrentModificationException(trans('This operation reference has already been used.'));
+            }
+            return [
+                "operation_id" => $operation->value,
+                "first_version" => $recorded->event->playhead(),
+                "last_version" => $recorded->event->playhead(),
+                "event_ids" => [(string) $recorded->event->eventId()],
+            ];
+        });
+    }
+
+    /**
+     * Opens a course binding review proof issued to this actor for this section.
+     *
+     * @return array<string,mixed>
+     */
+    private function reviewed(EntityId $section, #[\SensitiveParameter] string $token, EntityId $actor): array
+    {
+        try {
+            if (strlen($token) > 65536) {
+                throw new InvalidArgumentException();
+            }
+            $data = json_decode($this->cipher->open($token), true, 16, JSON_THROW_ON_ERROR);
+            if (
+                !is_array($data) ||
+                ($data["kind"] ?? null) !== "section-course-binding-review" ||
+                ($data["section_id"] ?? null) !== $section->value
+            ) {
+                throw new InvalidArgumentException();
+            }
+        } catch (Throwable) {
+            throw new InvalidArgumentException("Review the section course definition again.");
+        }
+        if ($data["actor_id"] !== $actor->value) {
+            throw new AccessDeniedException("This section review belongs to another staff member.");
+        }
+        return $data;
     }
 
     private function assertCanBind(EntityId $section): void

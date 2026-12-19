@@ -5,47 +5,62 @@ declare(strict_types=1);
 namespace Application\Http\Controller;
 
 use Application\Http\FormInput;
-use Domain\Rules\Service\CourseRuleService;
+use Codefy\CommandBus\CommandBus;
+use Codefy\QueryBus\QueryBus;
+use Domain\Rules\Command\SaveCourseRuleCommand;
+use Domain\Rules\Query\CourseRulePreviewQuery;
+use Domain\Rules\Query\CourseRulesQuery;
+use Domain\Rules\Query\CourseRuleVersionQuery;
+use Domain\Rules\Query\CourseRuleVersionsQuery;
 use Domain\Shared\ValueObject\EntityId;
 use InvalidArgumentException;
 use Laminas\Diactoros\Response\JsonResponse;
 use Psr\Http\Message\ResponseInterface;
 use Qubus\Http\ServerRequest;
 
+use function Codefy\Framework\Helpers\trans;
+
 final readonly class SisCourseRuleController
 {
-    public function __construct(private CourseRuleService $service)
+    public function __construct(private CommandBus $commands, private QueryBus $queries)
     {
     }
+
     public function page(ServerRequest $request): ResponseInterface
     {
         $f = FormInput::from($request);
-        return new JsonResponse($this->service->page($f->search(), $f->optionalId("after")));
+        return new JsonResponse($this->queries->execute(new CourseRulesQuery($f->search(), $f->optionalId("after"))));
     }
+
     public function get(string $id): ResponseInterface
     {
-        return new JsonResponse($this->service->get(new EntityId($id)));
+        return new JsonResponse($this->queries->execute(new CourseRuleVersionQuery(new EntityId($id))));
     }
+
     public function versions(ServerRequest $request, string $id): ResponseInterface
     {
         return new JsonResponse(
-            $this->service->versions(new EntityId($id), FormInput::from($request)->optionalInteger("before")),
+            $this->queries->execute(
+                new CourseRuleVersionsQuery(new EntityId($id), FormInput::from($request)->optionalInteger("before")),
+            ),
         );
     }
+
     public function save(ServerRequest $request): ResponseInterface
     {
         $f = FormInput::from($request);
-        return new JsonResponse(
-            $this->service->save(
-                $f->optionalId("rule_id"),
-                $f->optionalInteger("expected_revision"),
-                $f->text("code", 80),
-                $f->text("title"),
-                $this->tree($request),
-            ),
-            201,
-        );
+        $version = EntityId::generate();
+        $this->commands->execute(new SaveCourseRuleCommand(
+            $version,
+            $f->optionalId("rule_id"),
+            $f->optionalInteger("expected_revision"),
+            $f->text("code", 80),
+            $f->text("title"),
+            $this->tree($request),
+        ));
+        return new JsonResponse($this->queries->execute(new CourseRuleVersionQuery($version)), 201);
     }
+
     public function preview(ServerRequest $request): ResponseInterface
     {
         $publications = array_map(
@@ -55,14 +70,17 @@ final readonly class SisCourseRuleController
             ],
             FormInput::from($request)->items("publications", 20),
         );
-        return new JsonResponse($this->service->preview($this->tree($request), $publications));
+        return new JsonResponse(
+            $this->queries->execute(new CourseRulePreviewQuery($this->tree($request), $publications)),
+        );
     }
+
     /** @return array<string,mixed> */
     private function tree(ServerRequest $request): array
     {
         $body = $request->getParsedBody();
         if (!is_array($body) || !is_array($body["tree"] ?? null)) {
-            throw new InvalidArgumentException("Provide course-rule conditions.");
+            throw new InvalidArgumentException(trans("Provide course-rule conditions."));
         }
         return $body["tree"];
     }

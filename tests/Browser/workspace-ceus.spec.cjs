@@ -117,7 +117,8 @@ test('private enrollment lists identify accepted offered CEUs without claiming e
                 id: id(7), section_id: id(5), term_id: id(4), section_code: 'CE.101.A', course_code: 'CE.101',
                 title: 'Fictional workshop', status: 'C', credits_milli: 0, continuing_education: { ceu_milli: 1250 },
             }] }], applications: [], restrictions: [], accounts: [], news: [], transcript_requests: [],
-        } : { items: [], next_after: null };
+        } : path.endsWith('/degree-programs/') ? { student_id: id(2), after: null, items: [], next_after: null }
+            : { items: [], next_after: null };
         return route.fulfill({ json, headers: { 'Cache-Control': 'private, no-store' } });
     });
     await page.goto('/portal/student/registration/');

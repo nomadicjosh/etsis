@@ -5,23 +5,32 @@ declare(strict_types=1);
 namespace Application\Http\Controller;
 
 use Application\Http\FormInput;
+use Codefy\CommandBus\CommandBus;
+use Codefy\QueryBus\QueryBus;
+use Domain\Catalog\Command\PublishProgramCommand;
+use Domain\Catalog\Command\SaveProgramDraftCommand;
 use Domain\Catalog\Enum\ClassificationKind;
-use Domain\Catalog\Service\ProgramPublicationService;
+use Domain\Catalog\Query\ProgramDraftQuery;
+use Domain\Catalog\Query\ProgramPublicationQuery;
+use Domain\Catalog\Query\ProgramPublicationReviewQuery;
+use Domain\Catalog\Query\ProgramVersionsQuery;
 use Domain\Shared\ValueObject\EntityId;
 use InvalidArgumentException;
 use Laminas\Diactoros\Response\JsonResponse;
 use Psr\Http\Message\ResponseInterface;
 use Qubus\Http\ServerRequest;
 
+use function Codefy\Framework\Helpers\trans;
+
 final readonly class SisProgramPublicationController
 {
-    public function __construct(private ProgramPublicationService $programs)
+    public function __construct(private CommandBus $commands, private QueryBus $queries)
     {
     }
 
     public function draft(string $id): ResponseInterface
     {
-        return new JsonResponse($this->programs->draft(new EntityId($id)));
+        return new JsonResponse($this->queries->execute(new ProgramDraftQuery(new EntityId($id))));
     }
 
     public function save(ServerRequest $request, string $id): ResponseInterface
@@ -32,11 +41,13 @@ final readonly class SisProgramPublicationController
             !array_key_exists("description", $body) ||
             ($body["description"] !== null && !is_string($body["description"]))
         ) {
-            throw new InvalidArgumentException("Provide a plain-text program description or leave it blank.");
+            throw new InvalidArgumentException(
+                trans("Provide a plain-text program description or leave it blank."),
+            );
         }
         foreach (ClassificationKind::programKinds() as $kind) {
             if (!array_key_exists($kind->value . "_id", $body)) {
-                throw new InvalidArgumentException("Provide all program classification choices.");
+                throw new InvalidArgumentException(trans("Provide all program classification choices."));
             }
         }
         if (
@@ -45,7 +56,9 @@ final readonly class SisProgramPublicationController
             count($body["additional_campus_ids"]) > 20 ||
             array_any($body["additional_campus_ids"], static fn(mixed $id): bool => !is_string($id))
         ) {
-            throw new InvalidArgumentException("Provide the additional campus choices, or an empty list.");
+            throw new InvalidArgumentException(
+                trans("Provide the additional campus choices, or an empty list."),
+            );
         }
         $input = FormInput::from($request);
         if (
@@ -54,11 +67,14 @@ final readonly class SisProgramPublicationController
             || count($body['additional_department_ids']) > 5
             || array_any($body['additional_department_ids'], static fn (mixed $id): bool => !is_string($id))
         ) {
-            throw new InvalidArgumentException('Provide the additional department choices, or an empty list.');
+            throw new InvalidArgumentException(
+                trans('Provide the additional department choices, or an empty list.'),
+            );
         }
-        return new JsonResponse(
-            $this->programs->save(
-                new EntityId($id),
+        $program = new EntityId($id);
+        $this->commands->execute(
+            new SaveProgramDraftCommand(
+                $program,
                 $input->text("code", 80),
                 $input->text("title", 191),
                 $body["description"],
@@ -79,37 +95,36 @@ final readonly class SisProgramPublicationController
                 ),
             ),
         );
+        return new JsonResponse($this->queries->execute(new ProgramDraftQuery($program)));
     }
 
     public function review(ServerRequest $request, string $id): ResponseInterface
     {
         $input = FormInput::from($request);
         return new JsonResponse(
-            $this->programs->review(
+            $this->queries->execute(new ProgramPublicationReviewQuery(
                 new EntityId($id),
                 $input->id("academic_year_id"),
                 $input->bodyText("reason"),
-            ),
+            )),
         );
     }
 
     public function publish(ServerRequest $request, string $id): ResponseInterface
     {
-        return new JsonResponse(
-            $this->programs->publish(
-                new EntityId($id),
-                FormInput::from($request)->text("review_token", 131072),
-            ),
-        );
+        $program = new EntityId($id);
+        $token = FormInput::from($request)->text("review_token", 131072);
+        $this->commands->execute(new PublishProgramCommand($program, $token));
+        return new JsonResponse($this->queries->execute(new ProgramPublicationQuery($program, $token)));
     }
 
     public function page(ServerRequest $request, string $id): ResponseInterface
     {
         return new JsonResponse(
-            $this->programs->versions(
+            $this->queries->execute(new ProgramVersionsQuery(
                 new EntityId($id),
                 FormInput::from($request)->optionalText("cursor", 16384),
-            ),
+            )),
         );
     }
 }

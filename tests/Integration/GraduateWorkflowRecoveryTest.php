@@ -171,6 +171,50 @@ final class GraduateWorkflowRecoveryTest extends TestCase
         self::assertSame('ready', $repair->run($g->pursuit, false, 500));
     }
 
+    public function testPublicationReadReturnsOnlyTheRecordedResultAndRecordsNothing(): void
+    {
+        $s = $this->graduate->sis;
+        $policies = $s->graduatePolicies();
+        $other = $s->user();
+        $view = $policies->view();
+        $rules = $view['rules'];
+        $rules['minimum_graduate_grade_milli'] = 3000;
+        $reason = 'Fictional read-back grade rule.';
+        $review = $policies->review($rules, $view['version'], $reason);
+        $publication = new EntityId($review['publication_id']);
+        $read = static fn (string $token): array => $policies->publication(
+            $publication,
+            $rules,
+            $view['version'],
+            $reason,
+            $token,
+        );
+        $before = $this->recovery->facts();
+        try {
+            $read($review['review_token']);
+            self::fail('An unrecorded graduate policy publication was read back.');
+        } catch (\Domain\Shared\Exception\RecordNotFoundException) {
+            self::assertSame($before, $this->recovery->facts());
+        }
+        $receipt = $policies->publish($publication, $rules, $view['version'], $reason, $review['review_token']);
+        $after = $this->recovery->facts();
+        self::assertSame($receipt, $read($review['review_token']));
+        self::assertSame($after, $this->recovery->facts());
+        try {
+            $read('Fictional forged proof');
+            self::fail('A forged proof read a graduate policy publication.');
+        } catch (\Domain\Shared\Exception\ValidationException) {
+            self::assertSame($after, $this->recovery->facts());
+        }
+        $s->access->actor = $other;
+        try {
+            $read($review['review_token']);
+            self::fail('Another staff member read a graduate policy publication.');
+        } catch (\Domain\Shared\Exception\AccessDeniedException) {
+            self::assertSame($after, $this->recovery->facts());
+        }
+    }
+
     public function testPolicyPublicationIsAtomicAndItsOriginalReceiptSurvivesLaterRulesAndExpiry(): void
     {
         $g = $this->graduate;

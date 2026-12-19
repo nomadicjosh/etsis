@@ -26,6 +26,7 @@ use Domain\Shared\EventSourcing\StoredEvent;
 use Domain\Shared\EventSourcing\StreamReference;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\Exception\ValidationException;
 use Domain\Shared\Persistence\UnitOfWork;
 use Domain\Shared\Security\StudentAccess;
@@ -33,6 +34,8 @@ use Domain\Shared\Service\Clock;
 use Domain\Shared\ValueObject\EntityId;
 use InvalidArgumentException;
 use Throwable;
+
+use function Codefy\Framework\Helpers\trans;
 
 final readonly class ProgramPublicationService
 {
@@ -293,35 +296,7 @@ final readonly class ProgramPublicationService
     public function publish(EntityId $program, #[\SensitiveParameter] string $token): array
     {
         $actor = $this->access->requirePermission("sis:catalog:manage");
-        try {
-            if (strlen($token) > 131072) {
-                throw new InvalidArgumentException();
-            }
-            $review = json_decode($this->cipher->open($token), true, 16, JSON_THROW_ON_ERROR);
-            if (
-                !is_array($review) ||
-                ($review["kind"] ?? null) !== "program-publication-review" ||
-                ($review["program_id"] ?? null) !== $program->value ||
-                !is_string($review["actor_id"] ?? null) ||
-                !is_string($review["operation_id"] ?? null) ||
-                !is_int($review["expected_version"] ?? null) ||
-                $review["expected_version"] < 0 ||
-                !is_int($review["expires_at"] ?? null) ||
-                !is_string($review["reason"] ?? null) ||
-                array_key_exists("effective_at", $review)
-            ) {
-                throw new InvalidArgumentException();
-            }
-            $operation = new EntityId($review["operation_id"]);
-            $payload = $this->payload($review);
-            ProgramPublicationSchema::validate($payload);
-            $year = new EntityId($payload["academic_year_id"]);
-        } catch (Throwable) {
-            throw new InvalidArgumentException("Review these program details again before publishing.");
-        }
-        if ($review["actor_id"] !== $actor->value) {
-            throw new AccessDeniedException("This program review belongs to another staff member.");
-        }
+        [$review, $operation, $payload, $year] = $this->reviewed($program, $actor, $token);
         return $this->transactions->run(function () use (
             $program,
             $year,
@@ -336,21 +311,7 @@ final readonly class ProgramPublicationService
             $this->authorize($actor);
             [$root, $accepted, $previous] = $this->load($program, $year, $operation);
             if ($accepted !== null) {
-                if (
-                    $accepted->context->actor?->value !== $actor->value ||
-                    $accepted->context->reason !== $review["reason"] ||
-                    $accepted->event->playhead() !== $review["expected_version"] + 1 ||
-                    $this->hash($accepted->event->payload()) !== $this->hash($payload)
-                ) {
-                    throw new ConcurrentModificationException("This publication operation was already used.");
-                }
-                $this->authorize($actor);
-                return [
-                    "operation_id" => $operation->value,
-                    "first_version" => $accepted->event->playhead(),
-                    "last_version" => $accepted->event->playhead(),
-                    "event_ids" => [(string) $accepted->event->eventId()],
-                ];
+                return $this->accepted($accepted, $actor, $review, $payload, $operation);
             }
             $this->lockChoices($program);
             $this->assertCurrent($program, $year, $previous);
@@ -420,6 +381,108 @@ final readonly class ProgramPublicationService
             $this->assertCurrent($program, $year, $head);
             return $receipt;
         });
+    }
+
+    /**
+     * The receipt of the publication this actor already recorded under the reviewed proof. It repeats
+     * publish's permission, proof, lock and replay checks and records nothing.
+     *
+     * @return array{operation_id:string, first_version:int, last_version:int, event_ids:list<string>}
+     */
+    public function publication(EntityId $program, #[\SensitiveParameter] string $token): array
+    {
+        $actor = $this->access->requirePermission("sis:catalog:manage");
+        [$review, $operation, $payload, $year] = $this->reviewed($program, $actor, $token);
+        return $this->transactions->run(function () use (
+            $program,
+            $year,
+            $operation,
+            $payload,
+            $review,
+            $actor,
+        ): array {
+            $this->specializations->lockInstitution();
+            $this->catalog->lock("programs", $program);
+            $this->details->lockYear($year);
+            $this->authorize($actor);
+            [, $accepted] = $this->load($program, $year, $operation);
+            if ($accepted === null) {
+                throw new RecordNotFoundException(
+                    trans('This program publication was not recorded. Review it again.'),
+                );
+            }
+            return $this->accepted($accepted, $actor, $review, $payload, $operation);
+        });
+    }
+
+    /**
+     * Opens and checks a publication review issued to this actor for this program.
+     *
+     * @return array{0: array<string, mixed>, 1: EntityId, 2: array<string, mixed>, 3: EntityId}
+     */
+    private function reviewed(EntityId $program, EntityId $actor, #[\SensitiveParameter] string $token): array
+    {
+        try {
+            if (strlen($token) > 131072) {
+                throw new InvalidArgumentException();
+            }
+            $review = json_decode($this->cipher->open($token), true, 16, JSON_THROW_ON_ERROR);
+            if (
+                !is_array($review) ||
+                ($review["kind"] ?? null) !== "program-publication-review" ||
+                ($review["program_id"] ?? null) !== $program->value ||
+                !is_string($review["actor_id"] ?? null) ||
+                !is_string($review["operation_id"] ?? null) ||
+                !is_int($review["expected_version"] ?? null) ||
+                $review["expected_version"] < 0 ||
+                !is_int($review["expires_at"] ?? null) ||
+                !is_string($review["reason"] ?? null) ||
+                array_key_exists("effective_at", $review)
+            ) {
+                throw new InvalidArgumentException();
+            }
+            $operation = new EntityId($review["operation_id"]);
+            $payload = $this->payload($review);
+            ProgramPublicationSchema::validate($payload);
+            $year = new EntityId($payload["academic_year_id"]);
+        } catch (Throwable) {
+            throw new InvalidArgumentException("Review these program details again before publishing.");
+        }
+        if ($review["actor_id"] !== $actor->value) {
+            throw new AccessDeniedException("This program review belongs to another staff member.");
+        }
+        return [$review, $operation, $payload, $year];
+    }
+
+    /**
+     * The replay of an accepted publication: the same actor, reason, version and payload, or nothing.
+     *
+     * @param array<string, mixed> $review
+     * @param array<string, mixed> $payload
+     * @return array{operation_id:string, first_version:int, last_version:int, event_ids:list<string>}
+     */
+    private function accepted(
+        StoredEvent $accepted,
+        EntityId $actor,
+        array $review,
+        array $payload,
+        EntityId $operation,
+    ): array {
+        if (
+            $accepted->context->actor?->value !== $actor->value ||
+            $accepted->context->reason !== $review["reason"] ||
+            $accepted->event->playhead() !== $review["expected_version"] + 1 ||
+            $this->hash($accepted->event->payload()) !== $this->hash($payload)
+        ) {
+            throw new ConcurrentModificationException("This publication operation was already used.");
+        }
+        $this->authorize($actor);
+        return [
+            "operation_id" => $operation->value,
+            "first_version" => $accepted->event->playhead(),
+            "last_version" => $accepted->event->playhead(),
+            "event_ids" => [(string) $accepted->event->eventId()],
+        ];
     }
 
     /** Explicit, curated publication history; ordinary program lists remain indexed reads.

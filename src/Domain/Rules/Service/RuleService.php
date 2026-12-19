@@ -24,15 +24,17 @@ final readonly class RuleService
     ) {
     }
 
-    /** @param array<string, mixed> $tree */
-    public function save(string $name, array $tree): EntityId
+    /** The caller may supply the new rule's identity, so a command can name the record it creates.
+     * @param array<string, mixed> $tree
+     */
+    public function save(string $name, array $tree, ?EntityId $id = null): EntityId
     {
         $actor = $this->access->requirePermission('sis:rules:manage');
         if (trim($name) === '' || mb_strlen($name) > 191 || preg_match('/[\x00-\x1f\x7f]/', $name)) {
             throw new InvalidArgumentException('A rule name is required.');
         }
         $rules = new RuleSet($tree, self::FIELDS);
-        $id = EntityId::generate();
+        $id ??= EntityId::generate();
         $this->transactions->run(function () use ($id, $actor, $name, $rules): void {
             $this->repository->save($id, $actor, $name, $rules);
             $this->audit->record($actor, 'rules.created', $id);

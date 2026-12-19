@@ -717,9 +717,9 @@ final class MoodleSectionSyncTest extends TestCase
         self::assertSame("setup_required", $c[0]->runOne());
         self::assertFalse($c[2]->members[1]["instructor"]);
     }
-    private function workflow(array $c): \Application\Workflow\SectionPublicationWorkflow
+    private function workflow(array $c): \Domain\Registration\Service\SectionPublicationWorkflow
     {
-        return new \Application\Workflow\SectionPublicationWorkflow(
+        return new \Domain\Registration\Service\SectionPublicationWorkflow(
             $this->service,
             $c[8],
             $this->f->dropCipher,
@@ -765,6 +765,25 @@ final class MoodleSectionSyncTest extends TestCase
         );
         self::assertCount(1, $this->f->sql->rows("sis_moodle_course_requests"));
         self::assertSame($history, $this->f->sql->rows("sis_history_events"));
+    }
+    public function testPublishedReadReportsTheQueuedCourseWithoutQueueingAgain(): void
+    {
+        $c = $this->context(false);
+        $w = $this->workflow($c);
+        $review = $w->review($this->section->id, "2026-08-24", "2026-12-18", "Publish with Moodle.", true);
+        try {
+            $w->published($this->section->id, $review["review_token"]);
+            self::fail("An unpublished review produced a receipt.");
+        } catch (\Domain\Shared\Exception\RecordNotFoundException) {
+            self::assertSame([], $this->f->sql->rows("sis_moodle_course_requests"));
+        }
+        $published = $w->publish($this->section->id, $review["review_token"]);
+        $events = $this->f->sql->rows("sis_history_events");
+        $requests = $this->f->sql->rows("sis_moodle_course_requests");
+        self::assertSame($published, $w->published($this->section->id, $review["review_token"]));
+        self::assertTrue($published["moodle_creation_queued"]);
+        self::assertSame($events, $this->f->sql->rows("sis_history_events"));
+        self::assertSame($requests, $this->f->sql->rows("sis_moodle_course_requests"));
     }
     public function testUncertainCourseCreationRetainsItsOperationForRetry(): void
     {

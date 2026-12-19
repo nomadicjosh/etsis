@@ -114,6 +114,36 @@ final class CourseGroupPublicationReviewTest extends TestCase
         self::assertSame(2, $f->groups->publish($f->group, $fresh["review_token"])["last_version"]);
     }
 
+    public function testPublicationReadReturnsOnlyTheRecordedReceiptAndRecordsNothing(): void
+    {
+        $f = $this->f;
+        $review = $f->groups->review($f->group, "Fictional read-back group approval");
+        $before = $this->snapshot();
+        try {
+            $f->groups->publication($f->group, $review["review_token"]);
+            self::fail("An unrecorded group publication was read back.");
+        } catch (\Domain\Shared\Exception\RecordNotFoundException) {
+            self::assertSame($before, $this->snapshot());
+        }
+        $receipt = $f->groups->publish($f->group, $review["review_token"]);
+        $after = $this->snapshot();
+        self::assertSame($receipt, $f->groups->publication($f->group, $review["review_token"]));
+        self::assertSame($after, $this->snapshot());
+        try {
+            $f->groups->publication($f->group, "Fictional forged proof");
+            self::fail("A forged proof read a group publication.");
+        } catch (\InvalidArgumentException) {
+            self::assertSame($after, $this->snapshot());
+        }
+        $f->sis->access->actor = $f->sis->user();
+        try {
+            $f->groups->publication($f->group, $review["review_token"]);
+            self::fail("Another staff member read a group publication.");
+        } catch (AccessDeniedException) {
+            self::assertSame($after, $this->snapshot());
+        }
+    }
+
     public function testAcceptedExpiredRetryDoesNotChangeLaterGroupsOrPinnedDegrees(): void
     {
         $f = $this->f;

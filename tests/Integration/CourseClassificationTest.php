@@ -34,6 +34,35 @@ final class CourseClassificationTest extends TestCase
         );
     }
 
+    public function testANewClassificationTakesTheCallersIdAndReadsBackExactlyAsSaved(): void
+    {
+        $id = EntityId::generate();
+        $saved = $this->service->save(
+            ClassificationKind::Department,
+            null,
+            'fict',
+            'Fictional studies',
+            true,
+            null,
+            newId: $id,
+        );
+        self::assertSame($id->value, $saved['id']);
+        $audit = $this->catalog->sis->sql->rows('sis_audit');
+        self::assertSame($saved, $this->service->classification(ClassificationKind::Department, $id));
+        self::assertSame($audit, $this->catalog->sis->sql->rows('sis_audit'));
+        try {
+            $this->service->save(ClassificationKind::Department, null, 'OTHER', 'Other', true, null, newId: $id);
+            self::fail('A reused classification id created a second record.');
+        } catch (\Domain\Shared\Exception\ConcurrentModificationException) {
+        }
+        try {
+            $this->service->classification(ClassificationKind::Campus, $id);
+            self::fail('A department was read as another classification category.');
+        } catch (\Domain\Shared\Exception\RecordNotFoundException) {
+        }
+        self::assertSame($audit, $this->catalog->sis->sql->rows('sis_audit'));
+    }
+
     private function assign(
         EntityId $course,
         ?EntityId $department,

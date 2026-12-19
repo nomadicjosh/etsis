@@ -68,7 +68,8 @@ final readonly class ProgramSpecializationService
         return $result;
     }
 
-    /** Nullable identity/revision are required command inputs; null explicitly requests a new reference.
+    /** Nullable identity/revision are required command inputs; null explicitly requests a new reference,
+     * which takes the caller's $newId when given so the caller can read the saved component back.
      * @return array<string,mixed> */
     public function save(
         EntityId $program,
@@ -82,6 +83,7 @@ final readonly class ProgramSpecializationService
         ?EntityId $department = null,
         ?EntityId $parentMajor = null,
         array $additionalDepartments = [],
+        ?EntityId $newId = null,
     ): array {
         $actor = $this->access->requirePermission("sis:catalog:manage");
         if (
@@ -107,7 +109,7 @@ final readonly class ProgramSpecializationService
             }
         }
         $value = new ProgramSpecialization(
-            $id ?? EntityId::generate(),
+            $id ?? $newId ?? EntityId::generate(),
             $program,
             strtoupper(trim($code)),
             trim($title),
@@ -125,6 +127,7 @@ final readonly class ProgramSpecializationService
             $expectedRevision,
             $actor,
             $value,
+            $newId,
         ): array {
             $this->programs->lock("programs", $program);
             $this->authorize($actor);
@@ -134,6 +137,11 @@ final readonly class ProgramSpecializationService
             ) {
                 throw new ConcurrentModificationException(
                     "Reload this specialization before saving your changes.",
+                );
+            }
+            if ($id === null && $newId !== null && $this->exists($program, $newId)) {
+                throw new ConcurrentModificationException(
+                    "This new component reference is already in use. Reload before saving.",
                 );
             }
             $old = $id === null ? null : $this->specializations->get($program, $id);
@@ -197,6 +205,16 @@ final readonly class ProgramSpecializationService
             $this->authorize($actor);
             return $result;
         });
+    }
+
+    private function exists(EntityId $program, EntityId $id): bool
+    {
+        try {
+            $this->specializations->get($program, $id);
+            return true;
+        } catch (\Domain\Shared\Exception\RecordNotFoundException) {
+            return false;
+        }
     }
 
     private function presentation(ProgramSpecialization $value): array

@@ -61,16 +61,26 @@ final readonly class SubjectService
         return ["subject" => $row === null ? null : $row + ["revision" => $this->revision($row)]];
     }
     /** @return array<string, mixed> */
-    public function save(?EntityId $id, string $code, string $title, bool $active, ?string $revision): array
-    {
+    public function save(
+        ?EntityId $id,
+        string $code,
+        string $title,
+        bool $active,
+        ?string $revision,
+        ?EntityId $newId = null,
+    ): array {
         $actor = $this->access->requirePermission("sis:catalog:manage");
-        $subject = new SubjectSnapshot($id ?? EntityId::generate(), strtoupper(trim($code)), trim($title));
-        return $this->transactions->run(function () use ($id, $subject, $active, $revision, $actor): array {
+        $subject = new SubjectSnapshot($id ?? $newId ?? EntityId::generate(), strtoupper(trim($code)), trim($title));
+        return $this->transactions->run(function () use ($id, $subject, $active, $revision, $actor, $newId): array {
             if ($id !== null) {
                 $this->subjects->lock($id);
                 if ($revision !== $this->revision($this->subjects->get($id))) {
                     throw new ConcurrentModificationException("Reload the subject before saving.");
                 }
+            } elseif ($newId !== null && $this->exists($newId)) {
+                throw new ConcurrentModificationException(
+                    "This subject was already created. Reload before saving again.",
+                );
             }
             $this->authorize($actor);
             $this->subjects->save($subject, $active, $id === null);
@@ -136,5 +146,15 @@ final readonly class SubjectService
                 JSON_THROW_ON_ERROR,
             ),
         );
+    }
+
+    private function exists(EntityId $id): bool
+    {
+        try {
+            $this->subjects->get($id);
+            return true;
+        } catch (\Domain\Shared\Exception\RecordNotFoundException) {
+            return false;
+        }
     }
 }

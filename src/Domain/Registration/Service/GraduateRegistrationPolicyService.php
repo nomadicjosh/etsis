@@ -17,6 +17,7 @@ use Domain\Shared\EventSourcing\HistoryReadBudget;
 use Domain\Shared\EventSourcing\StreamReference;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\Persistence\UnitOfWork;
 use Domain\Shared\Security\StudentAccess;
 use Domain\Shared\Service\Clock;
@@ -193,24 +194,7 @@ final readonly class GraduateRegistrationPolicyService
             $actor,
             $intent,
         ): array {
-            $this->roles->lock();
-            $ids = array_filter([
-                $rules->facts["undergraduate_level_id"],
-                $rules->facts["graduate_level_id"],
-            ]);
-            sort($ids, SORT_STRING);
-            foreach ($ids as $id) {
-                $this->levels->lock(new EntityId($id));
-            }
-            $counter = $this->state->current();
-            $root = $this->restore($this->budget());
-            if ($root->playhead() !== $counter) {
-                throw new ConcurrentModificationException(
-                    \Codefy\Framework\Helpers\trans(
-                        "The graduate-course registration policy source changed. Refresh it.",
-                    ),
-                );
-            }
+            $root = $this->opened($rules);
             $known = array_find(
                 $root->records(),
                 static fn(array $r): bool => $r["publication_id"] === $operation->value,
@@ -227,20 +211,7 @@ final readonly class GraduateRegistrationPolicyService
                 $known !== null,
             );
             if ($known !== null) {
-                if (
-                    $known["actor_id"] !== $actor->value ||
-                    $known["intent"] !== $intent ||
-                    $known["version"] !== $version + 1
-                ) {
-                    throw new AccessDeniedException();
-                }
-                $this->assertOperation($operation);
-                $this->authorize($actor);
-                return [
-                    "status" => "published",
-                    "publication_id" => $operation->value,
-                    "version" => $known["version"],
-                ];
+                return $this->replayed($known, $actor, $intent, $version, $operation);
             }
             if ($version >= 2000) {
                 throw new \Domain\Shared\Exception\ValidationException([
@@ -315,6 +286,101 @@ final readonly class GraduateRegistrationPolicyService
             ];
         });
     }
+    /**
+     * The result of the publication this actor already recorded under the reviewed proof. It repeats
+     * publish's permission, lock, proof and replay checks and records nothing.
+     *
+     * @param array<string, mixed> $rules
+     * @return array{status: string, publication_id: string, version: int}
+     */
+    public function publication(
+        EntityId $operation,
+        array $rules,
+        int $version,
+        #[\SensitiveParameter] string $reason,
+        #[\SensitiveParameter] string $token,
+    ): array {
+        $actor = $this->authorize();
+        $rules = new GraduateRegistrationRules($rules);
+        $reason = GraduateRegistrationRules::reason($reason);
+        $intent = GraduateRegistrationRules::hash([$rules->facts, $reason]);
+        return $this->transactions->run(function () use (
+            $operation,
+            $rules,
+            $version,
+            $token,
+            $actor,
+            $intent,
+        ): array {
+            $root = $this->opened($rules);
+            $known = array_find(
+                $root->records(),
+                static fn(array $r): bool => $r["publication_id"] === $operation->value,
+            ) ?? throw new RecordNotFoundException(\Codefy\Framework\Helpers\trans(
+                'This graduate-course registration policy publication was not recorded. Review it again.',
+            ));
+            $this->proofs->validate(
+                $token,
+                "graduate-registration-policy",
+                "publish",
+                new EntityId(GraduateRegistrationPolicy::ID),
+                $actor,
+                $operation,
+                GraduateRegistrationRules::hash([$intent, $version]),
+                true,
+            );
+            return $this->replayed($known, $actor, $intent, $version, $operation);
+        });
+    }
+
+    /** Locks the policy and its levels and restores the policy, which must match its counter. */
+    private function opened(GraduateRegistrationRules $rules): GraduateRegistrationPolicy
+    {
+        $this->roles->lock();
+        $ids = array_filter([
+            $rules->facts["undergraduate_level_id"],
+            $rules->facts["graduate_level_id"],
+        ]);
+        sort($ids, SORT_STRING);
+        foreach ($ids as $id) {
+            $this->levels->lock(new EntityId($id));
+        }
+        $counter = $this->state->current();
+        $root = $this->restore($this->budget());
+        if ($root->playhead() !== $counter) {
+            throw new ConcurrentModificationException(
+                \Codefy\Framework\Helpers\trans(
+                    "The graduate-course registration policy source changed. Refresh it.",
+                ),
+            );
+        }
+        return $root;
+    }
+
+    /**
+     * The replay of a recorded publication: the same actor, intent and version, or nothing.
+     *
+     * @param array<string, mixed> $known
+     * @return array{status: string, publication_id: string, version: int}
+     */
+    private function replayed(array $known, EntityId $actor, string $intent, int $version, EntityId $operation): array
+    {
+        if (
+            $known["actor_id"] !== $actor->value ||
+            $known["intent"] !== $intent ||
+            $known["version"] !== $version + 1
+        ) {
+            throw new AccessDeniedException();
+        }
+        $this->assertOperation($operation);
+        $this->authorize($actor);
+        return [
+            "status" => "published",
+            "publication_id" => $operation->value,
+            "version" => $known["version"],
+        ];
+    }
+
     public function recorded(EntityId $publication, HistoryReadBudget $budget): array
     {
         $root = $this->restore($budget);

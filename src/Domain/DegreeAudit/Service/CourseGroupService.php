@@ -33,6 +33,8 @@ use Domain\Shared\ValueObject\EntityId;
 use InvalidArgumentException;
 use Throwable;
 
+use function Codefy\Framework\Helpers\trans;
+
 final readonly class CourseGroupService
 {
     public function __construct(
@@ -215,98 +217,18 @@ final readonly class CourseGroupService
     public function publish(EntityId $id, #[\SensitiveParameter] string $token): array
     {
         $actor = $this->access->requirePermission("sis:catalog:manage");
-        try {
-            if (strlen($token) > 131072) {
-                throw new InvalidArgumentException();
-            }
-            $data = json_decode($this->cipher->open($token), true, 20, JSON_THROW_ON_ERROR);
-            if (
-                !is_array($data) ||
-                !in_array(
-                    $data["kind"] ?? null,
-                    [
-                        "course-group-publication-review",
-                        "course-group-publication-review.v1",
-                        "course-group-publication-review.v2",
-                    ],
-                    true,
-                ) ||
-                ($data["group_id"] ?? null) !== $id->value ||
-                !is_string($data["actor_id"] ?? null) ||
-                !is_string($data["operation_id"] ?? null) ||
-                !is_int($data["expected_version"] ?? null) ||
-                $data["expected_version"] < 0 ||
-                !is_int($data["revision"] ?? null) ||
-                !is_string($data["reason"] ?? null) ||
-                !is_array($data["definition"] ?? null) ||
-                !array_key_exists("previous_version_id", $data)
-            ) {
-                throw new InvalidArgumentException();
-            }
-            new EntityId($data["operation_id"]);
-            if ($data["previous_version_id"] !== null) {
-                new EntityId($data["previous_version_id"]);
-            }
-            $schema = match ($data["kind"]) {
-                "course-group-publication-review.v1" => 1,
-                "course-group-publication-review.v2" => 2,
-                default => $data["schema_version"] ?? null,
-            };
-            $definition = CourseGroupDefinitionV2::draft($data["definition"]);
-            if ($schema !== ($definition instanceof CourseGroupDefinitionV2 ? 2 : 1)) {
-                throw new InvalidArgumentException();
-            }
-            if (
-                $data["kind"] === "course-group-publication-review" &&
-                (!is_int($data["expires_at"] ?? null) || array_key_exists("effective_at", $data))
-            ) {
-                throw new InvalidArgumentException();
-            }
-        } catch (Throwable) {
-            throw new InvalidArgumentException("Review this course group again.");
-        }
-        if ($data["actor_id"] !== $actor->value) {
-            throw new AccessDeniedException("This group review belongs to another staff member.");
-        }
+        [$data, $schema] = $this->reviewed($id, $actor, $token);
         return $this->transactions->run(function () use ($id, $data, $actor, $schema): array {
             $this->roles->lock();
             $this->groups->lock($id);
             $this->authorize($actor);
             $row = $this->groups->get($id);
             $op = new EntityId($data["operation_id"]);
-            $metadata = ["__aggregate_type" => "course_group_publication", "schema_version" => $schema];
-            $event = CourseGroupWasPublished::occur(
-                $this->stream($id)->aggregateId,
-                [
-                    "version_id" => $op->value,
-                    "previous_version_id" => $data["previous_version_id"],
-                    "definition" => $data["definition"],
-                ],
-                $metadata,
-            )->withPlayhead($data["expected_version"] + 1);
+            $event = $this->publishedEvent($id, $data, $schema);
             [$state, $accepted] = $this->load($id, $op);
             $this->authorize($actor);
             if ($accepted !== null) {
-                if (
-                    $accepted->context->actor?->value !== $actor->value ||
-                    $accepted->context->reason !== $data["reason"] ||
-                    $accepted->event->playhead() !== $event->playhead() ||
-                    $accepted->event->metaParam("schema_version", 1) !== $schema ||
-                    $this->fingerprint($accepted->event->payload()) !==
-                        $this->fingerprint($event->payload()) ||
-                    (array_key_exists("effective_at", $data) &&
-                        $data["effective_at"] !== $accepted->context->describe()["effective_at"])
-                ) {
-                    throw new ConcurrentModificationException(
-                        "This group publication operation was already used.",
-                    );
-                }
-                return [
-                    "operation_id" => $op->value,
-                    "first_version" => $accepted->event->playhead(),
-                    "last_version" => $accepted->event->playhead(),
-                    "event_ids" => [(string) $accepted->event->eventId()],
-                ];
+                return $this->accepted($accepted, $actor, $data, $schema, $event, $op);
             }
             if ($data["kind"] !== "course-group-publication-review") {
                 throw new ConcurrentModificationException("Prepare a fresh course group publication review.");
@@ -369,6 +291,147 @@ final readonly class CourseGroupService
             return $receipt;
         });
     }
+    /**
+     * The receipt of the publication this actor already recorded under the reviewed proof. It repeats
+     * publish's permission, proof, lock and replay checks and records nothing.
+     *
+     * @return array{operation_id: string, first_version: int, last_version: int, event_ids: list<string>}
+     */
+    public function publication(EntityId $id, #[\SensitiveParameter] string $token): array
+    {
+        $actor = $this->access->requirePermission("sis:catalog:manage");
+        [$data, $schema] = $this->reviewed($id, $actor, $token);
+        return $this->transactions->run(function () use ($id, $data, $actor, $schema): array {
+            $this->roles->lock();
+            $this->groups->lock($id);
+            $this->authorize($actor);
+            $op = new EntityId($data["operation_id"]);
+            $event = $this->publishedEvent($id, $data, $schema);
+            [, $accepted] = $this->load($id, $op);
+            $this->authorize($actor);
+            if ($accepted === null) {
+                throw new RecordNotFoundException(
+                    trans('This course group publication was not recorded. Review it again.'),
+                );
+            }
+            return $this->accepted($accepted, $actor, $data, $schema, $event, $op);
+        });
+    }
+
+    /**
+     * Opens and checks a publication review issued to this actor for this group.
+     *
+     * @return array{0: array<string, mixed>, 1: mixed}
+     */
+    private function reviewed(EntityId $id, EntityId $actor, #[\SensitiveParameter] string $token): array
+    {
+        try {
+            if (strlen($token) > 131072) {
+                throw new InvalidArgumentException();
+            }
+            $data = json_decode($this->cipher->open($token), true, 20, JSON_THROW_ON_ERROR);
+            if (
+                !is_array($data) ||
+                !in_array(
+                    $data["kind"] ?? null,
+                    [
+                        "course-group-publication-review",
+                        "course-group-publication-review.v1",
+                        "course-group-publication-review.v2",
+                    ],
+                    true,
+                ) ||
+                ($data["group_id"] ?? null) !== $id->value ||
+                !is_string($data["actor_id"] ?? null) ||
+                !is_string($data["operation_id"] ?? null) ||
+                !is_int($data["expected_version"] ?? null) ||
+                $data["expected_version"] < 0 ||
+                !is_int($data["revision"] ?? null) ||
+                !is_string($data["reason"] ?? null) ||
+                !is_array($data["definition"] ?? null) ||
+                !array_key_exists("previous_version_id", $data)
+            ) {
+                throw new InvalidArgumentException();
+            }
+            new EntityId($data["operation_id"]);
+            if ($data["previous_version_id"] !== null) {
+                new EntityId($data["previous_version_id"]);
+            }
+            $schema = match ($data["kind"]) {
+                "course-group-publication-review.v1" => 1,
+                "course-group-publication-review.v2" => 2,
+                default => $data["schema_version"] ?? null,
+            };
+            $definition = CourseGroupDefinitionV2::draft($data["definition"]);
+            if ($schema !== ($definition instanceof CourseGroupDefinitionV2 ? 2 : 1)) {
+                throw new InvalidArgumentException();
+            }
+            if (
+                $data["kind"] === "course-group-publication-review" &&
+                (!is_int($data["expires_at"] ?? null) || array_key_exists("effective_at", $data))
+            ) {
+                throw new InvalidArgumentException();
+            }
+        } catch (Throwable) {
+            throw new InvalidArgumentException("Review this course group again.");
+        }
+        if ($data["actor_id"] !== $actor->value) {
+            throw new AccessDeniedException("This group review belongs to another staff member.");
+        }
+        return [$data, $schema];
+    }
+
+    /** @param array<string, mixed> $data */
+    private function publishedEvent(EntityId $id, array $data, mixed $schema): CourseGroupWasPublished
+    {
+        $metadata = ["__aggregate_type" => "course_group_publication", "schema_version" => $schema];
+        return CourseGroupWasPublished::occur(
+            $this->stream($id)->aggregateId,
+            [
+                "version_id" => $data["operation_id"],
+                "previous_version_id" => $data["previous_version_id"],
+                "definition" => $data["definition"],
+            ],
+            $metadata,
+        )->withPlayhead($data["expected_version"] + 1);
+    }
+
+    /**
+     * The replay of an accepted publication: the same actor, reason, version, schema and payload, or nothing.
+     *
+     * @param array<string, mixed> $data
+     * @return array{operation_id: string, first_version: int, last_version: int, event_ids: list<string>}
+     */
+    private function accepted(
+        StoredEvent $accepted,
+        EntityId $actor,
+        array $data,
+        mixed $schema,
+        CourseGroupWasPublished $event,
+        EntityId $op,
+    ): array {
+        if (
+            $accepted->context->actor?->value !== $actor->value ||
+            $accepted->context->reason !== $data["reason"] ||
+            $accepted->event->playhead() !== $event->playhead() ||
+            $accepted->event->metaParam("schema_version", 1) !== $schema ||
+            $this->fingerprint($accepted->event->payload()) !==
+                $this->fingerprint($event->payload()) ||
+            (array_key_exists("effective_at", $data) &&
+                $data["effective_at"] !== $accepted->context->describe()["effective_at"])
+        ) {
+            throw new ConcurrentModificationException(
+                "This group publication operation was already used.",
+            );
+        }
+        return [
+            "operation_id" => $op->value,
+            "first_version" => $accepted->event->playhead(),
+            "last_version" => $accepted->event->playhead(),
+            "event_ids" => [(string) $accepted->event->eventId()],
+        ];
+    }
+
     /** @return array<string, mixed> */
     public function versions(EntityId $id, ?string $cursor = null): array
     {

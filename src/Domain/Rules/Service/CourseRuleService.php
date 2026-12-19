@@ -40,6 +40,8 @@ final readonly class CourseRuleService
         return $actor;
     }
     /**
+     * The caller may supply the new revision's identity, so a command can name the revision it records.
+     *
      * @param array<string,mixed> $tree
      * @return array<string,mixed>
      */
@@ -49,6 +51,7 @@ final readonly class CourseRuleService
         string $code,
         string $title,
         array $tree,
+        ?EntityId $version = null,
     ): array {
         $actor = $this->authorize();
         $code = strtoupper(trim($code));
@@ -78,6 +81,7 @@ final readonly class CourseRuleService
             $code,
             $title,
             $definition,
+            $version,
         ): array {
             if ($rule !== null) {
                 $latest = $this->repository->latest($rule);
@@ -93,7 +97,7 @@ final readonly class CourseRuleService
                     $references[$field][$id] = $this->repository->reference($field, new EntityId($id));
                 }
             }
-            $id = EntityId::generate();
+            $id = $version ?? EntityId::generate();
             $json = json_encode(
                 ["tree" => $definition->rules->tree, "references" => $references],
                 JSON_THROW_ON_ERROR,

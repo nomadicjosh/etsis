@@ -16,6 +16,7 @@ use Domain\Scheduling\TimeSlot;
 use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\Exception\ValidationException;
 use Domain\Shared\ValueObject\EntityId;
 use EventStoreFixture;
@@ -154,6 +155,31 @@ final class SectionMeetingPlanTest extends TestCase
         self::assertSame($receipt, $service->publish($section, $review['review_token']));
         self::assertSame(2, $service->setup($section)['published']['version']);
         self::assertSame([], $f->sql->rows('sis_student_accounts'));
+    }
+
+    public function testPublishedReadReturnsTheReceiptForItsReviewerAndRecordsNothing(): void
+    {
+        [$c, $section, $bookings] = $this->school();
+        $f = $c->sis;
+        $booking = $bookings->request(null, 'Fictional online meeting', [$this->time()], section: $section);
+        $bookings->approve($booking->id, 0);
+        $service = $this->plans($c);
+        $review = $service->review($section, 'Fictional registrar approved timetable');
+        try {
+            $service->published($section, $review['review_token']);
+            self::fail('An unpublished review produced a receipt.');
+        } catch (RecordNotFoundException) {
+            self::assertSame([], $f->sql->rows('sis_section_meeting_plans'));
+        }
+        $receipt = $service->publish($section, $review['review_token']);
+        $events = $f->sql->rows('sis_history_events');
+        $audit = $f->sql->rows('sis_audit');
+        self::assertSame($receipt, $service->published($section, $review['review_token']));
+        self::assertSame($events, $f->sql->rows('sis_history_events'));
+        self::assertSame($audit, $f->sql->rows('sis_audit'));
+        $f->access->actor = $f->user();
+        $this->expectException(AccessDeniedException::class);
+        $service->published($section, $review['review_token']);
     }
 
     public function testPendingDecisionsBlockAnEmptyPublicationAndAnExplicitEmptyPlanIsRetained(): void

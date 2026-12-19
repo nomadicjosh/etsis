@@ -74,6 +74,44 @@ final class ProgramSpecializationTest extends TestCase
             true,
         );
     }
+    public function testNewComponentTakesTheCallerReferenceOnceSoItCanBeReadBack(): void
+    {
+        $f = new SisFixture();
+        $service = $this->service($f);
+        $id = EntityId::generate();
+        $row = $service->save(
+            $f->program,
+            null,
+            null,
+            'FICT.ONE',
+            'Fictional One',
+            null,
+            true,
+            newId: $id,
+        );
+        self::assertSame($id->value, $row['id']);
+        self::assertSame($row, $service->get($f->program, $id));
+        $before = [$f->sql->rows('sis_program_specializations'), $f->sql->rows('sis_audit')];
+        try {
+            $service->save($f->program, null, null, 'FICT.TWO', 'Fictional Two', null, true, newId: $id);
+            self::fail('A new component reused an existing reference.');
+        } catch (ConcurrentModificationException) {
+            self::assertSame($before, [$f->sql->rows('sis_program_specializations'), $f->sql->rows('sis_audit')]);
+        }
+        $edited = $service->save(
+            $f->program,
+            $id,
+            1,
+            'FICT.ONE',
+            'Fictional Renamed',
+            null,
+            true,
+            newId: EntityId::generate(),
+        );
+        self::assertSame($id->value, $edited['id']);
+        self::assertSame(2, $edited['revision']);
+    }
+
     public function testCodesAreUniqueInsideAProgramAndForeignProgramReferencesAreRejected(): void
     {
         $f = new SisFixture();

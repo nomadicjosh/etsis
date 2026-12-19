@@ -20,12 +20,15 @@ use Domain\Shared\EventSourcing\HistoricalEventStore;
 use Domain\Shared\EventSourcing\StreamReference;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\Persistence\UnitOfWork;
 use Domain\Shared\Security\StudentAccess;
 use Domain\Shared\Service\Clock;
 use Domain\Shared\ValueObject\EntityId;
 use InvalidArgumentException;
 use Throwable;
+
+use function Codefy\Framework\Helpers\trans;
 
 final readonly class CoursePublicationService
 {
@@ -91,6 +94,78 @@ final readonly class CoursePublicationService
     public function publish(EntityId $course, #[\SensitiveParameter] string $token): array
     {
         $actor = $this->access->requirePermission("sis:catalog:manage");
+        [$review, $operation] = $this->reviewed($course, $actor, $token);
+        return $this->transactions->run(function () use ($course, $actor, $review, $operation): array {
+            $this->catalog->lock("courses", $course);
+            $this->authorize($actor);
+            [$root, $accepted] = $this->load($course, $operation);
+            $payload = $this->publicationPayload($review, $operation);
+            if ($accepted !== null) {
+                return $this->accepted($accepted, $actor, $review, $operation);
+            }
+            if (
+                $review["expires_at"] <= $this->clock->now()->getTimestamp() ||
+                $root->playhead() !== $review["expected_version"] ||
+                $root->versionId() !== $review["previous_version_id"] ||
+                $this->definition($course)->describe() !== $review["definition"]
+            ) {
+                throw new ConcurrentModificationException(
+                    "The course or review changed. Review it again before publishing.",
+                );
+            }
+            $this->authorize($actor);
+            $event = CourseDefinitionWasPublished::occur($this->stream($course)->aggregateId, $payload, [
+                "__aggregate_type" => "course_publication",
+                "schema_version" => 1,
+            ])->withPlayhead($root->playhead() + 1);
+            $receipt = $this->history->append(
+                $this->stream($course),
+                $operation,
+                $root->playhead(),
+                new EventContext($actor, $this->clock->now(), $operation, reason: $review["reason"]),
+                [$event],
+            );
+            $this->textProjection->apply(
+                $course,
+                CourseText::fromArray($review["definition"]),
+                $operation,
+                $receipt["last_version"],
+            );
+            $this->audit->record($actor, "course.definition_published", $course);
+            return $receipt;
+        });
+    }
+
+    /**
+     * The receipt of the publication this staff member already recorded under the reviewed proof. It repeats
+     * publish's permission, proof and replay checks and records nothing.
+     *
+     * @return array{operation_id: string, first_version: int, last_version: int, event_ids: list<string>}
+     */
+    public function published(EntityId $course, #[\SensitiveParameter] string $token): array
+    {
+        $actor = $this->access->requirePermission("sis:catalog:manage");
+        [$review, $operation] = $this->reviewed($course, $actor, $token);
+        return $this->transactions->run(function () use ($course, $actor, $review, $operation): array {
+            $this->catalog->lock("courses", $course);
+            $this->authorize($actor);
+            [, $accepted] = $this->load($course, $operation);
+            if ($accepted === null) {
+                throw new RecordNotFoundException(
+                    trans("This course publication was not recorded. Review the course again."),
+                );
+            }
+            return $this->accepted($accepted, $actor, $review, $operation);
+        });
+    }
+
+    /**
+     * Opens a publication review proof issued to this staff member for this course.
+     *
+     * @return array{0: array<string, mixed>, 1: EntityId}
+     */
+    private function reviewed(EntityId $course, EntityId $actor, #[\SensitiveParameter] string $token): array
+    {
         try {
             if (strlen($token) > 524288) {
                 throw new InvalidArgumentException();
@@ -124,64 +199,45 @@ final readonly class CoursePublicationService
         if ($review["actor_id"] !== $actor->value) {
             throw new AccessDeniedException("This publication review belongs to another staff member.");
         }
-        return $this->transactions->run(function () use ($course, $actor, $review, $operation): array {
-            $this->catalog->lock("courses", $course);
-            $this->authorize($actor);
-            [$root, $accepted] = $this->load($course, $operation);
-            $payload = [
-                "version_id" => $operation->value,
-                "previous_version_id" => $review["previous_version_id"],
-                "definition" => $review["definition"],
-            ];
-            if ($accepted !== null) {
-                if (
-                    $accepted->context->actor?->value !== $actor->value ||
-                    $accepted->context->reason !== $review["reason"] ||
-                    $accepted->event->playhead() !== $review["expected_version"] + 1 ||
-                    $this->fingerprint($accepted->event->payload()) !== $this->fingerprint($payload)
-                ) {
-                    throw new ConcurrentModificationException("This publication operation was already used.");
-                }
-                $this->authorize($actor);
-                $position = $accepted->event->playhead();
-                return [
-                    "operation_id" => $operation->value,
-                    "first_version" => $position,
-                    "last_version" => $position,
-                    "event_ids" => [(string) $accepted->event->eventId()],
-                ];
-            }
-            if (
-                $review["expires_at"] <= $this->clock->now()->getTimestamp() ||
-                $root->playhead() !== $review["expected_version"] ||
-                $root->versionId() !== $review["previous_version_id"] ||
-                $this->definition($course)->describe() !== $review["definition"]
-            ) {
-                throw new ConcurrentModificationException(
-                    "The course or review changed. Review it again before publishing.",
-                );
-            }
-            $this->authorize($actor);
-            $event = CourseDefinitionWasPublished::occur($this->stream($course)->aggregateId, $payload, [
-                "__aggregate_type" => "course_publication",
-                "schema_version" => 1,
-            ])->withPlayhead($root->playhead() + 1);
-            $receipt = $this->history->append(
-                $this->stream($course),
-                $operation,
-                $root->playhead(),
-                new EventContext($actor, $this->clock->now(), $operation, reason: $review["reason"]),
-                [$event],
-            );
-            $this->textProjection->apply(
-                $course,
-                CourseText::fromArray($review["definition"]),
-                $operation,
-                $receipt["last_version"],
-            );
-            $this->audit->record($actor, "course.definition_published", $course);
-            return $receipt;
-        });
+        return [$review, $operation];
+    }
+
+    /** @param array<string, mixed> $review
+     * @return array<string, mixed>
+     */
+    private function publicationPayload(array $review, EntityId $operation): array
+    {
+        return [
+            "version_id" => $operation->value,
+            "previous_version_id" => $review["previous_version_id"],
+            "definition" => $review["definition"],
+        ];
+    }
+
+    /** The replay of a recorded publication: the same actor, reason, position and definition, or nothing.
+     * @param array<string, mixed> $review
+     * @return array{operation_id: string, first_version: int, last_version: int, event_ids: list<string>}
+     */
+    private function accepted(StoredEvent $accepted, EntityId $actor, array $review, EntityId $operation): array
+    {
+        if (
+            $accepted->context->actor?->value !== $actor->value ||
+            $accepted->context->reason !== $review["reason"] ||
+            $accepted->event->playhead() !== $review["expected_version"] + 1 ||
+            $this->fingerprint($accepted->event->payload()) !== $this->fingerprint(
+                $this->publicationPayload($review, $operation),
+            )
+        ) {
+            throw new ConcurrentModificationException("This publication operation was already used.");
+        }
+        $this->authorize($actor);
+        $position = $accepted->event->playhead();
+        return [
+            "operation_id" => $operation->value,
+            "first_version" => $position,
+            "last_version" => $position,
+            "event_ids" => [(string) $accepted->event->eventId()],
+        ];
     }
 
     /** Curated catalog definitions only; never return raw event metadata, actors or protected reasons.

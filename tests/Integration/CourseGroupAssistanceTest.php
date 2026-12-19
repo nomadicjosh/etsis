@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 require_once dirname(__DIR__) . "/Support/ReusableGroupFixture.php";
+require_once dirname(__DIR__) . "/Support/ServiceBuses.php";
 
 use Domain\Assistance\Exception\AssistanceUnavailableException;
 use Domain\Assistance\Service\AuthoringAssistant;
@@ -221,7 +222,9 @@ final class CourseGroupAssistanceTest extends TestCase
         $this->assistant->duringCall = static fn() => throw new AssistanceUnavailableException(
             AssistanceFailure::Capacity,
         );
-        $controller = new \Application\Http\Controller\SisCourseGroupAssistanceController($this->service);
+        $controller = new \Application\Http\Controller\SisCourseGroupAssistanceController(
+            new \ServiceBuses($this->service)->queries(),
+        );
         $request = new \Qubus\Http\ServerRequest()->withParsedBody([
             "consent" => true,
             "revision" => $p["revision"],

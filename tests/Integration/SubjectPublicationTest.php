@@ -28,6 +28,16 @@ final class SubjectPublicationTest extends TestCase
             $f->audit,
         );
     }
+    public function testANewSubjectTakesTheCallersIdAndRefusesItsReuse(): void
+    {
+        $id = EntityId::generate();
+        $saved = $this->subjects->save(null, 'fict', 'Fictional studies', true, null, $id);
+        self::assertSame($id->value, $saved['id']);
+        self::assertSame(['subject' => $saved], $this->subjects->current($id));
+        $this->expectException(ConcurrentModificationException::class);
+        $this->subjects->save(null, 'OTHER', 'Other studies', true, null, $id);
+    }
+
     private function assign(EntityId $course, ?EntityId $subject): void
     {
         $this->subjects->assign($course, $subject, $this->subjects->course($course)["revision"]);
