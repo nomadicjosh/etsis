@@ -197,7 +197,7 @@ final readonly class PellCashRestorationService
             $receipt->type(),
             new Money($a['amount_minor'], 'USD'),
             new EntityId($r['scope']['actor_id']),
-            pellCashReceipt: $receipt
+            source: $receipt->accountSource()
         );
         $trial->assertCaptureBudget();
         return $r + ['proposal' => ['action' => $a, 'reason' => $reason,
@@ -350,7 +350,7 @@ final readonly class PellCashRestorationService
                 $receipt->type(),
                 new Money($a['amount_minor'], 'USD'),
                 $actor,
-                pellCashReceipt: $receipt
+                source: $receipt->accountSource()
             );
             $this->accounts->save($account, $context);
             $this->audit->record($actor, $kind === 'void_check' ? 'pell_cash.check_voided' : 'pell_cash.restored', $id);

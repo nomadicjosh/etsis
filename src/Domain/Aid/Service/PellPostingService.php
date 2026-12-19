@@ -428,12 +428,12 @@ final readonly class PellPostingService
             EntryType::Payment,
             new Money($input['amount_minor'], 'USD'),
             new EntityId($scope['actor_id']),
-            pellReceipt: new PellReceipt([
+            source: new PellReceipt([
                 'award_id' => $id->value, 'event_id' => $operation->value, 'action_id' => $operation->value,
                 'source_id' => $input['source_id'], 'account_id' => $input['account_id'],
                 'minor' => $input['amount_minor'],
                 'currency' => 'USD', 'counterpart' => $action['counterpart'], 'posted_on' => $date,
-            ])
+            ])->accountSource()
         );
         $trial->assertCaptureBudget();
         $p = ['id' => $id->value, 'version' => $version, 'action' => $action, 'reason' => $reason,
@@ -590,7 +590,7 @@ final readonly class PellPostingService
                 EntryType::Payment,
                 new Money($action['amount_minor'], 'USD'),
                 $actor,
-                pellReceipt: $receipt
+                source: $receipt->accountSource()
             );
             $this->accounts->save($account, $context);
             $this->audit->record($actor, 'pell_disbursement.posted', $id);

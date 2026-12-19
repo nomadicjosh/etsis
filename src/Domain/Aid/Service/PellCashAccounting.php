@@ -46,7 +46,8 @@ final readonly class PellCashAccounting
         );
         foreach ($cash['history'] as $item) {
             if (in_array($item['action']['kind'], ['return_bank_recovered', 'return_bank_retry'], true)) {
-                $this->control->verifyPellReturnBankJournal($cash, $item);
+                \Domain\Aid\Finance\AidSourceLedger::of($this->control)
+                    ->verifyReturnBankJournal($cash, $item, $this->control);
                 continue;
             }
             if (!in_array($item['action']['kind'], ['restore', 'void_check', 'return_program'], true)) {

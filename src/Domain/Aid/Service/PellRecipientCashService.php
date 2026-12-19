@@ -273,7 +273,7 @@ final readonly class PellRecipientCashService
             EntryType::Refund,
             new Money($a['amount_minor'], 'USD'),
             new EntityId($scope['actor_id']),
-            pellCashReceipt: self::receipt($a, $id->value)
+            source: self::receipt($a, $id->value)->accountSource()
         );
         $trial->assertCaptureBudget();
         $p = ['action' => $a, 'reason' => $reason,
@@ -921,7 +921,7 @@ final readonly class PellRecipientCashService
                 EntryType::Refund,
                 new Money($a['amount_minor'], 'USD'),
                 $actor,
-                pellCashReceipt: $receipt
+                source: $receipt->accountSource()
             );
             $this->accounts->save($account, $context);
             $this->audit->record($actor, 'pell_cash.posted', $id);

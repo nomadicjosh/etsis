@@ -592,6 +592,12 @@ final class SisServiceProvider extends CodefyServiceProvider
         foreach ($bindings as $port => $adapter) {
             $this->codefy->alias($port, $adapter);
         }
+        // Aid supplies the meaning and ledger verification of the externally funded postings Finance records.
+        \Domain\Aid\Finance\AidAccountSources::install();
+        $this->codefy->alias(
+            \Domain\Finance\Service\ExternalSourceLedger::class,
+            \Domain\Aid\Finance\AidSourceLedger::class,
+        );
         $this->codefy->delegate(\Domain\Communications\Service\CampaignService::class, fn () =>
             new \Domain\Communications\Service\CampaignService(
                 $this->codefy->make(\Domain\Communications\Repository\CampaignRepository::class),

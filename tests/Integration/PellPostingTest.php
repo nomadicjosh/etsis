@@ -656,7 +656,7 @@ final class PellPostingTest extends TestCase
                 \Domain\Finance\Enum\EntryType::Payment,
                 new \Domain\Finance\ValueObject\Money(5000, 'USD'),
                 $s->access->actor,
-                pellReceipt: $receipt
+                source: $receipt->accountSource()
             );
             $s->accounts->save($account, $s->financialCommands()->context(
                 $s->access->actor,

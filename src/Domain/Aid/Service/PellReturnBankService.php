@@ -308,7 +308,8 @@ final readonly class PellReturnBankService
     private function verify(#[\SensitiveParameter] array $r, #[\SensitiveParameter] array $item): void
     {
         if (PellReturnBankRules::financial($item['action']['kind'])) {
-            $this->control->verifyPellReturnBankJournal($r['cash'], $item);
+            \Domain\Aid\Finance\AidSourceLedger::of($this->control)
+                ->verifyReturnBankJournal($r['cash'], $item, $this->control);
         }
     }
 

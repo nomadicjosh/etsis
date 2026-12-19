@@ -32,6 +32,12 @@ final readonly class AidReceipt
         new Money($facts["minor"], $facts["currency"]);
     }
 
+    /** The Finance posting source carrying these exact facts. */
+    public function accountSource(): \Domain\Finance\ValueObject\AccountSource
+    {
+        return new \Domain\Finance\ValueObject\AccountSource('aid_receipt', $this->facts);
+    }
+
     public function operation(): EntityId
     {
         return self::forFund(

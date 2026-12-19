@@ -193,13 +193,13 @@ final class InstitutionalAidTest extends TestCase
             'liability' => $line['fund']['liability'],
         ]);
         $returnId = new EntityId($returned['event_id']);
-        self::assertTrue($account->matchesAidPosting($source, null));
-        self::assertFalse($account->matchesAidPosting($source, $returnId));
+        self::assertTrue($account->matchesSource($source->operation(), $source->accountSource(), null));
+        self::assertFalse($account->matchesSource($source->operation(), $source->accountSource(), $returnId));
         $after = $s->accounts->get(new AccountId($f->account->value));
-        self::assertTrue($after->matchesAidPosting($source, $returnId));
-        self::assertFalse($after->matchesAidPosting($source, new EntityId($paid['event_id'])));
+        self::assertTrue($after->matchesSource($source->operation(), $source->accountSource(), $returnId));
+        self::assertFalse($after->matchesSource($source->operation(), $source->accountSource(), new EntityId($paid['event_id'])));
         $wrong = new AidReceipt(['event_id' => $returned['event_id']] + $source->facts);
-        self::assertFalse($after->matchesAidPosting($wrong, $returnId));
+        self::assertFalse($after->matchesSource($wrong->operation(), $wrong->accountSource(), $returnId));
         $original = $f->service->packageReceipt($f->account, $operationId, 'staff', compare: true);
         self::assertSame('disbursed', $original['status']);
         self::assertSame($paid['version'], $original['version']);

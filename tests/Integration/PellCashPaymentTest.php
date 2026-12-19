@@ -457,7 +457,7 @@ final class PellCashPaymentTest extends TestCase
                 \Domain\Finance\Enum\EntryType::Refund,
                 new \Domain\Finance\ValueObject\Money(100, 'USD'),
                 $s->access->actor,
-                pellCashReceipt: $forged
+                source: $forged->accountSource()
             );
             $s->accounts->save($account, $s->financialCommands()->context(
                 $s->access->actor,

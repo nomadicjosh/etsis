@@ -737,7 +737,8 @@ final readonly class AidService
                 $returnId = $returned ? new EntityId($latest['event_id']) : null;
                 foreach ($d['lines'] as $line) {
                     $receipt = self::lineReceipt($id, $paymentId, $d['currency'], $line);
-                    if (!$scope['account']->matchesAidPosting($receipt, $returnId)) {
+                    $source = $receipt->accountSource();
+                    if (!$scope['account']->matchesSource($receipt->operation(), $source, $returnId)) {
                         throw new CorruptHistoryException();
                     }
                 }
@@ -956,13 +957,13 @@ final readonly class AidService
                             EntryType::Payment,
                             new Money($line["minor"], $d["currency"]),
                             $actor,
-                            aidReceipt: $receipt,
+                            source: $receipt->accountSource(),
                         );
                     } else {
                         $scope["account"]->reverse(
                             $receipt->operation(),
                             $actor,
-                            aidReturn: new EntityId($saved["event_id"]),
+                            sourceReturn: new EntityId($saved["event_id"]),
                         );
                     }
                 }

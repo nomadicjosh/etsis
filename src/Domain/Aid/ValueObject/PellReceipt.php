@@ -29,6 +29,12 @@ final readonly class PellReceipt implements \JsonSerializable
         EligibilityRules::date($facts['posted_on']);
     }
 
+    /** The Finance posting source carrying these exact facts. */
+    public function accountSource(): \Domain\Finance\ValueObject\AccountSource
+    {
+        return new \Domain\Finance\ValueObject\AccountSource('pell_receipt', $this->facts);
+    }
+
     public function operation(): EntityId
     {
         return self::forAction(new EntityId($this->facts['action_id']));

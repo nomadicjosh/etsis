@@ -22,6 +22,7 @@ use Domain\Finance\Journal;
 use Domain\Finance\StudentAccount;
 use Domain\Finance\LedgerLine;
 use Domain\Finance\Repository\LedgerControlRepository;
+use Domain\Finance\ValueObject\AccountSource;
 use Domain\Finance\ValueObject\JournalId;
 use Domain\Finance\ValueObject\AccountId;
 use Domain\Finance\ValueObject\LedgerBookId;
@@ -48,8 +49,7 @@ final readonly class LedgerControl
         public LedgerControlRepository $records,
         private HistoricalEventStore $history,
         private HistoricalEventEvidence $evidence,
-        private \Domain\Aid\Service\PellAwardLedger $pellAwards,
-        private \Domain\Aid\Service\PellCashPaymentLedger $pellCash,
+        public ExternalSourceLedger $sources,
     ) {
     }
 
@@ -97,9 +97,9 @@ final readonly class LedgerControl
 
     public function sourceJournalIdentity(DomainEvent $event): ?JournalId
     {
-        return isset($event->metadata()['pell_cash_receipt'])
-        ? new \Domain\Aid\ValueObject\PellCashReceipt($event->metadata()['pell_cash_receipt'])->journalId()
-        : null;
+        $source = AccountSource::recorded($event->metadata());
+        return $source === null ? null : ($source->kind() ?? throw new CorruptHistoryException())
+            ->journalIdentity($source->facts);
     }
 
     public function assertActive(array $book): void
@@ -480,16 +480,14 @@ final readonly class LedgerControl
                     throw new CorruptHistoryException();
                 }
             }
-            if (isset($event->metadata()['aid_receipt'])) {
-                $target = $this->aidSource($event, $definition);
-            }
-            if (isset($event->metadata()['pell_receipt'])) {
-                $target = $this->pellSource($event, $definition);
-            }
-            if (isset($event->metadata()['pell_cash_receipt'])) {
-                $cashAction = $this->pellCashAction($event, $definition);
-                $target = $cashAction['asset'];
-                $programCredits = $cashAction['credit_allocations'] ?? [];
+            $external = AccountSource::recorded($event->metadata());
+            if ($external !== null) {
+                $placement = $this->sources->posting($event, $external, $definition);
+                if ($placement->counterpart['id'] === $receivable) {
+                    throw new CorruptHistoryException();
+                }
+                $target = $placement->counterpart;
+                $offsets = $placement->offsets;
             }
             if (isset($event->metadata()['invoice_charge'])) {
                 $invoice = new \Domain\Tuition\ValueObject\InvoiceCharge($event->metadata()['invoice_charge']);
@@ -586,10 +584,12 @@ final readonly class LedgerControl
                 $p["operation_id"],
                 $currency,
             );
-            if (isset($event->metadata()['aid_return'])) {
-                $target = $this->aidSource($event, $definition, $original);
-                if ($original['counterpart_id'] !== $target['id']) {
-                    throw new CorruptHistoryException();
+            foreach (AccountSource::RETURN_KEYS as $returnKey) {
+                if (isset($event->metadata()[$returnKey])) {
+                    $target = $this->sources->reversal($event, $returnKey, $definition, $original);
+                    if ($original['counterpart_id'] !== $target['id']) {
+                        throw new CorruptHistoryException();
+                    }
                 }
             }
             $parts[] = [$original, -1];
@@ -679,69 +679,18 @@ final readonly class LedgerControl
                 new Money(-$amount, $currency),
             );
         }
-        // Retain the Pell credit reduction and actual G5 cash return, including offsetting liabilities.
-        foreach ($programCredits ?? [] as $r) {
-            $lines[] = new LedgerLine(new EntityId($r['counterpart']['id']), new Money(-$r['amount_minor'], $currency));
-            $lines[] = new LedgerLine(new EntityId($r['counterpart']['id']), new Money($r['amount_minor'], $currency));
+        // Paired offsets the originating context retains in the same journal, such as reduced grant credit.
+        foreach ($offsets ?? [] as $line) {
+            if ($line->amount->currency !== $currency || $line->accountId->value === $receivable) {
+                throw new CorruptHistoryException();
+            }
+            $lines[] = $line;
         }
         return [
             "lines" => $lines,
             "entry_operation" => $operation,
             "entry_basis" => $basis,
         ];
-    }
-
-    /** Internal paired source verification; the caller establishes current student/financial authority. */
-    public function verifyPellReturnBankJournal(
-        #[\SensitiveParameter] array $cash,
-        #[\SensitiveParameter] array $item
-    ): void {
-        $a = $item['action'];
-        if (!in_array($a['kind'], ['return_bank_recovered', 'return_bank_retry'], true)) {
-            throw new CorruptHistoryException();
-        }
-        $page = new HistoryReadBudget(maximumEvents: 2, maximumBytes: 131072, maximumMilliseconds: 2000)
-            ->page($this->history, new StreamReference(new JournalId($a['journal_id']), 'journal'));
-        $stored = $page->events[0] ?? throw new CorruptHistoryException();
-        $source = $this->evidence->recordedEvent(new EntityId($item['event_id']));
-        $configuration = $this->evidence->recordedEvent(new EntityId($a['accounting']['book_event_id']));
-        if (
-            $page->throughVersion !== 1 || count($page->events) !== 1 ||
-            !$stored->event instanceof JournalWasPosted || $stored->event->playhead() !== 1 ||
-            !$source->event instanceof \Domain\Aid\Event\PellCashPaymentWasRecorded ||
-            !$configuration->event instanceof LedgerBookWasPublished ||
-            (string) $source->event->aggregateId() !== $cash['id'] || $a['payment_id'] !== $cash['id'] ||
-            (string) $stored->event->aggregateId() !== $a['journal_id'] ||
-            (string) $configuration->event->aggregateId() !== $a['accounting']['book_id'] ||
-            $configuration->event->playhead() !== $a['accounting']['book_position'] ||
-            LedgerSchema::hash($source->event->payload()['action']) !== LedgerSchema::hash($a) ||
-            $stored->context->describe() !== $source->context->describe()
-        ) {
-            throw new CorruptHistoryException();
-        }
-        $this->validateDecision($configuration);
-        $book = $configuration->event->payload()['definition'];
-        $period = array_find($book['periods'], static fn(array $p): bool => $p['id'] === $a['accounting']['period_id']);
-        $lines = [];
-        foreach (\Domain\Aid\ValueObject\PellReturnBankRules::lines($a) as $line) {
-            if ($line->accountId->value === $book['receivable']['id']) {
-                throw new CorruptHistoryException();
-            }
-            $lines[] = ['account_id' => $line->accountId->value, 'minor' => $line->amount->minor];
-        }
-        $expected = ['reference' => \Domain\Aid\ValueObject\PellReturnBankRules::journalReference($a),
-            'posted_on' => $a['posted_on'], 'currency' => 'USD', 'lines' => $lines,
-            'actor_id' => $source->context->actor?->value];
-        if (
-            $book['currency'] !== 'USD' || $period === null ||
-            $a['posted_on'] < $period['starts_on'] || $a['posted_on'] > $period['ends_on'] ||
-            LedgerSchema::hash($stored->event->payload()) !== LedgerSchema::hash($expected) ||
-            LedgerSchema::hash($stored->event->metadata()['ledger_accounting'] ?? null) !== LedgerSchema::hash(
-                \Domain\Aid\ValueObject\PellReturnBankRules::accounting($a, $item['event_id'])
-            )
-        ) {
-            throw new CorruptHistoryException();
-        }
     }
 
     public function journalMovement(
@@ -898,38 +847,9 @@ final readonly class LedgerControl
             }
             return $net;
         }
-        if (($source['kind'] ?? null) === 'pell_return_bank') {
-            $cash = $this->pellCash->load(new EntityId($source['payment_id'])) ?? throw new CorruptHistoryException();
-            $parent = $this->pellAwards->load(new EntityId($cash['state']['payment']['award_id']))
-            ?? throw new CorruptHistoryException();
-            $this->pellCash->forAward($parent);
-            $item = array_find($cash['history'], static fn(array $h): bool => $h['event_id'] === $source['event_id'])
-            ?? throw new CorruptHistoryException();
-            $a = $item['action'];
-            if (
-                !in_array($a['kind'], ['return_bank_recovered', 'return_bank_retry'], true) || $net !== 0 ||
-                (string) $journal->aggregateId() !== $a['journal_id']
-            ) {
-                throw new CorruptHistoryException();
-            }
-            foreach ($cash['history'] as $prior) {
-                if (
-                    $prior['version'] <= $item['version'] &&
-                    in_array($prior['action']['kind'], ['return_bank_recovered', 'return_bank_retry'], true)
-                ) {
-                    $this->verifyPellReturnBankJournal($cash, $prior);
-                }
-            }
-            $facts = static fn(array $lines): array => array_map(static fn(LedgerLine $l): array =>
-                ['account_id' => $l->accountId->value, 'minor' => $l->amount->minor], $lines);
-            if (
-                LedgerSchema::hash($facts($journal->lines())) !== LedgerSchema::hash(
-                    $facts(\Domain\Aid\ValueObject\PellReturnBankRules::lines($a))
-                )
-            ) {
-                throw new CorruptHistoryException();
-            }
-            return 0;
+        $financeKinds = [null, 'opening_position', 'processor_settlement', 'service_fee'];
+        if (!in_array($source['kind'] ?? null, $financeKinds, true)) {
+            return $this->sources->journal($source, $journal, $stored, $net, $this);
         }
         if (($source['kind'] ?? null) === 'processor_settlement') {
             $d = $sourceEvent->event->payload()['definition'] ?? null;
@@ -1026,166 +946,6 @@ final readonly class LedgerControl
             throw new CorruptHistoryException();
         }
         return $net;
-    }
-
-    private function pellCashAction(DomainEvent $event, array $book): array
-    {
-        $receipt = new \Domain\Aid\ValueObject\PellCashReceipt($event->metadata()['pell_cash_receipt']);
-        $f = $receipt->facts;
-        $cash = $this->pellCash->load(new EntityId($f['payment_id'])) ?? throw new CorruptHistoryException();
-        $p = $cash['state']['payment'];
-        $parent = $this->pellAwards->load(new EntityId($p['award_id'])) ?? throw new CorruptHistoryException();
-        $this->pellCash->forAward($parent);
-        $item = array_find($cash['history'], static fn(array $h): bool => $h['event_id'] === $f['event_id'])
-        ?? throw new CorruptHistoryException();
-        $a = $item['action'];
-        if (!in_array($a['kind'], ['pay', 'restore', 'void_check', 'return_program'], true)) {
-            throw new CorruptHistoryException();
-        }
-        $source = $this->evidence->recordedEvent(new EntityId($f['event_id']));
-        $posting = $this->evidence->recordedEvent(new EntityId((string) $event->eventId()));
-        $stream = new StreamReference(new AccountId($f['account_id']), 'student_account');
-        $opening = $this->history->page($stream, limit: 1)->events[0] ?? throw new CorruptHistoryException();
-        $period = array_find($parent['definition']['periods'], static fn(array $row): bool =>
-            $row['source']['id'] === $p['source_id']);
-        $expected = \Domain\Aid\ValueObject\PellCashReceipt::fromAction($p, $a, $item['event_id']);
-        if (
-            !$source->event instanceof \Domain\Aid\Event\PellCashPaymentWasRecorded ||
-            !$opening->event instanceof \Domain\Finance\Event\StudentAccountWasOpened ||
-            (string) $event->aggregateId() !== $p['account_id'] ||
-            (string) $source->event->aggregateId() !== $f['payment_id'] ||
-            $source->context->describe() !== $posting->context->describe() ||
-            $opening->event->payload()['student_id'] !== $p['student_id'] || $period === null ||
-            $opening->event->payload()['term_id'] !== $period['source']['period_id'] ||
-            $a['cash_input']['period_id'] !== $period['source']['period_id'] ||
-            $a['cash_input']['first_day'] !== $period['source']['starts_on'] ||
-            $event->playhead() !== $a['account_position'] + 1 ||
-            $event->payload()['type'] !== $receipt->type()->value ||
-            $book['currency'] !== 'USD' || $a['asset']['id'] === $book['receivable']['id'] ||
-            LedgerSchema::hash($f) !== LedgerSchema::hash($expected->facts)
-        ) {
-            throw new CorruptHistoryException();
-        }
-        $configuration = $this->evidence->recordedEvent(new EntityId($a['accounting']['book_event_id']));
-        if (
-            !$configuration->event instanceof LedgerBookWasPublished ||
-            (string) $configuration->event->aggregateId() !== $a['accounting']['book_id'] ||
-            $configuration->event->playhead() !== $a['accounting']['book_position'] ||
-            LedgerSchema::hash($configuration->event->payload()['definition']) !== LedgerSchema::hash($book) ||
-            $a['posted_on'] !== $posting->context->effectiveAt
-                ->setTimezone(new \DateTimeZone($a['accounting']['timezone']))->format('Y-m-d')
-        ) {
-            throw new CorruptHistoryException();
-        }
-        return $a;
-    }
-
-    private function pellSource(DomainEvent $event, array $book): array
-    {
-        $receipt = new \Domain\Aid\ValueObject\PellReceipt($event->metadata()['pell_receipt']);
-        $f = $receipt->facts;
-        $source = $this->evidence->recordedEvent(new EntityId($f['event_id']));
-        $posting = $this->evidence->recordedEvent(new EntityId((string) $event->eventId()));
-        $award = $this->pellAwards->load(new EntityId($f['award_id'])) ?? throw new CorruptHistoryException();
-        $position = array_find($award['history'], static fn(array $h): bool => $h['event_id'] === $f['event_id']);
-        $d = $position['definition'] ?? [];
-        $actions = $d['financial_actions'] ?? [];
-        $action = $actions === [] ? null : $actions[count($actions) - 1];
-        $period = array_find($d['periods'] ?? [], static fn(array $p): bool => $p['source']['id'] === $f['source_id']);
-        $opening = $this->history->page(
-            new StreamReference(new AccountId($f['account_id']), 'student_account'),
-            limit: 1
-        )->events[0] ?? throw new CorruptHistoryException();
-        if (
-            !$source->event instanceof \Domain\Aid\Event\PellAwardWasRecorded || $position === null ||
-            $position['kind'] !== 'disburse' || $action === null || $period === null ||
-            !$opening->event instanceof \Domain\Finance\Event\StudentAccountWasOpened ||
-            $opening->event->payload()['student_id'] !== $d['student_id'] ||
-            $opening->event->payload()['term_id'] !== $period['source']['period_id'] ||
-            $source->context->describe() !== $posting->context->describe() ||
-            (string) $source->event->aggregateId() !== $f['award_id'] ||
-            (string) $event->aggregateId() !== $action['account_id'] ||
-            $event->playhead() !== $action['account_position'] + 1 ||
-            $event->payload()['type'] !== 'payment' || $book['currency'] !== 'USD' ||
-            $f['counterpart']['id'] === $book['receivable']['id'] ||
-            LedgerSchema::hash($f) !== LedgerSchema::hash([
-                'award_id' => $f['award_id'], 'event_id' => $f['event_id'], 'action_id' => $action['id'],
-                'source_id' => $action['source_id'], 'account_id' => $action['account_id'],
-                'minor' => $action['amount_minor'], 'currency' => 'USD', 'counterpart' => $action['counterpart'],
-                'posted_on' => $action['posted_on'],
-            ])
-        ) {
-            throw new CorruptHistoryException();
-        }
-        $configuration = $this->evidence->recordedEvent(new EntityId($action['accounting']['book_event_id']));
-        if (
-            !$configuration->event instanceof LedgerBookWasPublished ||
-            (string) $configuration->event->aggregateId() !== $action['accounting']['book_id'] ||
-            $configuration->event->playhead() !== $action['accounting']['book_position'] ||
-            LedgerSchema::hash($configuration->event->payload()['definition']) !== LedgerSchema::hash($book) ||
-            $action['posted_on'] !== $posting->context->effectiveAt
-                ->setTimezone(new \DateTimeZone($action['accounting']['timezone']))->format('Y-m-d')
-        ) {
-            throw new CorruptHistoryException();
-        }
-        return $action['counterpart'];
-    }
-
-    private function aidSource(DomainEvent $event, array $book, ?array $original = null): array
-    {
-        $return = $original !== null;
-        $facts = $event->metadata()['aid_receipt'] ?? null;
-        $source = $this->evidence->recordedEvent(new EntityId($return
-            ? $event->metadata()['aid_return'] : $facts['event_id']));
-        $posting = $this->evidence->recordedEvent(new EntityId((string) $event->eventId()));
-        $d = $source->event->payload()['definition'] ?? [];
-        $package = new EntityId((string) $source->event->aggregateId());
-        $line = array_find($d['lines'] ?? [], static fn(array $line): bool =>
-            \Domain\Aid\ValueObject\AidReceipt::forFund($package, new EntityId($line['fund_id']))->value
-                === $event->payload()['operation_id']);
-        if (
-            !$source->event instanceof \Domain\Aid\Event\AidPackageWasRecorded || $line === null ||
-            $d['status'] !== ($return ? 'returned' : 'disbursed') ||
-            $d['account_id'] !== (string) $event->aggregateId() || $d['currency'] !== $book['currency'] ||
-            $line['fund']['liability']['id'] === $book['receivable']['id'] ||
-            $source->context->describe() !== $posting->context->describe() ||
-            $d[$return ? 'return' : 'disbursement']['posted_on'] !==
-                $posting->context->effectiveAt?->setTimezone(new \DateTimeZone($book['timezone']))->format('Y-m-d')
-        ) {
-            throw new CorruptHistoryException();
-        }
-        $fund = $this->evidence->recordedEvent(new EntityId($line['fund_event_id']));
-        if (
-            !$fund->event instanceof \Domain\Aid\Event\AidFundWasPublished ||
-            (string) $fund->event->aggregateId() !== $line['fund_id'] ||
-            $fund->event->playhead() !== $line['fund_version'] ||
-            LedgerSchema::hash($fund->event->payload()['definition']) !== LedgerSchema::hash($line['fund'])
-        ) {
-            throw new CorruptHistoryException();
-        }
-        if ($return) {
-            $paid = $this->evidence->recordedEvent(new EntityId($d['return']['event_id']));
-            $paidDefinition = $paid->event->payload()['definition'] ?? [];
-            $expected = $d;
-            $expected['status'] = 'disbursed';
-            $expected['return'] = null;
-            if (
-                !$paid->event instanceof \Domain\Aid\Event\AidPackageWasRecorded ||
-                (string) $paid->event->aggregateId() !== $package->value || $original['type'] !== 'payment' ||
-                $original['minor'] !== $line['minor'] ||
-                LedgerSchema::hash($paidDefinition) !== LedgerSchema::hash($expected)
-            ) {
-                throw new CorruptHistoryException();
-            }
-        } elseif (
-            LedgerSchema::hash($facts) !== LedgerSchema::hash([
-            'package_id' => $package->value, 'event_id' => (string) $source->event->eventId(),
-            'fund_id' => $line['fund_id'], 'minor' => $line['minor'], 'currency' => $d['currency'],
-            'liability' => $line['fund']['liability']]) || $event->payload()['minor'] !== $line['minor']
-        ) {
-            throw new CorruptHistoryException();
-        }
-        return $line['fund']['liability'];
     }
 
     private function feeLines(StoredEvent $source): array

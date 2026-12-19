@@ -50,6 +50,12 @@ final readonly class PellCashReceipt implements \JsonSerializable
         }
     }
 
+    /** The Finance posting source carrying these exact facts. */
+    public function accountSource(): \Domain\Finance\ValueObject\AccountSource
+    {
+        return new \Domain\Finance\ValueObject\AccountSource('pell_cash_receipt', $this->facts);
+    }
+
     public function operation(): EntityId
     {
         return $this->facts['kind'] === 'pay'

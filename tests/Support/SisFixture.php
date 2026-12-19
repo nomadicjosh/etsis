@@ -143,11 +143,15 @@ final class SisFixture
             ),
             $history,
             $history,
-            new \Domain\Aid\Service\PellAwardLedger(
-                new \Infrastructure\Persistence\Repository\SqlPellAwardRepository($this->sql),
+            new \Domain\Aid\Finance\AidSourceLedger(
                 $history,
+                $history,
+                new \Domain\Aid\Service\PellAwardLedger(
+                    new \Infrastructure\Persistence\Repository\SqlPellAwardRepository($this->sql),
+                    $history,
+                ),
+                new \Domain\Aid\Service\PellCashPaymentLedger($history),
             ),
-            new \Domain\Aid\Service\PellCashPaymentLedger($history),
         );
     }
 

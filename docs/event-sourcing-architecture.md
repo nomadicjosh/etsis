@@ -933,3 +933,18 @@ The deployment-only `sis:access:bootstrap --create` command now creates one cano
 A retry with the same operation reference now returns its original receipt from the protected store when the only difference is a later clock-derived acceptance time. The store compares the full fingerprint first. If that differs, it reads the operation's first protected event and accepts the retry only when the original effective time was its acceptance time (no more than five minutes before it was recorded), the retry is not earlier, and the fingerprint matches once the original effective time is substituted. Backdated or chosen effective times, reasons, approvals, actors, payloads and expected versions must still match exactly, and the store rejects anything else as a reused reference. Receipt contents and verification are unchanged.
 
 Financial commands now write one receipt for each stream batch, not one per event. `FinancialEventWriter` appends each command's recorded account, billing-rule or journal events together (at most 50 per atomic append) under an operation derived from the command correlation, stream and starting version, so a retry derives the same receipt. Existing per-event receipts remain valid recorded history: settlement journal recovery accepts either form and no receipt or event is rewritten. The aggregate-level duplicate checks in `StudentAccount` remain the first line of financial retry protection.
+
+## Finance posting port for aid and grants (2026-12-18)
+
+Finance no longer imports the Aid context, so it builds, replays and posts with Pell and institutional aid absent. Externally funded postings use two Finance-owned ports, and Aid implements both.
+
+- `AccountSource` holds a posting's protected source facts under its recorded metadata key (`aid_receipt`, `pell_receipt` or `pell_cash_receipt`). `StudentAccount::post()` takes one `source` argument in place of the earlier Aid-typed arguments. `reverse()` takes `sourceReturn`, which is recorded under the source's return key (`aid_return`). Finance enforces the generic contract:
+  - one source per posting;
+  - not staff-recorded, and no gateway, receipt details, refund allocation, pricing, invoice or charge source;
+  - exact operation, account, amount and currency;
+  - never refund-allocatable;
+  - reversible only through a return key.
+- `AccountSourceKind` gives a source key its meaning: shape, operation, entry type, refund behavior, admission checks against the account's other sources, receipt details, entry links and reserved journal identity. Kinds must be pure because accounts replay without dependency injection, so the composition root installs them in `AccountSourceKinds`. `SisServiceProvider` and `tests/bootstrap.php` call `AidAccountSources::install()`. A posting with an uninstalled kind fails closed. Replay of recorded history with an uninstalled kind keeps the generic checks and treats the source with the most restrictive generic rules.
+- `ExternalSourceLedger` verifies the double entry against originating history: the counterpart and paired offsets of a posting, the counterpart of an originating return, and journals whose accounting source kind belongs to another context (`pell_return_bank`). `LedgerControl` receives it by constructor. Without Aid the container should bind `UninstalledSourceLedger`, which refuses every external source.
+
+Recorded event payloads, metadata keys and journal accounting are unchanged, so existing history replays and verifies as before. The verification rules moved unchanged from `StudentAccount` and `LedgerControl` into `Domain\Aid\Finance`. `DomainBoundaryTest` fails if `src/Domain/Finance` references `Domain\Aid`.
