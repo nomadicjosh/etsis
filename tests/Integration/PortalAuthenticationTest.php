@@ -23,6 +23,7 @@ final class PortalAuthenticationTest extends TestCase
     {
         require_once dirname(__DIR__) . '/Support/CampusFixture.php';
         require_once dirname(__DIR__) . '/Support/ProgramDiscoveryFixture.php';
+        require_once dirname(__DIR__) . '/Support/ServiceBuses.php';
     }
 
     #[RunInSeparateProcess]
@@ -44,7 +45,8 @@ final class PortalAuthenticationTest extends TestCase
         self::assertStringContainsString('href="/campus-sign-in/"', (string) $response->getBody());
         $campus = new CampusFixture();
         $discovery = new \Tests\Support\ProgramDiscoveryFixture($campus->sis);
-        $controller = new CampusPortalController($campus->service, $renderer, $gate, $discovery->service());
+        $buses = new \ServiceBuses($campus->service, $discovery->service());
+        $controller = new CampusPortalController($buses->commands(), $buses->queries(), $renderer, $gate);
         self::assertSame('/campus-sign-in/', $controller->student(new ServerRequest())->getHeaderLine('Location'));
         self::assertSame('/campus-sign-in/', $controller->admissionsUpdates()->getHeaderLine('Location'));
         self::assertSame('/campus-sign-in/', $controller->landing(new ServerRequest())

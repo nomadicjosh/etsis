@@ -12,7 +12,6 @@ BookingPolicyController
 CampusAnnouncementController
 CampusEventController
 CampusEventFeedController
-CampusPortalController
 ContactChangeReceiptController
 DirectoryPrivacyController
 EligibilityController
