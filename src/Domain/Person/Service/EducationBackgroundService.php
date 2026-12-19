@@ -195,7 +195,7 @@ final readonly class EducationBackgroundService
             $this->reviewer($actor);
         }
         [$input, $reason, $intent] = $this->instruction($entries, $version, $reason, $staff, $action, $entryKey);
-        $operation = DerivedIdentity::from($person->id, 'person.education:' . $actor->value . ':' . $intent);
+        $operation = self::operation($person->id, $actor, $intent);
         return $this->transactions->run(function () use (
             $actor,
             $person,
@@ -270,6 +270,56 @@ final readonly class EducationBackgroundService
             }
             return $changed ? $next->version : $version;
         });
+    }
+
+    /**
+     * The version an identical instruction from this actor left: its recorded version, or the reviewed version
+     * when the instruction changed nothing. Same authorization as the change; it records nothing.
+     *
+     * @param array<mixed> $entries
+     */
+    public function savedVersion(
+        #[\SensitiveParameter] array $entries,
+        int $version,
+        #[\SensitiveParameter] string $reason,
+        ?EntityId $staffPerson = null,
+        string $action = 'details_updated',
+        string $entryKey = '',
+        ?EntityId $expectedOwner = null,
+    ): int {
+        $actor = $this->authorization->actor();
+        $staff = $staffPerson !== null;
+        $person = $this->authorization->person($actor, $staffPerson ?? $expectedOwner, $staff);
+        $review = $action !== 'details_updated';
+        if ($review) {
+            $this->reviewer($actor);
+        }
+        [, , $intent] = $this->instruction($entries, $version, $reason, $staff, $action, $entryKey);
+        $operation = self::operation($person->id, $actor, $intent);
+        return $this->transactions->run(function () use (
+            $actor,
+            $person,
+            $staff,
+            $review,
+            $version,
+            $intent,
+            $operation
+        ): int {
+            if ($staff) {
+                $this->authorization->lockStaffRoles();
+            }
+            $this->rows->lock($person->id);
+            $this->authorization->person($actor, $person->id, $staff);
+            if ($review) {
+                $this->reviewer($actor);
+            }
+            return $this->history->educationReceipt($person->id, $operation, $actor, $intent)?->version ?? $version;
+        });
+    }
+
+    private static function operation(EntityId $person, EntityId $actor, string $intent): EntityId
+    {
+        return DerivedIdentity::from($person, 'person.education:' . $actor->value . ':' . $intent);
     }
 
     private function reviewer(EntityId $actor): void

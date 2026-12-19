@@ -52,6 +52,8 @@ $uploadPhoto = static function (
     string $path,
     int $version,
     string $source = "upload",
+    array $fields = [],
+    string $filename = "fictional.png",
 ) use (
     $post,
     $app
@@ -71,7 +73,7 @@ $uploadPhoto = static function (
                 $stream,
                 strlen($bytes),
                 UPLOAD_ERR_OK,
-                "fictional.png",
+                $filename,
                 "image/png",
             ),
         ])
@@ -84,7 +86,7 @@ $uploadPhoto = static function (
                     "version" => $version,
                     "reason" => "Fictional private photo choice.",
                     "consent" => false,
-                ],
+                ] + $fields,
                 JSON_THROW_ON_ERROR,
             ),
         ]),
@@ -229,12 +231,17 @@ if ($photoGet($privacyPath)->getStatusCode() !== 403) {
 }
 $sis->access->staff = true;
 $sis->access->grants = [];
-$queuedReview = $app->make(\Domain\Person\Service\PhotoImportService::class)->review(
-    \Tests\Support\PhotoFixture::image(),
+// Stage through the actual import route: the command stages the archive and the query reads its proof back.
+$queuedReview = $uploadPhoto(
+    '/sis/people/photos/import/review/',
+    0,
+    'upload',
+    ['match' => 'id', 'reason' => 'Queue a fictional cancellable import.'],
     $person->id->value . '.png',
-    'id',
-    'Queue a fictional cancellable import.'
 );
+if (($queuedReview['ready'] ?? null) !== true || !is_string($queuedReview['job_id'] ?? null)) {
+    throw new RuntimeException('The photo import route did not return its staged review.');
+}
 $queued = $teachingPost('/sis/imports/commit/', ['review_token' => $queuedReview['review_token']]);
 if ($queued->getStatusCode() !== 200) {
     throw new RuntimeException('Photo import did not queue through the actual route.');

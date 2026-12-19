@@ -236,6 +236,33 @@ final class PersonEducationTest extends TestCase
         self::assertSame($root->education()->facts(), $c->education->view($person));
     }
 
+    public function testSavedVersionReportsTheActorsOwnResultNotALaterChange(): void
+    {
+        $c = new CampusFixture();
+        $f = $c->sis;
+        $person = $f->student()->personId;
+        $owner = $f->access->actor;
+        $c->education->save([$this->entry()], 0, '');
+        self::assertSame(1, $c->education->savedVersion([$this->entry()], 0, ''));
+        $staff = $f->user();
+        $f->access->actor = $staff;
+        $c->education->review($person, 'college_one', 'changes_requested', 1, 'Fictional feedback.');
+        self::assertSame(2, $c->education->savedVersion(
+            [],
+            1,
+            'Fictional feedback.',
+            $person,
+            'changes_requested',
+            'college_one',
+        ));
+        $f->access->actor = $owner;
+        $events = $f->sql->rows('sis_history_events');
+        // A later reviewer change does not move the owner's own save forward, so a stale screen still conflicts.
+        self::assertSame(1, $c->education->savedVersion([$this->entry()], 0, ''));
+        self::assertSame(2, $c->education->savedVersion([$this->entry()], 2, 'Nothing was recorded.'));
+        self::assertSame($events, $f->sql->rows('sis_history_events'));
+    }
+
     public function testStaleEditsAndForgedReviewFieldsCannotChangeTheBackground(): void
     {
         $c = new CampusFixture();

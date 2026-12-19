@@ -19,6 +19,7 @@ use Domain\Shared\EventSourcing\EventContext;
 use Domain\Shared\EventSourcing\HistoricalEventStore;
 use Domain\Shared\EventSourcing\HistoryReadBudget;
 use Domain\Shared\EventSourcing\HistoryReadLimitException;
+use Domain\Shared\EventSourcing\StoredEvent;
 use Domain\Shared\EventSourcing\StreamReference;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
@@ -209,14 +210,7 @@ final readonly class PersonSsnService
             );
             $this->proofs->validate($token, 'person.ssn', 'staff', $id, $actor, $operation, $intent, $prior !== null);
             if ($prior !== null) {
-                if (
-                    $prior->context->actor?->value !== $actor->value || $prior->event->playhead() !== $version + 1
-                    || !hash_equals($prior->event->payload()['intent'], $intent)
-                ) {
-                    throw new AccessDeniedException();
-                }
-                $this->history->verifyOperation($operation);
-                return ['status' => 'recorded', 'operation_id' => $operation->value, 'version' => $version + 1];
+                return $this->recorded($prior, $actor, $operation, $version, $intent);
             }
             if ($root->playhead() !== $version) {
                 throw new ConcurrentModificationException(trans_html(
@@ -253,6 +247,69 @@ final readonly class PersonSsnService
             $this->history->verifyOperation($operation);
             return ['status' => 'recorded', 'operation_id' => $operation->value, 'version' => $version + 1];
         });
+    }
+
+    /**
+     * The receipt of a correction this staff member already recorded under the reviewed operation. It repeats
+     * confirm's replay checks, the same permissions, review proof and instruction, and records nothing.
+     *
+     * @return array{status: string, operation_id: string, version: int}
+     */
+    public function receipt(
+        EntityId $id,
+        EntityId $operation,
+        int $version,
+        #[\SensitiveParameter] ?SocialSecurityNumber $number,
+        #[\SensitiveParameter] string $reason,
+        #[\SensitiveParameter] string $token
+    ): array {
+        $reason = PersonSsnHistory::reason($reason);
+        return $this->withPerson($id, true, function (
+            Person $person,
+            EntityId $actor
+        ) use (
+            $id,
+            $operation,
+            $version,
+            $number,
+            $reason,
+            $token
+        ): array {
+            $prior = $this->load($id)->receipt($operation)
+                ?? throw new ConcurrentModificationException(trans_html(
+                    'The SSN correction was not recorded. Review the current record again.'
+                ));
+            $payload = $prior->event->payload();
+            $intent = PersonSsnHistory::intent(
+                $id->value,
+                $payload['owner_user_id'],
+                $payload['identity_version'],
+                $actor,
+                $version,
+                $number,
+                $reason
+            );
+            $this->proofs->validate($token, 'person.ssn', 'staff', $id, $actor, $operation, $intent, true);
+            return $this->recorded($prior, $actor, $operation, $version, $intent);
+        });
+    }
+
+    /** @return array{status: string, operation_id: string, version: int} */
+    private function recorded(
+        StoredEvent $prior,
+        EntityId $actor,
+        EntityId $operation,
+        int $version,
+        string $intent
+    ): array {
+        if (
+            $prior->context->actor?->value !== $actor->value || $prior->event->playhead() !== $version + 1
+            || !hash_equals($prior->event->payload()['intent'], $intent)
+        ) {
+            throw new AccessDeniedException();
+        }
+        $this->history->verifyOperation($operation);
+        return ['status' => 'recorded', 'operation_id' => $operation->value, 'version' => $version + 1];
     }
 
     public function timeline(EntityId $id, ?string $cursor = null): array

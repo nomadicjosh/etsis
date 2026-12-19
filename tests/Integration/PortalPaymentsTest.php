@@ -44,6 +44,23 @@ final class PortalPaymentsTest extends TestCase
         self::assertSame(12345, $c->service->statement(new AccountId($account->value))['balance_minor']);
     }
 
+    public function testTheCheckoutReadReturnsOnlyTheOwnersOpenedAttemptWithoutStartingAnother(): void
+    {
+        [$c, $account] = $this->charged();
+        $id = EntityId::generate();
+        $url = $c->checkout->checkout($id, $account);
+        self::assertSame($url, $c->checkout->checkoutUrl($account, $id));
+        // A second tab's identifier rejoins the active attempt, so its read finds that attempt.
+        $c->checkout->checkout(EntityId::generate(), $account);
+        self::assertSame($url, $c->checkout->checkoutUrl($account, EntityId::generate()));
+        self::assertSame($url, $c->checkout->checkoutUrl($account));
+        self::assertCount(1, $c->gateway->calls);
+        $c->sis->access->actor = $c->sis->user();
+        $c->sis->student();
+        $this->expectException(AccessDeniedException::class);
+        $c->checkout->checkoutUrl($account, $id);
+    }
+
     public function testProviderFailureRetriesTheSamePaymentIdentifierWithoutPostingMoney(): void
     {
         [$c, $account] = $this->charged();

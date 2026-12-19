@@ -5,7 +5,13 @@ declare(strict_types=1);
 namespace Application\Http\Controller;
 
 use Application\Http\FormInput;
-use Domain\Person\Service\PersonSsnService;
+use Codefy\CommandBus\CommandBus;
+use Codefy\QueryBus\QueryBus;
+use Domain\Person\Command\RecordPersonSsnCommand;
+use Domain\Person\Query\PersonSsnHistoryQuery;
+use Domain\Person\Query\PersonSsnQuery;
+use Domain\Person\Query\PersonSsnReceiptQuery;
+use Domain\Person\Query\PersonSsnReviewQuery;
 use Domain\Person\ValueObject\SocialSecurityNumber;
 use Domain\Shared\Exception\ValidationException;
 use Domain\Shared\ValueObject\EntityId;
@@ -17,45 +23,47 @@ use function Codefy\Framework\Helpers\trans_html;
 
 final readonly class PersonSsnController
 {
-    public function __construct(private PersonSsnService $service)
+    public function __construct(private CommandBus $commands, private QueryBus $queries)
     {
     }
 
     public function view(string $person): ResponseInterface
     {
-        return new JsonResponse($this->service->view(new EntityId($person)));
+        return new JsonResponse($this->queries->execute(new PersonSsnQuery(new EntityId($person))));
     }
 
     public function review(#[\SensitiveParameter] ServerRequest $request, string $person): ResponseInterface
     {
         $f = FormInput::from($request);
-        return new JsonResponse($this->service->review(
-            new EntityId($person),
-            $f->integer('version', 0, 499),
-            $this->number($request),
-            $f->bodyText('reason')
-        ));
+        return new JsonResponse($this->queries->execute(new PersonSsnReviewQuery(
+            person: new EntityId($person),
+            version: $f->integer('version', 0, 499),
+            number: $this->number($request),
+            reason: $f->bodyText('reason'),
+        )));
     }
 
     public function confirm(#[\SensitiveParameter] ServerRequest $request, string $person): ResponseInterface
     {
         $f = FormInput::from($request);
-        return new JsonResponse($this->service->confirm(
-            new EntityId($person),
-            $f->id('operation_id'),
-            $f->integer('version', 0, 499),
-            $this->number($request),
-            $f->bodyText('reason'),
-            $f->bodyText('review_token')
+        $id = new EntityId($person);
+        $operation = $f->id('operation_id');
+        $version = $f->integer('version', 0, 499);
+        $number = $this->number($request);
+        $reason = $f->bodyText('reason');
+        $token = $f->bodyText('review_token');
+        $this->commands->execute(new RecordPersonSsnCommand($id, $operation, $version, $number, $reason, $token));
+        return new JsonResponse($this->queries->execute(
+            new PersonSsnReceiptQuery($id, $operation, $version, $number, $reason, $token),
         ));
     }
 
     public function history(#[\SensitiveParameter] ServerRequest $request, string $person): ResponseInterface
     {
-        return new JsonResponse($this->service->timeline(
+        return new JsonResponse($this->queries->execute(new PersonSsnHistoryQuery(
             new EntityId($person),
-            FormInput::from($request)->optionalText('cursor', 8192)
-        ));
+            FormInput::from($request)->optionalText('cursor', 8192),
+        )));
     }
 
     private function number(#[\SensitiveParameter] ServerRequest $request): ?SocialSecurityNumber

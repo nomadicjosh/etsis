@@ -15,8 +15,9 @@ use Symfony\Component\Process\Process;
 
 final class BusConventionTest extends TestCase
 {
-    /** Domain types a controller may build or catch: messages, values, enums and exceptions. */
-    private const string CONTROLLER_MAY_USE = '#^Domain\\\\(\w+\\\\)*(Command|Query|ValueObject|Enum|Exception)\\\\#';
+    /** Domain types a controller may build or catch: messages, request validators, values, enums and exceptions. */
+    private const string CONTROLLER_MAY_USE =
+    '#^Domain\\\\(\w+\\\\)*(Command|Query|Validator|ValueObject|Enum|Exception)\\\\#';
 
     public function testEveryCommandAndQueryHasItsConventionalHandler(): void
     {

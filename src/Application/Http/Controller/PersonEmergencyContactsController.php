@@ -5,51 +5,56 @@ declare(strict_types=1);
 namespace Application\Http\Controller;
 
 use Application\Http\FormInput;
-use Domain\Person\Service\EmergencyContactsService;
-use Domain\Person\Repository\PersonAccountRepository;
-use Domain\Shared\Security\StudentAccess;
+use Codefy\CommandBus\CommandBus;
+use Codefy\QueryBus\QueryBus;
+use Domain\Person\Command\SaveEmergencyContactsCommand;
+use Domain\Person\Query\EmergencyContactsQuery;
 use Domain\Shared\ValueObject\EntityId;
-use Domain\Shared\Exception\AccessDeniedException;
+use InvalidArgumentException;
 use Laminas\Diactoros\Response\JsonResponse;
 use Psr\Http\Message\ResponseInterface;
 use Qubus\Http\ServerRequest;
-use InvalidArgumentException;
 
 final readonly class PersonEmergencyContactsController
 {
-    public function __construct(
-        private EmergencyContactsService $service,
-        private PersonAccountRepository $people,
-        private StudentAccess $access,
-    ) {
+    public function __construct(private CommandBus $commands, private QueryBus $queries)
+    {
     }
+
     public function mine(ServerRequest $request): ResponseInterface
     {
-        $person = $this->people->findByUser($this->access->authenticatedUserId())
-        ?? throw new AccessDeniedException('The account needs its person record.');
-        $expected = FormInput::profileOwner($request) ?? $person->id;
-        return new JsonResponse(['person_id' => $expected->value] + $this->service->view($expected));
+        return new JsonResponse(
+            $this->queries->execute(new EmergencyContactsQuery(FormInput::profileOwner($request))),
+        );
     }
+
     public function saveMine(ServerRequest $request): ResponseInterface
     {
         $form = FormInput::from($request);
-        $this->service->save($this->contacts($request), $form->integer('version'), $form->id('person_id'));
+        $this->commands->execute(new SaveEmergencyContactsCommand(
+            person: $form->id('person_id'),
+            contacts: $this->contacts($request),
+            version: $form->integer('version'),
+        ));
         return new JsonResponse(['status' => 'saved']);
     }
+
     public function staff(string $id): ResponseInterface
     {
-        $person = new EntityId($id);
-        return new JsonResponse(['person_id' => $person->value] + $this->service->staffView($person));
+        return new JsonResponse($this->queries->execute(new EmergencyContactsQuery(new EntityId($id), true)));
     }
+
     public function saveStaff(ServerRequest $request, string $id): ResponseInterface
     {
-        $this->service->staffSave(
-            new EntityId($id),
-            $this->contacts($request),
-            FormInput::from($request)->integer('version')
-        );
+        $this->commands->execute(new SaveEmergencyContactsCommand(
+            person: new EntityId($id),
+            contacts: $this->contacts($request),
+            version: FormInput::from($request)->integer('version'),
+            staff: true,
+        ));
         return new JsonResponse(['status' => 'saved']);
     }
+
     /** @return array<mixed> */
     private function contacts(ServerRequest $request): array
     {

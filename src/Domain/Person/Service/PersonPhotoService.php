@@ -302,6 +302,36 @@ final readonly class PersonPhotoService
         string $filename = "",
         bool $consent = false,
     ): array {
+        return $this->stageReview(
+            EntityId::generate(),
+            $person,
+            $staff,
+            $version,
+            $source,
+            $reason,
+            $bytes,
+            $filename,
+            $consent,
+        );
+    }
+
+    /** Stages a draft under the caller's new draft id; draft() reads it back with its review proof. */
+    public function stageReview(
+        EntityId $draft,
+        ?EntityId $person,
+        bool $staff,
+        int $version,
+        string $source,
+        #[\SensitiveParameter] string $reason,
+        #[\SensitiveParameter] string $bytes = "",
+        string $filename = "",
+        bool $consent = false,
+    ): array {
+        if ($this->records->file($draft) !== null || $this->evidence->operationEvents($draft) !== null) {
+            throw new ConcurrentModificationException(
+                "This photo review already exists. Review again.",
+            );
+        }
         $reason = $this->reason($reason);
         $basis = $this->snapshot($person, $staff);
         if (
@@ -348,8 +378,62 @@ final readonly class PersonPhotoService
             $this->reason($reason),
             $image,
             $emailHash,
-            EntityId::generate(),
+            $draft,
         );
+    }
+
+    /**
+     * The actor's own unexpired staged draft, with a review proof bound exactly as staging bound it:
+     * the same person, mode, actor, draft operation and recorded intent. Confirmation still checks the
+     * draft row's expiry, so a later proof never outlives the draft.
+     */
+    public function draft(?EntityId $person, bool $staff, EntityId $id): array
+    {
+        return $this->withPerson($person, $staff, true, function (
+            Person $person,
+            EntityId $actor,
+        ) use (
+            $staff,
+            $id,
+        ): array {
+            $row = $this->records->file($id);
+            if (
+                $row === null ||
+                $row["person_id"] !== $person->id->value ||
+                $row["actor_id"] !== $actor->value ||
+                $row["state"] !== "review" ||
+                $row["expires_at"] <= $this->stamp()
+            ) {
+                throw new ConcurrentModificationException(
+                    "This photo review expired. Review again.",
+                );
+            }
+            $draft = $this->manifest($row);
+            $facts = $draft["facts"];
+            PhotoHistory::validate($facts);
+            if (
+                $facts["mode"] !== ($staff ? "staff" : "owner") ||
+                $facts["person_id"] !== $person->id->value ||
+                $facts["operation_id"] !== $id->value
+            ) {
+                throw new AccessDeniedException();
+            }
+            return [
+                "draft_id" => $id->value,
+                "version" => $draft["version"],
+                "source" => $facts["source"],
+                "institutional" => $facts["institutional"],
+                "removed" => $facts["photo_id"] === null,
+                "review_token" => $this->proofs->issue(
+                    "person.photo",
+                    $facts["mode"],
+                    $person->id,
+                    $actor,
+                    $id,
+                    $facts["intent"],
+                ),
+            ];
+        });
     }
 
     public function importPhoto(
@@ -630,6 +714,66 @@ final readonly class PersonPhotoService
         });
     }
 
+    /** The recorded outcome of the actor's confirmation, proven by the same review token. */
+    public function confirmation(
+        ?EntityId $person,
+        bool $staff,
+        EntityId $id,
+        #[\SensitiveParameter] string $token,
+    ): array {
+        return $this->withPerson($person, $staff, true, function (
+            Person $person,
+            EntityId $actor,
+        ) use (
+            $staff,
+            $id,
+            $token,
+        ): array {
+            return $this->accepted($person, $actor, $staff ? "staff" : "owner", $id, $token)
+                ?? throw new ConcurrentModificationException(
+                    "This photo review expired. Review again.",
+                );
+        });
+    }
+
+    /** @return array{version: int, accepted: true}|null */
+    private function accepted(
+        Person $person,
+        EntityId $actor,
+        string $mode,
+        EntityId $id,
+        #[\SensitiveParameter] string $token,
+    ): ?array {
+        $prior = $this->evidence->operationEvents($id);
+        if ($prior === null) {
+            return null;
+        }
+        $stored = $prior[0];
+        $facts = $stored->event->payload();
+        if (
+            !($stored->event instanceof PersonPhotoWasRecorded) ||
+            $stored->context->actor?->value !== $actor->value ||
+            $facts["person_id"] !== $person->id->value ||
+            $facts["mode"] !== $mode
+        ) {
+            throw new AccessDeniedException();
+        }
+        $this->proofs->validate(
+            $token,
+            "person.photo",
+            $mode,
+            $person->id,
+            $actor,
+            $id,
+            $facts["intent"],
+            true,
+        );
+        return [
+            "version" => $stored->event->playhead(),
+            "accepted" => true,
+        ];
+    }
+
     public function confirm(
         ?EntityId $person,
         bool $staff,
@@ -645,32 +789,9 @@ final readonly class PersonPhotoService
             $token,
         ): array {
             $mode = $staff ? "staff" : "owner";
-            $prior = $this->evidence->operationEvents($id);
+            $prior = $this->accepted($person, $actor, $mode, $id, $token);
             if ($prior !== null) {
-                $stored = $prior[0];
-                $facts = $stored->event->payload();
-                if (
-                    !($stored->event instanceof PersonPhotoWasRecorded) ||
-                    $stored->context->actor?->value !== $actor->value ||
-                    $facts["person_id"] !== $person->id->value ||
-                    $facts["mode"] !== $mode
-                ) {
-                    throw new AccessDeniedException();
-                }
-                $this->proofs->validate(
-                    $token,
-                    "person.photo",
-                    $mode,
-                    $person->id,
-                    $actor,
-                    $id,
-                    $facts["intent"],
-                    true,
-                );
-                return [
-                    "version" => $stored->event->playhead(),
-                    "accepted" => true,
-                ];
+                return $prior;
             }
             $this->policy->requireEnabled();
             $row = $this->records->file($id);

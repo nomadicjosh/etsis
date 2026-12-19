@@ -30,6 +30,8 @@ final class SchedulingServiceProvider extends ContextServiceProvider
                 \Infrastructure\Operations\LocalOnlineMeetingLocks::class,
             \Domain\Scheduling\Repository\BookingRepository::class =>
                 \Infrastructure\Persistence\Repository\SqlBookingRepository::class,
+            \Domain\Scheduling\Service\TimetableCalendarFormat::class =>
+                \Application\View\AcademicTimetableCalendar::class,
         ];
     }
 

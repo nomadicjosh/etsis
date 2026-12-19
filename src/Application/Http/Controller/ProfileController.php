@@ -7,12 +7,19 @@ namespace Application\Http\Controller;
 use Codefy\Framework\Http\BaseController;
 use Application\View\CampusRenderer;
 use Qubus\Config\ConfigContainer;
-use Domain\Person\Repository\PersonAccountRepository;
+use Codefy\CommandBus\CommandBus;
+use Codefy\CommandBus\Exceptions\CommandCouldNotBeHandledException;
+use Codefy\CommandBus\Exceptions\CommandPropertyNotFoundException;
+use Codefy\CommandBus\Exceptions\UnresolvableCommandHandlerException;
+use Codefy\Framework\Factory\FileLoggerFactory;
+use Codefy\Framework\Proxy\Codefy;
+use Codefy\QueryBus\QueryBus;
+use Domain\Person\Query\SignedInPersonQuery;
+use Domain\User\Command\UpdateUserCommand;
+use Domain\User\Command\UpdateUserPasswordCommand;
 use Domain\Shared\Exception\AccessDeniedException;
-use Domain\Shared\Security\StudentAccess;
 use Domain\User\Validator\UpdateUserPasswordValidator;
 use Domain\User\Validator\UpdateProfileValidator;
-use Domain\User\Service\UserService;
 use Psr\Http\Message\ResponseInterface;
 use Qubus\Http\ServerRequest;
 use Qubus\Routing\Exceptions\NamedRouteNotFoundException;
@@ -27,8 +34,11 @@ final class ProfileController extends BaseController
 {
     private string $profileTemplate = 'framework::backend/profile';
 
-    public function __construct(protected Psr7Router $router)
-    {
+    public function __construct(
+        protected Psr7Router $router,
+        private CommandBus $commands,
+        private QueryBus $queries,
+    ) {
     }
 
     /**
@@ -40,8 +50,6 @@ final class ProfileController extends BaseController
     public function index(
         CampusRenderer $renderer,
         ConfigContainer $config,
-        StudentAccess $access,
-        PersonAccountRepository $people,
     ): ResponseInterface {
         $current = user();
         if (!is_object($current)) {
@@ -57,7 +65,7 @@ final class ProfileController extends BaseController
             data: [
                 'title' => trans('User Profile'),
                 'profile' => $profile,
-                'photoOwner' => $people->findByUser($access->authenticatedUserId())?->id->value,
+                'photoOwner' => $this->queries->execute(new SignedInPersonQuery()),
                 'passwordLength' => $config->integer('auth.password_min_length', 26),
                 'backUrl' => $renderer->canUseWorkspace() ? '/admin/' : '/portal/student/',
                 'url' => $this->router->url(name: 'admin.profile.update'),
@@ -75,30 +83,53 @@ final class ProfileController extends BaseController
      * @throws \Exception
      * @throws \ReflectionException
      */
-    public function update(
-        ServerRequest $request,
-        UserService $service
-    ): ResponseInterface {
+    public function update(ServerRequest $request): ResponseInterface
+    {
         if (!empty($request->get('password'))) {
-            $service->updatePassword(
-                UpdateUserPasswordValidator::make($request)
+            $this->dispatch(
+                new UpdateUserPasswordCommand(data: UpdateUserPasswordValidator::make($request)->toDtoArray()),
+                trans('Password was updated successfully.'),
+                trans('Password could not be updated. Please try again later.'),
+                'Password update failed.',
             );
-
             return $this->redirect(
                 url: $this->router->url(
                     name: 'auth.login'
                 )
             );
-        } else {
-            $service->updateUser(
-                UpdateProfileValidator::make($request)
-            );
         }
-
+        $this->dispatch(
+            new UpdateUserCommand(data: UpdateProfileValidator::make($request)->toDtoArray()),
+            trans('Profile was updated successfully.'),
+            trans('Could not update the profile.'),
+            'User update failed.',
+        );
         return $this->redirect(
             url: $this->router->url(
                 name: 'admin.profile'
             )
         );
+    }
+
+    /** Records the account change and reports the outcome as a flash message, as the account screens do. */
+    private function dispatch(
+        UpdateUserCommand|UpdateUserPasswordCommand $command,
+        string $success,
+        string $failure,
+        string $logged,
+    ): void {
+        try {
+            $this->commands->execute($command);
+            Codefy::$PHP->flash->success(message: $success);
+        } catch (
+            \PDOException |
+            CommandPropertyNotFoundException |
+            \ReflectionException |
+            UnresolvableCommandHandlerException |
+            CommandCouldNotBeHandledException
+        ) {
+            Codefy::$PHP->flash->error(message: $failure);
+            FileLoggerFactory::getLogger()->error(message: $logged, context: ['ProfileController' => 'update()']);
+        }
     }
 }

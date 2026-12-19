@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Domain\Lms\Service;
 
 use Domain\Lms\Repository\{MoodleLaunchRepository, MoodleBindingRepository, MoodlePersonLinkRepository};
-use Domain\Lms\ValueObject\{MoodleLaunch, MoodleHandoff};
+use Domain\Lms\ValueObject\{MoodleLaunch, MoodleLaunchTicket, MoodleSiteUrl};
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Persistence\UnitOfWork;
 use Domain\Shared\Security\StudentAccess;
@@ -38,9 +38,21 @@ final readonly class MoodleLaunchService
         hash_equals($binding->siteFingerprint, hash("sha256", $this->policy->site()->value)) &&
         $this->links->forPerson($binding->id, $person) !== null;
     }
-    /** Only the verified browser owner can mint a ticket; no target identity is accepted. */
-    public function begin(VerifiedLoginCookie $cookie): MoodleHandoff
+    /** The bound Moodle site, for the signed-in person's launch form. */
+    public function destination(): MoodleSiteUrl
     {
+        $this->access->authenticatedUserId();
+        return $this->policy->site();
+    }
+
+    /**
+     * Only the verified browser owner can record a launch; no target identity is accepted. The caller generates the
+     * ticket and hands it to the browser; only its hash is stored.
+     */
+    public function begin(
+        #[\SensitiveParameter] VerifiedLoginCookie $cookie,
+        #[\SensitiveParameter] MoodleLaunchTicket $ticket,
+    ): void {
         if (!$this->available()) {
             throw new AccessDeniedException(
                 "Moodle launch is unavailable. Ask your institution to review the account link.",
@@ -55,7 +67,6 @@ final readonly class MoodleLaunchService
         $link =
         $this->links->forPerson($binding->id, $person) ??
         throw new AccessDeniedException("Moodle launch is unavailable.");
-        $ticket = bin2hex(random_bytes(32));
         $launch = new MoodleLaunch(
             EntityId::generate(),
             $session->id,
@@ -67,8 +78,7 @@ final readonly class MoodleLaunchService
             min($session->expiresAt, $this->clock->now()->getTimestamp() + 60),
             $session->expiresAt,
         );
-        $this->launches->add($launch, hash("sha256", $ticket));
-        return new MoodleHandoff($this->policy->site(), $ticket);
+        $this->launches->add($launch, $ticket->hash());
     }
     /** Authenticated machine channel only. A lost response requires a new browser launch. */
     public function exchange(#[\SensitiveParameter] string $ticket, string $instance): MoodleLaunch

@@ -5,31 +5,32 @@ declare(strict_types=1);
 namespace Application\Http\Controller;
 
 use Application\Http\FormInput;
-use Domain\Person\Service\EducationBackgroundService;
-use Domain\Person\Repository\PersonAccountRepository;
-use Domain\Shared\Security\StudentAccess;
+use Codefy\CommandBus\CommandBus;
+use Codefy\QueryBus\QueryBus;
+use Domain\Person\Command\ReviewEducationBackgroundCommand;
+use Domain\Person\Command\SaveEducationBackgroundCommand;
+use Domain\Person\Query\EducationBackgroundQuery;
+use Domain\Person\Query\EducationReceiptQuery;
+use Domain\Person\Query\EducationSavedVersionQuery;
 use Domain\Shared\ValueObject\EntityId;
-use Domain\Shared\Exception\AccessDeniedException;
+use InvalidArgumentException;
 use Laminas\Diactoros\Response\JsonResponse;
 use Psr\Http\Message\ResponseInterface;
 use Qubus\Http\ServerRequest;
-use InvalidArgumentException;
 
 final readonly class PersonEducationController
 {
-    public function __construct(
-        private EducationBackgroundService $service,
-        private PersonAccountRepository $people,
-        private StudentAccess $access,
-    ) {
+    public function __construct(private CommandBus $commands, private QueryBus $queries)
+    {
     }
+
     public function mine(ServerRequest $request): ResponseInterface
     {
-        $person = $this->people->findByUser($this->access->authenticatedUserId())
-        ?? throw new AccessDeniedException('The account needs its person record.');
-        $expected = FormInput::profileOwner($request) ?? $person->id;
-        return new JsonResponse(['person_id' => $expected->value] + $this->service->view($expected));
+        return new JsonResponse(
+            $this->queries->execute(new EducationBackgroundQuery(FormInput::profileOwner($request))),
+        );
     }
+
     public function mineReceipt(ServerRequest $request): ResponseInterface
     {
         return $this->receipt($request, null);
@@ -51,35 +52,59 @@ final readonly class PersonEducationController
             'entry_key' => $action === 'details_updated' ? '' : $form->text('entry_key', 40),
             'reason' => $this->reason($request),
         ];
-        $expected = $person === null ? FormInput::profileOwner($request) : null;
-        return new JsonResponse(['receipt' => $this->service->receipt($person, $version, $submission, $expected)]);
+        return new JsonResponse(['receipt' => $this->queries->execute(new EducationReceiptQuery(
+            staffPerson: $person,
+            version: $version,
+            submission: $submission,
+            expectedOwner: $person === null ? FormInput::profileOwner($request) : null,
+        ))]);
     }
 
     public function saveMine(ServerRequest $request): ResponseInterface
     {
-        $version = $this->service->save(
-            $this->entries($request),
-            FormInput::from($request)->integer('version'),
-            $this->reason($request),
-            FormInput::profileOwner($request),
-        );
-        return new JsonResponse(['status' => 'saved', 'version' => $version]);
+        $entries = $this->entries($request);
+        $version = FormInput::from($request)->integer('version');
+        $reason = $this->reason($request);
+        $owner = FormInput::profileOwner($request);
+        $this->commands->execute(new SaveEducationBackgroundCommand(
+            entries: $entries,
+            version: $version,
+            reason: $reason,
+            expectedOwner: $owner,
+        ));
+        return $this->saved(new EducationSavedVersionQuery(
+            entries: $entries,
+            version: $version,
+            reason: $reason,
+            expectedOwner: $owner,
+        ));
     }
+
     public function staff(string $id): ResponseInterface
     {
-        $person = new EntityId($id);
-        return new JsonResponse(['person_id' => $person->value] + $this->service->staffView($person));
+        return new JsonResponse($this->queries->execute(new EducationBackgroundQuery(new EntityId($id), true)));
     }
+
     public function saveStaff(ServerRequest $request, string $id): ResponseInterface
     {
-        $version = $this->service->staffSave(
-            new EntityId($id),
-            $this->entries($request),
-            FormInput::from($request)->integer('version'),
-            $this->reason($request)
-        );
-        return new JsonResponse(['status' => 'saved', 'version' => $version]);
+        $person = new EntityId($id);
+        $entries = $this->entries($request);
+        $version = FormInput::from($request)->integer('version');
+        $reason = $this->reason($request);
+        $this->commands->execute(new SaveEducationBackgroundCommand(
+            entries: $entries,
+            version: $version,
+            reason: $reason,
+            staffPerson: $person,
+        ));
+        return $this->saved(new EducationSavedVersionQuery(
+            entries: $entries,
+            version: $version,
+            reason: $reason,
+            staffPerson: $person,
+        ));
     }
+
     public function review(ServerRequest $request, string $id): ResponseInterface
     {
         $body = $request->getParsedBody();
@@ -89,15 +114,31 @@ final readonly class PersonEducationController
         ) {
             throw new InvalidArgumentException('Choose an institution and review outcome.');
         }
-        $version = $this->service->review(
-            new EntityId($id),
-            $body['entry_key'],
-            $body['review_status'],
-            FormInput::from($request)->integer('version'),
-            $this->reason($request)
-        );
-        return new JsonResponse(['status' => 'saved', 'version' => $version]);
+        $person = new EntityId($id);
+        $version = FormInput::from($request)->integer('version');
+        $feedback = $this->reason($request);
+        $this->commands->execute(new ReviewEducationBackgroundCommand(
+            person: $person,
+            entryKey: $body['entry_key'],
+            status: $body['review_status'],
+            version: $version,
+            feedback: $feedback,
+        ));
+        return $this->saved(new EducationSavedVersionQuery(
+            entries: [],
+            version: $version,
+            reason: $feedback,
+            staffPerson: $person,
+            action: $body['review_status'],
+            entryKey: $body['entry_key'],
+        ));
     }
+
+    private function saved(EducationSavedVersionQuery $query): ResponseInterface
+    {
+        return new JsonResponse(['status' => 'saved', 'version' => $this->queries->execute($query)]);
+    }
+
     private function reason(ServerRequest $request): string
     {
         $body = $request->getParsedBody();
@@ -106,6 +147,7 @@ final readonly class PersonEducationController
         }
         return $body['reason'] ?? '';
     }
+
     /** @return array<mixed> */
     private function entries(ServerRequest $request): array
     {

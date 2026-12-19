@@ -532,6 +532,81 @@ final class PersonPhotosTest extends TestCase
         );
     }
 
+    public function testAStagedDraftAndItsConfirmationReadBackOnlyForTheirActor(): void
+    {
+        [$s, $person, $service] = $this->context();
+        $draft = EntityId::generate();
+        $staged = $service->stageReview(
+            $draft,
+            $person->id,
+            true,
+            0,
+            "upload",
+            "Stage a fictional photo by command.",
+            PhotoFixture::image(),
+            "photo.png",
+        );
+        $read = $service->draft($person->id, true, $draft);
+        self::assertSame($draft->value, $read["draft_id"]);
+        unset($staged["review_token"]);
+        $token = $read["review_token"];
+        unset($read["review_token"]);
+        self::assertSame($staged, $read);
+        try {
+            $service->stageReview($draft, $person->id, true, 0, "upload", "Reuse.", PhotoFixture::image(), "p.png");
+            self::fail("A draft id was staged twice.");
+        } catch (\Domain\Shared\Exception\ConcurrentModificationException) {
+        }
+        try {
+            $service->draft($person->id, false, $draft);
+            self::fail("A staff draft was read through the owner mode.");
+        } catch (\Domain\Shared\Exception\AccessDeniedException) {
+        }
+        $service->confirm($person->id, true, $draft, $token);
+        self::assertSame(
+            ["version" => 1, "accepted" => true],
+            $service->confirmation($person->id, true, $draft, $token),
+        );
+        try {
+            $service->draft($person->id, true, $draft);
+            self::fail("A confirmed draft was still readable as a review.");
+        } catch (\Domain\Shared\Exception\ConcurrentModificationException) {
+        }
+        $other = $s->legacyPerson($s->user(), "Fictional", "Other");
+        $s->access->actor = $other->ownerUserId;
+        $s->sql->update(
+            "users",
+            ["token" => "fictional-photo-other", "password" => "fictional-disabled-test-hash", "sign_in_enabled" => 1],
+            ["user_id" => $other->ownerUserId->value],
+        );
+        $s->access->staff = false;
+        $this->expectException(\Domain\Shared\Exception\AccessDeniedException::class);
+        $service->confirmation($person->id, true, $draft, $token);
+    }
+
+    public function testAStagedPhotoImportReadsBackOnlyForItsActor(): void
+    {
+        [$s, $person] = $this->context();
+        $imports = PhotoFixture::imports($s);
+        $bytes = PhotoFixture::image();
+        $plan = $imports->plan($bytes, $person->id->value . ".png", "id", "Plan a fictional import.");
+        self::assertTrue($plan["ready"]);
+        self::assertNull($plan["review_token"]);
+        self::assertSame([], $s->sql->rows("sis_photo_files"));
+        $archive = EntityId::generate();
+        $staged = $imports->stage($archive, $bytes, $person->id->value . ".png", "id", "Plan a fictional import.");
+        self::assertSame($staged, $imports->staged($archive));
+        self::assertIsString($staged["review_token"]);
+        self::assertCount(1, $s->sql->rows("sis_import_jobs"));
+        try {
+            $imports->stage($archive, $bytes, $person->id->value . ".png", "id", "Plan a fictional import.");
+            self::fail("An archive id was staged twice.");
+        } catch (\Domain\Shared\Exception\ConcurrentModificationException) {
+        }
+        $this->expectException(\Domain\Shared\Exception\ConcurrentModificationException::class);
+        $imports->staged(EntityId::generate());
+    }
+
     public function testAmbiguousNamesAndDuplicatePeopleCannotQueueAnImport(): void
     {
         [$s, $person] = $this->context();

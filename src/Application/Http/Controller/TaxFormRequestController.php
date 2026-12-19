@@ -5,7 +5,13 @@ declare(strict_types=1);
 namespace Application\Http\Controller;
 
 use Application\Http\FormInput;
-use Domain\Finance\Service\TaxFormRequestService;
+use Codefy\CommandBus\CommandBus;
+use Codefy\QueryBus\QueryBus;
+use Domain\Finance\Command\ChangeTaxFormRequestCommand;
+use Domain\Finance\Query\TaxFormRequestReceiptQuery;
+use Domain\Finance\Query\TaxFormRequestReviewQuery;
+use Domain\Finance\Query\TaxFormRequestsQuery;
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\ValueObject\EntityId;
 use Laminas\Diactoros\Response\JsonResponse;
 use Psr\Http\Message\ResponseInterface;
@@ -13,25 +19,27 @@ use Qubus\Http\ServerRequest;
 
 final readonly class TaxFormRequestController
 {
-    public function __construct(private TaxFormRequestService $requests)
+    public function __construct(private CommandBus $commands, private QueryBus $queries)
     {
     }
 
     public function history(ServerRequest $request, string $student): ResponseInterface
     {
         $query = new FormInput($request->getQueryParams());
-        return new JsonResponse($this->requests->page(new EntityId($student), $query->optionalId('after')));
+        return new JsonResponse($this->queries->execute(
+            new TaxFormRequestsQuery(new EntityId($student), $query->optionalId('after')),
+        ));
     }
 
     public function queue(ServerRequest $request): ResponseInterface
     {
         $query = new FormInput($request->getQueryParams());
-        return new JsonResponse($this->requests->page(null, $query->optionalId('after')));
+        return new JsonResponse($this->queries->execute(new TaxFormRequestsQuery(null, $query->optionalId('after'))));
     }
 
     public function review(string $id): ResponseInterface
     {
-        return new JsonResponse($this->requests->review(new EntityId($id)));
+        return new JsonResponse($this->queries->execute(new TaxFormRequestReviewQuery(new EntityId($id))));
     }
 
     public function ownerReceipt(ServerRequest $request, string $student): ResponseInterface
@@ -50,7 +58,7 @@ final readonly class TaxFormRequestController
         return new JsonResponse([
             'channel' => $student === null ? 'staff' : 'owner',
             'id' => $id->value,
-            'receipt' => $this->requests->receipt($id, $student),
+            'receipt' => $this->queries->execute(new TaxFormRequestReceiptQuery($id, $student)),
         ], 200, ['Cache-Control' => 'private, no-store']);
     }
 
@@ -66,9 +74,10 @@ final readonly class TaxFormRequestController
         return $this->change($input, $input->id('student_id'), new EntityId($id), true);
     }
 
+    /** Record the change, then read it back: owners see their request, staff the outcome they recorded. */
     private function change(FormInput $input, EntityId $student, EntityId $id, bool $staff): ResponseInterface
     {
-        return new JsonResponse($this->requests->change(
+        $this->commands->execute(new ChangeTaxFormRequestCommand(
             $student,
             $id,
             $input->integer('year', 1000, 9999),
@@ -76,5 +85,9 @@ final readonly class TaxFormRequestController
             $input->text('action', 12),
             $staff,
         ));
+        return new JsonResponse(
+            $this->queries->execute(new TaxFormRequestReceiptQuery($id, $staff ? null : $student))
+                ?? throw new RecordNotFoundException(),
+        );
     }
 }

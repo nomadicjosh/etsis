@@ -5,11 +5,12 @@ declare(strict_types=1);
 namespace Application\View;
 
 use Application\Service\CampusCalendarLinks;
+use Domain\Scheduling\Service\TimetableCalendarFormat;
 use Domain\Shared\ValueObject\EntityId;
 
 use function Codefy\Framework\Helpers\trans;
 
-final readonly class AcademicTimetableCalendar
+final readonly class AcademicTimetableCalendar implements TimetableCalendarFormat
 {
     public function __construct(private CampusCalendarLinks $links)
     {

@@ -4,14 +4,15 @@ declare(strict_types=1);
 
 namespace Domain\Person\Service;
 
+use Domain\Person\ValueObject\PhotoUploadLimits;
 use Domain\Shared\Exception\ValidationException;
 
 use function Codefy\Framework\Helpers\trans;
 
 final readonly class PhotoPolicy
 {
-    public const int MAX_IMAGE = 5242880;
-    public const int MAX_ARCHIVE = 10485760;
+    public const int MAX_IMAGE = PhotoUploadLimits::IMAGE;
+    public const int MAX_ARCHIVE = PhotoUploadLimits::ARCHIVE;
     public const int MAX_FILES = 200;
 
     public function __construct(

@@ -118,25 +118,32 @@ final class MoodleLaunchTest extends TestCase
             $this->f->clock,
         );
     }
+    /** Records a launch the way the launch command does, with a caller-generated ticket. */
+    private function begin(): \Domain\Lms\ValueObject\MoodleLaunchTicket
+    {
+        $ticket = \Domain\Lms\ValueObject\MoodleLaunchTicket::generate();
+        $this->service->begin($this->proof, $ticket);
+        return $ticket;
+    }
     private function grant(): \Domain\Lms\ValueObject\MoodleLaunch
     {
-        return $this->service->exchange($this->service->begin($this->proof)->ticket, $this->instance);
+        return $this->service->exchange($this->begin()->value, $this->instance);
     }
     public function testOwnedLaunchOneUseAndOriginalDeadlineWithNoHistoricalWrites(): void
     {
         $events = $this->f->sql->rows("sis_history_events");
         self::assertTrue($this->service->available());
         self::assertSame([], $this->f->sql->rows("sis_login_sessions"));
-        $handoff = $this->service->begin($this->proof);
+        $handoff = $this->begin();
         $row = $this->f->sql->rows("sis_moodle_launches")[0];
-        self::assertSame(hash("sha256", $handoff->ticket), $row["ticket_hash"]);
-        self::assertStringNotContainsString($handoff->ticket, json_encode($row));
-        self::assertStringNotContainsString($handoff->ticket, json_encode($handoff));
+        self::assertSame(hash("sha256", $handoff->value), $row["ticket_hash"]);
+        self::assertStringNotContainsString($handoff->value, json_encode($row));
+        self::assertStringNotContainsString($handoff->value, json_encode($handoff));
         self::assertSame(
             $this->f->clock->now()->getTimestamp() + 60,
             $this->launches->forTicket($row["ticket_hash"])->ticketExpiresAt,
         );
-        $grant = $this->service->exchange($handoff->ticket, $this->instance);
+        $grant = $this->service->exchange($handoff->value, $this->instance);
         self::assertSame($this->proof->expiresAt, $grant->sessionExpiresAt);
         $this->f->clock->time = $this->f->clock->time->modify("+2 minutes");
         self::assertNotNull($this->service->check($grant->id, "123", $this->instance));
@@ -144,21 +151,21 @@ final class MoodleLaunchTest extends TestCase
         self::assertNull($this->service->check($grant->id, "123", str_repeat("b", 64)));
         self::assertSame($events, $this->f->sql->rows("sis_history_events"));
         $this->expectException(AccessDeniedException::class);
-        $this->service->exchange($handoff->ticket, $this->instance);
+        $this->service->exchange($handoff->value, $this->instance);
     }
     public function testAnotherBrowserOwnerCannotMintFromTheFirstOwnersCookie(): void
     {
         $this->f->access->actor = $this->f->user();
         self::assertFalse($this->service->available());
         $this->expectException(AccessDeniedException::class);
-        $this->service->begin($this->proof);
+        $this->begin();
     }
     public function testExpiredUnusedTicketIsRejected(): void
     {
-        $handoff = $this->service->begin($this->proof);
+        $handoff = $this->begin();
         $this->f->clock->time = $this->f->clock->time->modify("+60 seconds");
         $this->expectException(AccessDeniedException::class);
-        $this->service->exchange($handoff->ticket, $this->instance);
+        $this->service->exchange($handoff->value, $this->instance);
     }
     public function testRevocationEndsGrantButOtherSignInsRemainSeparate(): void
     {
@@ -229,7 +236,7 @@ final class MoodleLaunchTest extends TestCase
     }
     public function testSignedExchangeBindsResponseToNonceAndTimestamps(): void
     {
-        $ticket = $this->service->begin($this->proof)->ticket;
+        $ticket = $this->begin()->value;
         $request = $this->request([
             "op" => "exchange",
             "ticket" => $ticket,
@@ -257,7 +264,7 @@ final class MoodleLaunchTest extends TestCase
     }
     public function testBadSignaturesAndStaleRequestsCannotConsumeTicket(): void
     {
-        $ticket = $this->service->begin($this->proof)->ticket;
+        $ticket = $this->begin()->value;
         $data = ["op" => "exchange", "ticket" => $ticket, "instance_hash" => $this->instance];
         self::assertSame(
             403,
@@ -277,7 +284,7 @@ final class MoodleLaunchTest extends TestCase
     }
     public function testSignedWrongInstanceAndExtraIdentityInputsAreRefused(): void
     {
-        $ticket = $this->service->begin($this->proof)->ticket;
+        $ticket = $this->begin()->value;
         $data = ["op" => "exchange", "ticket" => $ticket, "instance_hash" => str_repeat("e", 64)];
         self::assertSame(
             ["active" => false],

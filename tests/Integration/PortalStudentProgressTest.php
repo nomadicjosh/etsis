@@ -90,7 +90,17 @@ final class PortalStudentProgressTest extends TestCase
             ->method("student")
             ->with($this->f->student, $this->f->assignment)
             ->willReturn(["status" => "needs_selection"]);
-        $controller = new \Application\Http\Controller\PortalStudentProgressController($this->service);
+        $handler = new \Domain\Portal\Query\StudentDegreeProgressQueryHandler($this->service);
+        $queries = new class ($handler) implements \Codefy\QueryBus\QueryBus {
+            public function __construct(private \Domain\Portal\Query\StudentDegreeProgressQueryHandler $handler)
+            {
+            }
+            public function execute(\Codefy\QueryBus\Query $query): mixed
+            {
+                return $this->handler->handle($query);
+            }
+        };
+        $controller = new \Application\Http\Controller\PortalStudentProgressController($queries);
         $response = $controller->review($this->f->student->value, $this->f->assignment->value);
         $data = json_decode((string) $response->getBody(), true, flags: JSON_THROW_ON_ERROR);
         self::assertSame([

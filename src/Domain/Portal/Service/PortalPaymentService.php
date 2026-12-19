@@ -170,6 +170,38 @@ final readonly class PortalPaymentService
         }
         return $url;
     }
+    /**
+     * The hosted page of the owner's own pending checkout, once a checkout command staged and opened it: the named
+     * payment, or the account's active attempt when staging rejoined that attempt or the owner resumed it.
+     */
+    public function checkoutUrl(EntityId $account, ?EntityId $payment = null): string
+    {
+        $owner = $this->access->authenticatedUserId();
+        $this->campus->requireOwnedAccount($owner, $account);
+        $now = $this->clock->now()->getTimestamp();
+        $record = $payment === null ? null : $this->payments->find($payment);
+        $record ??= $this->payments->active($account, $now + 60);
+        if ($record === null) {
+            throw new DomainException(trans('No original owner checkout is available.'));
+        }
+        if (
+            $record['account_id'] !== $account->value || $record['owner_user_id'] !== $owner->value
+            || $record['purpose'] !== 'account' || $record['fee_id'] !== null
+            || ($record['payer_link_id'] ?? null) !== null
+        ) {
+            throw new AccessDeniedException();
+        }
+        if ($record['status'] !== 'pending' || (int) $record['expires_at'] <= $now + 60) {
+            throw new DomainException(trans('This checkout has completed or expired. Reload your account.'));
+        }
+        $url = $this->hosted->page($record);
+        $this->campus->requireOwnedAccount($owner, $account);
+        if ($this->access->authenticatedUserId()->value !== $owner->value) {
+            throw new AccessDeniedException();
+        }
+        return $url;
+    }
+
     /** The session coordinator authenticates its encrypted browser claim before invoking this action. */
     public function payerCheckout(
         EntityId $id,

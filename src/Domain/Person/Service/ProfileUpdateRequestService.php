@@ -90,7 +90,9 @@ final readonly class ProfileUpdateRequestService
                 $person->ownerUserId?->value !== $current->ownerUserId?->value
                 || array_map($facts, $rows) !== array_map($facts, $confirmed)
             ) {
-                throw new ConcurrentModificationException('Profile requests changed. Refresh requests before continuing.');
+                throw new ConcurrentModificationException(
+                    'Profile requests changed. Refresh requests before continuing.'
+                );
             }
             return [
                 'person_id' => $person->id->value,
@@ -315,6 +317,49 @@ final readonly class ProfileUpdateRequestService
             }
             $this->authorization->person($actor, $person->id, $staff);
             return self::confirmation($result, $person->id, $staff, $request->facts()['area'], $action);
+        });
+    }
+
+    /**
+     * The confirmation of an action this actor already recorded with these exact details, read after the command.
+     * It reads the stored receipt only: a missing receipt or different details are refused, never recorded.
+     */
+    public function outcome(
+        ?EntityId $personId,
+        EntityId $id,
+        bool $staff,
+        string $action,
+        int $version,
+        #[\SensitiveParameter] string $message,
+    ): array {
+        $actor = $this->authorization->actor();
+        $person = $this->authorization->person($actor, $personId, $staff);
+        if (!in_array($action, $staff ? ['request', 'close', 'cancel'] : ['respond'], true)) {
+            throw new AccessDeniedException();
+        }
+        return $this->transactions->run(function () use (
+            $actor,
+            $person,
+            $id,
+            $staff,
+            $action,
+            $version,
+            $message,
+        ): array {
+            $current = $this->authorization->person($actor, $person->id, $staff);
+            $this->history->verify($current);
+            $request = $this->requests->find($current->id, $id) ?? throw new RecordNotFoundException(
+                'Request not found.',
+            );
+            $facts = $request->facts();
+            if ($facts['owner_user_id'] !== $current->ownerUserId?->value && $action !== 'cancel') {
+                throw new AccessDeniedException();
+            }
+            $result = $request->retry($action, $actor, $request->intent($action, $version, $message))
+                ?? throw new RecordNotFoundException('Request not found.');
+            $this->audit->record($actor, 'person.profile_request_receipt', $id);
+            $this->authorization->person($actor, $person->id, $staff);
+            return self::confirmation($result, $person->id, $staff, $facts['area'], $action);
         });
     }
 

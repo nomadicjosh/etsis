@@ -2,11 +2,9 @@
 
 declare(strict_types=1);
 
-namespace Application\Service;
+namespace Domain\Scheduling\Service;
 
-use Application\View\AcademicTimetableCalendar;
 use Domain\Audit\Repository\AuditTrail;
-use Domain\Scheduling\Service\AcademicTimetableService;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
 use Domain\Shared\Persistence\UnitOfWork;
@@ -20,7 +18,7 @@ final readonly class AcademicTimetableExport
 {
     public function __construct(
         private AcademicTimetableService $timetable,
-        private AcademicTimetableCalendar $calendar,
+        private TimetableCalendarFormat $calendar,
         private StudentAccess $access,
         private AuditTrail $audit,
         private UnitOfWork $transactions,

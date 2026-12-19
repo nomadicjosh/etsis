@@ -7,7 +7,12 @@ namespace Application\Http\Controller;
 use Application\Http\Security\LoginCookieReader;
 use Application\View\CampusRenderer;
 use Codefy\Framework\Auth\Gate;
-use Domain\Lms\Service\MoodleLaunchService;
+use Codefy\CommandBus\CommandBus;
+use Codefy\QueryBus\QueryBus;
+use Domain\Lms\Command\BeginMoodleLaunchCommand;
+use Domain\Lms\Query\MoodleLaunchAvailabilityQuery;
+use Domain\Lms\Query\MoodleLaunchDestinationQuery;
+use Domain\Lms\ValueObject\MoodleLaunchTicket;
 use Domain\Shared\Exception\AccessDeniedException;
 use Laminas\Diactoros\Response\{HtmlResponse, RedirectResponse, TextResponse};
 use Psr\Http\Message\ResponseInterface;
@@ -17,7 +22,8 @@ use Qubus\View\Native\NativeLoader;
 final readonly class PortalMoodleController
 {
     public function __construct(
-        private MoodleLaunchService $launches,
+        private CommandBus $commands,
+        private QueryBus $queries,
         private LoginCookieReader $cookies,
         private CampusRenderer $renderer,
         private Gate $gate,
@@ -29,7 +35,7 @@ final readonly class PortalMoodleController
             return new RedirectResponse($this->renderer->loginUrl());
         }
         return $this->renderer->render("moodle", "Your learning space", [
-            "available" => $this->launches->available(),
+            "available" => $this->queries->execute(new MoodleLaunchAvailabilityQuery()),
         ]);
     }
     public function launch(ServerRequest $request): ResponseInterface
@@ -40,17 +46,19 @@ final readonly class PortalMoodleController
         $proof =
         $this->cookies->read($request) ??
         throw new AccessDeniedException("Sign in again to open Moodle.");
-        $handoff = $this->launches->begin($proof);
+        $ticket = MoodleLaunchTicket::generate();
+        $this->commands->execute(new BeginMoodleLaunchCommand($proof, $ticket));
+        $site = $this->queries->execute(new MoodleLaunchDestinationQuery());
         $nonce = bin2hex(random_bytes(16));
-        $origin = parse_url($handoff->site->value);
+        $origin = parse_url($site->value);
         if ($origin === false || !isset($origin["host"])) {
             throw new \RuntimeException("Invalid Moodle destination.");
         }
         $destination = "https://" . $origin["host"] . (isset($origin["port"]) ? ":" . $origin["port"] : "");
         $loader = new NativeLoader(['framework' => dirname(__DIR__, 4) . '/resources/views']);
         $body = $loader->render('framework::frontend/portal/moodle-handoff', [
-            'action' => $handoff->site->value . '/local/etsis/launch.php',
-            'ticket' => $handoff->ticket, 'nonce' => $nonce,
+            'action' => $site->value . '/local/etsis/launch.php',
+            'ticket' => $ticket->value, 'nonce' => $nonce,
         ]);
         return new HtmlResponse(
             $body,

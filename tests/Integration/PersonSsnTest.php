@@ -11,6 +11,7 @@ use Domain\Shared\Exception\ConcurrentModificationException;
 use Domain\Shared\Exception\ValidationException;
 use Domain\Person\Service\PersonSsnService;
 use Domain\Person\ValueObject\SocialSecurityNumber;
+use Domain\Shared\ValueObject\EntityId;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\PersonSsnFixture;
 
@@ -69,6 +70,47 @@ final class PersonSsnTest extends TestCase
         self::assertStringNotContainsString('000001234', json_encode($history));
         self::assertStringNotContainsString('000991234', json_encode($f->facts()));
         self::assertSame($original, $f->sis->sql->rows('sis_persons'));
+    }
+
+    public function testReceiptRepeatsOnlyTheRecordedCorrectionAndWritesNothing(): void
+    {
+        $f = new PersonSsnFixture();
+        $review = $f->review();
+        $receipt = fn(?string $digits = '000001234', ?array $from = null): array => $f->service()->receipt(
+            $f->person->id,
+            new EntityId(($from ?? $review)['operation_id']),
+            ($from ?? $review)['version'],
+            $digits === null ? null : new SocialSecurityNumber($digits),
+            ($from ?? $review)['reason'],
+            ($from ?? $review)['review_token'],
+        );
+        try {
+            $receipt();
+            self::fail('An unrecorded correction has no receipt.');
+        } catch (ConcurrentModificationException) {
+        }
+        $confirmed = $f->confirm($review);
+        $before = $f->facts();
+        self::assertSame($confirmed, $receipt());
+        self::assertSame($before, $f->facts());
+        try {
+            $receipt('000005678');
+            self::fail('A receipt must match the recorded instruction.');
+        } catch (ValidationException) {
+        }
+        try {
+            $receipt(from: ['review_token' => 'fictional-forged-token'] + $review);
+            self::fail('A receipt needs the review proof.');
+        } catch (ValidationException) {
+        }
+        $f->grant(PersonSsnService::MANAGE, false);
+        $before = $f->facts();
+        try {
+            $receipt();
+            self::fail('Receipts require the manage duty.');
+        } catch (AccessDeniedException) {
+        }
+        self::assertSame($before, $f->facts());
     }
 
     public function testStaleRevisionAndChangedPrivateInputCannotOverwriteAcceptedCorrections(): void

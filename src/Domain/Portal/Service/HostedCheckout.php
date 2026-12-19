@@ -68,6 +68,15 @@ final readonly class HostedCheckout
         return $session["url"];
     }
 
+    /** The hosted page already attached to a staged checkout; reading it starts no provider session. */
+    public function page(array $record): string
+    {
+        if (empty($record["encrypted_url"])) {
+            throw new \DomainException(trans('This checkout is not open yet. Start the payment again.'));
+        }
+        return $this->cipher->open($record["encrypted_url"]);
+    }
+
     private function admitBank(array $record): void
     {
         if ($this->gateway->collection($record) === 'ach') {

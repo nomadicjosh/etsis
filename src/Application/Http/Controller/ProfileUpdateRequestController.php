@@ -5,7 +5,14 @@ declare(strict_types=1);
 namespace Application\Http\Controller;
 
 use Application\Http\FormInput;
-use Domain\Person\Service\ProfileUpdateRequestService;
+use Codefy\CommandBus\CommandBus;
+use Codefy\QueryBus\QueryBus;
+use Domain\Person\Command\ActOnProfileUpdateRequestCommand;
+use Domain\Person\Command\RequestProfileUpdateCommand;
+use Domain\Person\Query\ProfileIdentityQuery;
+use Domain\Person\Query\ProfileUpdateRequestOutcomeQuery;
+use Domain\Person\Query\ProfileUpdateRequestReceiptsQuery;
+use Domain\Person\Query\ProfileUpdateRequestsQuery;
 use Domain\Shared\ValueObject\EntityId;
 use Laminas\Diactoros\Response\JsonResponse;
 use Psr\Http\Message\ResponseInterface;
@@ -13,38 +20,46 @@ use Qubus\Http\ServerRequest;
 
 final readonly class ProfileUpdateRequestController
 {
-    public function __construct(private ProfileUpdateRequestService $service)
+    public function __construct(private CommandBus $commands, private QueryBus $queries)
     {
     }
+
     public function mine(ServerRequest $request): ResponseInterface
     {
         return $this->page($request, FormInput::profileOwner($request), false);
     }
+
     public function staff(ServerRequest $request, string $id): ResponseInterface
     {
         return $this->page($request, new EntityId($id), true);
     }
+
     public function mineIdentity(ServerRequest $request): ResponseInterface
     {
-        return new JsonResponse($this->service->identity(FormInput::profileOwner($request), false));
+        return new JsonResponse($this->queries->execute(
+            new ProfileIdentityQuery(FormInput::profileOwner($request), false),
+        ));
     }
+
     public function staffIdentity(string $id): ResponseInterface
     {
-        return new JsonResponse($this->service->identity(new EntityId($id), true));
+        return new JsonResponse($this->queries->execute(new ProfileIdentityQuery(new EntityId($id), true)));
     }
+
     private function page(ServerRequest $request, ?EntityId $person, bool $staff): ResponseInterface
     {
         $form = new FormInput($request->getQueryParams());
         $after = $form->optionalText('after', 26);
         $area = $form->optionalText('area', 20);
-        return new JsonResponse($this->service->listing(
+        return new JsonResponse($this->queries->execute(new ProfileUpdateRequestsQuery(
             $person,
             $staff,
             $form->boolean('finished'),
             $after === null || $after === '' ? null : new EntityId($after),
             $area === '' ? null : $area,
-        ));
+        )));
     }
+
     public function mineReceipts(ServerRequest $request): ResponseInterface
     {
         return $this->receipts($request, null);
@@ -59,7 +74,7 @@ final readonly class ProfileUpdateRequestController
     {
         $form = FormInput::from($request);
         $action = $form->optionalText('action', 12);
-        $items = $this->service->receipts(
+        $items = $this->queries->execute(new ProfileUpdateRequestReceiptsQuery(
             $person ?? FormInput::profileOwner($request),
             $form->id('request_id'),
             $person !== null,
@@ -67,42 +82,59 @@ final readonly class ProfileUpdateRequestController
             $action,
             $action === null ? null : $form->integer('version', 0, 1),
             $action === null ? null : $form->bodyText('message'),
-        );
+        ));
         return new JsonResponse(['items' => $items]);
     }
 
     public function create(ServerRequest $request, string $id): ResponseInterface
     {
         $form = FormInput::from($request);
-        return new JsonResponse($this->service->request(
-            new EntityId($id),
-            $form->id('request_id'),
-            $form->text('area', 20),
-            $form->bodyText('message')
-        ));
+        $person = new EntityId($id);
+        $requestId = $form->id('request_id');
+        $area = $form->text('area', 20);
+        $message = $form->bodyText('message');
+        $this->commands->execute(new RequestProfileUpdateCommand($person, $requestId, $area, $message));
+        return $this->outcome($person, $requestId, true, 'request', 0, $message);
     }
+
     public function respond(ServerRequest $request, string $requestId): ResponseInterface
     {
         $form = FormInput::from($request);
-        return new JsonResponse($this->service->act(
-            FormInput::profileOwner($request),
-            new EntityId($requestId),
-            false,
-            'respond',
-            $form->integer('version'),
-            $form->bodyText('message')
-        ));
+        $person = FormInput::profileOwner($request);
+        $id = new EntityId($requestId);
+        $version = $form->integer('version');
+        $message = $form->bodyText('message');
+        $this->commands->execute(
+            new ActOnProfileUpdateRequestCommand($person, $id, false, 'respond', $version, $message),
+        );
+        return $this->outcome($person, $id, false, 'respond', $version, $message);
     }
+
     public function resolve(ServerRequest $request, string $id, string $requestId): ResponseInterface
     {
         $form = FormInput::from($request);
-        return new JsonResponse($this->service->act(
-            new EntityId($id),
-            new EntityId($requestId),
-            true,
-            $form->text('action', 12),
-            $form->integer('version'),
-            $form->bodyText('message')
+        $person = new EntityId($id);
+        $reference = new EntityId($requestId);
+        $action = $form->text('action', 12);
+        $version = $form->integer('version');
+        $message = $form->bodyText('message');
+        $this->commands->execute(
+            new ActOnProfileUpdateRequestCommand($person, $reference, true, $action, $version, $message),
+        );
+        return $this->outcome($person, $reference, true, $action, $version, $message);
+    }
+
+    /** After the command, read the confirmation of exactly the action just recorded. */
+    private function outcome(
+        ?EntityId $person,
+        EntityId $id,
+        bool $staff,
+        string $action,
+        int $version,
+        #[\SensitiveParameter] string $message,
+    ): ResponseInterface {
+        return new JsonResponse($this->queries->execute(
+            new ProfileUpdateRequestOutcomeQuery($person, $id, $staff, $action, $version, $message),
         ));
     }
 }

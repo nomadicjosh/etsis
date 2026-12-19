@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Support;
 
-use Application\Service\AcademicTimetableExport;
+use Domain\Scheduling\Service\AcademicTimetableExport;
 use Application\Service\CampusCalendarLinks;
 use Application\View\AcademicTimetableCalendar;
 use DateTimeImmutable;
