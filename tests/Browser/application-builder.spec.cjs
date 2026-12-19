@@ -198,7 +198,10 @@ test('containers retain columns and reading order with keyboard moves, pointer m
     await page.getByLabel('Question or field label').last().fill('Application route');
     await page.getByRole('button', { name: 'Move container up: Study plans', exact: true }).click();
     await expect(page.locator('.designer-container').first()).toContainText('Application route');
-    await page.getByLabel('Columns', { exact: true }).last().selectOption('1');
+    // Container settings stay as the designer left them; About you's were collapsed above, so reopen them.
+    const aboutYou = page.locator('.designer-container').last();
+    await aboutYou.getByText('Container settings', { exact: true }).click();
+    await aboutYou.getByLabel('Columns', { exact: true }).selectOption('1');
     await expect(page.locator('.designer-container').last().locator('.designer-column')).toHaveCount(1);
     await page.getByRole('button', { name: 'Save draft', exact: true }).click();
     await expect(page.locator('#designer-state')).toHaveText('Draft saved');
@@ -408,7 +411,7 @@ test('undo restores removed questions with their original keys, settings, condit
     await page.getByLabel('Container title', { exact: true }).fill('About you');
     await page.getByLabel('Columns', { exact: true }).selectOption('2');
     await page.getByRole('button', { name: 'Move question 2 to another column', exact: true }).click();
-    await page.getByLabel('Destination').selectOption({ label: 'About you · Column 2' });
+    await page.getByLabel('Destination', { exact: true }).selectOption({ label: 'About you · Column 2' });
     await page.getByRole('button', { name: 'Move question', exact: true }).click();
     await page.getByRole('button', { name: 'Save draft', exact: true }).click();
     await expect(page.locator('#designer-state')).toHaveText('Draft saved');

@@ -28,6 +28,11 @@ async function fixture(page, { selected = null, reject = false, saveWait = null 
                 && `${item.code} ${item.title}`.toLowerCase().includes(term));
             result = { items: matches.slice(0, 20), next_after: matches.length > 20 ? matches[19].id : null };
         } else if (url.pathname === '/sis/ui/metrics/') result = { cards: [], pipeline: [], intake: [], queue: [] };
+        if (url.pathname === '/sis/transcript-worklist/') {
+            // The worklist echoes the accepted filters, as TranscriptWorklistService::page does.
+            Object.assign(result, { scope: url.searchParams.get('scope'), status: url.searchParams.get('status'),
+                search: url.searchParams.get('search') ?? '', after: url.searchParams.get('after') || null });
+        }
         await route.fulfill({ json: result, headers: { 'Cache-Control': 'private, no-store' } });
     });
     await page.goto('/admin/');

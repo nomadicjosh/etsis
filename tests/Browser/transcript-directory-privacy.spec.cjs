@@ -17,12 +17,16 @@ async function fixture(page, limited = false) {
         totals: { attempted_milli: 0, completed_milli: 0, gpa_milli: null } });
     page.on('pageerror', error => state.errors.push(error.message));
     const handler = async route => {
-        const request = route.request(), path = new URL(request.url()).pathname;
+        const request = route.request(), url = new URL(request.url()), path = url.pathname;
         const data = request.postData() ? JSON.parse(new URLSearchParams(request.postData()).get('_workspace_json')) : null;
         state.calls.push({ path, data, method: request.method() });
         let result = { items: [], next_after: null };
         if (path === '/sis/ui/metrics/') result = { cards: [], intake: [], pipeline: [], queue: [] };
         else if (path === '/sis/transcript-worklist/' || path === '/sis/ui/data/transcripts/') {
+            // The worklist echoes the accepted filters, as TranscriptWorklistService::page does.
+            if (path === '/sis/transcript-worklist/') Object.assign(result, { scope: url.searchParams.get('scope'),
+                status: url.searchParams.get('status'), search: url.searchParams.get('search') ?? '',
+                after: url.searchParams.get('after') || null });
             result.items = (path === '/sis/transcript-worklist/' && ['fulfilled', 'cancelled'].includes(state.status) ? [] : [2, 1])
                 .map(n => ({ id: requestId(n), student_id: studentId(n), status: state.status,
                 delivery: 'pickup', version: 1, requested_at: '2026-11-20T12:00:00Z', assignee_name: 'Unassigned' }));

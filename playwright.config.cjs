@@ -6,7 +6,13 @@ const quotedInterpreter = `'${interpreter.replaceAll("'", "'\\''")}'`;
 
 module.exports = defineConfig({
     testDir: './tests/Browser',
-    testIgnore: require('./tests/Browser/connected-workflows.cjs'),
+    // The knowledge base and coming-soon pages are private, uncommitted sites served by their own preview
+    // router; run those specs with tools/knowledge-base/playwright.config.cjs or tools/coming-soon's config.
+    testIgnore: [
+        ...require('./tests/Browser/connected-workflows.cjs'),
+        'knowledge-base.spec.cjs',
+        'coming-soon.spec.cjs',
+    ],
     workers: 1,
     fullyParallel: false,
     retries: 0,

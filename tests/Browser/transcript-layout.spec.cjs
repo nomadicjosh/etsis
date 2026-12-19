@@ -57,6 +57,12 @@ test('staff choose a layout, preview it privately and prepare only the newly ack
             result = metadata;
         } else if (path.includes('/documents/')) result = { ...metadata, snapshot: { ...snapshot, presentation: state.layout },
             academic_check: 'verified', academic_changed: false, is_latest: true, delivery: null };
+        if (path === '/sis/transcript-worklist/') {
+            // The worklist echoes the accepted filters, as TranscriptWorklistService::page does.
+            const filters = new URL(route.request().url()).searchParams;
+            Object.assign(result, { scope: filters.get('scope'), status: filters.get('status'),
+                search: filters.get('search') ?? '', after: filters.get('after') || null });
+        }
         await route.fulfill({ json: result, headers: { 'Cache-Control': 'private, no-store' } });
     });
     await page.route('**/portal/api/transcripts/**', route => route.fulfill({ json: { id: requestId, student_id: id(3), status: 'pending', delivery: 'pickup' } }));

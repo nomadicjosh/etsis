@@ -14,6 +14,8 @@ async function fixture(page) {
         if (request.method() === 'POST') expect(request.headers()['x-csrf-token']).toBe('fictional-test-token');
         let json;
         if (path === '/sis/ui/metrics/') json = { cards: [], intake: [], pipeline: [], queue: [] };
+        else if (request.method() === 'GET' && ['/sis/imports/notices/', '/sis/moodle/grade-imports/notices/'].includes(path))
+            json = { items: [], next_after: null };
         else if (path.startsWith('/sis/ui/data/')) json = { items: path.includes('/applications/')
             ? [{ id: application, given_name: 'Fictional', family_name: 'Applicant', status: 'submitted' }] : [], next_after: null };
         else if (path === `/sis/applications/${application}/review/`) json = {
@@ -22,7 +24,7 @@ async function fixture(page) {
             labels: { program_code: 'BA.ART', program_title: 'Fictional Arts', term_code: '26/FA' },
         };
         else if (path === `/sis/applications/${application}/casework/`) json = { assignee_name: 'Unassigned', program_id: program,
-            new_preset_id: id(6), case: { version: 0, office: '', work_status: 'open', follow_up_on: '', private_notes: '', next_step: '', items: [] } };
+            new_preset_id: id(6), case: { application_id: application, version: 0, office: '', work_status: 'open', follow_up_on: '', private_notes: '', next_step: '', items: [] } };
         else if (path === `/sis/campaigns/recipients/application/${application}/`) json = { items: [recipient] };
         else if (path === '/sis/campaigns/') {
             state.subject = data.subject; state.body = data.body;

@@ -139,6 +139,8 @@ async function fixture(page) {
             result = { items: [{ id: next, code: 'FICT', title: 'Fictional bounded choice', active: true, version: 1,
                 ...(stage === 'terms' ? { starts_on: '2026-01-01', ends_on: '2026-05-31' } : {}),
                 ...(stage === 'loads' ? { term: { id: data.term_id, code: 'FICT' }, as_of_date: '2026-05-01', credits_milli: 0, classification: null } : {}) }], next_after: next };
+            // Policy target pages echo kind, search and after, as StandingProposalPolicyService::targets does.
+            if (path.endsWith('/proposal-policy/targets/')) Object.assign(result, { kind: data.kind, search: data.search, after: data.after });
         }
         if (stage === 'loads') {
             const full = { code: 'FULL', label: 'Fictional full time', min_credits_milli: 12000 };

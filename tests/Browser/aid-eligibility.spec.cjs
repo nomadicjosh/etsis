@@ -207,6 +207,7 @@ async function fixture(page, owner = false, seeded = false, pellSeed = false, co
         s.calls.push({ path, data, query: Object.fromEntries(u.searchParams), csrf: req.headers()['x-csrf-token'] });
         let result = { items: [], next_after: null };
         if (path === '/sis/ui/metrics/') result = { cards: [], intake: [], pipeline: [], queue: [] };
+        if (path.endsWith('/degree-programs/')) result = { student_id: student.id, after: data.after ?? null, items: [], next_after: null };
         if (path === '/sis/ui/data/students/') result.items = [student];
         if (path === `/sis/students/${student.id}/record/`) result = { ...student, person_id: id(10), primary_program: program, entry_term: period };
         if (['/portal/api/me/', '/portal/api/student-links/'].includes(path)) result = { person: { id: id(10), given_name: 'Alex', family_name: 'Example', institutional_id: 'FICT.001' }, contact: {}, students: [student], applications: [], restrictions: [], accounts: [], transcript_requests: [], news: [] };

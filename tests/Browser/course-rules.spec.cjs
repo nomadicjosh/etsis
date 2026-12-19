@@ -29,6 +29,9 @@ async function fixture(page, settings = {}) {
               )
             : {};
         calls.push({ path, body, csrf: req.headers()["x-csrf-token"] });
+        // The workspace notification feeds load on every page; this fixture has no notices.
+        if (req.method() === "GET" && ["/sis/imports/notices/", "/sis/moodle/grade-imports/notices/"].includes(path))
+            return route.fulfill({ json: { items: [], next_after: null }, headers: { "Cache-Control": "private, no-store" } });
         let data;
         if (path === "/sis/ui/metrics/")
             data = { cards: [], intake: [], pipeline: [], queue: [] };

@@ -19,6 +19,10 @@ module.exports = async function notificationPerson(page, options = {}) {
         const data = raw ? JSON.parse(new URLSearchParams(raw).get('_workspace_json')) : null;
         let result = { items: [], cards: [], intake: [], pipeline: [], queue: [] };
         if (path === '/sis/ui/metrics/') result = { cards: [], intake: [], pipeline: [], queue: [] };
+        else if (/^\/portal\/api\/students\/[^/]+\/degree-programs\/$/.test(path)) {
+            // A student's program pursuits, echoing the student and cursor as the real list does.
+            result = { student_id: path.split('/')[4], after: data?.after ?? null, items: [], next_after: null };
+        }
         else if (path.startsWith('/sis/ui/data/')) result = { items: [{ id: person, owner_user_id: user,
             given_name: 'Fictional', family_name: 'Person', institutional_id: 'S-FICTIONAL' }], next_after: null };
         else if (path === `/sis/ui/people/${person}/`) result = { person: { id: { value: person }, ownerUserId: { value: user },

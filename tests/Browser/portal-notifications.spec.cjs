@@ -25,6 +25,13 @@ async function fixture(page) {
             expect(request.headers()['x-profile-person']).toBe(person);
             result = { person_id: person, contact };
         }
+        if (path === '/portal/api/profile-update-requests/') {
+            // The owner's request listing, shaped as ProfileUpdateRequestService::listing returns it.
+            const query = new URL(request.url()).searchParams;
+            result = { person_id: person, channel: 'owner', area: query.get('area'), finished: query.get('finished') === '1',
+                after: query.get('after'), items: [], next_after: null, new_id: '01K00000000000000000000099',
+                areas: { contact: 'Contact details' } };
+        }
         if (path === '/portal/api/profile-context/') result = { person: { id: person,
             given_name: 'Alex', family_name: 'Example', institutional_id: 'S-FICTIONAL' },
             contact, students: [] };

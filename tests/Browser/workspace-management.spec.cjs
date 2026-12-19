@@ -27,7 +27,8 @@ test('person managers maintain contact details without credential controls and k
         };
         else if (path === `/sis/ui/people/${person}/emergency-contacts/`) {
             if (data) { emergencySaves.push(data); emergency = { contacts: data.contacts, version: emergency.version + 1 }; }
-            result = data ? { status: 'saved' } : emergency;
+            // Reads are shaped as EmergencyContactsQueryHandler returns them for staff.
+            result = data ? { status: 'saved' } : { person_id: person, ...emergency };
         }
         else if (path === `/sis/ui/people/${person}/contact/`) {
             if (data) {
@@ -39,7 +40,11 @@ test('person managers maintain contact details without credential controls and k
                 }
                 current = { ...data, version: current.version + 1 };
                 result = { status: 'saved' };
-            } else { reads.push(path); result = current; }
+            } else {
+                reads.push(path);
+                // Shaped as SisPersonEditorController::contact returns it.
+                result = { person_id: person, mailing_managed: false, ...current };
+            }
         }
         await route.fulfill({ json: result, headers: { 'Cache-Control': 'private, no-store' } });
     });

@@ -168,7 +168,7 @@ async function fixture(page, options = {}) {
         let result = { items: [], next_after: null };
         if (path === '/sis/ui/metrics/') result = { cards: [], intake: [], pipeline: [], queue: [] };
         if (path === '/sis/ui/data/students/') result.items = [student];
-        if (path === `/sis/students/${student.id}/record/`) result = { ...student, primary_program: { id: id(2), code: 'FICT.UG', title: 'Fictional program' }, entry_term: period };
+        if (path === `/sis/students/${student.id}/record/`) result = { ...student, person_id: id(9), primary_program: { id: id(2), code: 'FICT.UG', title: 'Fictional program' }, entry_term: period };
         if (path === '/sis/aid-eligibility/') result = { items: [], next_after: null, years: [2026], calculation_years: [2026] };
         if (path === '/sis/pell-awards/') result = award();
         if (path.startsWith('/sis/federal-exchanges/')) {

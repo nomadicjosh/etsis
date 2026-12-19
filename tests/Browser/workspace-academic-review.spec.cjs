@@ -96,9 +96,15 @@ async function transcript(page, { latest = true, changed = false, limited = fals
         state.paths.push(path);
         let result = { items: [], next_after: null };
         if (path === '/sis/ui/metrics/') result = { cards: [], intake: [], pipeline: [], queue: [] };
-        else if (path === '/sis/ui/data/transcripts/' || path === '/sis/transcript-worklist/') result = { items: [{ id: id(10),
-            student_id: id(2), delivery: 'pickup', status: 'ready', version: 1,
-            requested_at: '2026-11-20T12:00:00Z', assignee_name: 'Unassigned' }], next_after: null };
+        else if (path === '/sis/ui/data/transcripts/' || path === '/sis/transcript-worklist/') {
+            const query = new URL(route.request().url()).searchParams;
+            result = { items: [{ id: id(10),
+                student_id: id(2), delivery: 'pickup', status: 'ready', version: 1,
+                requested_at: '2026-11-20T12:00:00Z', assignee_name: 'Unassigned' }], next_after: null };
+            // The worklist echoes the reviewed filters, as TranscriptWorklistService::page does.
+            if (path === '/sis/transcript-worklist/') Object.assign(result, { scope: query.get('scope') || 'all',
+                status: query.get('status') || 'active', search: query.get('search') || '', after: query.get('after') || null });
+        }
         else if (path.endsWith('/directory-privacy/')) result = { student_id: id(2), name: 'Alex Example',
             institutional_id: 'S-FICTIONAL', status: 'none_recorded', directory_sharing_restricted: false,
             as_of: '2026-11-20', timezone: 'UTC' };

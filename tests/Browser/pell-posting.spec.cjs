@@ -33,7 +33,7 @@ async function fixture(page, options = {}) {
         let response = { items: [], next_after: null };
         if (path === '/sis/ui/metrics/') response = { cards: [], intake: [], pipeline: [], queue: [] };
         if (path === '/sis/ui/data/students/') response.items = [student];
-        if (path === `/sis/students/${student.id}/record/`) response = { ...student,
+        if (path === `/sis/students/${student.id}/record/`) response = { ...student, person_id: id(9),
             primary_program: { id: id(2), code: 'FICT.UG', title: 'Fictional program' }, entry_term: period };
         if (path === '/sis/aid-eligibility/') response = { items: [], next_after: null, years: [2026], calculation_years: [2026] };
         if (path === '/sis/ui/operation-id/') { response = { id: id(300 + s.calls.length) }; s.generated.push(response.id); }

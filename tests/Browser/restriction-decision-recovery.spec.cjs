@@ -34,6 +34,8 @@ for (const kind of ['note', 'end']) {
         f.fault('save', 503);
         await save(page, kind).click();
         await expect(b(page, label)).toBeVisible();
+        // The check stays disabled until the interrupted save settles; press() does not wait for that.
+        await expect(b(page, label)).toBeEnabled();
         f.change({ ends_on: '2026-08-12' });
         f.fault('receipt', 503);
         await b(page, label).press('Enter');

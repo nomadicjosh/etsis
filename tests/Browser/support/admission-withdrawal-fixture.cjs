@@ -41,7 +41,7 @@ async function fixture(page, action = 'request', staff = false, queue = false) {
                 if (s.faults[stage]) throw Object.assign(new Error('Fictional private upstream diagnostic.'), { status: s.faults[stage] });
                 if (stage === 'queue') {
                     const id = n => String(n).padStart(26, '0'), later = url.includes('after=');
-                    return { items: Array.from({ length: later ? 1 : 20 }, (_, n) => ({ id: id(later ? 21 : n + 1),
+                    return { after: new URL(url, location.origin).searchParams.get('after') || null, items: Array.from({ length: later ? 1 : 20 }, (_, n) => ({ id: id(later ? 21 : n + 1),
                         application_id: id(later ? 121 : n + 101), given_name: 'Fictional',
                         family_name: later ? 'Older applicant' : n ? `Additional applicant ${n}` : 'Current applicant', application_status: 'accepted' })),
                     next: later ? null : id(20) };

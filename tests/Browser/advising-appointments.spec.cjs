@@ -51,7 +51,7 @@ async function fixture(page, channel = 'staff', options = {}) {
             if (path.endsWith('/view/')) result = { current: policy(), defaults: defaultRules() };
             else if (path.endsWith('/history/')) {
                 const rows = [...policies].reverse().filter(p => data.before == null || p.revision < data.before);
-                result = { items: rows.slice(0, 10), next_before: rows.length > 10 ? rows[9].revision : null };
+                result = { before: data.before ?? null, items: rows.slice(0, 10), next_before: rows.length > 10 ? rows[9].revision : null };
             } else if (path.endsWith('/review/')) result = { id: id(sequence++), version: data.version, before: policy(),
                 rules: submittedRules(data), reason: data.reason, review_token: 'fictional-policy-proof' };
             else if (path.endsWith('/save/')) {
@@ -112,12 +112,6 @@ async function fixture(page, channel = 'staff', options = {}) {
             if (deny) return route.fulfill({ status: 403, json: { error: 'Fictional booking access ended.' } });
             result = { student_id: student, pursuit_id: pursuit, host_person_id: data.window_id ? host : data.host_person_id ?? null,
                 date: data.window_id ? '2026-08-11' : data.date ?? null, hosts: [{ id: host, name: 'Fictional Advisor' }], today: '2026-08-10', timezone: 'America/Los_Angeles', new_id: id(sequence++), windows: [], slots: [] };
-            if (options.invalidHistory && result.items.length) {
-                const packet = structuredClone(result.items[0]);
-                if (options.invalidHistory === 'version') packet.version++;
-                else packet.changes[0].time = time('2026-08-11T10:15', '2026-08-11T10:45');
-                result.items[0] = packet;
-            }
             if (options.policy) { result.booking_policy = policy(); result.capacity_reached = Boolean(options.capacity); }
             if (data.window_id) {
                 result.window = windows.find(w => w.id === data.window_id);
@@ -184,6 +178,12 @@ async function fixture(page, channel = 'staff', options = {}) {
                     result.items = Array.from({ length: 10 }, (_, index) => ({ ...result.items[0], id: id(19 - index) }));
                     result.next_after = id(10);
                 }
+            }
+            if (options.invalidHistory && result.items.length) {
+                const packet = structuredClone(result.items[0]);
+                if (options.invalidHistory === 'version') packet.version++;
+                else packet.changes[0].time = time('2026-08-11T10:15', '2026-08-11T10:45');
+                result.items[0] = packet;
             }
             if (options.policy) { result.booking_policy = policy(); result.capacity_reached = Boolean(options.capacity); if (options.capacity) { result.can_schedule = false; result.can_book = false; } }
         } else if (path.endsWith('/appointments/schedule/')) {

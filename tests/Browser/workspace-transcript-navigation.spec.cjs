@@ -49,6 +49,12 @@ async function fixture(page, { status = 'ready', limited = false, check = 'verif
                 operation_id: id(21), review_token: 'fictional-delivery-token',
             };
         }
+        if (path === '/sis/transcript-worklist/') {
+            // The worklist echoes the accepted filters, as TranscriptWorklistService::page does.
+            const filters = new URL(route.request().url()).searchParams;
+            Object.assign(result, { scope: filters.get('scope'), status: filters.get('status'),
+                search: filters.get('search') ?? '', after: filters.get('after') || null });
+        }
         await route.fulfill({ json: result, headers: { 'Cache-Control': 'private, no-store' } });
     };
     page.on('pageerror', error => errors.push(error.message));

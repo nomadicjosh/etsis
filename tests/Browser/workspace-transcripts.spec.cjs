@@ -170,6 +170,12 @@ for (const [academicCheck, dates, gpaMode] of [["verified", true], ["history_gap
                 };
             if (path === '/sis/transcript-worklist/' && new URL(route.request().url()).searchParams.get('status') === 'active'
                 && ['fulfilled', 'cancelled'].includes(status)) result.items = [];
+            if (path === '/sis/transcript-worklist/') {
+                // The worklist echoes the accepted filters, as TranscriptWorklistService::page does.
+                const filters = new URL(route.request().url()).searchParams;
+                Object.assign(result, { scope: filters.get('scope'), status: filters.get('status'),
+                    search: filters.get('search') ?? '', after: filters.get('after') || null });
+            }
             await route.fulfill({ json: result, headers: { "Cache-Control": "private, no-store" } });
         };
         await page.route("**/sis/**", handler);

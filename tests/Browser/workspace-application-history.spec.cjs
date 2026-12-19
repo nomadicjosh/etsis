@@ -22,6 +22,9 @@ for (const decided of [false, true]) {
         page.on("pageerror", (error) => errors.push(error.message));
         await page.route("**/sis/**", async (route) => {
             const path = new URL(route.request().url()).pathname;
+            // The workspace notification feeds load on every page; this fixture has no notices.
+            if (route.request().method() === "GET" && ["/sis/imports/notices/", "/sis/moodle/grade-imports/notices/"].includes(path))
+                return route.fulfill({ json: { items: [], next_after: null }, headers: { "Cache-Control": "private, no-store" } });
             let result = {};
             if (path === "/sis/ui/metrics/")
                 result = { cards: [], intake: [], pipeline: [], queue: [] };
@@ -54,32 +57,64 @@ for (const decided of [false, true]) {
                         term_code: "26/FA",
                     },
                 };
-            else if (path.endsWith("/decision/history/"))
+            else if (path.endsWith("/decision/history/")) {
+                // The frozen office timeline page the ledger returns: positions, versions and a cursor.
+                const items = [
+                    {
+                        position: 1,
+                        kind: "submission",
+                        status: "submitted",
+                        checklist: null,
+                        answer_revision_id: null,
+                        program: null,
+                        entry: null,
+                        offer: null,
+                        previous_status: null,
+                        withdrawal_channel: null,
+                        source,
+                        effective_at: "2026-08-10T10:00:00-07:00",
+                        recorded_at: "2026-08-10T10:00:01-07:00",
+                        evidence: null,
+                    },
+                    ...(decided
+                        ? [
+                              {
+                                  position: 2,
+                                  kind: "decision",
+                                  status: "accepted",
+                                  checklist: null,
+                                  answer_revision_id: null,
+                                  program: null,
+                                  entry: null,
+                                  offer: null,
+                                  previous_status: null,
+                                  withdrawal_channel: null,
+                                  source: { ...source, program_title: "Updated fictional computing" },
+                                  effective_at: "2026-08-12T12:00:00-07:00",
+                                  recorded_at: "2026-08-12T12:00:00-07:00",
+                                  evidence: [],
+                              },
+                          ]
+                        : []),
+                ];
                 result = {
+                    application_id: app,
+                    current_version: items.length,
+                    through_version: items.length,
+                    items,
+                    next_cursor: null,
                     history_recorded: decided,
                     earlier_history_unknown: false,
                     current_status: status,
                     submission: {
                         source,
                         channel: "form",
-                        authorization: decided ? "admissions_staff" : "owner",
+                        authorization: decided ? "staff" : "owner",
                         effective_at: "2026-08-10T10:00:00-07:00",
                         recorded_at: "2026-08-10T10:00:01-07:00",
                     },
-                    ...(decided
-                        ? {
-                              source: {
-                                  ...source,
-                                  program_title: "Updated fictional computing",
-                              },
-                              recorded_at: "2026-08-12T12:00:00-07:00",
-                              decision: {
-                                  status: "accepted",
-                                  effective_at: "2026-08-12T12:00:00-07:00",
-                              },
-                          }
-                        : {}),
                 };
+            }
             else throw new Error(`Unexpected request: ${path}`);
             await route.fulfill({
                 json: result,

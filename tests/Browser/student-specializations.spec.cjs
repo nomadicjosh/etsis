@@ -286,7 +286,7 @@ async function fixture(
         } else if (path === base + "commit/") {
             selected = prepared; history.push(selected); version++;
             result = { ...subject, operation_id: id(99), first_version: version, last_version: version, event_ids: [id(199)] };
-        } else if (path === base + "history/") result = { ...subject, version, cursor: data.cursor ?? null,
+        } else if (path === base + "history/") result = { ...subject, version, through_version: version, cursor: data.cursor ?? null,
             items: history.map((selection, index) => ({ kind: 'choices', selection, version: index + 1,
                 effective_at: "2026-08-10T17:00:00Z", recorded_at: "2026-08-10T17:00:00Z" })), next_cursor: null };
         if (path === requirementsPath || path === requirementsPath + 'choices/' || path === requirementsPath + 'review/') {
