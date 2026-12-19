@@ -17,12 +17,25 @@ The existing `src/Domain/User` context is the project template. It groups the bu
 | `Domain/Shared/` | Shared domain contracts, values and failures | `EntityId`, `Clock`, `UnitOfWork`, `StudentAccess` |
 | `Application/Http/` | HTTP controllers, middleware, request parsing and response serialization | `SisAccessController`, `SisPrivacyMiddleware`, `FormInput` |
 | `Application/Console/` | Console entry points | `BootstrapAccessCommand` |
-| `Application/Provider/` | Framework registration and dependency bindings | `SisServiceProvider`, `RbacServiceProvider` |
+| `Application/Provider/` | Framework registration, the command and query buses | `BusServiceProvider`, `RbacServiceProvider` |
+| `Application/Provider/Context/` | One dependency provider per bounded context | `AidServiceProvider`, `FinanceServiceProvider`, `BoundedContexts` |
 | `Infrastructure/` | Concrete database, identity, security, encryption, clock and transport adapters | `SqlAccessRepository`, `EventSourcedAccountRepository`, `GateStudentAccess` |
 
 Domain code depends on domain-owned contracts rather than importing Application or Infrastructure classes. Providers bind those contracts to concrete adapters. The existing framework command/query interfaces and User's established DTO/validator conventions remain in use; this organization does not require event sourcing for every context. Financial event sourcing and existing stored event class names are preserved. The governing [event-sourcing architecture](event-sourcing-architecture.md) now extends the target to registration, academic facts, consequential lifecycle/admissions transitions and canonical person profiles; several existing SQL write paths still require conversion. Historically meaningful catalog/section/policy definitions need immutable published revisions, as detailed in the [legacy field review](academic-history-field-review.md).
 
-The framework's command and query buses have separate dependency containers. Their configuration delegates domain services back to the application's configured provider bindings. User command handling also delegates the user aggregate repository, projection and transactional event store, as well as the access repository and user account policy, so user creation/projection and protected account updates can resolve their authorization dependencies.
+## Commands, queries and providers (2026-12-18)
+
+Controllers dispatch through CodefyPHP's command and query buses. They do not call domain services directly.
+
+- **Writes.** A controller builds a command and passes it to the injected `Codefy\CommandBus\CommandBus`. A command is a `final readonly` class implementing `Codefy\CommandBus\Command`, in `Domain/{Context}/Command/`. Its handler is `{Command}Handler` in the same namespace, implements `CommandHandler` and returns nothing. The bus finds the handler by that name.
+- **Reads.** A controller passes a query to the injected `Codefy\QueryBus\QueryBus`. A query implements `Codefy\QueryBus\Query`, in `Domain/{Context}/Query/`, and its `{Query}Handler` returns the read model.
+- **After a command**, the controller asks a query for the state or receipt to return. A command does not double as a read.
+- **Inside handlers.** Authorization, validation, transactions, idempotency and event recording stay in the handlers and the domain services and repositories they use. Controllers parse input, dispatch and shape the response.
+- **One container.** `BusServiceProvider` builds both buses on the application container, so handlers receive the same bindings as every other service. Application code uses the injected buses, not the `command()`/`ask()` helpers, which build a separate container from `config/commandbus.php` and `config/querybus.php`.
+- **Worked example.** The Pell grants screen (`PellParticipationController`, `ChangePellParticipationCommand`, `PellParticipationQuery`).
+- **Retrofit.** Most existing controllers still call domain services directly. `tests/Support/controller-bus-baseline.txt` lists them. `BusConventionTest` refuses new entries and requires removing an entry once its controller is retrofitted. It also checks that every command and query has its conventional handler, and that the real application resolves each one. Retrofit in the order of the [event-sourcing architecture](event-sourcing-architecture.md) gap review, starting with student workflows.
+
+Dependency bindings are divided by bounded context. Each `Application/Provider/Context/{Context}ServiceProvider` binds the ports declared under `Domain/{Context}` in `ports()`, and wires that context's constructor definitions and delegates in `wire()`. `BoundedContexts::PROVIDERS` lists them for `bootstrap/app.php`. A context that installs an adapter into another context's port, such as Aid's `AidSourceLedger` for Finance's `ExternalSourceLedger`, does so in `wire()` with a comment. `BoundedContextProvidersTest` checks ownership, that adapters implement their ports, that no port is bound twice, and that every provider is registered.
 
 This refactor changes PHP namespaces and file locations, including shared contract/exception locations. Controllers, providers, adapters, bus configuration, migrations and tests reference the new names. Stored financial event classes, permission names, HTTP paths and workflow behavior are preserved. The later single event-store migration replaces the original event table after verified conversion. Existing generic framework services and helpers in Application retain their original locations.
 

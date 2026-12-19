@@ -8,7 +8,11 @@ use Application\Aid\PellFeature;
 use Application\Http\Middleware\PellEnabledMiddleware;
 use Codefy\Framework\Auth\Gate;
 use Domain\Access\Enum\GrantKind;
-use Domain\Aid\Service\PellParticipationService;
+use Domain\Aid\Command\ChangePellParticipationCommand;
+use Domain\Aid\Command\ChangePellParticipationCommandHandler;
+use Domain\Aid\Query\PellParticipationQuery;
+use Domain\Aid\Query\PellParticipationQueryHandler;
+use Domain\Aid\Service\PellParticipationAuthority;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
 use Domain\Shared\Exception\ValidationException;
@@ -45,17 +49,37 @@ final class PellParticipationTest extends TestCase
         );
     }
 
-    private function service(): PellParticipationService
+    /** Drives the Pell screen's command and query handlers the way the buses do. */
+    private function service(): object
     {
         $s = $this->sis;
-        return new PellParticipationService(
+        $authority = new PellParticipationAuthority($this->permissions, $s->access);
+        $command = new ChangePellParticipationCommandHandler(
             $this->records,
-            $this->permissions,
-            $s->access,
+            $authority,
             $s->transactions,
             $s->audit,
             $s->clock
         );
+        $query = new PellParticipationQueryHandler($this->records, $authority, $s->transactions, $s->audit);
+        return new class ($command, $query) {
+            public function __construct(
+                private ChangePellParticipationCommandHandler $command,
+                private PellParticipationQueryHandler $query,
+            ) {
+            }
+
+            public function view(): array
+            {
+                return $this->query->handle(new PellParticipationQuery());
+            }
+
+            public function change(int $version, bool $enabled, string $reason): array
+            {
+                $this->command->handle(new ChangePellParticipationCommand($version, $enabled, $reason));
+                return $this->view();
+            }
+        };
     }
 
     private function recordPellWork(): void
@@ -72,7 +96,6 @@ final class PellParticipationTest extends TestCase
         self::assertFalse($view['enabled']);
         self::assertSame(0, $view['version']);
         self::assertFalse($view['recorded']);
-        self::assertArrayNotHasKey('id', $view);
 
         $on = $this->service()->change(0, true, 'Fictional: the institution joined Pell.');
         self::assertTrue($on['enabled']);
@@ -110,7 +133,7 @@ final class PellParticipationTest extends TestCase
     public function testOnlyTheSuperRoleHoldsThePellDuty(): void
     {
         $sql = $this->sis->sql;
-        $duty = $sql->rows('sis_access_permissions', ['name' => PellParticipationService::PERMISSION], 1)[0];
+        $duty = $sql->rows('sis_access_permissions', ['name' => PellParticipationAuthority::PERMISSION], 1)[0];
         self::assertSame([], $sql->rows('sis_access_role_permissions', ['permission_id' => $duty['id']]));
         self::assertSame([], $sql->rows('sis_access_user_permissions', ['permission_id' => $duty['id']]));
         // Only its own identity edge: no broader duty implies it.

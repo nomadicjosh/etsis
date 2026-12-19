@@ -161,7 +161,7 @@ test('balanced journals, billing batches, transfer awards and deliberate campaig
         else if (path.endsWith('/awards/')) result = { items: [], next_after: null };
         else if (path === '/sis/journals/') result = { id: journal };
         else if (path === `/sis/journals/${journal}/reverse/`) { journalReversed = true; result = { status: 'reversed' }; }
-        else if (path === `/sis/journals/${journal}/`) result = { reference: 'FICT-J1', currency: 'USD', position: journalReversed ? 2 : 1, reversed: journalReversed, lines: [] };
+        else if (path === `/sis/journals/${journal}/`) result = { id: journal, reference: 'FICT-J1', currency: 'USD', position: journalReversed ? 2 : 1, reversed: journalReversed, lines: [] };
         else if (path === '/sis/billing-rules/') { ruleCreated = true; result = { id: billingRule }; }
         else if (path === `/sis/billing-rules/${billingRule}/retire/`) { ruleRetired = true; result = { status: 'retired' }; }
         else if (path === `/sis/billing-rules/${billingRule}/`) result = { id: billingRule, term_id: term, program_id: null, name: 'Fictional fee', kind: 'fee', amount_minor: 250, amount_decimal: '2.50', currency: 'USD', pricing_basis: 'registered_credit', position: ruleRetired ? 2 : 1, retired: ruleRetired };

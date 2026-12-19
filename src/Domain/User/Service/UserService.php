@@ -24,14 +24,15 @@ use PDOException;
 use Qubus\Exception\Data\TypeException;
 use ReflectionException;
 
-use function Codefy\Framework\Helpers\ask;
-use function Codefy\Framework\Helpers\command;
 use function Codefy\Framework\Helpers\trans;
 
 final readonly class UserService
 {
-    public function __construct(private PublicAccountRegistration $publicRegistration)
-    {
+    public function __construct(
+        private PublicAccountRegistration $publicRegistration,
+        private \Codefy\CommandBus\CommandBus $commands,
+        private \Codefy\QueryBus\QueryBus $queries,
+    ) {
     }
     /**
      * @return array<array{
@@ -49,7 +50,7 @@ final readonly class UserService
      */
     public function findAll(): array
     {
-        $results = ask(new FindUsersQuery());
+        $results = $this->queries->execute(new FindUsersQuery());
         if (is_array($results)) {
             return $results;
         }
@@ -63,7 +64,7 @@ final readonly class UserService
     public function createUser(StoreUserValidator $data): void
     {
         try {
-            command(
+            $this->commands->execute(
                 command: new CreateUserCommand(
                     data: $data->toDtoArray()
                 )
@@ -96,7 +97,7 @@ final readonly class UserService
     public function updateUser(UpdateUserValidator $data): void
     {
         try {
-            command(
+            $this->commands->execute(
                 command: new UpdateUserCommand(
                     data: $data->toDtoArray()
                 )
@@ -129,7 +130,7 @@ final readonly class UserService
     public function updatePassword(UpdateUserPasswordValidator $data): void
     {
         try {
-            command(
+            $this->commands->execute(
                 command: new UpdateUserPasswordCommand(
                     data: $data->toDtoArray()
                 )
@@ -162,7 +163,7 @@ final readonly class UserService
     public function deleteUser(DestroyUserValidator $data): void
     {
         try {
-            command(
+            $this->commands->execute(
                 command: new DeleteUserCommand(
                     data: $data->toDtoArray()
                 )

@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 use Application\Provider\DatabaseServiceProvider;
 use Application\Provider\RbacServiceProvider;
-use Application\Provider\SisServiceProvider;
 use Application\Provider\ViewServiceProvider;
 use Codefy\Framework\Application as CodefyApp;
 use Codefy\Framework\Providers\AssetsServiceProvider;
@@ -24,7 +23,9 @@ $app = CodefyApp::create(
     RbacServiceProvider::class,
     LocalizationServiceProvider::class,
     DatabaseServiceProvider::class,
-    SisServiceProvider::class,
+    \Application\Provider\BusServiceProvider::class,
+    // One provider per bounded context; see Application\Provider\Context\BoundedContexts.
+    ...\Application\Provider\Context\BoundedContexts::PROVIDERS,
     \Application\Provider\CampusBlocksServiceProvider::class,
     AssetsServiceProvider::class,
     \Application\Provider\ModuleServiceProvider::class,

@@ -1,0 +1,65 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Application\Provider\Context;
+
+/** User bounded context: binds the ports declared under Domain\User. */
+final class UserServiceProvider extends ContextServiceProvider
+{
+    public function ports(): array
+    {
+        return [
+            \Domain\User\Repository\EmailVerificationRepository::class =>
+                \Infrastructure\Persistence\Repository\SqlEmailVerificationRepository::class,
+            \Domain\User\Service\EmailVerificationPolicy::class =>
+                \Infrastructure\Security\ConfiguredEmailVerificationPolicy::class,
+            \Domain\User\Service\InstitutionalIdentityProvider::class =>
+                \Infrastructure\Security\OpenIdInstitutionalProvider::class,
+            \Domain\User\Service\InstitutionalSessionValidator::class =>
+                \Domain\User\Service\InstitutionalBindingGuard::class,
+            \Domain\User\Service\InstitutionalCookieIssuer::class =>
+                \Infrastructure\Security\FrameworkInstitutionalCookieIssuer::class,
+            \Domain\User\Repository\InstitutionalSsoSettingsRepository::class =>
+                \Infrastructure\Security\SqlInstitutionalSsoSettingsRepository::class,
+            \Domain\User\Repository\InstitutionalAttemptRepository::class =>
+                \Infrastructure\Security\SqlInstitutionalAttemptRepository::class,
+            \Domain\User\Repository\InstitutionalAccountReader::class =>
+                \Infrastructure\Security\SqlInstitutionalAccountReader::class,
+            \Domain\User\Service\OwnerEmailVerification::class => \Domain\User\Service\EmailVerificationService::class,
+            \Domain\User\Service\VerifiedEmailRecipient::class => \Domain\User\Service\EmailVerificationService::class,
+            \Domain\User\Repository\AccountIdentityLookup::class =>
+                \Infrastructure\Security\SqlAccountIdentityLookup::class,
+            \Domain\User\Repository\SessionRetentionRepository::class =>
+                \Infrastructure\Security\SqlSessionRetentionRepository::class,
+            \Domain\User\Repository\LoginSessionRepository::class =>
+                \Infrastructure\Security\SqlLoginSessionRepository::class,
+            \Domain\User\Repository\LoginAccountStateReader::class =>
+                \Infrastructure\Security\SqlLoginAccountStateReader::class,
+            \Application\Http\Security\LoginCookieReader::class =>
+                \Infrastructure\Security\FrameworkLoginCookieReader::class,
+            \Domain\User\Repository\UserAggregateRepository::class =>
+                \Infrastructure\Persistence\Repository\EventSourcedUserRepository::class,
+            \Domain\User\Service\UserProjection::class =>
+                \Infrastructure\Projection\ExpressiveDbalUserProjection::class,
+        ];
+    }
+
+    protected function wire(): void
+    {
+        // Auth configuration translates messages through the bootstrapped application.
+        // Resolve it only when the account service is requested, after provider registration.
+        $this->codefy->delegate(\Domain\User\Service\PersonAccountEditor::class, function () {
+            return new \Domain\User\Service\PersonAccountEditor(
+                $this->codefy->make(\Domain\Admissions\Repository\AdmissionsRepository::class),
+                $this->codefy->make(\Domain\User\Repository\UserAggregateRepository::class),
+                $this->codefy->make(\Domain\User\Service\UserAccountAccess::class),
+                $this->codefy->make(\Domain\Shared\Security\StudentAccess::class),
+                $this->codefy->make(\Domain\Audit\Repository\AuditTrail::class),
+                $this->codefy->make(\Domain\Person\Service\ProfileLedger::class),
+                $this->codefy->make(\Domain\Shared\EventSourcing\HistoricalEventStore::class),
+                $this->codefy->configContainer->integer("auth.password_min_length", 26),
+            );
+        });
+    }
+}

@@ -26,8 +26,8 @@ $app->delegate(\Domain\Shared\Security\StudentAccess::class, static fn() => $sis
 $app->delegate(\Domain\Admissions\Repository\AdmissionsRepository::class, static fn() => $sis->admissions);
 $app->delegate(\Domain\Access\Repository\AccessRepository::class, static fn() => $people->access);
 
-// Exercise the actual command container before HTTP normalization can hide an injection error.
-\Codefy\Framework\Helpers\command(
+// Exercise the application command bus before HTTP normalization can hide an injection error.
+$app->make(\Codefy\CommandBus\CommandBus::class)->execute(
     new \Domain\User\Command\UpdateUserCommand(
         data: [
             "userId" => new \Domain\User\ValueObject\UserId($person->ownerUserId->value),
