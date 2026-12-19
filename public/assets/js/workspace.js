@@ -321,7 +321,7 @@
     const pellPaidAllocation = window.createPellPaidAllocation({ node, request, openDrawer, labels: config.pell_paid_allocation_labels });
     const pellPosting = window.createPellPosting({ node, request, openDrawer, labels: config.pell_posting_labels,
         cashLabels: config.pell_cash_labels, returnBank: pellReturnBank, returnCod: pellReturnCod, can });
-    const aidEligibility = window.createAidEligibility({ node, request, task, can, staff: true,
+    const aidEligibility = window.createAidEligibility({ node, request, task, can, staff: true, pell: config.pell_enabled === true,
         labels: config.eligibility_labels, open: title => openDrawer(title),
         federalExchanges: (student, year, back) => federalExchanges.open(student, year, back),
         pellPaidRevision: (student, year, back) => pellPaidRevision.open(student, year, back),
@@ -590,7 +590,9 @@
         labels: config.institutional_binding_labels });
     const ssoSettings = window.createInstitutionalSsoSettings({ node, request, can,
         root: $one('#institutional-sso-settings'), labels: config.sso_labels });
-    const pageNames = { sso: config.sso_labels.title, operations: config.console_labels.title, holds: 'Holds & restrictions', overview: 'Overview', forms: 'Application forms', imports: 'Import data', rules: 'Rules & audiences', access: 'Roles & access', moodle: 'Moodle integration', apply: 'Application', ...Object.fromEntries(Object.entries(datasets).map(([key, value]) => [key, value.title])) };
+    const pellParticipation = window.createPellParticipation({ node, request, can,
+        root: $one('#pell-participation'), labels: config.pell_participation_labels });
+    const pageNames = { sso: config.sso_labels.title, pell: config.pell_participation_labels.title, operations: config.console_labels.title, holds: 'Holds & restrictions', overview: 'Overview', forms: 'Application forms', imports: 'Import data', rules: 'Rules & audiences', access: 'Roles & access', moodle: 'Moodle integration', apply: 'Application', ...Object.fromEntries(Object.entries(datasets).map(([key, value]) => [key, value.title])) };
     const catalogTabs = [['courses', 'Courses'], ['sections', 'Sections'], ['programs', 'Programs'], ['terms', 'Terms'], ['grades', 'Grade definitions']];
 
     function navigationParent(section) {
@@ -606,6 +608,7 @@
         if (!canLeaveWorkspace()) return;
         if (dirty && current === 'forms' && section !== 'forms') { pendingNavigation = () => navigate(section, push); leaveModal.show(); return; }
         if (section !== 'sso') ssoSettings.leave();
+        if (section !== 'pell') pellParticipation.leave();
         if (section !== 'moodle') moodleStudio.leave();
         if (section !== 'operations') operationsConsole.leave();
         if (current !== section) $one('#directory-search').value = '';
@@ -652,6 +655,7 @@
         else if (section === 'holds') loading = restrictionStudio.load();
         else if (section === 'access') loading = loadAccess();
         else if (section === 'sso') loading = ssoSettings.load();
+        else if (section === 'pell') loading = pellParticipation.load();
         else if (section === 'moodle') loading = moodleStudio.load();
         else if (section === 'operations' && config.console_available) loading = operationsConsole.load();
         else if (section === 'apply') loading = loadApplicantSelect();

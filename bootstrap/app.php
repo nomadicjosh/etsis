@@ -40,6 +40,7 @@ $app = CodefyApp::create(
         dirname(path: __DIR__) . '/routes/web/sis.php',
         dirname(path: __DIR__) . '/routes/web/sis-access.php',
         dirname(path: __DIR__) . '/routes/web/sis-workflows.php',
+        dirname(path: __DIR__) . '/routes/web/aid.php',
         dirname(path: __DIR__) . '/routes/web/register.php',
         dirname(path: __DIR__) . '/routes/web/admin.php',
         dirname(path: __DIR__) . '/routes/web/auth.php',

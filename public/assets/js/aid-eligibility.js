@@ -473,9 +473,10 @@ window.createAidEligibility = function (ui) {
         if (canDecide()) body.append(button(L.new, () => setup(student, again, null, r.years), 'plus-circle'));
         if (canDecide() && canCosts() && r.calculation_years.length) body.append(button(L.year_recalculation,
             () => yearSetup(student, again, r.calculation_years), 'calendar-check'));
-        if (r.calculation_years.length && (!ui.staff || ['sis:aid:costs:read', 'sis:finance:read'].every(p => ui.can(p)))) body.append(button(L.ov_title,
+        // Pell overpayment and award views exist only while the institution has Pell enabled.
+        if (ui.pell === true && r.calculation_years.length && (!ui.staff || ['sis:aid:costs:read', 'sis:finance:read'].every(p => ui.can(p)))) body.append(button(L.ov_title,
             () => ovSetup(student, again, r.calculation_years), 'journal-text'));
-        if (!ui.staff || ['sis:aid:read', 'sis:aid:costs:read', 'sis:finance:read'].every(p => ui.can(p))) {
+        if (ui.pell === true && (!ui.staff || ['sis:aid:read', 'sis:aid:costs:read', 'sis:finance:read'].every(p => ui.can(p)))) {
             body.append(button(L.pa_title, () => awardSetup(student, again), 'wallet2'));
         }
         if (!r.items.length) body.append(text(L.empty));

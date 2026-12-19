@@ -7,6 +7,8 @@ require_once __DIR__ . "/SisFixture.php";
 $sis = $httpSis ?? new SisFixture();
 unset($httpSis);
 $originalSubmissionActor = $sis->access->actor;
+// Route checks exercise Pell workflows, so this institution uses Pell; PellParticipationTest covers Pell off.
+$sis->sql->update('sis_pell_participation', ['enabled' => 1], ['program' => 'pell']);
 $app->delegate(
     \Qubus\Expressive\Connection::class,
     static fn() => $sis->connection,

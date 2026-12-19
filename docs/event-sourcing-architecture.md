@@ -948,3 +948,18 @@ Finance no longer imports the Aid context, so it builds, replays and posts with 
 - `ExternalSourceLedger` verifies the double entry against originating history: the counterpart and paired offsets of a posting, the counterpart of an originating return, and journals whose accounting source kind belongs to another context (`pell_return_bank`). `LedgerControl` receives it by constructor. Without Aid the container should bind `UninstalledSourceLedger`, which refuses every external source.
 
 Recorded event payloads, metadata keys and journal accounting are unchanged, so existing history replays and verifies as before. The verification rules moved unchanged from `StudentAccount` and `LedgerControl` into `Domain\Aid\Finance`. `DomainBoundaryTest` fails if `src/Domain/Finance` references `Domain\Aid`.
+
+## Optional Pell (2026-12-18)
+
+Pell is an optional part of financial aid. It is not an application module. An administrator with the `admin:pell:configure` duty turns it on or off in the staff workspace (**Pell grants**). The decision is stored in `sis_pell_participation` and read on each request, so a change applies to the next request without a deployment.
+
+- **Default.** A new installation starts with Pell off. An installation whose journal already holds Pell work starts with it on.
+- **Pell stays on once used.** After any Pell award, Pell cash payment, Pell overpayment or federal exchange stream is recorded, the server refuses to turn Pell off. Recorded Pell settings alone do not count as use.
+- **Attributed changes.** Every change carries the actor, the time, an expected version and a required reason, kept in `sis_pell_participation_changes`. The audit trail records each read and change.
+- **Routes.** Aid routes live in `routes/web/aid.php`. The Pell award, cash, disbursement, overpayment, settings and federal exchange routes, staff and portal, are always registered inside a `pell.enabled` route group. They answer 404 while Pell is off. Institutional aid, ISIR, aid eligibility, SAP and costs of attendance routes are not affected.
+- **Duties.** `GateStudentAccess` asks `DutyAvailability`, implemented by `PellFeature`, before every permission check. While Pell is off it denies the duties only Pell uses, `sis:aid:configure` and `sis:aid:exchange:*`, to every account, including owners. Only checks of those duties read the decision. Duties Pell shares with institutional aid, such as `sis:aid:disburse`, remain. The staff workspace drops the Pell-only duties from its permissions, which hides the Pell settings and federal exchange tools.
+- **Screens.** The eligibility screen hides its Pell award and Pell overpayment actions in both the workspace and the portal.
+- **Recorded history.** Pell history stays readable and verifiable. The Aid source kinds and `AidSourceLedger` stay installed, so student accounts with recorded Pell postings still replay and their journals still verify. No Pell data is removed.
+- **Known limit.** A Pell request that passed the route guard just before Pell was turned off can still finish. Pell is then off with recorded work, and the administrator can turn it back on. This is accepted, because turning Pell off is meant for institutions that have never used it.
+
+`PellParticipationTest` covers the default, the attributed changes, the rule that keeps Pell on, stale versions, the gate and route guard, the upgrade seeding, and a real boot that checks every Pell route, and only those, is guarded.

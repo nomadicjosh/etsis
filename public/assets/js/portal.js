@@ -1835,7 +1835,7 @@
             },
             otherActions: (host, student) => {
                 host.append(button(config.eligibility_labels.title, () => window.createAidEligibility({ node: el, request, task,
-                    staff: false, labels: config.eligibility_labels,
+                    staff: false, pell: config.pell_enabled === true, labels: config.eligibility_labels,
                     open: title => { const body = el('div'); dialog(title, body); return body; }
                 }).list(student.id, () => bootstrap.Modal.getInstance(one('#campus-dialog'))?.hide())));
                 host.append(button(config.sap_labels.title, () => window.createSapAssessments({ node: el, request, task,

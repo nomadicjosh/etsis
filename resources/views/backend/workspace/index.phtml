@@ -46,6 +46,7 @@ $navigation = [
         ["rules", trans("Rules & audiences"), "sliders2", "sis:rules:manage"],
         ["access", trans("Roles & access"), "shield-check", "admin:access:manage"],
         ["sso", trans("Institutional sign-in"), "key", "admin:sso:configure"],
+        ["pell", trans("Pell grants"), "cash-coin", "admin:pell:configure"],
         ["moodle", trans("Moodle integration"), "plug", "sis:moodle:manage"],
         ["website", trans("Page builder"), "layout-text-window-reverse", "vihzhuo:manage"],
         ["websiteinbox", trans("Website replies"), "inbox", "sis:website:forms:read"],
@@ -82,11 +83,13 @@ $client = [
     'institutional_binding_labels' => require dirname(__DIR__, 2) . '/shared/institutional-binding-labels.php',
     'institutional_ownership_labels' => require dirname(__DIR__, 2) . '/shared/institutional-ownership-labels.php',
     'sso_labels' => require dirname(__DIR__, 2) . '/shared/institutional-sso-labels.php',
+    'pell_participation_labels' => require dirname(__DIR__, 2) . '/shared/pell-participation-labels.php',
     'console_available' => $consoleAvailable ?? false,
     'online_meeting_labels' => require dirname(__DIR__, 2) . '/shared/online-meeting-labels.php',
     'console_labels' => require __DIR__ . '/operations-console-labels.php',
     "section" => $section,
     "permissions" => $permissions,
+    "pell_enabled" => $pellEnabled ?? false,
     "name" => $displayName,
     "login_url" => $loginUrl ?? "/login/",
     'admission_evidence_labels' => require dirname(__DIR__, 2) . '/shared/admission-evidence-labels.php',
@@ -287,6 +290,7 @@ $client = [
         <script defer src="/assets/js/workspace-access.js"></script>
         <script defer src="/assets/js/moodle-grade-imports.js"></script>
         <script defer src="/assets/js/institutional-sso-settings.js"></script>
+        <script defer src="/assets/js/pell-participation.js"></script>
         <script defer src="/assets/js/institutional-identity-bindings.js"></script>
         <script defer src="/assets/js/institutional-ownership-correction.js"></script>
         <script defer src="/assets/js/workspace-moodle.js"></script>
@@ -977,6 +981,7 @@ $client = [
                     <?php $this->insert("framework::backend/workspace/access"); ?>
                     <?php $this->insert("framework::backend/workspace/moodle"); ?>
                     <?php $this->insert("framework::backend/workspace/institutional-sso"); ?>
+                    <?php $this->insert("framework::backend/workspace/pell-participation"); ?>
                     <?php if ($consoleAvailable ?? false): ?>
                         <section data-panel="operations" hidden aria-labelledby="operations-console-heading">
                             <div class="page-heading">

@@ -85,6 +85,8 @@ final class SisServiceProvider extends CodefyServiceProvider
                 \Infrastructure\Security\FrameworkInstitutionalCookieIssuer::class,
             \Domain\User\Repository\InstitutionalSsoSettingsRepository::class =>
                 \Infrastructure\Security\SqlInstitutionalSsoSettingsRepository::class,
+            \Domain\Aid\Repository\PellParticipationRepository::class =>
+                \Infrastructure\Aid\SqlPellParticipationRepository::class,
             \Domain\User\Repository\InstitutionalAttemptRepository::class =>
                 \Infrastructure\Security\SqlInstitutionalAttemptRepository::class,
             \Domain\User\Repository\InstitutionalAccountReader::class =>
@@ -593,7 +595,12 @@ final class SisServiceProvider extends CodefyServiceProvider
             $this->codefy->alias($port, $adapter);
         }
         // Aid supplies the meaning and ledger verification of the externally funded postings Finance records.
+        // Both stay installed when Pell is turned off, so recorded Pell history remains verifiable.
         \Domain\Aid\Finance\AidAccountSources::install();
+        // Optional Pell is read from its recorded decision on each use, so a change applies to the next request.
+        $this->codefy->define(\Infrastructure\Security\GateStudentAccess::class, [
+            'duties' => \Application\Aid\PellFeature::class,
+        ]);
         $this->codefy->alias(
             \Domain\Finance\Service\ExternalSourceLedger::class,
             \Domain\Aid\Finance\AidSourceLedger::class,
@@ -853,6 +860,7 @@ final class SisServiceProvider extends CodefyServiceProvider
             $this->codefy->make(\Qubus\Config\ConfigContainer::class),
             $this->codefy->make(\Codefy\Framework\Auth\Gate::class),
             $this->codefy->make(\Domain\Portal\Service\NavigationService::class),
+            $this->codefy->make(\Application\Aid\PellFeature::class),
         ));
     }
 }

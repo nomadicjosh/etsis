@@ -23,7 +23,8 @@ final readonly class SisWorkspaceController
         private Gate $gate,
         private Psr7Router $router,
         private \Domain\Shared\Operations\ConsoleOperationService $console,
-        private \Application\Modules\ModuleRuntime $modules
+        private \Application\Modules\ModuleRuntime $modules,
+        private \Application\Aid\PellFeature $pell,
     ) {
     }
 
@@ -40,11 +41,20 @@ final readonly class SisWorkspaceController
             'employees', 'timesheets', 'accounts', 'journals',
             'reports', 'campaigns',
             'sharedreports', 'grades', 'teaching', 'billing', 'ledger', 'institutions', 'external', 'equivalencies',
-            'transcripts', 'portal', 'forms', 'imports', 'rules', 'access', 'sso', 'moodle', 'operations', 'apply'];
+            'transcripts', 'portal', 'forms', 'imports', 'rules', 'access', 'sso', 'pell', 'moodle', 'operations',
+            'apply'];
         if (!in_array($section, $sections, true)) {
             throw new InvalidArgumentException('Unknown workspace.');
         }
         $permissions = $this->service->capabilities();
+        $pellEnabled = $this->pell->enabled();
+        if (!$pellEnabled) {
+            // Pell settings and federal exchange tools disappear with their duties.
+            $permissions = array_values(array_filter(
+                $permissions,
+                static fn(string $p): bool => !\Application\Aid\PellFeature::owns($p),
+            ));
+        }
         if ($section === 'holds' && !in_array('sis:restrictions:manage', $permissions, true)) {
             throw new AccessDeniedException('Hold-management permission is required.');
         }
@@ -57,6 +67,9 @@ final readonly class SisWorkspaceController
         if ($section === 'sso' && !in_array('admin:sso:configure', $permissions, true)) {
             throw new AccessDeniedException();
         }
+        if ($section === 'pell' && !in_array('admin:pell:configure', $permissions, true)) {
+            throw new AccessDeniedException();
+        }
         $consoleAvailable = $this->console->available();
         if ($section === 'operations' && !$consoleAvailable) {
             throw new AccessDeniedException();
@@ -65,6 +78,7 @@ final readonly class SisWorkspaceController
 
         return view('framework::backend/workspace/index', [
             'consoleAvailable' => $consoleAvailable,
+            'pellEnabled' => $pellEnabled,
             'moduleNavigation' => $this->modules->navigation(
                 fn(string $permission): bool => $this->gate->can($permission)
             ),
