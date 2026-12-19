@@ -107,29 +107,55 @@ final readonly class AdvisingUpdatesService
         ]];
     }
 
-    public function read(EntityId $notice, int $revision): array
+    /** One owned notice with its verified check-in source; absent and foreign notices are both denied. */
+    public function notice(EntityId $notice): array
     {
-        return $this->mutate($notice, $revision, false);
+        $actor = $this->access->authenticatedUserId();
+        $person = $this->person($actor);
+        $row = $this->updates->owned($actor, $person->id, $notice) ?? throw new AccessDeniedException();
+        $this->source($row);
+        if (
+            $this->person($actor)->id->value !== $person->id->value
+            || $this->updates->owned($actor, $person->id, $notice) != $row
+        ) {
+            throw new ConcurrentModificationException(trans('Advising updates changed. Refresh the list.'));
+        }
+        return [
+            'unread' => $row['read_at'] === null,
+            'notice_id' => $notice->value,
+            'revision' => (int) $row['revision'],
+            'status' => $row['status'],
+            'recorded_at' => $row['recorded_at'],
+            'student_id' => $row['student_id'],
+            'pursuit_id' => $row['pursuit_id'],
+            'checkin_id' => $row['checkin_id'],
+        ];
     }
 
-    public function delete(EntityId $notice, int $revision): array
+    public function read(EntityId $notice, int $revision): void
     {
-        return $this->mutate($notice, $revision, true);
+        $this->mutate($notice, $revision, false);
     }
 
-    private function mutate(EntityId $notice, int $revision, bool $delete): array
+    /** Deleting an absent notice succeeds, so a retry and a foreign reference look the same. */
+    public function delete(EntityId $notice, int $revision): void
+    {
+        $this->mutate($notice, $revision, true);
+    }
+
+    private function mutate(EntityId $notice, int $revision, bool $delete): void
     {
         $actor = $this->access->authenticatedUserId();
         $person = $this->person($actor);
         if ($revision < 0 || $revision > 2) {
             throw new \InvalidArgumentException(trans('Reload the current advising update.'));
         }
-        return $this->transactions->run(function () use ($actor, $person, $notice, $revision, $delete): array {
+        $this->transactions->run(function () use ($actor, $person, $notice, $revision, $delete): void {
             $this->admissions->lockPerson($person->id);
             $this->person($actor);
             $row = $this->updates->owned($actor, $person->id, $notice);
             if ($row === null && $delete) {
-                return ['deleted' => true];
+                return;
             }
             if ($row === null) {
                 throw new AccessDeniedException();
@@ -157,19 +183,6 @@ final readonly class AdvisingUpdatesService
             ) {
                 throw new ConcurrentModificationException(trans('Advising updates changed. Refresh the list.'));
             }
-            if ($delete) {
-                return ['deleted' => true];
-            }
-            return [
-                'unread' => false,
-                'notice_id' => $notice->value,
-                'revision' => $revision,
-                'status' => $row['status'],
-                'recorded_at' => $row['recorded_at'],
-                'student_id' => $row['student_id'],
-                'pursuit_id' => $row['pursuit_id'],
-                'checkin_id' => $row['checkin_id'],
-            ];
         });
     }
 }

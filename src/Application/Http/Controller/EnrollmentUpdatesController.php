@@ -5,7 +5,13 @@ declare(strict_types=1);
 namespace Application\Http\Controller;
 
 use Application\Http\FormInput;
-use Domain\Registration\Service\EnrollmentUpdatesService;
+use Codefy\CommandBus\CommandBus;
+use Codefy\QueryBus\QueryBus;
+use Domain\Registration\Command\DeleteEnrollmentUpdateCommand;
+use Domain\Registration\Command\MarkEnrollmentUpdateReadCommand;
+use Domain\Registration\Query\EnrollmentOutcomeQuery;
+use Domain\Registration\Query\EnrollmentUpdateQuery;
+use Domain\Registration\Query\EnrollmentUpdatesQuery;
 use Domain\Shared\ValueObject\EntityId;
 use InvalidArgumentException;
 use Laminas\Diactoros\Response\JsonResponse;
@@ -14,13 +20,18 @@ use Qubus\Http\ServerRequest;
 
 final readonly class EnrollmentUpdatesController
 {
-    public function __construct(private EnrollmentUpdatesService $service)
-    {
+    public function __construct(
+        private CommandBus $commands,
+        private QueryBus $queries,
+    ) {
     }
 
     public function ownerOutcome(string $student, string $enrollment): ResponseInterface
     {
-        return new JsonResponse($this->service->ownerOutcome(new EntityId($student), new EntityId($enrollment)));
+        return new JsonResponse($this->queries->execute(new EnrollmentOutcomeQuery(
+            student: new EntityId($student),
+            enrollment: new EntityId($enrollment),
+        )));
     }
 
     public function page(ServerRequest $request): ResponseInterface
@@ -34,25 +45,30 @@ final readonly class EnrollmentUpdatesController
                 ),
             );
         }
-        return new JsonResponse(
-            $this->service->page($include !== "1", $f->optionalText("after_at", 27), $f->optionalId("after")),
-        );
+        return new JsonResponse($this->queries->execute(new EnrollmentUpdatesQuery(
+            unreadOnly: $include !== "1",
+            afterAt: $f->optionalText("after_at", 27),
+            after: $f->optionalId("after"),
+        )));
     }
 
     public function delete(ServerRequest $request, string $id): ResponseInterface
     {
-        return new JsonResponse(
-            $this->service->delete(
-                new EntityId($id),
-                FormInput::from($request)->integer("revision", 0, 2147483647),
-            ),
-        );
+        $this->commands->execute(new DeleteEnrollmentUpdateCommand(
+            notice: new EntityId($id),
+            revision: FormInput::from($request)->integer("revision", 0, 2147483647),
+        ));
+        return new JsonResponse(['deleted' => true]);
     }
 
+    /** The enrollment outcome opens from the read notice, so the reply is the notice as it now stands. */
     public function read(ServerRequest $request, string $id): ResponseInterface
     {
-        return new JsonResponse(
-            $this->service->read(new EntityId($id), FormInput::from($request)->integer("revision", 0, 2147483647)),
-        );
+        $notice = new EntityId($id);
+        $this->commands->execute(new MarkEnrollmentUpdateReadCommand(
+            notice: $notice,
+            revision: FormInput::from($request)->integer("revision", 0, 2147483647),
+        ));
+        return new JsonResponse($this->queries->execute(new EnrollmentUpdateQuery($notice)));
     }
 }

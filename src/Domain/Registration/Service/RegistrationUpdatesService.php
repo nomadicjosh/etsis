@@ -131,7 +131,41 @@ final readonly class RegistrationUpdatesService
         return $person;
     }
 
-    public function delete(EntityId $notice, int $revision): array
+    /** One owned notice with its verified waitlist outcome and current student owner. */
+    public function notice(EntityId $notice): array
+    {
+        $actor = $this->access->authenticatedUserId();
+        $person = $this->person($actor);
+        $row = $this->updates->owned($actor, $person->id, $notice) ?? throw new AccessDeniedException();
+        if ($row["person_id"] !== $person->id->value) {
+            throw new AccessDeniedException();
+        }
+        $budget = WaitlistLedger::budget(coordinated: true);
+        $this->verifyOutcome($row, $person->id, $this->waitlists->load(new EntityId($row["section_id"]), $budget));
+        $student = new EntityId($row["student_id"]);
+        if (
+            $this->admissions->student($student)->personId->value !== $person->id->value
+            || $this->person($actor)->id->value !== $person->id->value
+        ) {
+            throw new AccessDeniedException();
+        }
+        if ($this->updates->owned($actor, $person->id, $notice) != $row) {
+            throw new ConcurrentModificationException(
+                "The registration update changed before completion.",
+            );
+        }
+        return [
+            "unread" => $row["read_at"] === null,
+            "notice_id" => $notice->value,
+            "revision" => (int) $row["revision"],
+            "status" => $row["status"],
+            "student_id" => $row["student_id"],
+            "entry_id" => $row["entry_id"],
+        ];
+    }
+
+    /** Deleting an absent notice succeeds, so a retry and a foreign reference look the same. */
+    public function delete(EntityId $notice, int $revision): void
     {
         $actor = $this->access->authenticatedUserId();
         $person = $this->person($actor);
@@ -140,17 +174,17 @@ final readonly class RegistrationUpdatesService
                 "Reload the registration update before deleting it.",
             );
         }
-        return $this->transactions->run(function () use (
+        $this->transactions->run(function () use (
             $actor,
             $person,
             $notice,
             $revision,
-        ): array {
+        ): void {
             $this->admissions->lockPerson($person->id);
             $this->person($actor);
             $row = $this->updates->owned($actor, $person->id, $notice);
             if ($row === null) {
-                return ["deleted" => true]; // An absent/foreign reference reveals no other account's state.
+                return; // An absent/foreign reference reveals no other account's state.
             }
             $this->updates->lock($notice);
             if ((int) $row["revision"] !== $revision) {
@@ -172,11 +206,10 @@ final readonly class RegistrationUpdatesService
                     "The notification changed before deletion completed.",
                 );
             }
-            return ["deleted" => true];
         });
     }
 
-    public function read(EntityId $notice, int $revision): array
+    public function read(EntityId $notice, int $revision): void
     {
         $actor = $this->access->authenticatedUserId();
         $person = $this->person($actor);
@@ -185,12 +218,12 @@ final readonly class RegistrationUpdatesService
                 "Reload the registration update before marking it read.",
             );
         }
-        return $this->transactions->run(function () use (
+        $this->transactions->run(function () use (
             $actor,
             $person,
             $notice,
             $revision,
-        ): array {
+        ): void {
             $this->admissions->lockPerson($person->id);
             $this->person($actor);
             $this->updates->owned($actor, $person->id, $notice) ??
@@ -238,14 +271,6 @@ final readonly class RegistrationUpdatesService
                     "The registration update changed before completion.",
                 );
             }
-            return [
-                "unread" => false,
-                "notice_id" => $notice->value,
-                "revision" => $revision,
-                "status" => $row["status"],
-                "student_id" => $row["student_id"],
-                "entry_id" => $row["entry_id"],
-            ];
         });
     }
 }

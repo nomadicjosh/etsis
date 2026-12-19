@@ -99,7 +99,8 @@ final class AdvisingUpdatesTest extends TestCase
         self::assertNotSame($first['id'], $new['id']);
         self::assertSame('cancelled', $new['status']);
         $at = $f->sis->sql->rows('sis_advising_updates')[0];
-        $confirmation = $f->updates()->read(new EntityId($new['id']), 2);
+        $f->updates()->read(new EntityId($new['id']), 2);
+        $confirmation = $f->updates()->notice(new EntityId($new['id']));
         self::assertSame([
             'unread' => false,
             'notice_id' => $new['id'],
@@ -112,7 +113,8 @@ final class AdvisingUpdatesTest extends TestCase
         ], $confirmation);
         $read = $f->sis->sql->rows('sis_advising_updates')[0];
         self::assertNotSame($at['read_at'], $read['read_at']);
-        self::assertSame($confirmation, $f->updates()->read(new EntityId($new['id']), 2));
+        $f->updates()->read(new EntityId($new['id']), 2);
+        self::assertSame($confirmation, $f->updates()->notice(new EntityId($new['id'])));
         self::assertSame($read, $f->sis->sql->rows('sis_advising_updates')[0]);
     }
 
@@ -128,8 +130,13 @@ final class AdvisingUpdatesTest extends TestCase
         $f->sis->access->actor = $foreign;
         $f->sis->access->staff = true;
         self::assertSame([], $f->updates()->page()['items']);
-        self::assertSame(['deleted' => true], $f->updates()->delete(new EntityId($notice['id']), 0));
+        $f->updates()->delete(new EntityId($notice['id']), 0);
         self::assertCount(1, $f->sis->sql->rows('sis_advising_updates'));
+        try {
+            $f->updates()->notice(new EntityId($notice['id']));
+            self::fail('Another account read the advising update.');
+        } catch (AccessDeniedException) {
+        }
         $newOwner = $f->sis->user();
         $f->sis->sql->update('sis_persons', ['owner_user_id' => $newOwner->value], ['id' => $f->person->value]);
         $f->asOwner();

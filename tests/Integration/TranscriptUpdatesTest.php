@@ -217,7 +217,7 @@ final class TranscriptUpdatesTest extends TestCase
         self::assertSame($readAt, $f->sql->rows("sis_transcript_updates")[0]["read_at"]);
         self::assertSame([], $updates->page()["items"]);
         self::assertCount(1, $updates->page(false)["items"]);
-        self::assertSame(["deleted" => true], $updates->delete($id, 1));
+        $updates->delete($id, 1);
         $count = count($f->audit->forSubject($id));
         $updates->delete($id, 1);
         self::assertSame($count, count($f->audit->forSubject($id)));
@@ -396,7 +396,7 @@ final class TranscriptUpdatesTest extends TestCase
         } catch (AccessDeniedException) {
             self::assertTrue(true);
         }
-        self::assertSame(["deleted" => true], $updates->delete(new EntityId($row["id"]), 1));
+        $updates->delete(new EntityId($row["id"]), 1);
         self::assertSame([$row], $f->sql->rows("sis_transcript_updates"));
         $this->expectException(AccessDeniedException::class);
         $updates->ownerRequestStatus($request);

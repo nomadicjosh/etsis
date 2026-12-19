@@ -5,8 +5,13 @@ declare(strict_types=1);
 namespace Application\Http\Controller;
 
 use Application\Http\FormInput;
-use Domain\Student\Service\StandingUpdatesService;
+use Codefy\CommandBus\CommandBus;
+use Codefy\QueryBus\QueryBus;
 use Domain\Shared\ValueObject\EntityId;
+use Domain\Student\Command\DeleteStandingUpdateCommand;
+use Domain\Student\Command\MarkStandingUpdateReadCommand;
+use Domain\Student\Query\StandingUpdateQuery;
+use Domain\Student\Query\StandingUpdatesQuery;
 use InvalidArgumentException;
 use Laminas\Diactoros\Response\JsonResponse;
 use Psr\Http\Message\ResponseInterface;
@@ -14,13 +19,15 @@ use Qubus\Http\ServerRequest;
 
 final readonly class StandingUpdatesController
 {
-    public function __construct(private StandingUpdatesService $service)
-    {
+    public function __construct(
+        private CommandBus $commands,
+        private QueryBus $queries,
+    ) {
     }
 
     public function detail(string $id): ResponseInterface
     {
-        return new JsonResponse($this->service->detail(new EntityId($id)));
+        return new JsonResponse($this->queries->execute(new StandingUpdateQuery(new EntityId($id))));
     }
 
     public function page(ServerRequest $request): ResponseInterface
@@ -32,25 +39,28 @@ final readonly class StandingUpdatesController
                 \Codefy\Framework\Helpers\trans_html("Choose whether to include read standing notifications."),
             );
         }
-        return new JsonResponse(
-            $this->service->page($include !== "1", $f->optionalText("after_at", 27), $f->optionalId("after")),
-        );
+        return new JsonResponse($this->queries->execute(new StandingUpdatesQuery(
+            unreadOnly: $include !== "1",
+            afterAt: $f->optionalText("after_at", 27),
+            after: $f->optionalId("after"),
+        )));
     }
 
     public function delete(ServerRequest $request, string $id): ResponseInterface
     {
-        return new JsonResponse(
-            $this->service->delete(
-                new EntityId($id),
-                FormInput::from($request)->integer("revision", 0, 2147483647),
-            ),
-        );
+        $this->commands->execute(new DeleteStandingUpdateCommand(
+            notice: new EntityId($id),
+            revision: FormInput::from($request)->integer("revision", 0, 2147483647),
+        ));
+        return new JsonResponse(["deleted" => true]);
     }
 
     public function read(ServerRequest $request, string $id): ResponseInterface
     {
-        return new JsonResponse(
-            $this->service->read(new EntityId($id), FormInput::from($request)->integer("revision", 0, 2147483647)),
-        );
+        $this->commands->execute(new MarkStandingUpdateReadCommand(
+            notice: new EntityId($id),
+            revision: FormInput::from($request)->integer("revision", 0, 2147483647),
+        ));
+        return new JsonResponse(["unread" => false]);
     }
 }

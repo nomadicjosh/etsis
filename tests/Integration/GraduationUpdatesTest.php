@@ -63,8 +63,10 @@ final class GraduationUpdatesTest extends TestCase
         $updates->read($notice, 1);
         self::assertSame([], $updates->page()['items']);
         self::assertCount(1, $updates->page(false)['items']);
-        self::assertSame(['deleted' => true], $updates->delete($notice, 1));
-        self::assertSame(['deleted' => true], $updates->delete($notice, 1));
+        $updates->delete($notice, 1);
+        self::assertSame([], $f->sis->sql->rows('sis_graduation_updates'));
+        // A retried deletion of the absent notice succeeds without a change.
+        $updates->delete($notice, 1);
         self::assertSame([], $f->sis->sql->rows('sis_graduation_updates'));
         self::assertSame($before['sis_history_events'], $f->facts()['sis_history_events']);
         self::assertSame($before['sis_graduation_cases'], $f->facts()['sis_graduation_cases']);

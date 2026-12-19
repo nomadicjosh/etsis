@@ -69,19 +69,23 @@ final class AdmissionUpdatesTest extends TestCase
         } catch (AccessDeniedException) {
             self::assertSame(1, $f->updates->page()['unread_count']);
         }
-        self::assertSame([
-            'id' => $notice->value,
-            'application_id' => $f->application->value,
-            'revision' => 1,
-            'unread' => false,
-        ], $f->updates->read($notice, $f->application, 1));
+        $f->updates->read($notice, $f->application, 1);
+        $current = $f->updates->detail($notice);
+        self::assertSame([$f->application->value, 1, false], [
+            $current['application_id'],
+            $current['revision'],
+            $current['unread'],
+        ]);
         self::assertSame(0, $f->updates->page()['unread_count']);
         $f->service->save($f->application, $this->values('Updated next step.'), 1, 'keep');
-        self::assertTrue($f->updates->read($notice, $f->application, 1)['unread']);
+        $f->updates->read($notice, $f->application, 1);
+        self::assertTrue($f->updates->detail($notice)['unread']);
         self::assertSame(1, $f->updates->page()['unread_count']);
-        self::assertFalse($f->updates->read($notice, $f->application, 2)['unread']);
+        $f->updates->read($notice, $f->application, 2);
+        self::assertFalse($f->updates->detail($notice)['unread']);
         $audit = $f->campus->sis->sql->rows('sis_audit');
-        self::assertFalse($f->updates->read($notice, $f->application, 1)['unread']);
+        $f->updates->read($notice, $f->application, 1);
+        self::assertFalse($f->updates->detail($notice)['unread']);
         self::assertSame($audit, $f->campus->sis->sql->rows('sis_audit'));
         $this->expectException(ConcurrentModificationException::class);
         $f->updates->read($notice, $f->application, 3);

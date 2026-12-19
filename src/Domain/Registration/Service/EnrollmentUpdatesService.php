@@ -97,14 +97,47 @@ final readonly class EnrollmentUpdatesService
             'next' => count($inventory) > 20 ? ['at' => $last['recorded_at'], 'id' => $last['id']] : null];
     }
 
-    public function read(EntityId $notice, int $revision): array
+    /** One owned notice with its verified enrollment decision and current student owner. */
+    public function notice(EntityId $notice): array
     {
-        return $this->mutate($notice, $revision, false);
+        $actor = $this->access->authenticatedUserId();
+        $person = $this->person($actor);
+        $row = $this->updates->owned($actor, $person->id, $notice) ?? throw new AccessDeniedException();
+        if ($row['person_id'] !== $person->id->value) {
+            throw new AccessDeniedException();
+        }
+        $student = new EntityId($row['student_id']);
+        $this->requireOwner($actor, $person, $student);
+        $budget = new HistoryReadBudget();
+        $source = $this->source($row, $budget);
+        if (
+            $this->updates->owned($actor, $person->id, $notice) !== $row ||
+            $this->source($row, $budget) !== $source
+        ) {
+            throw new ConcurrentModificationException(trans(
+                'Course-registration notifications changed. Refresh the list.',
+            ));
+        }
+        $this->requireOwner($actor, $person, $student);
+        return [
+            'unread' => $row['read_at'] === null,
+            'notice_id' => $notice->value,
+            'revision' => (int) $row['revision'],
+            'status' => $row['status'],
+            'student_id' => $student->value,
+            'enrollment_id' => $row['enrollment_id'],
+        ];
     }
 
-    public function delete(EntityId $notice, int $revision): array
+    public function read(EntityId $notice, int $revision): void
     {
-        return $this->mutate($notice, $revision, true);
+        $this->mutate($notice, $revision, false);
+    }
+
+    /** Deleting an absent notice succeeds, so a retry and a foreign reference look the same. */
+    public function delete(EntityId $notice, int $revision): void
+    {
+        $this->mutate($notice, $revision, true);
     }
 
     /** Exact operational status, never a list or the restricted early-drop history. */
@@ -199,18 +232,18 @@ final readonly class EnrollmentUpdatesService
         return $source;
     }
 
-    private function mutate(EntityId $notice, int $revision, bool $delete): array
+    private function mutate(EntityId $notice, int $revision, bool $delete): void
     {
         $actor = $this->access->authenticatedUserId();
         $person = $this->person($actor);
         if ($revision < 1) {
             throw new InvalidArgumentException(trans('Reload the current course-registration notification.'));
         }
-        return $this->transactions->run(function () use ($actor, $person, $notice, $revision, $delete): array {
+        $this->transactions->run(function () use ($actor, $person, $notice, $revision, $delete): void {
             $initial = $this->updates->owned($actor, $person->id, $notice);
             if ($initial === null) {
                 if ($delete) {
-                    return ['deleted' => true];
+                    return;
                 }
                 throw new AccessDeniedException();
             }
@@ -251,18 +284,9 @@ final readonly class EnrollmentUpdatesService
                     'Course-registration notifications changed. Refresh the list.',
                 ));
             }
-            if ($delete) {
-                return ['deleted' => true];
+            if (!$delete) {
+                $this->requireOwner($actor, $person, $student);
             }
-            $this->requireOwner($actor, $person, $student);
-            return [
-                'unread' => false,
-                'notice_id' => $notice->value,
-                'revision' => $revision,
-                'status' => $row['status'],
-                'student_id' => $student->value,
-                'enrollment_id' => $row['enrollment_id'],
-            ];
         });
     }
 }

@@ -55,7 +55,8 @@ final class StandingUpdatesTest extends TestCase
         self::assertSame([], $updates->page()['items']);
         self::assertCount(1, $updates->page(false)['items']);
         $updates->delete($id, 1);
-        self::assertSame(['deleted' => true], $updates->delete($id, 1));
+        // A retried deletion of the absent notice succeeds without a change.
+        $updates->delete($id, 1);
         self::assertSame($detail['items'], $f->service->read($f->student->id, $f->pursuit)['items']);
         self::assertSame([], $f->sis->sql->rows('sis_standing_updates'));
         self::assertSame($facts, array_map($f->sis->sql->rows(...), $factTables));

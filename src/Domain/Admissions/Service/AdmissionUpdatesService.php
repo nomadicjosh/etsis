@@ -125,42 +125,37 @@ final readonly class AdmissionUpdatesService
         $row['read_revision'] = (int) $row['read_revision'];
         return $row;
     }
-    /** @return array{id:string,application_id:string,revision:int,unread:bool} */
-    public function read(EntityId $notice, EntityId $application, int $revision): array
+    /** Marks the notice read up to the revision the owner reviewed; a later revision stays unread. */
+    public function read(EntityId $notice, EntityId $application, int $revision): void
     {
-        return $this->mutate($notice, $application, $revision, false);
+        $this->mutate($notice, $application, $revision, false);
     }
-    public function delete(EntityId $notice, EntityId $application, int $revision): array
+    /** Deleting an absent notice succeeds, so a retry and a foreign reference look the same. */
+    public function delete(EntityId $notice, EntityId $application, int $revision): void
     {
-        $result = $this->mutate($notice, $application, $revision, true);
-        // Echo only the requested scope, including when the notice is already absent.
-        return $result + [
-            'id' => $notice->value,
-            'application_id' => $application->value,
-            'revision' => $revision,
-        ];
+        $this->mutate($notice, $application, $revision, true);
     }
-    private function mutate(EntityId $notice, EntityId $applicationId, int $revision, bool $delete): array
+    private function mutate(EntityId $notice, EntityId $applicationId, int $revision, bool $delete): void
     {
         $actor = $this->access->authenticatedUserId();
         $person = $this->person($actor);
         if ($revision < 1 || $revision > 2000000000) {
             throw new InvalidArgumentException(trans_html('Reload admission updates before changing one.'));
         }
-        return $this->transactions->run(function () use (
+        $this->transactions->run(function () use (
             $actor,
             $person,
             $notice,
             $applicationId,
             $revision,
             $delete,
-        ): array {
+        ): void {
             $this->admissions->lockPerson($person->id);
             $this->samePerson($actor, $person);
             $owned = $this->owned($actor, $person, $notice);
             if ($owned === null && $delete) {
                 $this->samePerson($actor, $person);
-                return ['deleted' => true];
+                return;
             }
             if ($owned === null || $owned['application_id'] !== $applicationId->value) {
                 throw new AccessDeniedException(trans_html('This account does not own the admission update.'));
@@ -182,7 +177,7 @@ final readonly class AdmissionUpdatesService
                 }
                 $this->audit->record($actor, 'admissions.update_deleted', $notice);
                 $this->verify($actor, $person, $notice, null, $application);
-                return ['deleted' => true];
+                return;
             }
             if ($revision > $owned['read_revision']) {
                 $this->updates->markRead($actor, $notice, $revision);
@@ -190,12 +185,6 @@ final readonly class AdmissionUpdatesService
             }
             $owned['read_revision'] = max($revision, $owned['read_revision']);
             $this->verify($actor, $person, $notice, $owned, $application);
-            return [
-                'id' => $notice->value,
-                'application_id' => $applicationId->value,
-                'revision' => $revision,
-                'unread' => $owned['read_revision'] < $owned['revision'],
-            ];
         });
     }
     private function verify(

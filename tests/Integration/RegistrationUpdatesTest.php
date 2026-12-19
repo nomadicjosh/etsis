@@ -164,28 +164,20 @@ final class RegistrationUpdatesTest extends TestCase
                 "student_id" => $student->id->value,
                 "entry_id" => $source["entry_id"],
             ];
-            self::assertSame($destination, $service->read(new EntityId($notice["id"]), $notice["revision"]));
+            $service->read(new EntityId($notice["id"]), $notice["revision"]);
+            self::assertSame($destination, $service->notice(new EntityId($notice["id"])));
             $read = $s->sql->rows("sis_registration_updates");
-            self::assertSame($destination, $service->read(new EntityId($notice["id"]), $notice["revision"]));
+            $service->read(new EntityId($notice["id"]), $notice["revision"]);
+            self::assertSame($destination, $service->notice(new EntityId($notice["id"])));
             self::assertSame($read, $s->sql->rows("sis_registration_updates"));
             self::assertSame([], $service->page()["items"]);
             self::assertCount(1, $service->page(false)["items"]);
-            self::assertSame(
-                ["deleted" => true],
-                $service->delete(
-                    new EntityId($notice["id"]),
-                    $notice["revision"],
-                ),
-            );
+            $service->delete(new EntityId($notice["id"]), $notice["revision"]);
             self::assertSame([], $s->sql->rows("sis_registration_updates"));
             self::assertSame([], $service->page(false)["items"]);
-            self::assertSame(
-                ["deleted" => true],
-                $service->delete(
-                    new EntityId($notice["id"]),
-                    $notice["revision"],
-                ),
-            );
+            // A retried deletion of the absent notice succeeds without a change.
+            $service->delete(new EntityId($notice["id"]), $notice["revision"]);
+            self::assertSame([], $s->sql->rows("sis_registration_updates"));
             self::assertSame($events, $s->sql->rows("sis_history_events"));
             if ($registered) {
                 $s->service->register($student->id, $section->id);
@@ -204,6 +196,11 @@ final class RegistrationUpdatesTest extends TestCase
         self::assertSame([], $service->page(false)["items"]);
         $service->delete(new EntityId($notice["id"]), $notice["revision"]);
         self::assertCount(1, $s->sql->rows("sis_registration_updates"));
+        try {
+            $service->notice(new EntityId($notice["id"]));
+            self::fail("Another account read the notice.");
+        } catch (AccessDeniedException) {
+        }
         $this->expectException(AccessDeniedException::class);
         $service->read(new EntityId($notice["id"]), $notice["revision"]);
     }

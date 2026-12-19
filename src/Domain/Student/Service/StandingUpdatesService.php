@@ -152,24 +152,25 @@ final readonly class StandingUpdatesService
         );
     }
 
-    public function read(EntityId $notice, int $revision): array
+    public function read(EntityId $notice, int $revision): void
     {
-        return $this->mutate($notice, $revision, false);
+        $this->mutate($notice, $revision, false);
     }
 
-    public function delete(EntityId $notice, int $revision): array
+    /** Deleting an absent notice succeeds, so a retry and a foreign reference look the same. */
+    public function delete(EntityId $notice, int $revision): void
     {
-        return $this->mutate($notice, $revision, true);
+        $this->mutate($notice, $revision, true);
     }
 
-    private function mutate(EntityId $notice, int $revision, bool $delete): array
+    private function mutate(EntityId $notice, int $revision, bool $delete): void
     {
         $actor = $this->access->authenticatedUserId();
         $person = $this->person($actor);
-        return $this->transactions->run(function () use ($actor, $person, $notice, $revision, $delete): array {
+        $this->transactions->run(function () use ($actor, $person, $notice, $revision, $delete): void {
             $row = $this->updates->owned($actor, $person->id, $notice);
             if ($row === null && $delete) {
-                return ['deleted' => true];
+                return;
             }
             if ($row === null) {
                 throw new AccessDeniedException();
@@ -190,7 +191,6 @@ final readonly class StandingUpdatesService
             if (!$delete) {
                 $this->verifiedStanding($pursuit, $row);
             }
-            return $delete ? ['deleted' => true] : ['unread' => false];
         });
     }
 }

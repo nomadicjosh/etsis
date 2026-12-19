@@ -1,6 +1,5 @@
 # Controllers that still call domain services directly instead of the command and query buses.
 # Retrofit removes names from this list; BusConventionTest refuses additions.
-AcademicUpdatesController
 AccountSetupController
 AdminController
 AdmissionCaseworkController
@@ -12,12 +11,10 @@ AdmissionOfferController
 AdmissionPolicyController
 AdmissionProgramCorrectionController
 AdmissionRetentionController
-AdmissionUpdatesController
 AdmissionWithdrawalController
 AdvisingAppointmentController
 AdvisingAvailabilityController
 AdvisingCheckInController
-AdvisingUpdatesController
 AidController
 ApplicantApplicationHistoryController
 ApplicationRevisionController
@@ -34,9 +31,7 @@ DirectoryPrivacyController
 EligibilityController
 EmailVerificationController
 EnrollmentAgreementController
-EnrollmentUpdatesController
 FederalExchangeController
-GraduationUpdatesController
 HistoryCheckController
 InstitutionalBindingController
 InstitutionalOwnershipCorrectionController
@@ -70,7 +65,6 @@ PersonEducationController
 PersonEmergencyContactsController
 PersonPhotoController
 PersonSsnController
-PortalBookingUpdatesController
 PortalMoodleController
 PortalPaymentController
 PortalStudentProgressController
@@ -83,7 +77,6 @@ ProgramDiscoveryController
 ReceivedDirectoryPrivacyController
 RegisterController
 RegistrationOpenController
-RegistrationUpdatesController
 SapAssessmentController
 SapOutcomeController
 SectionChangeController
@@ -214,12 +207,10 @@ SisWorkPursuitController
 SisWorkspaceController
 SmsController
 StandingProposalPolicyController
-StandingUpdatesController
 StatementCertificationController
 TaxFormRequestController
 TranscriptCalculationPolicyController
 TranscriptDesignController
-TranscriptUpdatesController
 TranscriptWorklistController
 TuitionController
 TuitionRefundController

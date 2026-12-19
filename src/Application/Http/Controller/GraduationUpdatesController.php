@@ -5,7 +5,12 @@ declare(strict_types=1);
 namespace Application\Http\Controller;
 
 use Application\Http\FormInput;
-use Domain\Graduation\Service\GraduationUpdatesService;
+use Codefy\CommandBus\CommandBus;
+use Codefy\QueryBus\QueryBus;
+use Domain\Graduation\Command\DeleteGraduationUpdateCommand;
+use Domain\Graduation\Command\MarkGraduationUpdateReadCommand;
+use Domain\Graduation\Query\GraduationUpdateQuery;
+use Domain\Graduation\Query\GraduationUpdatesQuery;
 use Domain\Shared\ValueObject\EntityId;
 use InvalidArgumentException;
 use Laminas\Diactoros\Response\JsonResponse;
@@ -14,13 +19,15 @@ use Qubus\Http\ServerRequest;
 
 final readonly class GraduationUpdatesController
 {
-    public function __construct(private GraduationUpdatesService $service)
-    {
+    public function __construct(
+        private CommandBus $commands,
+        private QueryBus $queries,
+    ) {
     }
 
     public function detail(string $id): ResponseInterface
     {
-        return new JsonResponse($this->service->detail(new EntityId($id)));
+        return new JsonResponse($this->queries->execute(new GraduationUpdateQuery(new EntityId($id))));
     }
 
     public function page(ServerRequest $request): ResponseInterface
@@ -32,25 +39,28 @@ final readonly class GraduationUpdatesController
                 \Codefy\Framework\Helpers\trans_html("Choose whether to include read graduation notifications."),
             );
         }
-        return new JsonResponse(
-            $this->service->page($include !== "1", $f->optionalText("after_at", 27), $f->optionalId("after")),
-        );
+        return new JsonResponse($this->queries->execute(new GraduationUpdatesQuery(
+            unreadOnly: $include !== "1",
+            afterAt: $f->optionalText("after_at", 27),
+            after: $f->optionalId("after"),
+        )));
     }
 
     public function delete(ServerRequest $request, string $id): ResponseInterface
     {
-        return new JsonResponse(
-            $this->service->delete(
-                new EntityId($id),
-                FormInput::from($request)->integer("revision", 0, 2147483647),
-            ),
-        );
+        $this->commands->execute(new DeleteGraduationUpdateCommand(
+            notice: new EntityId($id),
+            revision: FormInput::from($request)->integer("revision", 0, 2147483647),
+        ));
+        return new JsonResponse(["deleted" => true]);
     }
 
     public function read(ServerRequest $request, string $id): ResponseInterface
     {
-        return new JsonResponse(
-            $this->service->read(new EntityId($id), FormInput::from($request)->integer("revision", 0, 2147483647)),
-        );
+        $this->commands->execute(new MarkGraduationUpdateReadCommand(
+            notice: new EntityId($id),
+            revision: FormInput::from($request)->integer("revision", 0, 2147483647),
+        ));
+        return new JsonResponse(["unread" => false]);
     }
 }

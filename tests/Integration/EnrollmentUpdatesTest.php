@@ -73,7 +73,8 @@ final class EnrollmentUpdatesTest extends TestCase
             self::assertArrayNotHasKey($key, $notice);
         }
         $before = $this->facts($s);
-        $read = $service->read(new EntityId($notice['id']), $notice['revision']);
+        $service->read(new EntityId($notice['id']), $notice['revision']);
+        $read = $service->notice(new EntityId($notice['id']));
         self::assertSame([
             'unread' => false,
             'notice_id' => $notice['id'],
@@ -166,7 +167,7 @@ final class EnrollmentUpdatesTest extends TestCase
         $notice = $service->page()['items'][0];
         self::assertSame('dropped', $notice['status']);
         self::assertNotSame($old['id'], $notice['id']);
-        self::assertSame(['deleted' => true], $service->delete(new EntityId($old['id']), $old['revision']));
+        $service->delete(new EntityId($old['id']), $old['revision']);
         self::assertCount(1, $service->page()['items']);
         self::assertNull($s->registration->enrollment($student->id, $section->id));
         $service->read(new EntityId($notice['id']), $notice['revision']);
@@ -294,11 +295,16 @@ final class EnrollmentUpdatesTest extends TestCase
         $s->access->actor = $other;
         $service = $this->service($s);
         self::assertSame([], $service->page(false)['items']);
-        self::assertSame(['deleted' => true], $service->delete(new EntityId($notice['id']), $notice['revision']));
+        $service->delete(new EntityId($notice['id']), $notice['revision']);
         self::assertCount(1, $s->sql->rows('sis_enrollment_updates'));
         $s->sql->update('sis_persons', ['owner_user_id' => null], ['id' => $otherStudent->personId->value]);
         $s->sql->update('sis_persons', ['owner_user_id' => $other->value], ['id' => $student->personId->value]);
         self::assertSame([], $service->page(false)['items']);
+        try {
+            $service->notice(new EntityId($notice['id']));
+            self::fail('A relinked account read the original notice.');
+        } catch (AccessDeniedException) {
+        }
         $this->expectException(AccessDeniedException::class);
         $service->read(new EntityId($notice['id']), $notice['revision']);
     }
@@ -351,6 +357,12 @@ final class EnrollmentUpdatesTest extends TestCase
         try {
             $service->read(new EntityId($notice['id']), $notice['revision']);
             self::fail('A forged source was accepted.');
+        } catch (CorruptHistoryException) {
+            self::assertTrue(true);
+        }
+        try {
+            $service->notice(new EntityId($notice['id']));
+            self::fail('A forged source was shown.');
         } catch (CorruptHistoryException) {
             self::assertTrue(true);
         }

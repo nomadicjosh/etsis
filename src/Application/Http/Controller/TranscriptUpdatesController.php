@@ -5,8 +5,14 @@ declare(strict_types=1);
 namespace Application\Http\Controller;
 
 use Application\Http\FormInput;
-use Domain\Transcript\Service\TranscriptUpdatesService;
+use Codefy\CommandBus\CommandBus;
+use Codefy\QueryBus\QueryBus;
 use Domain\Shared\ValueObject\EntityId;
+use Domain\Transcript\Command\DeleteTranscriptUpdateCommand;
+use Domain\Transcript\Command\MarkTranscriptUpdateReadCommand;
+use Domain\Transcript\Query\TranscriptRequestStatusQuery;
+use Domain\Transcript\Query\TranscriptUpdateQuery;
+use Domain\Transcript\Query\TranscriptUpdatesQuery;
 use InvalidArgumentException;
 use Laminas\Diactoros\Response\JsonResponse;
 use Psr\Http\Message\ResponseInterface;
@@ -14,16 +20,20 @@ use Qubus\Http\ServerRequest;
 
 final readonly class TranscriptUpdatesController
 {
-    public function __construct(private TranscriptUpdatesService $service)
-    {
+    public function __construct(
+        private CommandBus $commands,
+        private QueryBus $queries,
+    ) {
     }
+
     public function detail(string $id): ResponseInterface
     {
-        return new JsonResponse($this->service->detail(new EntityId($id)));
+        return new JsonResponse($this->queries->execute(new TranscriptUpdateQuery(new EntityId($id))));
     }
+
     public function ownerRequestStatus(string $id): ResponseInterface
     {
-        return new JsonResponse($this->service->ownerRequestStatus(new EntityId($id)));
+        return new JsonResponse($this->queries->execute(new TranscriptRequestStatusQuery(new EntityId($id))));
     }
 
     public function page(ServerRequest $request): ResponseInterface
@@ -35,23 +45,28 @@ final readonly class TranscriptUpdatesController
                 \Codefy\Framework\Helpers\trans_html("Choose whether to include read transcript notifications."),
             );
         }
-        return new JsonResponse(
-            $this->service->page($include !== "1", $f->optionalText("after_at", 27), $f->optionalId("after")),
-        );
+        return new JsonResponse($this->queries->execute(new TranscriptUpdatesQuery(
+            unreadOnly: $include !== "1",
+            afterAt: $f->optionalText("after_at", 27),
+            after: $f->optionalId("after"),
+        )));
     }
+
     public function delete(ServerRequest $request, string $id): ResponseInterface
     {
-        return new JsonResponse(
-            $this->service->delete(
-                new EntityId($id),
-                FormInput::from($request)->integer("revision", 0, 2147483647),
-            ),
-        );
+        $this->commands->execute(new DeleteTranscriptUpdateCommand(
+            notice: new EntityId($id),
+            revision: FormInput::from($request)->integer("revision", 0, 2147483647),
+        ));
+        return new JsonResponse(["deleted" => true]);
     }
+
     public function read(ServerRequest $request, string $id): ResponseInterface
     {
-        return new JsonResponse(
-            $this->service->read(new EntityId($id), FormInput::from($request)->integer("revision", 0, 2147483647)),
-        );
+        $this->commands->execute(new MarkTranscriptUpdateReadCommand(
+            notice: new EntityId($id),
+            revision: FormInput::from($request)->integer("revision", 0, 2147483647),
+        ));
+        return new JsonResponse(["unread" => false]);
     }
 }
