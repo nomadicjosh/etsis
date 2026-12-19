@@ -18,6 +18,7 @@ use Domain\Audit\Repository\AuditTrail;
 use Domain\Communications\Service\MessageCipher;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\Exception\ValidationException;
 use Domain\Shared\Persistence\UnitOfWork;
 use Domain\Shared\Security\StudentAccess;
@@ -129,11 +130,34 @@ final readonly class AdmissionDeferralService
                 'source' => AdmissionDecisionSchema::displaySource($source), 'review_token' => $token];
         });
     }
-    public function commit(EntityId $id, #[\SensitiveParameter] string $token): array
+    /**
+     * The recorded intake approval for the reviewed action, for the actor who confirmed it: the same receipt
+     * commit() returns when the confirmation is replayed. Records nothing.
+     *
+     * @return array<string,mixed>
+     */
+    public function confirmation(EntityId $id, #[\SensitiveParameter] string $token): array
     {
         $actor = $this->access->requirePermission('sis:admissions:manage');
+        $p = $this->reviewed($id, $token, $actor);
+        $operation = new EntityId($p['operation']);
+        $correction = AdmissionDeferralSchema::correction($p['kind']);
+        $this->authorize($actor, $correction);
+        $route = $this->admissions->application($id);
+        return $this->transactions->run(function () use ($route, $actor, $operation, $correction): array {
+            $a = $this->lock($route, $actor, $correction);
+            $receipt = $this->ledger->receipt($a, $operation, $actor)
+                ?? throw new RecordNotFoundException('Intake approval not found.');
+            $this->authorize($actor, $correction);
+            return $receipt;
+        });
+    }
+
+    /** @return array<string,mixed> The sealed review this actor received for this application. */
+    private function reviewed(EntityId $id, #[\SensitiveParameter] string $token, EntityId $actor): array
+    {
         try {
-            if (strlen($token) > 100000) {
+            if (strlen($token) > \Domain\Admissions\ValueObject\AdmissionReviewTokenLimits::ENTRY_TERM) {
                 throw new \InvalidArgumentException();
             }
             $p = json_decode($this->cipher->open($token), true, 10, JSON_THROW_ON_ERROR);
@@ -146,12 +170,21 @@ final readonly class AdmissionDeferralService
             ) {
                 throw new \InvalidArgumentException();
             }
-            $operation = new EntityId($p['operation']);
-            $target = new EntityId($p['target']);
+            new EntityId($p['operation']);
+            new EntityId($p['target']);
         } catch (\Throwable) {
             throw new ValidationException([['field' => 'review_token',
                 'message' => 'Review this intake approval again.']]);
         }
+        return $p;
+    }
+
+    public function commit(EntityId $id, #[\SensitiveParameter] string $token): array
+    {
+        $actor = $this->access->requirePermission('sis:admissions:manage');
+        $p = $this->reviewed($id, $token, $actor);
+        $operation = new EntityId($p['operation']);
+        $target = new EntityId($p['target']);
         $correction = AdmissionDeferralSchema::correction($p['kind']);
         $this->authorize($actor, $correction);
         $route = $this->admissions->application($id);

@@ -21,6 +21,8 @@ use Domain\Shared\Persistence\UnitOfWork;
 use Domain\Shared\Security\StudentAccess;
 use Domain\Shared\ValueObject\EntityId;
 
+use function Codefy\Framework\Helpers\trans;
+
 final readonly class ApplicationSubmissionService
 {
     public function __construct(
@@ -107,6 +109,40 @@ final readonly class ApplicationSubmissionService
                 $id
             );
             return $a;
+        });
+    }
+
+    /**
+     * The application this staff member already entered under the identifier, read back after the apply command.
+     * It repeats apply's permission and receipt checks and records nothing.
+     */
+    public function directReceipt(
+        EntityId $id,
+        EntityId $person,
+        EntityId $program,
+        EntityId $term,
+    ): AdmissionApplication {
+        $actor = $this->access->requirePermission("sis:admissions:manage");
+        return $this->transactions->run(function () use ($id, $person, $program, $term, $actor): AdmissionApplication {
+            $this->admissions->lockPerson($person);
+            $this->recheckDirect($actor);
+            $existing = $this->existing($id)
+                ?? throw new ConcurrentModificationException(
+                    trans("This application was not recorded. Enter it again."),
+                );
+            $this->admissions->lockApplication($id);
+            $this->recheckDirect($actor);
+            $existing = $this->admissions->application($id);
+            $receipt = $this->ledger->submissionReceipt($existing, $id, $actor);
+            if (
+                $existing->personId->value !== $person->value || $receipt === null
+                || $receipt["channel"] !== "direct"
+                || $receipt["application"]["program_id"] !== $program->value
+                || $receipt["application"]["entry_term_id"] !== $term->value
+            ) {
+                throw new ConcurrentModificationException(trans("This application identifier has already been used."));
+            }
+            return new AdmissionApplication($id, $person, $program, $term);
         });
     }
     public function receipt(
@@ -306,6 +342,32 @@ final readonly class ApplicationSubmissionService
             return $id;
         });
     }
+    /**
+     * The application created by the caller's own submission, read with submit()'s replay checks: the same
+     * person and submitter, a matching application and verified submission history. Records nothing.
+     */
+    public function submittedApplication(EntityId $submission, EntityId $person): EntityId
+    {
+        $actor = $this->authorize($person);
+        return $this->transactions->run(function () use ($submission, $person, $actor): EntityId {
+            $this->admissions->lockPerson($person);
+            $this->recheck($person, $actor);
+            $r = $this->forms->submission($submission);
+            if ($r === null || $r['owner_user_id'] !== $actor->value) {
+                throw new RecordNotFoundException('Submission not found.');
+            }
+            $id = new EntityId($r['application_id']);
+            $this->admissions->lockApplication($id);
+            $a = $this->admissions->application($id);
+            $this->recheck($person, $actor);
+            if ($a->personId->value !== $person->value) {
+                throw new RecordNotFoundException('Submission not found.');
+            }
+            $this->ledger->verifySubmission($a, $submission);
+            return $id;
+        });
+    }
+
     /** Owner/staff read; never return stored ciphertext, fingerprints or raw event payloads.
      * @return array<string,mixed> */
     public function submission(EntityId $id): array

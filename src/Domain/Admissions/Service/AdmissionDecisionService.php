@@ -20,6 +20,8 @@ use Domain\Shared\Security\StudentAccess;
 use Domain\Shared\Service\Clock;
 use Domain\Shared\ValueObject\EntityId;
 
+use function Codefy\Framework\Helpers\trans;
+
 final readonly class AdmissionDecisionService
 {
     public function __construct(
@@ -109,40 +111,7 @@ final readonly class AdmissionDecisionService
     public function commit(EntityId $application, #[\SensitiveParameter] string $token): array
     {
         $actor = $this->access->requirePermission("sis:admissions:manage");
-        try {
-            if (strlen($token) > 100000) {
-                throw new \InvalidArgumentException();
-            }
-            $p = json_decode($this->cipher->open($token), true, 8, JSON_THROW_ON_ERROR);
-            if (
-                !is_array($p) ||
-                !in_array(count($p), [8, 9, 10], true) ||
-                ($p["purpose"] ?? null) !== "admission-decision.v1" ||
-                ($p["application"] ?? null) !== $application->value ||
-                ($p["actor"] ?? null) !== $actor->value ||
-                !is_string($p["operation"] ?? null) ||
-                !is_bool($p["accept"] ?? null) ||
-                !is_string($p["reason"] ?? null) ||
-                !is_string($p["context"] ?? null) ||
-                !is_int($p["expires"] ?? null)
-            ) {
-                throw new \InvalidArgumentException();
-            }
-            if (array_key_exists("evidence", $p)) {
-                \Domain\Admissions\ValueObject\AdmissionEvidence::validate($p["evidence"]);
-            }
-            if (
-                array_key_exists('checklist', $p)
-                && (!is_string($p['checklist']) || preg_match('/^[a-f0-9]{64}$/D', $p['checklist']) !== 1)
-            ) {
-                throw new \InvalidArgumentException();
-            }
-            $operation = new EntityId($p["operation"]);
-        } catch (\Throwable) {
-            throw new ValidationException([
-                ["field" => "review_token", "message" => "Review this admissions decision again."],
-            ]);
-        }
+        [$p, $operation] = $this->token($application, $actor, $token);
         $route = $this->admissions->application($application);
         return $this->transactions->run(function () use ($route, $actor, $p, $operation): array {
             $a = $this->lock($route, $actor);
@@ -194,6 +163,72 @@ final readonly class AdmissionDecisionService
             $this->authorize($actor);
             return $result;
         });
+    }
+
+    /**
+     * The receipt of the decision this actor already recorded under the reviewed proof. It repeats
+     * commit's permission, proof and application checks and records nothing.
+     *
+     * @return array<string,mixed>
+     */
+    public function receipt(EntityId $application, #[\SensitiveParameter] string $token): array
+    {
+        $actor = $this->access->requirePermission("sis:admissions:manage");
+        [, $operation] = $this->token($application, $actor, $token);
+        $route = $this->admissions->application($application);
+        return $this->transactions->run(function () use ($route, $actor, $operation): array {
+            $a = $this->lock($route, $actor);
+            $receipt = $this->ledger->receipt($a, $operation, $actor)
+                ?? throw new ConcurrentModificationException(
+                    trans('This admissions decision was not recorded. Review it again.'),
+                );
+            $this->authorize($actor);
+            return $receipt;
+        });
+    }
+
+    /**
+     * Opens and checks a review proof issued to this actor for this application.
+     *
+     * @return array{0: array<string,mixed>, 1: EntityId}
+     */
+    private function token(EntityId $application, EntityId $actor, #[\SensitiveParameter] string $token): array
+    {
+        try {
+            if (strlen($token) > 100000) {
+                throw new \InvalidArgumentException();
+            }
+            $p = json_decode($this->cipher->open($token), true, 8, JSON_THROW_ON_ERROR);
+            if (
+                !is_array($p) ||
+                !in_array(count($p), [8, 9, 10], true) ||
+                ($p["purpose"] ?? null) !== "admission-decision.v1" ||
+                ($p["application"] ?? null) !== $application->value ||
+                ($p["actor"] ?? null) !== $actor->value ||
+                !is_string($p["operation"] ?? null) ||
+                !is_bool($p["accept"] ?? null) ||
+                !is_string($p["reason"] ?? null) ||
+                !is_string($p["context"] ?? null) ||
+                !is_int($p["expires"] ?? null)
+            ) {
+                throw new \InvalidArgumentException();
+            }
+            if (array_key_exists("evidence", $p)) {
+                \Domain\Admissions\ValueObject\AdmissionEvidence::validate($p["evidence"]);
+            }
+            if (
+                array_key_exists('checklist', $p)
+                && (!is_string($p['checklist']) || preg_match('/^[a-f0-9]{64}$/D', $p['checklist']) !== 1)
+            ) {
+                throw new \InvalidArgumentException();
+            }
+            $operation = new EntityId($p["operation"]);
+        } catch (\Throwable) {
+            throw new ValidationException([
+                ["field" => "review_token", "message" => "Review this admissions decision again."],
+            ]);
+        }
+        return [$p, $operation];
     }
     /** @return array<string,mixed> */
     public function history(EntityId $application, ?string $cursor = null): array

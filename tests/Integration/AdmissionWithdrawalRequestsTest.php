@@ -106,6 +106,35 @@ final class AdmissionWithdrawalRequestsTest extends TestCase
         self::assertSame($sent, $s->commit($id, $review['review_token'], true));
         self::assertSame('Your withdrawal request was approved.', $s->current($id, true)['items'][0]['response']);
     }
+    public function testTheConfirmationReadReturnsTheRecordedResultOnlyToTheConfirmingActor(): void
+    {
+        [$f, $id] = $this->fixture();
+        $s = $f->withdrawalService();
+        $request = $this->request($f, $id);
+        try {
+            $s->confirmation($id, $request['review_token'], true);
+            self::fail('An unconfirmed review returned a confirmation.');
+        } catch (RecordNotFoundException) {
+        }
+        $sent = $s->commit($id, $request['review_token'], true);
+        $events = $f->sql->rows('sis_history_events');
+        $audit = $f->sql->rows('sis_audit');
+        self::assertSame($sent, $s->confirmation($id, $request['review_token'], true));
+        self::assertSame($events, $f->sql->rows('sis_history_events'));
+        self::assertSame($audit, $f->sql->rows('sis_audit'));
+        try {
+            $s->confirmation($id, $request['review_token'], false);
+            self::fail('The staff channel read an applicant confirmation.');
+        } catch (ValidationException) {
+        }
+        $f->access->actor = $f->user();
+        try {
+            $s->confirmation($id, $request['review_token'], true);
+            self::fail('Another actor read the confirmation.');
+        } catch (ValidationException | AccessDeniedException) {
+        }
+    }
+
     public function testOnlyTheOriginalActorCanReadTheirConfirmationAfterARequestIsResolved(): void
     {
         [$f, $id, $owner] = $this->fixture();

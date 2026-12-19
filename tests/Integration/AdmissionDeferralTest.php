@@ -123,6 +123,30 @@ final class AdmissionDeferralTest extends TestCase
         self::assertSame($events, array_slice($f->sql->rows('sis_history_events'), 0, count($events)));
         self::assertSame($result, $s->commit($id, $review['review_token']));
     }
+    public function testTheConfirmationReadReturnsTheRecordedApprovalOnlyToTheConfirmingActor(): void
+    {
+        [$f, $id, $term] = $this->fixture();
+        $s = $f->deferralService();
+        $review = $s->review($id, $term, 'defer', 'Fictional confidential intake reason.');
+        try {
+            $s->confirmation($id, $review['review_token']);
+            self::fail('An unconfirmed review returned an approval.');
+        } catch (\Domain\Shared\Exception\RecordNotFoundException) {
+        }
+        $result = $s->commit($id, $review['review_token']);
+        $events = $f->sql->rows('sis_history_events');
+        $audit = $f->sql->rows('sis_audit');
+        self::assertSame($result, $s->confirmation($id, $review['review_token']));
+        self::assertSame($events, $f->sql->rows('sis_history_events'));
+        self::assertSame($audit, $f->sql->rows('sis_audit'));
+        $f->access->actor = $f->user();
+        try {
+            $s->confirmation($id, $review['review_token']);
+            self::fail('Another actor read the approval.');
+        } catch (ValidationException | AccessDeniedException) {
+        }
+    }
+
     public function testFreshOfferIsNeededEvenWhenAcceptanceIsOptionalAndMatriculationUsesTheNewCohort(): void
     {
         [$f, $id, $term] = $this->fixture();

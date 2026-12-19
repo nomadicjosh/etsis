@@ -272,6 +272,20 @@ final readonly class AdmissionDocumentService
         return hash('sha256', json_encode([$original, $actor->value, $staff], JSON_THROW_ON_ERROR));
     }
 
+    /**
+     * The outcome of this actor's own upload, read back after upload() through the same verified receipt.
+     *
+     * @return array{id:string,status:string}
+     */
+    public function uploaded(EntityId $application, EntityId $id, bool $staff): array
+    {
+        $receipt = $this->uploadReceipt($application, $id, $staff)['receipt'];
+        if (!is_array($receipt)) {
+            throw new RecordNotFoundException('Document not found.');
+        }
+        return ['id' => $id->value, 'status' => $receipt['status']];
+    }
+
     /** Verify the original uploader and channel without reading the stored file. */
     public function uploadReceipt(EntityId $application, EntityId $id, bool $staff): array
     {

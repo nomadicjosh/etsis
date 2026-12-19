@@ -5,7 +5,13 @@ declare(strict_types=1);
 namespace Application\Http\Controller;
 
 use Application\Http\FormInput;
-use Domain\Admissions\Service\ApplicationRevisionService;
+use Codefy\CommandBus\CommandBus;
+use Codefy\QueryBus\QueryBus;
+use Domain\Admissions\Command\CommitApplicationAnswersCommand;
+use Domain\Admissions\Query\ApplicationAnswerReceiptQuery;
+use Domain\Admissions\Query\ApplicationAnswerReviewQuery;
+use Domain\Admissions\Query\ApplicationAnswersQuery;
+use Domain\Admissions\Query\CommittedApplicationAnswersQuery;
 use Domain\Shared\ValueObject\EntityId;
 use Laminas\Diactoros\Response\JsonResponse;
 use Psr\Http\Message\ResponseInterface;
@@ -13,7 +19,7 @@ use Qubus\Http\ServerRequest;
 
 final readonly class ApplicationRevisionController
 {
-    public function __construct(private ApplicationRevisionService $service)
+    public function __construct(private CommandBus $commands, private QueryBus $queries)
     {
     }
     public function current(
@@ -33,13 +39,13 @@ final readonly class ApplicationRevisionController
     ): ResponseInterface {
         $q = $request->getQueryParams();
         return new JsonResponse(
-            $this->service->current(
+            $this->queries->execute(new ApplicationAnswersQuery(
                 new EntityId($id),
                 $mine,
                 new FormInput($q)->optionalId("revision_id"),
                 ($q["original"] ?? null) === "1",
                 $mine ? FormInput::profileOwner($request) : null,
-            ),
+            )),
         );
     }
     public function review(
@@ -62,7 +68,7 @@ final readonly class ApplicationRevisionController
         $f = FormInput::from($request);
         $body = $request->getParsedBody();
         return new JsonResponse(
-            $this->service->review(
+            $this->queries->execute(new ApplicationAnswerReviewQuery(
                 new EntityId($id),
                 $f->text("action", 10),
                 [
@@ -71,7 +77,7 @@ final readonly class ApplicationRevisionController
                     "instructions" => $body["instructions"] ?? null,
                 ],
                 $mine,
-            ),
+            )),
         );
     }
     public function receipt(ServerRequest $request, string $id): ResponseInterface
@@ -86,11 +92,11 @@ final readonly class ApplicationRevisionController
 
     private function lookup(ServerRequest $request, string $id, bool $mine): ResponseInterface
     {
-        $receipt = $this->service->findReceipt(
+        $receipt = $this->queries->execute(new ApplicationAnswerReceiptQuery(
             new EntityId($id),
             FormInput::from($request)->text('reference', 53),
             $mine,
-        );
+        ));
         return new JsonResponse(['receipt' => $receipt], 200, ['Cache-Control' => 'private, no-store']);
     }
 
@@ -111,12 +117,11 @@ final readonly class ApplicationRevisionController
         string $id,
         bool $mine,
     ): ResponseInterface {
+        $application = new EntityId($id);
+        $token = FormInput::from($request)->text("review_token", 1000000);
+        $this->commands->execute(new CommitApplicationAnswersCommand($application, $token, $mine));
         return new JsonResponse(
-            $this->service->commit(
-                new EntityId($id),
-                FormInput::from($request)->text("review_token", 1000000),
-                $mine,
-            ),
+            $this->queries->execute(new CommittedApplicationAnswersQuery($application, $token, $mine)),
         );
     }
 }

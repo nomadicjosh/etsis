@@ -13,6 +13,7 @@ use Domain\Audit\Repository\ActorDirectory;
 use Domain\Communications\Service\MessageCipher;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\Exception\ValidationException;
 use Domain\Shared\Persistence\UnitOfWork;
 use Domain\Shared\Security\StudentAccess;
@@ -21,6 +22,8 @@ use Domain\Shared\Service\ReviewProof;
 use Domain\Shared\ValueObject\EntityId;
 use DomainException;
 use Throwable;
+
+use function Codefy\Framework\Helpers\trans;
 
 /** Operational document preservation. A person hold covers admissions files across all their applications. */
 final readonly class AdmissionDocumentHoldService
@@ -199,6 +202,77 @@ final readonly class AdmissionDocumentHoldService
         });
     }
 
+    /**
+     * The outcome of this actor's own confirmed hold decision, read back after confirmation with the same
+     * proof, instruction and locks as confirm(). Nothing is recorded; an unrecorded decision is not found.
+     *
+     * @return array{id:string,active:bool}
+     */
+    public function confirmation(
+        EntityId $application,
+        EntityId $operation,
+        string $scope,
+        string $action,
+        string $revision,
+        #[\SensitiveParameter] string $reason,
+        #[\SensitiveParameter] string $token,
+    ): array {
+        $actor = $this->authorize();
+        $reason = $this->reason($reason);
+        $person = $this->admissions->application($application)->personId;
+        return $this->transactions->run(function () use (
+            $application,
+            $operation,
+            $person,
+            $scope,
+            $action,
+            $revision,
+            $reason,
+            $token,
+            $actor,
+        ): array {
+            $this->lock($person, $application, $actor);
+            $intent = $this->intent($scope, $action, $revision, $reason);
+            $receipt = $this->holds->receipt($operation)
+                ?? throw new RecordNotFoundException(trans('The document hold decision was not recorded.'));
+            $this->proofs->validate(
+                $token,
+                'admission-document-hold',
+                $action,
+                $application,
+                $actor,
+                $operation,
+                $intent,
+                accepted: true,
+            );
+            return $this->accepted($receipt, $person, $application, $actor, $action, $intent);
+        });
+    }
+
+    /**
+     * @param array<string, mixed> $receipt
+     * @return array{id:string,active:bool}
+     */
+    private function accepted(
+        array $receipt,
+        EntityId $person,
+        EntityId $application,
+        EntityId $actor,
+        string $action,
+        string $intent,
+    ): array {
+        $meta = $this->metadata($receipt, $person, $application);
+        $saved = $meta[$action === 'place' ? 'placement' : 'release'] ?? null;
+        if (
+            !is_array($saved) || $saved['actor'] !== $actor->value
+            || $saved['application'] !== $application->value || !hash_equals($saved['intent'], $intent)
+        ) {
+            throw new AccessDeniedException();
+        }
+        $this->authorize($actor);
+        return ['id' => $receipt['id'], 'active' => $action === 'place'];
+    }
+
     /** @return array{id:string,active:bool} */
     public function confirm(
         EntityId $application,
@@ -237,16 +311,7 @@ final readonly class AdmissionDocumentHoldService
                 accepted: $receipt !== null,
             );
             if ($receipt !== null) {
-                $meta = $this->metadata($receipt, $person, $application);
-                $saved = $meta[$action === 'place' ? 'placement' : 'release'] ?? null;
-                if (
-                    !is_array($saved) || $saved['actor'] !== $actor->value
-                    || $saved['application'] !== $application->value || !hash_equals($saved['intent'], $intent)
-                ) {
-                    throw new AccessDeniedException();
-                }
-                $this->authorize($actor);
-                return ['id' => $receipt['id'], 'active' => $action === 'place'];
+                return $this->accepted($receipt, $person, $application, $actor, $action, $intent);
             }
             $state = $this->state($person, $application);
             $this->assess($state, $scope, $action, $revision);

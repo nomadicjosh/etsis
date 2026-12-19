@@ -7,6 +7,7 @@ namespace Tests\Integration;
 use Domain\EnrollmentAgreement\Service\EnrollmentAgreementService;
 use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\Exception\AccessDeniedException;
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\Exception\ConcurrentModificationException;
 use Domain\Shared\ValueObject\EntityId;
 use PHPUnit\Framework\TestCase;
@@ -208,6 +209,39 @@ final class EnrollmentAgreementTest extends TestCase
             array_column($f['service']->show($id, 'owner')['history'], 'action')
         );
         self::assertSame([], $sis->sql->rows('sis_account_entries'));
+    }
+
+    public function testConfirmationReadReturnsOnlyTheCallersRecordedReceiptAndRecordsNothing(): void
+    {
+        $f = $this->fixture();
+        $review = $this->sign($f);
+        try {
+            $f['service']->confirmation($review['command'], 'owner');
+            self::fail('An unconfirmed instruction has no receipt.');
+        } catch (RecordNotFoundException) {
+            self::assertCount(0, $f['sis']->sql->rows('sis_agreement_documents'));
+        }
+        $receipt = $f['service']->confirm($review['command'], 'owner');
+        $events = $f['sis']->sql->rows('sis_history_events');
+        $audits = $f['sis']->sql->rows('sis_audit');
+        self::assertSame($receipt, $f['service']->confirmation($review['command'], 'owner'));
+        self::assertSame($events, $f['sis']->sql->rows('sis_history_events'));
+        self::assertSame($audits, $f['sis']->sql->rows('sis_audit'));
+        $forged = $review['command'];
+        $forged['proof'] = 'fictional-forged-proof';
+        try {
+            $f['service']->confirmation($forged, 'owner');
+            self::fail('A forged proof must not read the receipt.');
+        } catch (\Throwable $e) {
+            self::assertNotInstanceOf(\PHPUnit\Framework\AssertionFailedError::class, $e);
+        }
+        $f['sis']->access->actor = $f['sis']->user();
+        try {
+            $f['service']->confirmation($review['command'], 'owner');
+            self::fail('Another account must not read the receipt.');
+        } catch (AccessDeniedException) {
+            self::assertSame($events, $f['sis']->sql->rows('sis_history_events'));
+        }
     }
 
     public function testAnotherOwnerAndStaffProxyCannotSignOrReadPrivateCopies(): void

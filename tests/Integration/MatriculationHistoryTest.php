@@ -541,4 +541,25 @@ final class MatriculationHistoryTest extends TestCase
             $p,
         );
     }
+
+    public function testTheReceiptReadReturnsOnlyTheActorsRecordedMatriculationAndWritesNothing(): void
+    {
+        $f = new SisFixture();
+        $a = $this->application($f);
+        $service = $f->matriculationService();
+        $review = $service->review($a->id, "Fictional matriculation");
+        try {
+            $service->receipt($a->id, $review["review_token"]);
+            self::fail("An unrecorded matriculation returned a receipt.");
+        } catch (ConcurrentModificationException) {
+            self::assertSame([], $f->sql->rows("sis_students"));
+        }
+        $result = $service->commit($a->id, $review["review_token"]);
+        $events = $f->sql->rows("sis_history_events");
+        self::assertSame($result, $service->receipt($a->id, $review["review_token"]));
+        self::assertSame($events, $f->sql->rows("sis_history_events"));
+        $f->access->actor = $f->user();
+        $this->expectException(ValidationException::class);
+        $service->receipt($a->id, $review["review_token"]);
+    }
 }

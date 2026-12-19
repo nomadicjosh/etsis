@@ -24,7 +24,7 @@ use Domain\Shared\ValueObject\EntityId;
 /** One review/confirmation path for staff letters and owner responses; explicit entry-point ownership. */
 final readonly class AdmissionOfferService
 {
-    public const int MAX_REVIEW_BYTES = 600000;
+    public const int MAX_REVIEW_BYTES = \Domain\Admissions\ValueObject\AdmissionReviewTokenLimits::OFFER;
     public function __construct(
         private AdmissionsRepository $admissions,
         private AdmissionDecisionLedger $ledger,
@@ -125,9 +125,29 @@ final readonly class AdmissionOfferService
         });
     }
 
-    public function commit(EntityId $id, #[\SensitiveParameter] string $token, bool $mine): array
+    /**
+     * The recorded result of the reviewed offer action, for the actor who confirmed it: the same receipt
+     * commit() returns when the confirmation is replayed. Records nothing.
+     *
+     * @return array<string,mixed>
+     */
+    public function confirmation(EntityId $id, #[\SensitiveParameter] string $token, bool $mine): array
     {
         $actor = $this->access->authenticatedUserId();
+        $operation = new EntityId($this->reviewed($id, $token, $mine, $actor)['operation']);
+        $route = $this->admissions->application($id);
+        return $this->transactions->run(function () use ($route, $actor, $mine, $operation): array {
+            $a = $this->lock($route, $actor, $mine, true);
+            $receipt = $this->ledger->receipt($a, $operation, $actor)
+                ?? throw new RecordNotFoundException('Offer confirmation not found.');
+            $this->authorize($a, $actor, $mine, true);
+            return $receipt;
+        });
+    }
+
+    /** @return array<string,mixed> The sealed review this actor received for this application. */
+    private function reviewed(EntityId $id, #[\SensitiveParameter] string $token, bool $mine, EntityId $actor): array
+    {
         try {
             if (strlen($token) > self::MAX_REVIEW_BYTES) {
                 throw new \InvalidArgumentException();
@@ -147,12 +167,20 @@ final readonly class AdmissionOfferService
             ) {
                 throw new \InvalidArgumentException();
             }
-            $operation = new EntityId($p['operation']);
+            new EntityId($p['operation']);
         } catch (\Throwable) {
             throw new ValidationException([
                     ['field' => 'review_token', 'message' => 'Review this admission offer again.'],
                 ]);
         }
+        return $p;
+    }
+
+    public function commit(EntityId $id, #[\SensitiveParameter] string $token, bool $mine): array
+    {
+        $actor = $this->access->authenticatedUserId();
+        $p = $this->reviewed($id, $token, $mine, $actor);
+        $operation = new EntityId($p['operation']);
         $route = $this->admissions->application($id);
         return $this->transactions->run(function () use ($route, $actor, $mine, $p, $operation): array {
             $a = $this->lock($route, $actor, $mine, true);

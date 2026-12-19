@@ -412,4 +412,23 @@ final class AdmissionCorrectionTest extends TestCase
         $this->expectException(CorruptHistoryException::class);
         $root->acceptHistorical($last->withPlayhead(4));
     }
+
+    public function testTheReceiptReadReturnsTheRecordedCorrectionAndRefusesAnUnrecordedReview(): void
+    {
+        $f = new SisFixture();
+        $a = $this->application($f);
+        $s = $f->correctionService();
+        $review = $s->review($a->id, false, "Fictional correction");
+        $before = $f->sql->rows("sis_history_events");
+        try {
+            $s->receipt($a->id, $review["review_token"]);
+            self::fail("An unrecorded correction returned a receipt.");
+        } catch (\Domain\Shared\Exception\ConcurrentModificationException) {
+            self::assertSame($before, $f->sql->rows("sis_history_events"));
+        }
+        $result = $s->commit($a->id, $review["review_token"]);
+        $events = $f->sql->rows("sis_history_events");
+        self::assertSame($result, $s->receipt($a->id, $review["review_token"]));
+        self::assertSame($events, $f->sql->rows("sis_history_events"));
+    }
 }

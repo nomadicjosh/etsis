@@ -14,6 +14,7 @@ use Domain\Audit\Repository\AuditTrail;
 use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\Exception\ValidationException;
 use Domain\Shared\ValueObject\EntityId;
 use Infrastructure\Persistence\Repository\SqlApplicationFormRepository;
@@ -258,6 +259,39 @@ final class ApplicationSubmissionHistoryTest extends TestCase
             "statement" => "Fictional assisted statement",
         ]);
     }
+    public function testSubmittedApplicationReadIsBoundToTheSubmitterAndRecordsNothing(): void
+    {
+        $f = new SisFixture();
+        $owner = $f->user();
+        $person = $f->legacyPerson($owner, "Fictional", "Applicant")->id;
+        $form = $this->form($f);
+        $id = EntityId::generate();
+        try {
+            $this->forms($f)->submittedApplication($id, $person);
+            self::fail("An unused submission identifier has no application.");
+        } catch (RecordNotFoundException) {
+            self::assertSame([], $f->sql->rows("sis_applications"));
+        }
+        $app = $this->forms($f)->submit($id, $form, $person, $f->term, ["statement" => "Fictional assisted"]);
+        $events = $f->sql->rows("sis_history_events");
+        $audits = $f->sql->rows("sis_audit");
+        self::assertSame($app->value, $this->forms($f)->submittedApplication($id, $person)->value);
+        self::assertSame($events, $f->sql->rows("sis_history_events"));
+        self::assertSame($audits, $f->sql->rows("sis_audit"));
+        $other = $this->person($f);
+        try {
+            $this->forms($f)->submittedApplication($id, $other);
+            self::fail("The submission was read for another person.");
+        } catch (RecordNotFoundException) {
+            self::assertCount(1, $f->sql->rows("sis_applications"));
+        }
+        // The owner may read the staff-assisted application, but not its submission receipt.
+        $f->access->actor = $owner;
+        $f->access->staff = false;
+        $this->expectException(RecordNotFoundException::class);
+        $this->forms($f)->submittedApplication($id, $person);
+    }
+
     public function testAnotherPersonAndStudentReadPermissionCannotReadOrSubmitForThisApplicant(): void
     {
         $f = new SisFixture();

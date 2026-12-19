@@ -249,4 +249,24 @@ final class AdmissionReviewStateTest extends TestCase
         $this->expectException(CorruptHistoryException::class);
         $f->reviewStateService()->review($id, false, 'Fictional resumption.');
     }
+
+    public function testTheReceiptReadReturnsTheRecordedChangeAndRefusesAnUnrecordedReview(): void
+    {
+        [$f, $id] = $this->fixture();
+        $service = $f->reviewStateService();
+        $review = $service->review($id, true, 'Fictional withdrawal reason.');
+        try {
+            $service->receipt($id, $review['review_token']);
+            self::fail('An unrecorded change returned a receipt.');
+        } catch (\Domain\Shared\Exception\ConcurrentModificationException) {
+            self::assertSame([], $f->sql->rows('sis_history_events'));
+        }
+        $result = $service->commit($id, $review['review_token']);
+        $events = $f->sql->rows('sis_history_events');
+        self::assertSame($result, $service->receipt($id, $review['review_token']));
+        self::assertSame($events, $f->sql->rows('sis_history_events'));
+        $f->access->actor = $f->user();
+        $this->expectException(\Domain\Shared\Exception\ValidationException::class);
+        $service->receipt($id, $review['review_token']);
+    }
 }

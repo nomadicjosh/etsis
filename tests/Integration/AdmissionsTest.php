@@ -210,7 +210,15 @@ final class AdmissionsTest extends TestCase
             ],
         ]);
         $container = new \Qubus\Injector\Psr11\Container($injector);
-        $container->share(new \Application\Http\Controller\SisAdmissionsController($this->service, $this->f->registrationService()));
+        require_once dirname(__DIR__) . '/Support/ServiceBuses.php';
+        $buses = new \ServiceBuses(
+            $this->service,
+            $this->f->submissionService(),
+            $this->f->registrationService(),
+        );
+        $container->share(
+            new \Application\Http\Controller\SisAdmissionsController($buses->commands(), $buses->queries()),
+        );
         $router = new \Qubus\Routing\Router(new \Qubus\Routing\Route\RouteCollector(), $container);
         $register = require dirname(__DIR__, 2) . '/routes/web/sis.php';
         $register($router);
@@ -220,5 +228,25 @@ final class AdmissionsTest extends TestCase
         self::assertSame(201, $response->getStatusCode());
         $data = json_decode((string) $response->getBody(), true, flags: JSON_THROW_ON_ERROR);
         self::assertSame('Alex', $this->repository->person(new EntityId($data['id']))->givenName);
+    }
+
+    public function testTheDirectApplicationReadReturnsOnlyTheEnteredApplication(): void
+    {
+        $submissions = $this->f->submissionService();
+        $person = $this->f->legacyPerson($this->f->user(), 'Fictional', 'Applicant');
+        $id = EntityId::generate();
+        try {
+            $submissions->directReceipt($id, $person->id, $this->f->program, $this->f->term);
+            self::fail('An unrecorded application was read back.');
+        } catch (ConcurrentModificationException) {
+            self::assertSame([], $this->f->sql->rows('sis_history_events'));
+        }
+        $entered = $submissions->apply($id, $person->id, $this->f->program, $this->f->term);
+        $events = $this->f->sql->rows('sis_history_events');
+        $read = $submissions->directReceipt($id, $person->id, $this->f->program, $this->f->term);
+        self::assertSame([$entered->id->value, $entered->status->value], [$read->id->value, $read->status->value]);
+        self::assertSame($events, $this->f->sql->rows('sis_history_events'));
+        $this->expectException(ConcurrentModificationException::class);
+        $submissions->directReceipt($id, $person->id, EntityId::generate(), $this->f->term);
     }
 }

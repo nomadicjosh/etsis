@@ -22,6 +22,7 @@ use Domain\Communications\Service\MessageCipher;
 use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\Exception\ValidationException;
 use Domain\Shared\Persistence\UnitOfWork;
 use Domain\Shared\Security\StudentAccess;
@@ -245,44 +246,7 @@ final readonly class ApplicationRevisionService
     ): array {
         $route = $this->applications->application($id);
         $actor = $this->actor($route, $mine, true);
-        try {
-            if (strlen($token) > 1000000) {
-                throw new \InvalidArgumentException();
-            }
-            $p = json_decode(
-                $this->cipher->open($token),
-                true,
-                32,
-                JSON_THROW_ON_ERROR,
-            );
-            if (
-                !is_array($p) ||
-                count($p) !== 10 ||
-                ($p["purpose"] ?? null) !== "application-answers" ||
-                ($p["application"] ?? null) !== $id->value ||
-                ($p["actor"] ?? null) !== $actor->value ||
-                ($p["mine"] ?? null) !== $mine ||
-                !is_array($p["intent"] ?? null) ||
-                !is_string($p["context"] ?? null) ||
-                !is_int($p["expires"] ?? null) ||
-                !in_array(
-                    $p["action"] ?? null,
-                    ["request", "cancel", "submit"],
-                    true,
-                )
-            ) {
-                throw new \InvalidArgumentException();
-            }
-            $operation = new EntityId($p["operation"]);
-            $revision = new EntityId($p["revision_id"]);
-        } catch (\Throwable) {
-            throw new ValidationException([
-                [
-                    "field" => "review_token",
-                    "message" => "Review these answers again.",
-                ],
-            ]);
-        }
+        [$p, $operation, $revision] = $this->instruction($id, $token, $mine, $actor);
         return $this->transactions->run(function () use (
             $route,
             $actor,
@@ -434,6 +398,79 @@ final readonly class ApplicationRevisionService
                 $this->verification->requireForApplication($actor, $a->personId);
             }
             return $result;
+        });
+    }
+
+    /**
+     * Opens a sealed answer review for this application, actor and channel.
+     *
+     * @return array{0: array<string, mixed>, 1: EntityId, 2: EntityId}
+     */
+    private function instruction(
+        EntityId $id,
+        #[\SensitiveParameter] string $token,
+        bool $mine,
+        EntityId $actor,
+    ): array {
+        try {
+            if (strlen($token) > 1000000) {
+                throw new \InvalidArgumentException();
+            }
+            $p = json_decode(
+                $this->cipher->open($token),
+                true,
+                32,
+                JSON_THROW_ON_ERROR,
+            );
+            if (
+                !is_array($p) ||
+                count($p) !== 10 ||
+                ($p["purpose"] ?? null) !== "application-answers" ||
+                ($p["application"] ?? null) !== $id->value ||
+                ($p["actor"] ?? null) !== $actor->value ||
+                ($p["mine"] ?? null) !== $mine ||
+                !is_array($p["intent"] ?? null) ||
+                !is_string($p["context"] ?? null) ||
+                !is_int($p["expires"] ?? null) ||
+                !in_array(
+                    $p["action"] ?? null,
+                    ["request", "cancel", "submit"],
+                    true,
+                )
+            ) {
+                throw new \InvalidArgumentException();
+            }
+            $operation = new EntityId($p["operation"]);
+            $revision = new EntityId($p["revision_id"]);
+        } catch (\Throwable) {
+            throw new ValidationException([
+                [
+                    "field" => "review_token",
+                    "message" => "Review these answers again.",
+                ],
+            ]);
+        }
+        return [$p, $operation, $revision];
+    }
+
+    /**
+     * The receipt of the caller's own committed answer review, read with commit()'s replay checks.
+     * Records nothing; refuses a review that was not committed.
+     */
+    public function committed(
+        EntityId $id,
+        #[\SensitiveParameter] string $token,
+        bool $mine,
+    ): array {
+        $route = $this->applications->application($id);
+        $actor = $this->actor($route, $mine, true);
+        [$p, $operation, $revision] = $this->instruction($id, $token, $mine, $actor);
+        return $this->transactions->run(function () use ($route, $actor, $mine, $p, $operation, $revision): array {
+            $a = $this->lock($route, $actor, $mine, true);
+            $receipt = $this->receipt($a, $p, $operation, $actor, $revision)
+                ?? throw new RecordNotFoundException('This answer review was not recorded.');
+            $this->sameActor($a, $actor, $mine, true);
+            return $receipt;
         });
     }
 

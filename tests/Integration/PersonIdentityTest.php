@@ -309,7 +309,15 @@ final class PersonIdentityTest extends TestCase
                 \Qubus\Routing\Interfaces\MiddlewareResolver::class => \Qubus\Routing\Route\InjectorMiddlewareResolver::class,
             ],
         ]));
-        $container->share(new \Application\Http\Controller\SisAdmissionsController($this->service($f), $f->registrationService()));
+        require_once dirname(__DIR__) . '/Support/ServiceBuses.php';
+        $buses = new \ServiceBuses(
+            $this->service($f),
+            $f->submissionService(),
+            $f->registrationService(),
+        );
+        $container->share(
+            new \Application\Http\Controller\SisAdmissionsController($buses->commands(), $buses->queries()),
+        );
         $router = new \Qubus\Routing\Router(new \Qubus\Routing\Route\RouteCollector(), $container);
         $register = require dirname(__DIR__, 2) . '/routes/web/sis.php';
         $register($router);
@@ -367,5 +375,32 @@ final class PersonIdentityTest extends TestCase
         self::assertSame(403, $denied->getStatusCode());
         self::assertStringContainsString('no-store', $denied->getHeaderLine('Cache-Control'));
         self::assertSame('STAFF-2001', $f->admissions->person(new EntityId($id))->institutionalId->value);
+    }
+
+    public function testTheCorrectionReadReturnsOnlyTheEditorsRecordedOrUnchangedIdentity(): void
+    {
+        $f = new SisFixture();
+        $service = $this->service($f);
+        $person = $service->createPerson($f->user(), 'Alex', 'Example', 'STAFF-1');
+        $same = $service->institutionalIdCorrection($person->id, ' staff-1 ', 0, 'Fictional ID review.');
+        self::assertSame([0, 'STAFF-1'], [$same->identityVersion, $same->institutionalId->value]);
+        $events = $f->sql->rows('sis_history_events');
+        try {
+            $service->institutionalIdCorrection($person->id, 'STAFF-2', 0, 'Fictional ID correction.');
+            self::fail('An unrecorded correction was read back.');
+        } catch (\Domain\Shared\Exception\ConcurrentModificationException) {
+            self::assertSame($events, $f->sql->rows('sis_history_events'));
+        }
+        $changed = $service->updateInstitutionalId($person->id, null, 0, 'Fictional ID correction.');
+        $events = $f->sql->rows('sis_history_events');
+        $read = $service->institutionalIdCorrection($person->id, null, 0, 'Fictional ID correction.');
+        self::assertSame(
+            [$changed->id->value, $changed->institutionalId->value, $changed->identityVersion],
+            [$read->id->value, $read->institutionalId->value, $read->identityVersion],
+        );
+        self::assertSame($events, $f->sql->rows('sis_history_events'));
+        $f->access->actor = $f->user();
+        $this->expectException(\Domain\Shared\Exception\ConcurrentModificationException::class);
+        $service->institutionalIdCorrection($person->id, null, 0, 'Fictional ID correction.');
     }
 }

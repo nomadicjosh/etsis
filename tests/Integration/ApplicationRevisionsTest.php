@@ -6,6 +6,7 @@ namespace Tests\Integration;
 
 use Domain\Admissions\Service\ApplicationFormService;
 use Domain\Shared\Exception\AccessDeniedException;
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\Exception\ConcurrentModificationException;
 use Domain\Shared\Exception\ValidationException;
 use Domain\Shared\ValueObject\EntityId;
@@ -149,6 +150,42 @@ final class ApplicationRevisionsTest extends TestCase
             json_encode($f->sql->rows("sis_application_revisions")),
         );
     }
+    public function testCommittedReadReturnsOnlyTheRecordedReceiptToItsActorAndRecordsNothing(): void
+    {
+        [$f, $id] = $this->fixture();
+        $s = $f->applicationRevisionService();
+        $owner = $f->access->actor;
+        $this->request($f, $id);
+        $review = $this->submit($f, $id);
+        try {
+            $s->committed($id, $review["review_token"], true);
+            self::fail("An uncommitted review has no receipt.");
+        } catch (RecordNotFoundException) {
+            self::assertSame("submitted", $f->admissions->application($id)->status->value);
+        }
+        $done = $s->commit($id, $review["review_token"], true);
+        $events = $f->sql->rows("sis_history_events");
+        $audits = $f->sql->rows("sis_audit");
+        self::assertSame($done, $s->committed($id, $review["review_token"], true));
+        self::assertSame($events, $f->sql->rows("sis_history_events"));
+        self::assertSame($audits, $f->sql->rows("sis_audit"));
+        try {
+            $s->committed($id, "fictional-forged-token", true);
+            self::fail("A forged review token read a receipt.");
+        } catch (ValidationException) {
+            self::assertSame($events, $f->sql->rows("sis_history_events"));
+        }
+        $f->access->actor = $f->user();
+        try {
+            $s->committed($id, $review["review_token"], true);
+            self::fail("Another account read the receipt.");
+        } catch (AccessDeniedException) {
+            $f->access->actor = $owner;
+        }
+        $this->expectException(ValidationException::class);
+        $s->committed($id, $review["review_token"], false);
+    }
+
     public function testInstitutionMayPermitChangesBeforeDecisionAndAnAcceptanceClosesEditing(): void
     {
         [$f, $id] = $this->fixture();

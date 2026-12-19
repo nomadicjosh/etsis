@@ -31,6 +31,8 @@ use Domain\Student\Service\StudentPrimaryProgramLedger;
 use Domain\Student\Service\StudentProgramStatusLedger;
 use Domain\Student\StudentProgram;
 
+use function Codefy\Framework\Helpers\trans;
+
 final readonly class MatriculationService
 {
     public function __construct(
@@ -117,34 +119,7 @@ final readonly class MatriculationService
     public function commit(EntityId $application, #[\SensitiveParameter] string $token): array
     {
         $actor = $this->access->requirePermission("sis:admissions:manage");
-        try {
-            if (strlen($token) > 100000) {
-                throw new \InvalidArgumentException();
-            }
-            $p = json_decode($this->cipher->open($token), true, 8, JSON_THROW_ON_ERROR);
-            if (
-                !is_array($p) ||
-                count($p) !== 9 ||
-                ($p["purpose"] ?? null) !== "matriculation.v1" ||
-                ($p["application"] ?? null) !== $application->value ||
-                ($p["actor"] ?? null) !== $actor->value ||
-                !is_string($p["student"] ?? null) ||
-                !is_string($p["assignment"] ?? null) ||
-                !is_string($p["operation"] ?? null) ||
-                !is_string($p["reason"] ?? null) ||
-                !is_string($p["context"] ?? null) ||
-                !is_int($p["expires"] ?? null)
-            ) {
-                throw new \InvalidArgumentException();
-            }
-            $studentId = new EntityId($p["student"]);
-            $assignmentId = new EntityId($p["assignment"]);
-            $operation = new EntityId($p["operation"]);
-        } catch (\Throwable) {
-            throw new ValidationException([
-                ["field" => "review_token", "message" => "Review matriculation again."],
-            ]);
-        }
+        [$p, $studentId, $assignmentId, $operation] = $this->token($application, $actor, $token);
         $route = $this->admissions->application($application);
         return $this->transactions->run(function () use (
             $route,
@@ -231,6 +206,73 @@ final readonly class MatriculationService
             $this->authorize($actor);
             return $this->result($facts, $at->format(DATE_ATOM));
         });
+    }
+
+    /**
+     * The receipt of the matriculation this actor already recorded under the reviewed proof. It repeats
+     * commit's permission, proof and replay checks and records nothing.
+     *
+     * @return array<string,mixed>
+     */
+    public function receipt(EntityId $application, #[\SensitiveParameter] string $token): array
+    {
+        $actor = $this->access->requirePermission("sis:admissions:manage");
+        [, , , $operation] = $this->token($application, $actor, $token);
+        $route = $this->admissions->application($application);
+        return $this->transactions->run(function () use ($route, $actor, $operation): array {
+            $a = $this->lock($route, $actor);
+            $recorded = $this->recorded($a, $actor)
+                ?? throw new ConcurrentModificationException(
+                    trans('This matriculation was not recorded. Review it again.'),
+                );
+            if ($recorded["facts"]["decision_id"] !== $operation->value) {
+                throw new ConcurrentModificationException(
+                    trans("Another confirmation matriculated this application. Reload it."),
+                );
+            }
+            if ($recorded["actor"] !== $actor->value) {
+                throw new AccessDeniedException(trans("This matriculation receipt belongs to another actor."));
+            }
+            return $this->result($recorded["facts"], $recorded["effective_at"]);
+        });
+    }
+
+    /**
+     * Opens and checks a matriculation proof issued to this actor for this application.
+     *
+     * @return array{0: array<string,mixed>, 1: EntityId, 2: EntityId, 3: EntityId}
+     */
+    private function token(EntityId $application, EntityId $actor, #[\SensitiveParameter] string $token): array
+    {
+        try {
+            if (strlen($token) > 100000) {
+                throw new \InvalidArgumentException();
+            }
+            $p = json_decode($this->cipher->open($token), true, 8, JSON_THROW_ON_ERROR);
+            if (
+                !is_array($p) ||
+                count($p) !== 9 ||
+                ($p["purpose"] ?? null) !== "matriculation.v1" ||
+                ($p["application"] ?? null) !== $application->value ||
+                ($p["actor"] ?? null) !== $actor->value ||
+                !is_string($p["student"] ?? null) ||
+                !is_string($p["assignment"] ?? null) ||
+                !is_string($p["operation"] ?? null) ||
+                !is_string($p["reason"] ?? null) ||
+                !is_string($p["context"] ?? null) ||
+                !is_int($p["expires"] ?? null)
+            ) {
+                throw new \InvalidArgumentException();
+            }
+            $studentId = new EntityId($p["student"]);
+            $assignmentId = new EntityId($p["assignment"]);
+            $operation = new EntityId($p["operation"]);
+        } catch (\Throwable) {
+            throw new ValidationException([
+                ["field" => "review_token", "message" => "Review matriculation again."],
+            ]);
+        }
+        return [$p, $studentId, $assignmentId, $operation];
     }
 
     /** Curated staff history; older rows remain explicitly unknown, never converted into invented events.

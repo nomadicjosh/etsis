@@ -648,4 +648,27 @@ final class PersonAccountFoundationTest extends TestCase
         self::assertCount(1, $s->sql->rows('sis_persons'));
         self::assertCount(1, $s->sql->rows('sis_account_setup'));
     }
+
+    public function testTheStaffCreationReadReturnsOnlyTheRecordedPerson(): void
+    {
+        $s = new SisFixture();
+        $creator = $s->registrationService();
+        $op = EntityId::generate();
+        try {
+            $creator->staffReceipt($op, 'Fictional', 'Applicant', 'fictional@example.invalid');
+            self::fail('An unrecorded person was read back.');
+        } catch (\Domain\Shared\Exception\ConcurrentModificationException) {
+            self::assertSame([], $s->sql->rows('sis_persons'));
+        }
+        $p = $creator->staff($op, ' Fictional ', 'Applicant', 'Fictional@Example.invalid', '001234');
+        $persons = $s->sql->rows('sis_persons');
+        $read = $creator->staffReceipt($op, 'Fictional', 'Applicant', 'fictional@example.invalid ', '001234');
+        self::assertSame(
+            [$p->id->value, $p->institutionalId->value, $p->identityVersion],
+            [$read->id->value, $read->institutionalId->value, $read->identityVersion],
+        );
+        self::assertSame($persons, $s->sql->rows('sis_persons'));
+        $this->expectException(\Domain\Shared\Exception\AccessDeniedException::class);
+        $creator->staffReceipt($op, 'Fictional', 'Applicant', 'other@example.invalid', '001234');
+    }
 }

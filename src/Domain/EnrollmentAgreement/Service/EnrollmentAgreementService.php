@@ -275,28 +275,7 @@ final readonly class EnrollmentAgreementService
 
     public function confirm(#[\SensitiveParameter] array $command, string $mode = 'staff'): array
     {
-        LedgerSchema::keys($command, ['action', 'id', 'version', 'input', 'reason', 'source', 'operation', 'proof']);
-        if (
-            !is_string($command['action']) || !is_string($command['id'])
-            || !is_int($command['version']) || $command['version'] < 0 || !is_array($command['input'])
-            || ($command['reason'] !== null && !is_string($command['reason']))
-            || !is_string($command['operation']) || !is_string($command['proof'])
-            || !is_string($command['source']) || preg_match('/^[a-f0-9]{64}$/D', $command['source']) !== 1
-        ) {
-            throw new InvalidArgumentException(trans('Retain the exact reviewed agreement instruction.'));
-        }
-        $action = $command['action'];
-        $actor = $this->actor($mode, $action);
-        $id = new EntityId($command['id']);
-        $operation = new EntityId($command['operation']);
-        $this->input($action, $command['input']);
-        $proof = $command['proof'];
-        unset($command['proof']);
-        $hash = LedgerSchema::hash($command);
-        $selected = null;
-        if ($action !== 'publish') {
-            $selected = $this->people->student($this->studentId($action, $id, $command['input']));
-        }
+        [$command, $action, $actor, $id, $operation, $proof, $hash, $selected] = $this->instruction($command, $mode);
         return $this->transactions->run(function () use (
             $command,
             $action,
@@ -373,6 +352,88 @@ final readonly class EnrollmentAgreementService
             );
             return $this->ledger->receipt($action === 'publish', $id, $operation, $actor, $hash)
                 ?? throw new CorruptHistoryException();
+        });
+    }
+
+    /**
+     * Checks a reviewed instruction and its signer before any confirmation or receipt read.
+     *
+     * @return array{0: array<string, mixed>, 1: string, 2: EntityId, 3: EntityId, 4: EntityId, 5: string,
+     *     6: string, 7: mixed}
+     */
+    private function instruction(#[\SensitiveParameter] array $command, string $mode): array
+    {
+        LedgerSchema::keys($command, ['action', 'id', 'version', 'input', 'reason', 'source', 'operation', 'proof']);
+        if (
+            !is_string($command['action']) || !is_string($command['id'])
+            || !is_int($command['version']) || $command['version'] < 0 || !is_array($command['input'])
+            || ($command['reason'] !== null && !is_string($command['reason']))
+            || !is_string($command['operation']) || !is_string($command['proof'])
+            || !is_string($command['source']) || preg_match('/^[a-f0-9]{64}$/D', $command['source']) !== 1
+        ) {
+            throw new InvalidArgumentException(trans('Retain the exact reviewed agreement instruction.'));
+        }
+        $action = $command['action'];
+        $actor = $this->actor($mode, $action);
+        $id = new EntityId($command['id']);
+        $operation = new EntityId($command['operation']);
+        $this->input($action, $command['input']);
+        $proof = $command['proof'];
+        unset($command['proof']);
+        $hash = LedgerSchema::hash($command);
+        $selected = null;
+        if ($action !== 'publish') {
+            $selected = $this->people->student($this->studentId($action, $id, $command['input']));
+        }
+        return [$command, $action, $actor, $id, $operation, $proof, $hash, $selected];
+    }
+
+    /**
+     * The receipt of the caller's own confirmed agreement instruction, read with confirm()'s replay checks:
+     * the same locks, actor and proof. Records nothing; refuses an instruction that was not confirmed.
+     */
+    public function confirmation(#[\SensitiveParameter] array $command, string $mode = 'staff'): array
+    {
+        [$command, $action, $actor, $id, $operation, $proof, $hash, $selected] = $this->instruction($command, $mode);
+        return $this->transactions->run(function () use (
+            $command,
+            $action,
+            $actor,
+            $id,
+            $operation,
+            $mode,
+            $proof,
+            $hash,
+            $selected
+        ): array {
+            if ($selected !== null) {
+                $this->registration->lockStudent($selected->id);
+                $this->people->lockPerson($selected->personId);
+            }
+            $context = $this->context(
+                $action,
+                $id,
+                $command['input'],
+                $mode,
+                AgreementLedger::budget(),
+                lockedStudent: $selected,
+            );
+            if ($context['actor']->value !== $actor->value) {
+                throw new AccessDeniedException();
+            }
+            $receipt = $this->ledger->receipt($action === 'publish', $id, $operation, $actor, $hash)
+                ?? throw new RecordNotFoundException();
+            $this->proofs->validate(
+                $proof,
+                'enrollment-agreement',
+                $mode . '.' . $action,
+                $id,
+                $actor,
+                $operation,
+                $hash,
+                true
+            );
+            return $receipt;
         });
     }
 

@@ -74,6 +74,35 @@ final class AdmissionOffersTest extends TestCase
         $timeline = $f->decisionService()->history($id)['items'];
         self::assertSame(['offer_issue', 'offer_accept'], array_column(array_slice($timeline, -2), 'kind'));
     }
+    public function testTheConfirmationReadReturnsTheRecordedResultOnlyToTheConfirmingActor(): void
+    {
+        [$f, $id] = $this->fixture();
+        $s = $f->offerService();
+        $review = $this->issue($f, $id);
+        try {
+            $s->confirmation($id, $review['review_token'], false);
+            self::fail('An unconfirmed review returned a confirmation.');
+        } catch (\Domain\Shared\Exception\RecordNotFoundException) {
+        }
+        $issued = $s->commit($id, $review['review_token'], false);
+        $events = $f->sql->rows('sis_history_events');
+        $audit = $f->sql->rows('sis_audit');
+        self::assertSame($issued, $s->confirmation($id, $review['review_token'], false));
+        self::assertSame($events, $f->sql->rows('sis_history_events'));
+        self::assertSame($audit, $f->sql->rows('sis_audit'));
+        try {
+            $s->confirmation($id, $review['review_token'], true);
+            self::fail('The owner channel read a staff confirmation.');
+        } catch (ValidationException) {
+        }
+        $f->access->actor = EntityId::generate();
+        try {
+            $s->confirmation($id, $review['review_token'], false);
+            self::fail('Another actor read the confirmation.');
+        } catch (ValidationException | AccessDeniedException) {
+        }
+    }
+
     public function testOfferReceiptSeparatesOwnerAndStaffChannelsEvenForTheSameActor(): void
     {
         [$f, $id] = $this->fixture();

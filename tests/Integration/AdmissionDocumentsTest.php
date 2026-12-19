@@ -10,6 +10,7 @@ use Domain\Admissions\Service\AdmissionDocumentService;
 use Domain\Admissions\Service\AdmissionDocumentWorker;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\Exception\ValidationException;
 use Domain\Shared\ValueObject\EntityId;
 use DomainException;
@@ -695,6 +696,29 @@ final class AdmissionDocumentsTest extends TestCase
         }
     }
 
+    public function testUploadOutcomeIsReadBackOnlyForTheOriginalUploadAndChannel(): void
+    {
+        [$f, $service, , $repo] = $this->fixture();
+        foreach ([false, true] as $staff) {
+            $id = EntityId::generate();
+            $service->upload($f->application, $id, 'fictional-proof.pdf', self::PDF, $staff);
+            $row = $repo->find($id);
+            self::assertSame(
+                ['id' => $id->value, 'status' => 'quarantined'],
+                $service->uploaded($f->application, $id, $staff),
+            );
+            self::assertSame($row, $repo->find($id));
+            foreach ([[EntityId::generate(), $staff], [$id, !$staff]] as [$missing, $channel]) {
+                try {
+                    $service->uploaded($f->application, $missing, $channel);
+                    self::fail('An upload outcome was read for another upload or channel.');
+                } catch (RecordNotFoundException) {
+                    self::assertTrue(true);
+                }
+            }
+        }
+    }
+
     public function testStaffFilesAreHiddenFromOwnersUntilRecordsStaffExplicitlyShareThem(): void
     {
         [$f, $service, $worker, $repo] = $this->fixture();
@@ -914,6 +938,52 @@ final class AdmissionDocumentsTest extends TestCase
         self::assertNull($holds->receipt($other, new EntityId($release['operation_id']))['receipt']);
         self::assertSame($before, $s->sql->rows('sis_admission_document_holds'));
         self::assertSame($history, $s->sql->rows('sis_history_events'));
+    }
+
+    public function testHoldConfirmationReadsBackOnlyTheConfirmingStaffMembersRecordedDecision(): void
+    {
+        [$f] = $this->fixture();
+        $s = $f->campus->sis;
+        $holds = $f->documentHolds();
+        [$review, $outcome] = $this->changeHold($f, 'person', 'place');
+        $read = fn(array $r, ?string $reason = null): array => $holds->confirmation(
+            $f->application,
+            new EntityId($r['operation_id']),
+            $r['scope'],
+            $r['action'],
+            $r['revision'],
+            $reason ?? $r['reason'],
+            $r['review_token'],
+        );
+        $rows = $s->sql->rows('sis_admission_document_holds');
+        self::assertSame($outcome, $read($review));
+        $pending = $holds->review(
+            $f->application,
+            'case',
+            'place',
+            $holds->listing($f->application)['revision'],
+            'Fictional preservation review.',
+        );
+        try {
+            $read($pending);
+            self::fail('An unconfirmed hold decision was read as recorded.');
+        } catch (RecordNotFoundException) {
+            self::assertTrue(true);
+        }
+        try {
+            $read($review, 'A different fictional reason.');
+            self::fail('A changed instruction read the recorded hold.');
+        } catch (\Throwable $e) {
+            self::assertNotInstanceOf(\PHPUnit\Framework\AssertionFailedError::class, $e);
+        }
+        $s->access->actor = $s->user();
+        try {
+            $read($review);
+            self::fail('Another staff member read the recorded hold.');
+        } catch (\Throwable $e) {
+            self::assertNotInstanceOf(\PHPUnit\Framework\AssertionFailedError::class, $e);
+        }
+        self::assertSame($rows, $s->sql->rows('sis_admission_document_holds'));
     }
 
     public function testHoldReceiptsPreserveOriginalOutcomesAcrossReleaseNewCyclesAndReviewExpiry(): void

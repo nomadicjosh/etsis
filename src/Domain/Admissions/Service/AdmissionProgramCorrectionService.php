@@ -25,6 +25,8 @@ use Domain\Shared\Security\StudentAccess;
 use Domain\Shared\Service\Clock;
 use Domain\Shared\ValueObject\EntityId;
 
+use function Codefy\Framework\Helpers\trans;
+
 /** Reviewed current application placement, independent of its immutable original submission. */
 final readonly class AdmissionProgramCorrectionService
 {
@@ -140,25 +142,7 @@ final readonly class AdmissionProgramCorrectionService
     public function commit(EntityId $id, #[\SensitiveParameter] string $token): array
     {
         $actor = $this->actor();
-        try {
-            if (strlen($token) > 100000) {
-                throw new \InvalidArgumentException();
-            }
-            $p = json_decode($this->cipher->open($token), true, 8, JSON_THROW_ON_ERROR);
-            if (
-                !is_array($p) || count($p) !== 8 || ($p['purpose'] ?? null) !== 'admission-program-correction'
-                || ($p['application'] ?? null) !== $id->value || ($p['actor'] ?? null) !== $actor->value
-                || !AdmissionOfferSchema::text($p['reason'] ?? null, 2000)
-                || !is_string($p['context'] ?? null) || !is_int($p['expires'] ?? null)
-            ) {
-                throw new \InvalidArgumentException();
-            }
-            $target = new EntityId($p['target']);
-            $operation = new EntityId($p['operation']);
-        } catch (\Throwable) {
-            throw new ValidationException([['field' => 'review_token',
-                'message' => 'Review this program correction again.']]);
-        }
+        [$p, $operation, $target] = $this->token($id, $actor, $token);
         $route = $this->admissions->application($id);
         return $this->transactions->run(function () use ($route, $actor, $p, $target, $operation): array {
             $a = $this->lock($route, $actor);
@@ -201,6 +185,57 @@ final readonly class AdmissionProgramCorrectionService
             }
             return $result;
         });
+    }
+
+    /**
+     * The receipt of the program correction this actor already recorded under the reviewed proof. It repeats
+     * commit's permission, proof and application checks and records nothing.
+     *
+     * @return array<string,mixed>
+     */
+    public function receipt(EntityId $id, #[\SensitiveParameter] string $token): array
+    {
+        $actor = $this->actor();
+        [, $operation] = $this->token($id, $actor, $token);
+        $route = $this->admissions->application($id);
+        return $this->transactions->run(function () use ($route, $actor, $operation): array {
+            $a = $this->lock($route, $actor);
+            $receipt = $this->ledger->receipt($a, $operation, $actor)
+                ?? throw new ConcurrentModificationException(
+                    trans('This program correction was not recorded. Review it again.'),
+                );
+            $this->authorize($actor);
+            return $receipt;
+        });
+    }
+
+    /**
+     * Opens and checks a review proof issued to this actor for this application.
+     *
+     * @return array{0: array<string,mixed>, 1: EntityId, 2: EntityId}
+     */
+    private function token(EntityId $id, EntityId $actor, #[\SensitiveParameter] string $token): array
+    {
+        try {
+            if (strlen($token) > 100000) {
+                throw new \InvalidArgumentException();
+            }
+            $p = json_decode($this->cipher->open($token), true, 8, JSON_THROW_ON_ERROR);
+            if (
+                !is_array($p) || count($p) !== 8 || ($p['purpose'] ?? null) !== 'admission-program-correction'
+                || ($p['application'] ?? null) !== $id->value || ($p['actor'] ?? null) !== $actor->value
+                || !AdmissionOfferSchema::text($p['reason'] ?? null, 2000)
+                || !is_string($p['context'] ?? null) || !is_int($p['expires'] ?? null)
+            ) {
+                throw new \InvalidArgumentException();
+            }
+            $target = new EntityId($p['target']);
+            $operation = new EntityId($p['operation']);
+        } catch (\Throwable) {
+            throw new ValidationException([['field' => 'review_token',
+                'message' => 'Review this program correction again.']]);
+        }
+        return [$p, $operation, $target];
     }
 
     private function fresh(array $proof, string $context): void

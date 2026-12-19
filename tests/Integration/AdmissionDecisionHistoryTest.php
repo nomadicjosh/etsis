@@ -456,4 +456,39 @@ final class AdmissionDecisionHistoryTest extends TestCase
         $this->expectException(AccessDeniedException::class);
         $f->submissionService(repository: $repo)->submit(EntityId::generate(), EntityId::generate(), $person->id, $f->term, []);
     }
+
+    public function testTheReceiptReadReturnsOnlyTheActorsRecordedDecisionAndWritesNothing(): void
+    {
+        $f = new SisFixture();
+        $a = $this->application($f);
+        $service = $f->decisionService();
+        $review = $service->review($a->id, true, "Fictional acceptance");
+        try {
+            $service->receipt($a->id, $review["review_token"]);
+            self::fail("An unrecorded decision returned a receipt.");
+        } catch (ConcurrentModificationException) {
+            self::assertSame([], $f->sql->rows("sis_history_events"));
+        }
+        $result = $service->commit($a->id, $review["review_token"]);
+        $events = $f->sql->rows("sis_history_events");
+        $audits = count($f->sql->rows("sis_audit"));
+        self::assertSame($result, $service->receipt($a->id, $review["review_token"]));
+        self::assertSame($events, $f->sql->rows("sis_history_events"));
+        self::assertSame($audits, count($f->sql->rows("sis_audit")));
+        foreach (["forged", "actor"] as $case) {
+            $token = $case === "forged" ? $review["review_token"] . "x" : $review["review_token"];
+            $access = clone $f->access;
+            if ($case === "actor") {
+                $f->access->actor = $f->user();
+            }
+            try {
+                $service->receipt($a->id, $token);
+                self::fail("A receipt was returned for a " . $case . " proof.");
+            } catch (ValidationException) {
+                self::assertSame($events, $f->sql->rows("sis_history_events"));
+            } finally {
+                $f->access->actor = $access->actor;
+            }
+        }
+    }
 }

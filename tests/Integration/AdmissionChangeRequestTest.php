@@ -163,6 +163,56 @@ final class AdmissionChangeRequestTest extends TestCase
         self::assertSame($before, $f->facts());
     }
 
+    public function testTheOutcomeReadReturnsOnlyTheActorsExactAcceptedSubmission(): void
+    {
+        $f = $this->fixture();
+        $id = EntityId::generate();
+        $application = $f->application;
+        $state = $f->sis->reviewStateService();
+        $state->commit($application, $state->review($application, true, 'Fictional office reason.')['review_token']);
+        $owner = $f->owner();
+        $revision = $owner->listing($application, true)['application_revision'];
+        $message = 'Fictional question about applying again.';
+        try {
+            $owner->outcome($application, $id, true, 'request', 0, $revision, $message, 'withdrawal');
+            self::fail('An unrecorded request returned an outcome.');
+        } catch (\Domain\Shared\Exception\RecordNotFoundException) {
+        }
+        $original = $owner->request($application, $id, 'withdrawal', $message, $revision);
+        $before = $f->facts();
+        self::assertSame(
+            $original,
+            $owner->outcome($application, $id, true, 'request', 0, $revision, $message, 'withdrawal'),
+        );
+        self::assertSame($before, $f->facts());
+        try {
+            $owner->outcome($application, $id, true, 'request', 0, $revision, 'Fictional other wording.', 'withdrawal');
+            self::fail('A different submission matched the accepted request.');
+        } catch (ConcurrentModificationException) {
+        }
+        try {
+            $owner->outcome($application, $id, true, 'request', 0, $revision, $message, 'fee');
+            self::fail('A different area matched the accepted request.');
+        } catch (\Domain\Shared\Exception\RecordNotFoundException) {
+        }
+        try {
+            $owner->outcome($application, $id, true, 'close', 0, $revision, $message);
+            self::fail('The applicant channel read a staff closure.');
+        } catch (\Domain\Shared\Exception\AccessDeniedException) {
+        }
+        $f->sis->access->actor = $f->manager;
+        $closed = $f->service()->finish($application, $id, false, 0, $revision, 'Fictional reply.');
+        self::assertSame(
+            $closed,
+            $f->service()->outcome($application, $id, false, 'close', 0, $revision, 'Fictional reply.'),
+        );
+        try {
+            $f->owner()->outcome($application, $id, true, 'cancel', 0, $revision, $message);
+            self::fail('The applicant read a cancellation that was never recorded.');
+        } catch (\Domain\Shared\Exception\RecordNotFoundException) {
+        }
+    }
+
     public function testDecisionQuestionRequiresTheCurrentRecordedRejectionAndLeavesHistoryIntact(): void
     {
         $fixture = $this->fixture();

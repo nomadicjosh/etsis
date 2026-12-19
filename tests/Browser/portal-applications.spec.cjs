@@ -277,7 +277,7 @@ test('a failed follow-up status read keeps a successful submission confirmed', a
 
 test('an applicant responds to educational-background feedback without losing an application draft', async ({ page }) => {
     const updates = [];
-    let background = { version: 2, entries: [{ key: 'college_one', institution: 'Fictional College',
+    let background = { person_id: person, version: 2, entries: [{ key: 'college_one', institution: 'Fictional College',
         institution_code: '', start_date: '', end_date: '', major: '', degree: '', conferred_date: '',
         gpa: '7.5', gpa_max: '10', review_status: 'changes_requested', feedback: 'Please provide attendance dates.' }] };
     const state = await fixture(page, { education: route => {
@@ -286,8 +286,8 @@ test('an applicant responds to educational-background feedback without losing an
             expect(request.headers()['x-csrf-token']).toBe('fictional-test-token');
             const input = JSON.parse(new URLSearchParams(request.postData()).get('_workspace_json'));
             updates.push(input);
-            background = { version: 3, entries: input.entries.map(entry => ({ ...entry, review_status: 'unreviewed', feedback: '' })) };
-            return route.fulfill({ json: { status: 'saved' } });
+            background = { person_id: person, version: 3, entries: input.entries.map(entry => ({ ...entry, review_status: 'unreviewed', feedback: '' })) };
+            return route.fulfill({ json: { status: 'saved', version: 3 } });
         }
         return route.fulfill({ json: background, headers: { 'Cache-Control': 'private, no-store' } });
     } });
@@ -319,7 +319,8 @@ test('applicant next steps load on demand without replacing an unfinished applic
         requests.push(route.request().url());
         return route.fulfill({ json: { application_id: new URL(route.request().url()).pathname.split('/')[4],
             program_id: id(99), entry_term_id: id(98), application_status: 'submitted', office: 'Admissions', today: '2026-11-30', next_step: 'Arrange your previous transcript.', items: [
-            { label: 'Previous transcript', instructions: '<img src=x onerror=alert(1)> Contact admissions for delivery.',
+            { label: 'Previous transcript', reference: 'a'.repeat(64),
+                instructions: '<img src=x onerror=alert(1)> Contact admissions for delivery.',
                 needed: true, status: 'pending', due_on: '2026-12-01' },
         ] } });
     } });
@@ -358,15 +359,15 @@ test('applicant next steps load on demand without replacing an unfinished applic
 test('applicant education follow-up stays beside an unfinished application and uses the existing editor', async ({page}) => {
     const educationWrites=[], replies=[];
     let responded=false;
-    let background={version:1,entries:[{key:'college_one',institution:'Fictional College',
+    let background={person_id:person,version:1,entries:[{key:'college_one',institution:'Fictional College',
         start_date:'2020-08-01',end_date:'2024-05-01',review_status:'changes_requested',feedback:'Check attendance.'}]};
     const state=await fixture(page,{
         education:async route=>{
             const req=route.request();
             if (req.method()==='POST') {
                 const data=JSON.parse(new URLSearchParams(req.postData()).get('_workspace_json'));
-                educationWrites.push(data);background={version:2,entries:data.entries.map(entry=>({...entry,review_status:'unreviewed',feedback:''}))};
-                return route.fulfill({json:{status:'saved'}});
+                educationWrites.push(data);background={person_id:person,version:2,entries:data.entries.map(entry=>({...entry,review_status:'unreviewed',feedback:''}))};
+                return route.fulfill({json:{status:'saved',version:2}});
             }
             return route.fulfill({json:background});
         },

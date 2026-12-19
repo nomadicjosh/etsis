@@ -300,7 +300,11 @@ final readonly class AdmissionChangeRequestService
     private function allowsNewRequest(AdmissionApplication $application, string $area): bool
     {
         return match ($application->status) {
-            ApplicationStatus::Submitted => !in_array($area, ['offer', 'decision', 'withdrawal', 'matriculation'], true),
+            ApplicationStatus::Submitted => !in_array(
+                $area,
+                ['offer', 'decision', 'withdrawal', 'matriculation'],
+                true,
+            ),
             ApplicationStatus::Accepted => in_array($area, ['entry_term', 'offer', 'fee'], true),
             ApplicationStatus::Rejected => in_array($area, ['fee', 'decision'], true),
             ApplicationStatus::Withdrawn => in_array($area, ['fee', 'withdrawal'], true),
@@ -500,6 +504,51 @@ final readonly class AdmissionChangeRequestService
                 $actor,
                 $candidate->intent("request", 0, $revision, $message),
             );
+        }, checkFee: $area === 'fee');
+    }
+
+    /**
+     * The accepted result of this actor's own request, cancellation or closure, matched by the exact
+     * submission: the same confirmation request() or finish() returns when it is retried. Records nothing.
+     *
+     * @return array<string,mixed>
+     */
+    public function outcome(
+        EntityId $application,
+        EntityId $id,
+        bool $mine,
+        string $action,
+        int $version,
+        int $revision,
+        #[\SensitiveParameter] string $message,
+        ?string $area = null,
+    ): array {
+        if ($action !== ($mine ? ($area === null ? 'cancel' : 'request') : 'close')) {
+            throw new AccessDeniedException();
+        }
+        return $this->run($application, $mine, function (
+            AdmissionApplication $a,
+            EntityId $actor,
+        ) use (
+            $id,
+            $mine,
+            $action,
+            $version,
+            $revision,
+            $message,
+            $area,
+        ): array {
+            $record = $this->requests->find($a->id, $id)
+                ?? throw new RecordNotFoundException(trans('Application follow-up not found.'));
+            $this->recordAccess($record, $a, $actor, $mine);
+            if ($action === 'request' && $record->facts()['area'] !== $area) {
+                throw new RecordNotFoundException(trans('Application follow-up not found.'));
+            }
+            return $record->retry(
+                $action,
+                $actor,
+                $record->intent($action, $action === 'request' ? 0 : $version, $revision, $message),
+            ) ?? throw new RecordNotFoundException(trans('Application follow-up not found.'));
         }, checkFee: $area === 'fee');
     }
 

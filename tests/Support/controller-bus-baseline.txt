@@ -2,22 +2,10 @@
 # Retrofit removes names from this list; BusConventionTest refuses additions.
 AccountSetupController
 AdminController
-AdmissionCaseworkController
-AdmissionChangeRequestController
-AdmissionDeferralController
-AdmissionDocumentController
-AdmissionDocumentHoldController
-AdmissionOfferController
-AdmissionPolicyController
-AdmissionProgramCorrectionController
-AdmissionRetentionController
-AdmissionWithdrawalController
 AdvisingAppointmentController
 AdvisingAvailabilityController
 AdvisingCheckInController
 AidController
-ApplicantApplicationHistoryController
-ApplicationRevisionController
 AttendanceBudgetController
 AuthController
 BookingPolicyController
@@ -30,7 +18,6 @@ CourseAuditingPolicyController
 DirectoryPrivacyController
 EligibilityController
 EmailVerificationController
-EnrollmentAgreementController
 FederalExchangeController
 HistoryCheckController
 InstitutionalBindingController
@@ -74,10 +61,6 @@ SisAcademicCalendarController
 SisAcademicWorkController
 SisAccessController
 SisAccountingController
-SisAdmissionCorrectionController
-SisAdmissionDecisionController
-SisAdmissionReviewStateController
-SisAdmissionsController
 SisAdvisingController
 SisArchivedCeuCorrectionController
 SisAuditController
@@ -110,7 +93,6 @@ SisEnrollmentLoadController
 SisEnrollmentReinstatementController
 SisFinanceController
 SisFinancialReviewController
-SisFormBuilderController
 SisGeneralLedgerReportController
 SisGradebookController
 SisGradeCertificationController
@@ -128,7 +110,6 @@ SisImportQueueController
 SisInternalTransferController
 SisLedgerController
 SisMappedImportController
-SisMatriculationController
 SisMoodleAccountRequestController
 SisMoodleBindingController
 SisMoodleCategoryController

@@ -5,8 +5,19 @@ declare(strict_types=1);
 namespace Application\Http\Controller;
 
 use Application\Http\FormInput;
+use Codefy\CommandBus\CommandBus;
 use Codefy\Framework\Http\BaseController;
-use Domain\Admissions\Service\AdmissionsService;
+use Codefy\QueryBus\QueryBus;
+use Domain\Admissions\Command\CorrectInstitutionalIdCommand;
+use Domain\Admissions\Command\EnterAdmissionApplicationCommand;
+use Domain\Admissions\Query\AdmissionPersonQuery;
+use Domain\Admissions\Query\AdmittedStudentQuery;
+use Domain\Admissions\Query\EnteredAdmissionApplicationQuery;
+use Domain\Admissions\Query\InstitutionalIdCorrectionQuery;
+use Domain\Admissions\Query\InstitutionalIdReceiptQuery;
+use Domain\Admissions\Query\PersonByInstitutionalIdQuery;
+use Domain\Person\Command\CreateStaffPersonCommand;
+use Domain\Person\Query\StaffCreatedPersonQuery;
 use Domain\Shared\ValueObject\EntityId;
 use InvalidArgumentException;
 use Laminas\Diactoros\Response\JsonResponse;
@@ -16,89 +27,53 @@ use Qubus\Http\ServerRequest;
 final class SisAdmissionsController extends BaseController
 {
     public function __construct(
-        private readonly AdmissionsService $service,
-        private readonly \Domain\Person\Service\PersonRegistrationService $registration
+        private readonly CommandBus $commands,
+        private readonly QueryBus $queries,
     ) {
     }
 
     public function createPerson(ServerRequest $request): ResponseInterface
     {
         $data = $this->data($request);
-        $person = $this->registration->staff(
+        $person = [
             FormInput::from($request)->id('operation_id'),
             $this->text($data, "given_name"),
             $this->text($data, "family_name"),
             $this->text($data, 'email'),
             $this->optionalInstitutionalId($data),
-        );
-
-        return new JsonResponse(
-            [
-                "id" => $person->id->value,
-                "institutional_id" => $person->institutionalId->value,
-                "identity_version" => $person->identityVersion,
-            ],
-            201,
-        );
+        ];
+        $this->commands->execute(new CreateStaffPersonCommand(...$person));
+        return new JsonResponse($this->queries->execute(new StaffCreatedPersonQuery(...$person)), 201);
     }
 
     public function apply(ServerRequest $request): ResponseInterface
     {
         $data = $this->data($request);
-        $application = $this->service->apply(
+        $application = [
+            FormInput::from($request)->id("application_id"),
             new EntityId($this->text($data, "person_id")),
             new EntityId($this->text($data, "program_id")),
             new EntityId($this->text($data, "entry_term_id")),
-            FormInput::from($request)->id("application_id"),
-        );
-
-        return new JsonResponse(
-            ["id" => $application->id->value, "status" => $application->status->value],
-            201,
-        );
+        ];
+        $this->commands->execute(new EnterAdmissionApplicationCommand(...$application));
+        return new JsonResponse($this->queries->execute(new EnteredAdmissionApplicationQuery(...$application)), 201);
     }
 
     public function student(string $id): ResponseInterface
     {
-        $profile = $this->service->studentProfile(new EntityId($id));
-        $student = $profile->student;
-
-        return new JsonResponse([
-            "id" => $student->id->value,
-            "person_id" => $student->personId->value,
-            "institutional_id" => $profile->person->institutionalId->value,
-            "program_id" => $student->programId->value,
-            "entry_term_id" => $student->entryTermId->value,
-            "active" => $student->active,
-        ]);
+        return new JsonResponse($this->queries->execute(new AdmittedStudentQuery(new EntityId($id))));
     }
 
     public function person(string $id): ResponseInterface
     {
-        $person = $this->service->person(new EntityId($id));
-
-        return new JsonResponse([
-            "id" => $person->id->value,
-            "given_name" => $person->givenName,
-            "family_name" => $person->familyName,
-            "institutional_id" => $person->institutionalId->value,
-            "identity_version" => $person->identityVersion,
-        ]);
+        return new JsonResponse($this->queries->execute(new AdmissionPersonQuery(new EntityId($id))));
     }
 
     public function lookupPerson(ServerRequest $request): ResponseInterface
     {
-        $person = $this->service->personByInstitutionalId(
+        return new JsonResponse($this->queries->execute(new PersonByInstitutionalIdQuery(
             FormInput::from($request)->text("institutional_id", 32),
-        );
-
-        return new JsonResponse([
-            "id" => $person->id->value,
-            "institutional_id" => $person->institutionalId->value,
-            "given_name" => $person->givenName,
-            "family_name" => $person->familyName,
-            "identity_version" => $person->identityVersion,
-        ]);
+        )));
     }
 
     public function institutionalIdReceipt(ServerRequest $request, string $id): ResponseInterface
@@ -107,11 +82,11 @@ final class SisAdmissionsController extends BaseController
         if (array_key_exists('submission', $data) && !is_array($data['submission'])) {
             throw new InvalidArgumentException('Supply the original institutional ID correction.');
         }
-        return new JsonResponse(['receipt' => $this->service->institutionalIdReceipt(
+        return new JsonResponse(['receipt' => $this->queries->execute(new InstitutionalIdReceiptQuery(
             new EntityId($id),
             FormInput::from($request)->integer('version', 1),
             $data['submission'] ?? null,
-        )]);
+        ))]);
     }
 
     public function updateInstitutionalId(ServerRequest $request, string $id): ResponseInterface
@@ -120,18 +95,14 @@ final class SisAdmissionsController extends BaseController
         if (!array_key_exists('institutional_id', $data)) {
             throw new InvalidArgumentException('Supply an institutional ID or explicitly request generation.');
         }
-        $person = $this->service->updateInstitutionalId(
+        $correction = [
             new EntityId($id),
             $this->optionalInstitutionalId($data),
             FormInput::from($request)->integer("identity_version"),
             FormInput::from($request)->bodyText('reason'),
-        );
-
-        return new JsonResponse([
-            "id" => $person->id->value,
-            "institutional_id" => $person->institutionalId->value,
-            "identity_version" => $person->identityVersion,
-        ]);
+        ];
+        $this->commands->execute(new CorrectInstitutionalIdCommand(...$correction));
+        return new JsonResponse($this->queries->execute(new InstitutionalIdCorrectionQuery(...$correction)));
     }
 
     /** @param array<string, mixed> $data */

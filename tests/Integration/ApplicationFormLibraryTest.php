@@ -19,6 +19,7 @@ final class ApplicationFormLibraryTest extends TestCase
     public static function setUpBeforeClass(): void
     {
         require_once dirname(__DIR__) . '/Support/SisFixture.php';
+        require_once dirname(__DIR__) . '/Support/ServiceBuses.php';
     }
 
     private function service(SisFixture $fixture): ApplicationFormService
@@ -125,7 +126,7 @@ final class ApplicationFormLibraryTest extends TestCase
         $target = $this->draft($fixture, 'Fictional target');
         $fixture->access->staff = false;
         $fixture->access->grants = ['sis:forms:manage'];
-        $controller = new SisFormBuilderController($this->service($fixture));
+        $controller = $this->controller($fixture);
         $request = new ServerRequest()->withQueryParams(['search' => 'target', 'state' => 'draft']);
         $response = $controller->listing($request);
         $data = json_decode((string) $response->getBody(), true, flags: JSON_THROW_ON_ERROR);
@@ -139,7 +140,7 @@ final class ApplicationFormLibraryTest extends TestCase
     public function testInvalidSearchStateOrCursorIsRejected(): void
     {
         $fixture = new SisFixture();
-        $controller = new SisFormBuilderController($this->service($fixture));
+        $controller = $this->controller($fixture);
         foreach (
             [['search' => str_repeat('x', 81)], ['search' => "invalid\0search"], ['state' => 'arbitrary'],
             ['search' => ['invalid']], ['after' => 'not-an-id']] as $query
@@ -151,5 +152,11 @@ final class ApplicationFormLibraryTest extends TestCase
                 self::assertTrue(true);
             }
         }
+    }
+
+    private function controller(SisFixture $fixture): SisFormBuilderController
+    {
+        $buses = new \ServiceBuses($this->service($fixture));
+        return new SisFormBuilderController($buses->commands(), $buses->queries());
     }
 }

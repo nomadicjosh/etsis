@@ -9,6 +9,7 @@ use Domain\Admissions\Repository\ApplicationFormRepository;
 use Domain\Audit\Repository\AuditTrail;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\Persistence\UnitOfWork;
 use Domain\Shared\Security\StudentAccess;
 use Domain\Shared\ValueObject\EntityId;
@@ -71,6 +72,7 @@ final readonly class ApplicationFormService
         ?int $version,
         ?EntityId $academicLevel = null,
         array $layout = [],
+        ?EntityId $newId = null,
     ): ApplicationForm {
         return $this->transactions->run(function () use (
             $id,
@@ -80,10 +82,12 @@ final readonly class ApplicationFormService
             $version,
             $academicLevel,
             $layout,
+            $newId,
         ): ApplicationForm {
             $actor = $this->access->requirePermission("sis:forms:manage");
+            // A new form may arrive with the caller's identifier, so the saved form can be read back by it.
             $form = new ApplicationForm(
-                $id ?? EntityId::generate(),
+                $id ?? $newId ?? EntityId::generate(),
                 $program,
                 $name,
                 $fields,
@@ -99,6 +103,9 @@ final readonly class ApplicationFormService
             }
             if ($this->access->requirePermission('sis:forms:manage')->value !== $actor->value) {
                 throw new \Domain\Shared\Exception\AccessDeniedException('Access denied.');
+            }
+            if ($id === null && $newId !== null && $this->taken($newId)) {
+                throw new ConcurrentModificationException('This form identifier has already been used.');
             }
             if ($id !== null) {
                 $existing = $this->repository->get($id);
@@ -206,5 +213,21 @@ final readonly class ApplicationFormService
     public function submission(EntityId $id): array
     {
         return $this->submissions->submission($id);
+    }
+
+    private function taken(EntityId $id): bool
+    {
+        try {
+            $this->repository->get($id);
+            return true;
+        } catch (RecordNotFoundException) {
+            return false;
+        }
+    }
+
+    /** The application the caller's own submission created, as submit() returned it. */
+    public function submittedApplication(EntityId $submission, EntityId $person): EntityId
+    {
+        return $this->submissions->submittedApplication($submission, $person);
     }
 }

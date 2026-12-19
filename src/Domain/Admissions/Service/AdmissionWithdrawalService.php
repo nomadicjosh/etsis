@@ -30,7 +30,7 @@ use Domain\Shared\ValueObject\EntityId;
 /** Applicant working requests and their independently authorized formal application outcome. */
 final readonly class AdmissionWithdrawalService
 {
-    public const int MAX_REVIEW_BYTES = 100000;
+    public const int MAX_REVIEW_BYTES = \Domain\Admissions\ValueObject\AdmissionReviewTokenLimits::WITHDRAWAL;
     public function __construct(
         private AdmissionsRepository $admissions,
         private AdmissionWithdrawalRepository $requests,
@@ -203,9 +203,35 @@ final readonly class AdmissionWithdrawalService
         });
     }
 
-    public function commit(EntityId $id, #[\SensitiveParameter] string $token, bool $mine): array
+    /**
+     * The recorded result of the reviewed withdrawal action, for the actor who confirmed it: the same result
+     * commit() returns when the confirmation is replayed. Records nothing.
+     *
+     * @return array<string,mixed>
+     */
+    public function confirmation(EntityId $id, #[\SensitiveParameter] string $token, bool $mine): array
     {
         $actor = $this->access->authenticatedUserId();
+        $p = $this->reviewed($id, $token, $mine, $actor);
+        $route = $this->admissions->application($id);
+        return $this->transactions->run(function () use ($route, $actor, $mine, $p): array {
+            $a = $this->lock($route, $actor, $mine, true);
+            $r = $this->requests->find(new EntityId($p['request']));
+            $receipt = $r['receipts'][$p['operation']] ?? null;
+            if (
+                $receipt === null || $r['application_id'] !== $a->id->value
+                || $receipt['actor'] !== $actor->value || $receipt['mine'] !== $mine
+            ) {
+                throw new RecordNotFoundException('Withdrawal confirmation not found.');
+            }
+            $this->authorize($a, $actor, $mine, true);
+            return $receipt['result'];
+        });
+    }
+
+    /** @return array<string,mixed> The sealed review this actor received for this application. */
+    private function reviewed(EntityId $id, #[\SensitiveParameter] string $token, bool $mine, EntityId $actor): array
+    {
         try {
             if (strlen($token) > self::MAX_REVIEW_BYTES) {
                 throw new \InvalidArgumentException();
@@ -220,8 +246,8 @@ final readonly class AdmissionWithdrawalService
             ) {
                 throw new \InvalidArgumentException();
             }
-            $operation = new EntityId($p['operation']);
-            $request = new EntityId($p['request']);
+            new EntityId($p['operation']);
+            new EntityId($p['request']);
             $this->action($p['action'], $mine);
         } catch (\Throwable) {
             throw new ValidationException([
@@ -229,6 +255,15 @@ final readonly class AdmissionWithdrawalService
                     'message' => 'Review this application request again.'],
             ]);
         }
+        return $p;
+    }
+
+    public function commit(EntityId $id, #[\SensitiveParameter] string $token, bool $mine): array
+    {
+        $actor = $this->access->authenticatedUserId();
+        $p = $this->reviewed($id, $token, $mine, $actor);
+        $operation = new EntityId($p['operation']);
+        $request = new EntityId($p['request']);
         $route = $this->admissions->application($id);
         return $this->transactions->run(function () use ($route, $actor, $mine, $p, $operation, $request): array {
             $a = $this->lock($route, $actor, $mine, true);

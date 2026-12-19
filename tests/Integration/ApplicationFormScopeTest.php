@@ -22,6 +22,7 @@ final class ApplicationFormScopeTest extends TestCase
     public static function setUpBeforeClass(): void
     {
         require_once dirname(__DIR__) . '/Support/SisFixture.php';
+        require_once dirname(__DIR__) . '/Support/ServiceBuses.php';
     }
 
     private function forms(SisFixture $f): ApplicationFormService
@@ -122,6 +123,24 @@ final class ApplicationFormScopeTest extends TestCase
         self::assertSame($form->id->value, $s->active($f->program)->id->value);
     }
 
+    public function testANewFormTakesTheCallersIdentifierOnlyOnce(): void
+    {
+        $f = new SisFixture();
+        $service = $this->forms($f);
+        $id = EntityId::generate();
+        $form = $service->save(null, $f->program, 'Form', $this->fields(), null, newId: $id);
+        self::assertSame($id->value, $form->id->value);
+        self::assertSame(0, $service->get($id)->version);
+        try {
+            $service->save(null, $f->program, 'Another form', $this->fields(), null, newId: $id);
+            self::fail('A used form identifier created another form.');
+        } catch (ConcurrentModificationException) {
+            self::assertSame('Form', $service->get($id)->name);
+        }
+        $edited = $service->save($id, $f->program, 'Edited', $this->fields(), 0, newId: EntityId::generate());
+        self::assertSame($id->value, $edited->id->value);
+    }
+
     public function testRemovalControllersRequireTheReviewedFormForBothTargetScopes(): void
     {
         foreach ([false, true] as $academicLevel) {
@@ -130,7 +149,11 @@ final class ApplicationFormScopeTest extends TestCase
             $level = $academicLevel ? $this->level($f) : null;
             $form = $service->save(null, $academicLevel ? null : $f->program, 'Form', $this->fields(), null, $level);
             $service->publish($form->id, 0);
-            $controller = new \Application\Http\Controller\SisFormBuilderController($service);
+            $buses = new \ServiceBuses($service);
+            $controller = new \Application\Http\Controller\SisFormBuilderController(
+                $buses->commands(),
+                $buses->queries(),
+            );
             $method = $academicLevel ? 'disableLevel' : 'disable';
             $target = $level ?? $f->program;
             $request = new \Qubus\Http\ServerRequest([], [], 'https://campus.example.invalid/', 'POST');

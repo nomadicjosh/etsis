@@ -16,6 +16,7 @@ use Domain\Audit\Repository\AuditTrail;
 use Domain\Communications\Service\MessageCipher;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\Exception\ValidationException;
 use Domain\Shared\Persistence\UnitOfWork;
 use Domain\Shared\Security\StudentAccess;
@@ -24,6 +25,8 @@ use Domain\Shared\Service\ReviewProof;
 use Domain\Shared\ValueObject\EntityId;
 use DomainException;
 use Throwable;
+
+use function Codefy\Framework\Helpers\trans;
 
 /** Audited operational policies and retained file classifications; no academic events or automated disposal. */
 final readonly class AdmissionRetentionService
@@ -112,6 +115,49 @@ final readonly class AdmissionRetentionService
                     $operation,
                     $this->policyIntent($definition, $revision, $reason)
                 )];
+        });
+    }
+
+    /**
+     * This actor's own published policy decision, read back after publication with the same proof and
+     * instruction as publishPolicy(). Nothing is recorded; an unpublished decision is not found.
+     *
+     * @return array{id:string,revision:int}
+     */
+    public function publishedPolicy(
+        EntityId $operation,
+        AdmissionRetentionDefinition $definition,
+        int $revision,
+        #[\SensitiveParameter] string $reason,
+        #[\SensitiveParameter] string $token,
+    ): array {
+        $actor = $this->authorize();
+        $reason = $this->reason($reason);
+        return $this->transactions->run(function () use (
+            $operation,
+            $definition,
+            $revision,
+            $reason,
+            $token,
+            $actor
+        ): array {
+            $this->permissions->lock();
+            $this->authorize($actor);
+            $intent = $this->policyIntent($definition, $revision, $reason);
+            $receipt = $this->repository->policy($operation)
+                ?? throw new RecordNotFoundException(trans('The retention policy was not published.'));
+            $this->proofs->validate(
+                $token,
+                'admission-retention-policy',
+                'publish',
+                $operation,
+                $actor,
+                $operation,
+                $intent,
+                accepted: true
+            );
+            $this->receipt($this->policyMetadata($receipt), $actor, $intent);
+            return ['id' => $operation->value, 'revision' => (int) $receipt['revision']];
         });
     }
 
@@ -274,6 +320,54 @@ final readonly class AdmissionRetentionService
                     $operation,
                     $intent
                 )];
+        });
+    }
+
+    /**
+     * This actor's own recorded category decision, read back after classify() with the same proof, document
+     * lock and instruction. Nothing is recorded; an unrecorded decision is not found.
+     *
+     * @return array{id:string,version:int}
+     */
+    public function classification(
+        EntityId $application,
+        EntityId $document,
+        EntityId $operation,
+        int $version,
+        EntityId $category,
+        #[\SensitiveParameter] string $reason,
+        string $revision,
+        #[\SensitiveParameter] string $token,
+    ): array {
+        $actor = $this->authorize();
+        $reason = $this->reason($reason);
+        return $this->transactions->run(function () use (
+            $application,
+            $document,
+            $operation,
+            $version,
+            $category,
+            $reason,
+            $revision,
+            $token,
+            $actor
+        ): array {
+            $row = $this->lockDocument($application, $document, $actor);
+            $intent = $this->classificationIntent($application, $document, $version, $category, $reason, $revision);
+            $receipt = $this->repository->classification($operation)
+                ?? throw new RecordNotFoundException(trans('The document category was not recorded.'));
+            $this->proofs->validate(
+                $token,
+                'admission-document-category',
+                'classify',
+                $document,
+                $actor,
+                $operation,
+                $intent,
+                accepted: true
+            );
+            $this->receipt($this->classificationMetadata($receipt, $row), $actor, $intent);
+            return ['id' => $document->value, 'version' => (int) $receipt['document_version']];
         });
     }
 

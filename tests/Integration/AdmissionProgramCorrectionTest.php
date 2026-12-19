@@ -380,4 +380,25 @@ final class AdmissionProgramCorrectionTest extends TestCase
         self::assertSame(['observation', 'program_correction'], array_column($history['items'], 'kind'));
         self::assertNull($history['items'][0]['effective_at']);
     }
+
+    public function testTheReceiptReadReturnsTheRecordedCorrectionAndRefusesAnUnrecordedReview(): void
+    {
+        [$f, $id, $target] = $this->fixture();
+        $s = $this->service($f);
+        $review = $s->review($id, $target, 'Fictional correction reason.');
+        $before = $f->sql->rows('sis_history_events');
+        try {
+            $s->receipt($id, $review['review_token']);
+            self::fail('An unrecorded correction returned a receipt.');
+        } catch (ConcurrentModificationException) {
+            self::assertSame($before, $f->sql->rows('sis_history_events'));
+        }
+        $result = $s->commit($id, $review['review_token']);
+        $events = $f->sql->rows('sis_history_events');
+        self::assertSame($result, $s->receipt($id, $review['review_token']));
+        self::assertSame($events, $f->sql->rows('sis_history_events'));
+        $f->access->actor = $f->user();
+        $this->expectException(ValidationException::class);
+        $s->receipt($id, $review['review_token']);
+    }
 }

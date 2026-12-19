@@ -21,6 +21,8 @@ use Domain\Shared\Security\StudentAccess;
 use Domain\Shared\ValueObject\EntityId;
 use Domain\Student\Student;
 
+use function Codefy\Framework\Helpers\trans;
+
 final readonly class AdmissionsService
 {
     public function __construct(
@@ -233,6 +235,52 @@ final readonly class AdmissionsService
             }
         }
         throw new \RuntimeException("Unable to allocate an institutional ID.");
+    }
+
+    /**
+     * The person after this editor's institutional ID correction, read back by the correction's operation.
+     * It repeats the correction's permissions and history checks and records nothing. Assigning the ID a
+     * person already holds records nothing, so the unchanged identity is that correction's result.
+     */
+    public function institutionalIdCorrection(
+        EntityId $id,
+        ?string $value,
+        int $expectedVersion,
+        #[\SensitiveParameter] string $reason,
+    ): Person {
+        $actor = $this->identityEditor();
+        $reason = ProfileCorrectionReason::normalize($reason);
+        $assigned = $value === null ? null : new InstitutionalId($value);
+        $intent = ProfileLedger::intent([$expectedVersion, $assigned?->value, $reason]);
+        $operation = ProfileLedger::operation($id, $actor, $intent);
+        return $this->transactions->run(function () use (
+            $id,
+            $assigned,
+            $expectedVersion,
+            $actor,
+            $intent,
+            $operation,
+        ): Person {
+            $this->profileRows->lock($id);
+            if ($this->identityEditor()->value !== $actor->value) {
+                throw new AccessDeniedException(trans('The identity editor changed.'));
+            }
+            $person = $this->repository->person($id);
+            $this->profiles->verify($person);
+            $receipt = $this->profiles->receipt($id, $operation, $actor, $intent);
+            if ($receipt !== null) {
+                return $receipt;
+            }
+            if (
+                $assigned !== null && $person->identityVersion === $expectedVersion
+                && $person->institutionalId->value === $assigned->value
+            ) {
+                return $person;
+            }
+            throw new ConcurrentModificationException(
+                trans('The institutional ID correction was not recorded. Reload the person.'),
+            );
+        });
     }
 
     private function assignedId(?string $value): ?InstitutionalId

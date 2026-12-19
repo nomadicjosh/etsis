@@ -246,6 +246,70 @@ final class AdmissionRetentionTest extends TestCase
         self::assertCount(2, $retention->history($f->application, $id)['items']);
     }
 
+    public function testPolicyAndClassificationOutcomesAreReadBackOnlyForTheRecordedInstruction(): void
+    {
+        [$f, $documents, $retention] = $this->fixture();
+        $s = $f->campus->sis;
+        $definition = $this->definition();
+        [$policyProof, $policy] = $this->publish($retention, $definition);
+        $policyRead = fn(array $p, ?string $reason = null): array => $retention->publishedPolicy(
+            new EntityId($p['operation_id']),
+            $definition,
+            $p['revision'],
+            $reason ?? $p['reason'],
+            $p['review_token'],
+        );
+        $id = EntityId::generate();
+        $documents->upload($f->application, $id, 'fictional.pdf', self::PDF, false);
+        $proof = $retention->reviewClassification(
+            $f->application,
+            $id,
+            1,
+            new EntityId($definition->defaultId),
+            'Fictional recorded classification.',
+        );
+        $categoryRead = fn(array $p, ?string $reason = null): array => $retention->classification(
+            $f->application,
+            $id,
+            new EntityId($p['operation_id']),
+            $p['version'],
+            new EntityId($p['category_id']),
+            $reason ?? $p['reason'],
+            $p['revision'],
+            $p['review_token'],
+        );
+        $unrecorded = [
+            fn() => $categoryRead($proof),
+            fn() => $policyRead($retention->reviewPolicy(
+                $this->definition(new EntityId($definition->defaultId), 30),
+                $retention->configuration()['revision'],
+                'Fictional unpublished review.',
+            )),
+        ];
+        foreach ($unrecorded as $read) {
+            try {
+                $read();
+                self::fail('An unrecorded retention decision was read as recorded.');
+            } catch (\Domain\Shared\Exception\RecordNotFoundException) {
+                self::assertTrue(true);
+            }
+        }
+        $result = $this->confirm($retention, $f->application, $id, $proof);
+        $events = $s->sql->rows('sis_history_events');
+        self::assertSame($policy, $policyRead($policyProof));
+        self::assertSame($result, $categoryRead($proof));
+        $changed = [fn() => $policyRead($policyProof, 'Changed.'), fn() => $categoryRead($proof, 'Changed.')];
+        foreach ($changed as $read) {
+            try {
+                $read();
+                self::fail('A changed instruction read a recorded retention decision.');
+            } catch (\Throwable $e) {
+                self::assertNotInstanceOf(\PHPUnit\Framework\AssertionFailedError::class, $e);
+            }
+        }
+        self::assertSame($events, $s->sql->rows('sis_history_events'));
+    }
+
     public function testCategoryIdentitiesCannotBeRemovedRenamedByCodeOrSelectedAfterRetirement(): void
     {
         [$f, , $retention] = $this->fixture();
