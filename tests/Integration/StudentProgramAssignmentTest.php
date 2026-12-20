@@ -19,6 +19,7 @@ use Domain\Student\StudentProgramStatus;
 use Domain\Student\ValueObject\StudentProgramStatusId;
 use Infrastructure\Persistence\Repository\SqlCatalogYearRepository;
 use Infrastructure\Persistence\Repository\SqlStudentRecordRepository;
+use Domain\Shared\Exception\RecordNotFoundException;
 use PHPUnit\Framework\TestCase;
 
 final class StudentProgramAssignmentTest extends TestCase
@@ -570,5 +571,33 @@ final class StudentProgramAssignmentTest extends TestCase
             "active",
             $f->programAssignmentService()->commit($student->id, $preview["review_token"])["status"],
         );
+    }
+
+    public function testAssignedReadReturnsTheConfirmedAssignmentWithoutRecordingAndRefusesOthers(): void
+    {
+        $f = new SisFixture();
+        $student = $f->student();
+        $preview = $this->review($f, $student->id, $this->program($f));
+        try {
+            $f->programAssignmentService()->assignedResult($student->id, $preview["review_token"]);
+            self::fail("An unconfirmed assignment review was read as confirmed.");
+        } catch (RecordNotFoundException) {
+        }
+        $receipt = $f->programAssignmentService()->commit($student->id, $preview["review_token"]);
+        $tables = array_map(
+            fn(string $t): array => $f->sql->rows($t),
+            ['sis_history_events', 'sis_history_operations', 'sis_audit', 'sis_student_programs'],
+        );
+        self::assertSame(
+            $receipt,
+            $f->programAssignmentService()->assignedResult($student->id, $preview["review_token"]),
+        );
+        self::assertSame($tables, array_map(
+            fn(string $t): array => $f->sql->rows($t),
+            ['sis_history_events', 'sis_history_operations', 'sis_audit', 'sis_student_programs'],
+        ));
+        $f->access->actor = EntityId::generate();
+        $this->expectException(ValidationException::class);
+        $f->programAssignmentService()->assignedResult($student->id, $preview["review_token"]);
     }
 }

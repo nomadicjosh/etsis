@@ -68,6 +68,36 @@ final class StudentSpecializationRequirementsTest extends TestCase
         self::assertNotSame($first['operation_id'], $this->read($f)['selection']['decision_id']);
         self::assertGreaterThan(count($before), count($f->r->sis->sql->rows('sis_history_events')));
     }
+    public function testRequirementsAssignedReadReturnsTheReceiptAndRecordsNothing(): void
+    {
+        $f = new StudentSpecializationRequirementsFixture();
+        $review = $f->review();
+        $choice = new EntityId($f->choices['DATA']['id']);
+        try {
+            $f->service->requirementsAssigned($f->student, $f->assignment, $choice, $review['review_token']);
+            self::fail('An unconfirmed requirements assignment was read back.');
+        } catch (RecordNotFoundException) {
+            self::assertTrue(true);
+        }
+        $first = $f->service->assignRequirements($f->student, $f->assignment, $choice, $review['review_token']);
+        $s = $f->r->sis;
+        $tables = ['sis_history_events', 'sis_history_streams', 'sis_history_operations', 'sis_audit'];
+        $snapshot = static fn (): array => array_map(static fn (string $t): array => $s->sql->rows($t), $tables);
+        $before = $snapshot();
+        self::assertSame(
+            $first,
+            $f->service->requirementsAssigned($f->student, $f->assignment, $choice, $review['review_token']),
+        );
+        self::assertSame($before, $snapshot());
+        $s->access->actor = $s->user();
+        try {
+            $f->service->requirementsAssigned($f->student, $f->assignment, $choice, $review['review_token']);
+            self::fail('Another actor read the requirements receipt.');
+        } catch (ValidationException) {
+            self::assertSame($before, $snapshot());
+        }
+    }
+
     public function testRetriesReturnTheOriginalReceiptAfterLaterAssignmentsRemovalAndClosure(): void
     {
         $f = new StudentSpecializationRequirementsFixture();

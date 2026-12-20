@@ -283,25 +283,7 @@ final readonly class StudentRequirementsService
     ): array {
         $actor = $this->authorizeWrite();
         $this->authorizeRead($student, $assignment);
-        try {
-            if (strlen($token) > 32768) {
-                throw new InvalidArgumentException();
-            }
-            $data = json_decode($this->cipher->open($token), true, 16, JSON_THROW_ON_ERROR);
-            if (
-                !is_array($data) ||
-                ($data["kind"] ?? null) !== "student-requirements-review.v1" ||
-                ($data["assignment_id"] ?? null) !== $assignment->value ||
-                ($data["payload"]["student_id"] ?? null) !== $student->value
-            ) {
-                throw new InvalidArgumentException();
-            }
-        } catch (Throwable) {
-            throw new InvalidArgumentException("Review the student requirement assignment again.");
-        }
-        if ($data["actor_id"] !== $actor->value) {
-            throw new AccessDeniedException("This review belongs to another staff member.");
-        }
+        $data = $this->reviewed($student, $assignment, $actor, $token);
         return $this->transactions->run(function () use ($student, $assignment, $data, $actor): array {
             $this->records->lock($student);
             $budget = new HistoryReadBudget();
@@ -364,6 +346,117 @@ final readonly class StudentRequirementsService
             return $receipt + ['student_id' => $student->value, 'assignment_id' => $assignment->value,
                 'person_id' => $person];
         });
+    }
+    /**
+     * The store receipt a confirmed assignment returned. Repeats the assignment's token and actor checks,
+     * then finds the recorded decision by its operation and matches it to the reviewed payload, reason and
+     * position; appends no event and records no audit entry.
+     *
+     * @return array<string,mixed>
+     */
+    public function assigned(
+        EntityId $student,
+        EntityId $assignment,
+        #[\SensitiveParameter] string $token,
+    ): array {
+        $actor = $this->authorizeWrite();
+        $this->authorizeRead($student, $assignment);
+        $data = $this->reviewed($student, $assignment, $actor, $token);
+        return $this->transactions->run(function () use ($student, $assignment, $data, $actor): array {
+            $this->records->lock($student);
+            $budget = new HistoryReadBudget();
+            $scope = $this->scope($student, $assignment, $budget);
+            $op = new EntityId($data["payload"]["decision_id"]);
+            $found = null;
+            $observe = static function (StoredEvent $stored) use ($op, &$found): void {
+                if ($stored->operation?->value === $op->value) {
+                    if ($found !== null) {
+                        throw new CorruptHistoryException();
+                    }
+                    $found = $stored;
+                }
+            };
+            new StudentRequirementsReader($this->selections, $this->history)->read($assignment, $budget, $observe);
+            if ($found === null) {
+                throw new RecordNotFoundException(
+                    \Codefy\Framework\Helpers\trans('This requirement assignment was not recorded. Review it again.'),
+                );
+            }
+            if (
+                !($found->event instanceof StudentRequirementsWereAssigned) ||
+                $found->context->actor?->value !== $actor->value ||
+                $found->context->reason !== $data["reason"] ||
+                $found->context->correlation?->value !== $op->value ||
+                self::ordered($found->event->payload()) !== self::ordered($data["payload"]) ||
+                $found->event->playhead() !== $data["expected_version"] + 1
+            ) {
+                throw new ConcurrentModificationException(
+                    \Codefy\Framework\Helpers\trans('This operation reference has already been used.'),
+                );
+            }
+            $this->assertStudentScope($scope, $found->event->payload());
+            $person = $this->admissions->student($student)->personId->value;
+            $this->authorizeActor($actor);
+            if ($this->history->verifyOperation($op) !== 1) {
+                throw new CorruptHistoryException();
+            }
+            return [
+                "operation_id" => $op->value,
+                "first_version" => $found->event->playhead(),
+                "last_version" => $found->event->playhead(),
+                "event_ids" => [(string) $found->event->eventId()],
+            ] + ['student_id' => $student->value, 'assignment_id' => $assignment->value, 'person_id' => $person];
+        });
+    }
+
+    /**
+     * Stored payloads come back with sorted keys; compare them by content, not insertion order.
+     *
+     * @param array<array-key,mixed> $value
+     * @return array<array-key,mixed>
+     */
+    private static function ordered(array $value): array
+    {
+        ksort($value);
+        foreach ($value as $key => $item) {
+            if (is_array($item)) {
+                $value[$key] = self::ordered($item);
+            }
+        }
+        return $value;
+    }
+
+    /**
+     * Opens a requirement assignment review issued to this actor for this student and assignment.
+     *
+     * @return array<string,mixed>
+     */
+    private function reviewed(
+        EntityId $student,
+        EntityId $assignment,
+        EntityId $actor,
+        #[\SensitiveParameter] string $token,
+    ): array {
+        try {
+            if (strlen($token) > 32768) {
+                throw new InvalidArgumentException();
+            }
+            $data = json_decode($this->cipher->open($token), true, 16, JSON_THROW_ON_ERROR);
+            if (
+                !is_array($data) ||
+                ($data["kind"] ?? null) !== "student-requirements-review.v1" ||
+                ($data["assignment_id"] ?? null) !== $assignment->value ||
+                ($data["payload"]["student_id"] ?? null) !== $student->value
+            ) {
+                throw new InvalidArgumentException();
+            }
+        } catch (Throwable) {
+            throw new InvalidArgumentException("Review the student requirement assignment again.");
+        }
+        if ($data["actor_id"] !== $actor->value) {
+            throw new AccessDeniedException("This review belongs to another staff member.");
+        }
+        return $data;
     }
     private function authorizeActor(EntityId $actor): void
     {

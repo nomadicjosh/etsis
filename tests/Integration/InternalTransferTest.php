@@ -287,6 +287,42 @@ final class InternalTransferTest extends TestCase
         $this->expectException(ValidationException::class);
         $this->confirm($g, $student, $target, $r);
     }
+    public function testConfirmedReadReturnsTheRecordedResultAndRecordsNothing(): void
+    {
+        [$g, $student, $target, $request] = $this->fixture();
+        $service = $g->sis->internalTransfers();
+        $r = $service->review($student, $target, "grant", $request, "Fictional evaluation.");
+        $read = static fn (): array => $service->confirmed(
+            $student,
+            $target,
+            new EntityId($r["operation_id"]),
+            $r["action"],
+            $r["request"],
+            $r["reason"],
+            $r["revision"],
+            $r["review_token"],
+        );
+        try {
+            $read();
+            self::fail("An unconfirmed receiving decision was read back.");
+        } catch (\Domain\Shared\Exception\RecordNotFoundException) {
+            self::assertTrue(true);
+        }
+        $result = $this->confirm($g, $student, $target, $r);
+        $tables = ["sis_history_events", "sis_history_streams", "sis_history_operations", "sis_audit"];
+        $snapshot = static fn (): array => array_map(static fn (string $t): array => $g->sis->sql->rows($t), $tables);
+        $before = $snapshot();
+        self::assertSame($result, $read());
+        self::assertSame($before, $snapshot());
+        $g->sis->access->actor = $g->sis->user();
+        try {
+            $read();
+            self::fail("Another registrar read the receiving decision result.");
+        } catch (ValidationException | AccessDeniedException) {
+            self::assertSame($before, $snapshot());
+        }
+    }
+
     public function testOtherRegistrarsCannotReadAnOriginalReceivingDecisionByReference(): void
     {
         [$g, $student, $target, $request] = $this->fixture();

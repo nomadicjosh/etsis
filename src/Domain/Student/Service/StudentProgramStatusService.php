@@ -20,6 +20,8 @@ use Domain\Student\Student;
 use Domain\Student\StudentProgram;
 use Domain\Student\ValueObject\StudentProgramStatusSchema;
 
+use function Codefy\Framework\Helpers\trans;
+
 final readonly class StudentProgramStatusService
 {
     public function __construct(
@@ -110,37 +112,12 @@ final readonly class StudentProgramStatusService
     public function commit(EntityId $student, EntityId $id, #[\SensitiveParameter] string $token): array
     {
         $actor = $this->access->requirePermission("sis:registration:manage");
-        try {
-            if (strlen($token) > 100000) {
-                throw new \InvalidArgumentException();
-            }
-            $p = json_decode($this->cipher->open($token), true, 8, JSON_THROW_ON_ERROR);
-            if (
-                !is_array($p) ||
-                count($p) !== 9 ||
-                ($p["purpose"] ?? null) !== "student-program-status.v1" ||
-                ($p["student"] ?? null) !== $student->value ||
-                ($p["assignment"] ?? null) !== $id->value ||
-                ($p["actor"] ?? null) !== $actor->value ||
-                !in_array($p["status"] ?? null, ["active", "closed"], true) ||
-                !is_string($p["reason"] ?? null) ||
-                !is_string($p["context"] ?? null) ||
-                !is_int($p["expires"] ?? null) ||
-                !is_string($p["operation"] ?? null)
-            ) {
-                throw new \InvalidArgumentException();
-            }
-            $operation = new EntityId($p["operation"]);
-        } catch (\Throwable) {
-            throw new ValidationException([
-                ["field" => "review_token", "message" => "Review this program decision again."],
-            ]);
-        }
+        [$operation, $p] = $this->reviewed($student, $id, $token, $actor);
         return $this->transactions->run(function () use ($student, $id, $actor, $operation, $p): array {
             [$s, $assignment] = $this->lock($student, $id, $actor);
-            $receipt = $this->ledger->statusReceipt($assignment, $operation, $actor);
+            $receipt = $this->accepted($student, $s, $assignment, $operation, $actor);
             if ($receipt !== null) {
-                return $receipt + ["student_id" => $student->value, "person_id" => $s->personId->value];
+                return $receipt;
             }
             $primaryVersion = $this->primaryPrograms->verify($s);
             $version = $this->ledger->verify($assignment);
@@ -169,6 +146,71 @@ final readonly class StudentProgramStatusService
             }
             return $result + ["student_id" => $student->value, "person_id" => $s->personId->value];
         });
+    }
+
+    /**
+     * The confirmed result of a reviewed status decision, read back without recording anything.
+     *
+     * @return array<string,mixed>
+     */
+    public function changed(EntityId $student, EntityId $id, #[\SensitiveParameter] string $token): array
+    {
+        $actor = $this->access->requirePermission("sis:registration:manage");
+        [$operation] = $this->reviewed($student, $id, $token, $actor);
+        return $this->transactions->run(function () use ($student, $id, $actor, $operation): array {
+            [$s, $assignment] = $this->lock($student, $id, $actor);
+            return $this->accepted($student, $s, $assignment, $operation, $actor)
+                ?? throw new RecordNotFoundException(trans("No confirmed program decision matches this review."));
+        });
+    }
+
+    /** @return array{EntityId,array<string,mixed>} */
+    private function reviewed(
+        EntityId $student,
+        EntityId $id,
+        #[\SensitiveParameter] string $token,
+        EntityId $actor,
+    ): array {
+        try {
+            if (strlen($token) > 100000) {
+                throw new \InvalidArgumentException();
+            }
+            $p = json_decode($this->cipher->open($token), true, 8, JSON_THROW_ON_ERROR);
+            if (
+                !is_array($p) ||
+                count($p) !== 9 ||
+                ($p["purpose"] ?? null) !== "student-program-status.v1" ||
+                ($p["student"] ?? null) !== $student->value ||
+                ($p["assignment"] ?? null) !== $id->value ||
+                ($p["actor"] ?? null) !== $actor->value ||
+                !in_array($p["status"] ?? null, ["active", "closed"], true) ||
+                !is_string($p["reason"] ?? null) ||
+                !is_string($p["context"] ?? null) ||
+                !is_int($p["expires"] ?? null) ||
+                !is_string($p["operation"] ?? null)
+            ) {
+                throw new \InvalidArgumentException();
+            }
+            return [new EntityId($p["operation"]), $p];
+        } catch (\Throwable) {
+            throw new ValidationException([
+                ["field" => "review_token", "message" => "Review this program decision again."],
+            ]);
+        }
+    }
+
+    /** @return array<string,mixed>|null */
+    private function accepted(
+        EntityId $student,
+        Student $s,
+        StudentProgram $assignment,
+        EntityId $operation,
+        EntityId $actor,
+    ): ?array {
+        $receipt = $this->ledger->statusReceipt($assignment, $operation, $actor);
+        return $receipt === null
+        ? null
+        : $receipt + ["student_id" => $student->value, "person_id" => $s->personId->value];
     }
 
     public function receipt(EntityId $student, EntityId $id, EntityId $operation): ?array

@@ -316,10 +316,7 @@ final readonly class InternalTransferService
         ): array {
             $this->lock($student, $actor);
             $this->targetSummary($student, $assignment);
-            $award =
-                $action === "grant"
-                    ? $operation
-                    : new EntityId($request["award_id"]);
+            $award = $this->award($operation, $action, $request);
             $intent = $this->intent(
                 $student,
                 $assignment,
@@ -339,32 +336,8 @@ final readonly class InternalTransferService
                 $old !== null,
             );
             if ($old !== null) {
-                $p = $old->event->payload();
-                $same =
-                    $action === "grant"
-                        ? ($p["source"]["internal"]["intent"] ?? null) ===
-                            $intent
-                        : $old->event instanceof TransferCreditWasChanged &&
-                            $p["action"] ===
-                                ($action === "amend" ? "amend" : $action) &&
-                            $p["credits_milli"] ===
-                                ($request["credits_milli"] ?? null) &&
-                            ($p["grade"]["code"] ?? null) ===
-                                ($request["grade_code"] ?? null);
-                if (
-                    !$same ||
-                    $old->context->actor?->value !== $actor->value ||
-                    $old->context->reason !== $reason
-                ) {
-                    throw new ConcurrentModificationException(
-                        "This receiving decision was already used.",
-                    );
-                }
-                return [
-                    "award_id" => $award->value,
-                    "operation_id" => $operation->value,
-                    "status" => "recorded",
-                ];
+                $this->accepted($old, $action, $request, $intent, $reason, $actor);
+                return $this->recorded($award, $operation);
             }
             $context = $this->context($student, $assignment, $action, $request);
             $this->same($revision, InternalTransferSource::hash($context));
@@ -412,12 +385,118 @@ final readonly class InternalTransferService
                 );
             }
             $this->authorize($actor);
-            return [
-                "award_id" => $award->value,
-                "operation_id" => $operation->value,
-                "status" => "recorded",
-            ];
+            return $this->recorded($award, $operation);
         });
+    }
+
+    /**
+     * The result a confirmed receiving decision returned. Repeats confirm's checks and its accepted-replay
+     * comparison under the same locks; records no audit entry and appends no event.
+     *
+     * @param array<string,mixed> $request
+     * @return array{award_id: string, operation_id: string, status: string}
+     */
+    public function confirmed(
+        EntityId $student,
+        EntityId $assignment,
+        EntityId $operation,
+        string $action,
+        array $request,
+        #[\SensitiveParameter] string $reason,
+        string $revision,
+        #[\SensitiveParameter] string $token,
+    ): array {
+        $actor = $this->authorize();
+        $reason = $this->reason($reason);
+        $this->request($action, $request);
+        return $this->transactions->run(function () use (
+            $student,
+            $assignment,
+            $operation,
+            $action,
+            $request,
+            $reason,
+            $revision,
+            $token,
+            $actor,
+        ): array {
+            $this->lock($student, $actor);
+            $this->targetSummary($student, $assignment);
+            $award = $this->award($operation, $action, $request);
+            $intent = $this->intent(
+                $student,
+                $assignment,
+                $action,
+                $request,
+                $reason,
+            );
+            $old = $this->receipt($student, $assignment, $award, $operation)
+                ?? throw new RecordNotFoundException(
+                    trans("This receiving decision was not recorded. Review it again."),
+                );
+            $this->proofs->validate(
+                $token,
+                "internal-transfer",
+                $action,
+                $assignment,
+                $actor,
+                $operation,
+                InternalTransferSource::hash([$intent, $revision]),
+                true,
+            );
+            $this->accepted($old, $action, $request, $intent, $reason, $actor);
+            $this->authorize($actor);
+            return $this->recorded($award, $operation);
+        });
+    }
+
+    /** @param array<string,mixed> $request */
+    private function award(EntityId $operation, string $action, array $request): EntityId
+    {
+        return $action === "grant" ? $operation : new EntityId($request["award_id"]);
+    }
+
+    /**
+     * A recorded decision may only be replayed by the same registrar with the same intent and reason.
+     *
+     * @param array<string,mixed> $request
+     */
+    private function accepted(
+        \Domain\Shared\EventSourcing\StoredEvent $old,
+        string $action,
+        array $request,
+        string $intent,
+        #[\SensitiveParameter] string $reason,
+        EntityId $actor,
+    ): void {
+        $p = $old->event->payload();
+        if ($action === "grant") {
+            $same = ($p["source"]["internal"]["intent"] ?? null) === $intent;
+        } else {
+            $same = $old->event instanceof TransferCreditWasChanged
+            && $p["action"] === ($action === "amend" ? "amend" : $action)
+            && $p["credits_milli"] === ($request["credits_milli"] ?? null)
+            && ($p["grade"]["code"] ?? null) === ($request["grade_code"] ?? null);
+        }
+        if (
+            !$same ||
+            $old->context->actor?->value !== $actor->value ||
+            $old->context->reason !== $reason
+        ) {
+            throw new ConcurrentModificationException(
+                "This receiving decision was already used.",
+            );
+        }
+    }
+
+    /** @return array{award_id: string, operation_id: string, status: string} */
+    private function recorded(EntityId $award, EntityId $operation): array
+    {
+        return [
+            "award_id" => $award->value,
+            "operation_id" => $operation->value,
+            "status" => "recorded",
+        ];
     }
     /** Only the original registrar can recover this decision. No current grade or balance is substituted. */
     public function decision(

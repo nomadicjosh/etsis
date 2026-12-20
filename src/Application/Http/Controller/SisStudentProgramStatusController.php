@@ -5,38 +5,48 @@ declare(strict_types=1);
 namespace Application\Http\Controller;
 
 use Application\Http\FormInput;
+use Codefy\CommandBus\CommandBus;
+use Codefy\QueryBus\QueryBus;
 use Domain\Shared\ValueObject\EntityId;
-use Domain\Student\Service\StudentProgramStatusService;
+use Domain\Student\Command\ChangeStudentProgramStatusCommand;
+use Domain\Student\Query\StudentProgramStatusChangeQuery;
+use Domain\Student\Query\StudentProgramStatusHistoryQuery;
+use Domain\Student\Query\StudentProgramStatusReceiptQuery;
+use Domain\Student\Query\StudentProgramStatusReviewQuery;
 use Laminas\Diactoros\Response\JsonResponse;
 use Psr\Http\Message\ResponseInterface;
 use Qubus\Http\ServerRequest;
 
 final readonly class SisStudentProgramStatusController
 {
-    public function __construct(private StudentProgramStatusService $service)
+    public function __construct(private CommandBus $commands, private QueryBus $queries)
     {
     }
+
     public function review(ServerRequest $request, string $id, string $assignment): ResponseInterface
     {
         $f = FormInput::from($request);
         return new JsonResponse(
-            $this->service->review(
-                new EntityId($id),
-                new EntityId($assignment),
-                $f->requiredBoolean("active"),
-                $f->text("revision", 64),
-                $f->bodyText("reason"),
+            $this->queries->execute(
+                new StudentProgramStatusReviewQuery(
+                    new EntityId($id),
+                    new EntityId($assignment),
+                    $f->requiredBoolean("active"),
+                    $f->text("revision", 64),
+                    $f->bodyText("reason"),
+                ),
             ),
         );
     }
+
     public function commit(ServerRequest $request, string $id, string $assignment): ResponseInterface
     {
+        $student = new EntityId($id);
+        $pursuit = new EntityId($assignment);
+        $token = FormInput::from($request)->text("review_token", 100000);
+        $this->commands->execute(new ChangeStudentProgramStatusCommand($student, $pursuit, $token));
         return new JsonResponse(
-            $this->service->commit(
-                new EntityId($id),
-                new EntityId($assignment),
-                FormInput::from($request)->text("review_token", 100000),
-            ),
+            $this->queries->execute(new StudentProgramStatusChangeQuery($student, $pursuit, $token)),
         );
     }
 
@@ -44,7 +54,11 @@ final readonly class SisStudentProgramStatusController
     {
         $operation = FormInput::from($request)->id('operation_id');
         return new JsonResponse(
-            ['receipt' => $this->service->receipt(new EntityId($id), new EntityId($assignment), $operation)],
+            [
+                'receipt' => $this->queries->execute(
+                    new StudentProgramStatusReceiptQuery(new EntityId($id), new EntityId($assignment), $operation),
+                ),
+            ],
             200,
             ['Cache-Control' => 'private, no-store'],
         );
@@ -53,10 +67,12 @@ final readonly class SisStudentProgramStatusController
     public function history(ServerRequest $request, string $id, string $assignment): ResponseInterface
     {
         return new JsonResponse(
-            $this->service->history(
-                new EntityId($id),
-                new EntityId($assignment),
-                FormInput::from($request)->optionalText("cursor", 10000),
+            $this->queries->execute(
+                new StudentProgramStatusHistoryQuery(
+                    new EntityId($id),
+                    new EntityId($assignment),
+                    FormInput::from($request)->optionalText("cursor", 10000),
+                ),
             ),
         );
     }

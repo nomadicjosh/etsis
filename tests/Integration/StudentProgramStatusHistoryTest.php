@@ -493,4 +493,32 @@ final class StudentProgramStatusHistoryTest extends TestCase
             json_encode($f->sql->rows("sis_audit")),
         );
     }
+
+    public function testChangedReadReturnsTheConfirmedDecisionWithoutRecordingAndRefusesOthers(): void
+    {
+        $f = new SisFixture();
+        $p = $this->assignment($f);
+        $review = $this->review($f, $p);
+        try {
+            $f->programStatusService()->changed($p->studentId, $p->id, $review["review_token"]);
+            self::fail("An unconfirmed program decision was read as confirmed.");
+        } catch (RecordNotFoundException) {
+        }
+        $first = $f->programStatusService()->commit($p->studentId, $p->id, $review["review_token"]);
+        $tables = array_map(
+            fn(string $t): array => $f->sql->rows($t),
+            ['sis_history_events', 'sis_history_operations', 'sis_audit', 'sis_student_programs'],
+        );
+        self::assertSame(
+            $first,
+            $f->programStatusService()->changed($p->studentId, $p->id, $review["review_token"]),
+        );
+        self::assertSame($tables, array_map(
+            fn(string $t): array => $f->sql->rows($t),
+            ['sis_history_events', 'sis_history_operations', 'sis_audit', 'sis_student_programs'],
+        ));
+        $f->access->actor = EntityId::generate();
+        $this->expectException(ValidationException::class);
+        $f->programStatusService()->changed($p->studentId, $p->id, $review["review_token"]);
+    }
 }

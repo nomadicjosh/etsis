@@ -13,6 +13,8 @@ use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
 use Domain\Shared\ValueObject\EntityId;
 use Domain\Student\Event\StudentProgramWasReplaced;
+use Domain\Shared\Exception\RecordNotFoundException;
+use Domain\Shared\Exception\ValidationException;
 use PHPUnit\Framework\TestCase;
 use SisFixture;
 use StudentRequirementsFixture;
@@ -192,5 +194,31 @@ final class StudentProgramChangeTest extends TestCase
         );
         $this->expectException(\Domain\Shared\EventSourcing\HistoryReadLimitException::class);
         $ledger->verify($student);
+    }
+
+    public function testChangedReadReturnsTheConfirmedChangeWithoutRecordingAndRefusesOthers(): void
+    {
+        $s = new SisFixture();
+        $student = $s->student()->id;
+        $review = $this->review($s, $student);
+        $service = $s->programAssignmentService();
+        try {
+            $service->changedResult($student, $review['review_token']);
+            self::fail('An unconfirmed program change was read as confirmed.');
+        } catch (RecordNotFoundException) {
+        }
+        $receipt = $service->changeProgram($student, $review['review_token']);
+        $tables = array_map(
+            fn(string $t): array => $s->sql->rows($t),
+            ['sis_history_events', 'sis_history_operations', 'sis_audit', 'sis_student_programs'],
+        );
+        self::assertSame($receipt, $service->changedResult($student, $review['review_token']));
+        self::assertSame($tables, array_map(
+            fn(string $t): array => $s->sql->rows($t),
+            ['sis_history_events', 'sis_history_operations', 'sis_audit', 'sis_student_programs'],
+        ));
+        $s->access->actor = EntityId::generate();
+        $this->expectException(ValidationException::class);
+        $service->changedResult($student, $review['review_token']);
     }
 }

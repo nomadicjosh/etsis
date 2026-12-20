@@ -38,6 +38,8 @@ use Domain\Student\ValueObject\StudentSpecializationsId;
 use JsonException;
 use Qubus\Exception\Data\TypeException;
 
+use function Codefy\Framework\Helpers\trans;
+
 final readonly class StudentSpecializationService
 {
     public function __construct(
@@ -212,28 +214,7 @@ final readonly class StudentSpecializationService
     public function commit(EntityId $student, EntityId $assignment, #[\SensitiveParameter] string $token): array
     {
         $actor = $this->authorize(write: true);
-        try {
-            if (strlen($token) > 32768) {
-                throw new \InvalidArgumentException();
-            }
-            $data = json_decode($this->cipher->open($token), true, 12, JSON_THROW_ON_ERROR);
-            if (
-                !is_array($data) || count($data) !== 7 ||
-                ($data['purpose'] ?? null) !== 'student-specializations' ||
-                ($data['actor_id'] ?? null) !== $actor->value ||
-                !is_string($data['revision'] ?? null) || !is_int($data['expected_version'] ?? null) ||
-                $data['expected_version'] < 0 || !is_int($data['expires_at'] ?? null) ||
-                !is_string($data['reason'] ?? null) || !is_array($data['payload'] ?? null)
-            ) {
-                throw new \InvalidArgumentException();
-            }
-            $p = StudentSpecializationSchema::read($data['payload']);
-            if ($p['student_id'] !== $student->value || $p['assignment_id'] !== $assignment->value) {
-                throw new \InvalidArgumentException();
-            }
-        } catch (\Throwable) {
-            throw new ValidationException([['field' => 'review_token', 'message' => 'Review the selection again.']]);
-        }
+        [$data, $p] = $this->selectionReview($student, $assignment, $actor, $token);
         return $this->transactions->run(function () use ($student, $assignment, $actor, $data, $p): array {
             $this->records->lock($student);
             $budget = new HistoryReadBudget();
@@ -632,33 +613,7 @@ final readonly class StudentSpecializationService
         #[\SensitiveParameter] string $token,
     ): array {
         $actor = $this->authorize(write: true);
-        try {
-            if (strlen($token) > 32768) {
-                throw new \InvalidArgumentException();
-            }
-            $data = json_decode($this->cipher->open($token), true, 12, JSON_THROW_ON_ERROR);
-            if (
-                !is_array($data) || count($data) !== 7 ||
-                ($data['purpose'] ?? null) !== 'student-specialization-requirements' ||
-                ($data['actor_id'] ?? null) !== $actor->value || !is_string($data['revision'] ?? null) ||
-                !is_int($data['expected_version'] ?? null) || $data['expected_version'] < 1 ||
-                !is_string($data['reason'] ?? null) || !is_int($data['expires_at'] ?? null) ||
-                !is_array($data['payload'] ?? null)
-            ) {
-                throw new \InvalidArgumentException();
-            }
-            $p = StudentSpecializationRequirementsSchema::read($data['payload']);
-            if (
-                $p['student_id'] !== $student->value || $p['assignment_id'] !== $assignment->value ||
-                $p['specialization_id'] !== $specialization->value
-            ) {
-                throw new \InvalidArgumentException();
-            }
-        } catch (\Throwable) {
-            throw new ValidationException([
-                ['field' => 'review_token', 'message' => 'Review the requirements assignment again.'],
-            ]);
-        }
+        [$data, $p] = $this->requirementsReview($student, $assignment, $specialization, $actor, $token);
         return $this->transactions->run(function () use (
             $student,
             $assignment,
@@ -722,6 +677,145 @@ final readonly class StudentSpecializationService
             $this->bindingPublication($p, $budget);
             return $receipt + $subject + ['specialization_id' => $specialization->value];
         });
+    }
+
+    /**
+     * The receipt a committed selection returned. Repeats commit's token, scope and replay checks under the
+     * same lock; appends no event and records no audit entry.
+     *
+     * @return array<string,mixed>
+     */
+    public function committed(EntityId $student, EntityId $assignment, #[\SensitiveParameter] string $token): array
+    {
+        $actor = $this->authorize(write: true);
+        [$data, $p] = $this->selectionReview($student, $assignment, $actor, $token);
+        return $this->transactions->run(function () use ($student, $assignment, $actor, $data, $p): array {
+            $this->records->lock($student);
+            $budget = new HistoryReadBudget();
+            $scope = $this->scope($student, $assignment, $actor, $budget);
+            $subject = $this->subject($student, $assignment);
+            $operation = new EntityId($p['decision_id']);
+            $receipt = $this->load($assignment, $scope, $budget, $data)['receipt']
+                ?? throw new RecordNotFoundException(
+                    trans('This specialization selection was not recorded. Review it again.'),
+                );
+            $this->verifyDecision($actor, $student, $assignment, $scope, $subject, $budget, $operation);
+            return $receipt + $subject;
+        });
+    }
+
+    /**
+     * Opens a selection review issued to this actor for this student and assignment.
+     *
+     * @return array{0: array<string,mixed>, 1: array<string,mixed>}
+     */
+    private function selectionReview(
+        EntityId $student,
+        EntityId $assignment,
+        EntityId $actor,
+        #[\SensitiveParameter] string $token,
+    ): array {
+        try {
+            if (strlen($token) > 32768) {
+                throw new \InvalidArgumentException();
+            }
+            $data = json_decode($this->cipher->open($token), true, 12, JSON_THROW_ON_ERROR);
+            if (
+                !is_array($data) || count($data) !== 7 ||
+                ($data['purpose'] ?? null) !== 'student-specializations' ||
+                ($data['actor_id'] ?? null) !== $actor->value ||
+                !is_string($data['revision'] ?? null) || !is_int($data['expected_version'] ?? null) ||
+                $data['expected_version'] < 0 || !is_int($data['expires_at'] ?? null) ||
+                !is_string($data['reason'] ?? null) || !is_array($data['payload'] ?? null)
+            ) {
+                throw new \InvalidArgumentException();
+            }
+            $p = StudentSpecializationSchema::read($data['payload']);
+            if ($p['student_id'] !== $student->value || $p['assignment_id'] !== $assignment->value) {
+                throw new \InvalidArgumentException();
+            }
+        } catch (\Throwable) {
+            throw new ValidationException([['field' => 'review_token', 'message' => 'Review the selection again.']]);
+        }
+        return [$data, $p];
+    }
+
+    /**
+     * The receipt a committed requirements assignment returned. Repeats the assignment's token, scope and
+     * replay checks under the same lock; appends no event and records no audit entry.
+     *
+     * @return array<string,mixed>
+     */
+    public function requirementsAssigned(
+        EntityId $student,
+        EntityId $assignment,
+        EntityId $specialization,
+        #[\SensitiveParameter] string $token,
+    ): array {
+        $actor = $this->authorize(write: true);
+        [$data, $p] = $this->requirementsReview($student, $assignment, $specialization, $actor, $token);
+        return $this->transactions->run(function () use (
+            $student,
+            $assignment,
+            $specialization,
+            $actor,
+            $data,
+            $p,
+        ): array {
+            $this->records->lock($student);
+            $budget = new HistoryReadBudget();
+            $scope = $this->scope($student, $assignment, $actor, $budget);
+            $subject = $this->subject($student, $assignment);
+            $operation = new EntityId($p['decision_id']);
+            $receipt = $this->load($assignment, $scope, $budget, $data)['receipt']
+                ?? throw new RecordNotFoundException(
+                    trans('This requirements assignment was not recorded. Review it again.'),
+                );
+            $this->verifyDecision($actor, $student, $assignment, $scope, $subject, $budget, $operation);
+            return $receipt + $subject + ['specialization_id' => $specialization->value];
+        });
+    }
+
+    /**
+     * Opens a requirements review issued to this actor for this student, assignment and specialization.
+     *
+     * @return array{0: array<string,mixed>, 1: array<string,mixed>}
+     */
+    private function requirementsReview(
+        EntityId $student,
+        EntityId $assignment,
+        EntityId $specialization,
+        EntityId $actor,
+        #[\SensitiveParameter] string $token,
+    ): array {
+        try {
+            if (strlen($token) > 32768) {
+                throw new \InvalidArgumentException();
+            }
+            $data = json_decode($this->cipher->open($token), true, 12, JSON_THROW_ON_ERROR);
+            if (
+                !is_array($data) || count($data) !== 7 ||
+                ($data['purpose'] ?? null) !== 'student-specialization-requirements' ||
+                ($data['actor_id'] ?? null) !== $actor->value || !is_string($data['revision'] ?? null) ||
+                !is_int($data['expected_version'] ?? null) || $data['expected_version'] < 1 ||
+                !is_string($data['reason'] ?? null) || !is_int($data['expires_at'] ?? null) ||
+                !is_array($data['payload'] ?? null)
+            ) {
+                throw new \InvalidArgumentException();
+            }
+            $p = StudentSpecializationRequirementsSchema::read($data['payload']);
+            if (
+                $p['student_id'] !== $student->value || $p['assignment_id'] !== $assignment->value ||
+                $p['specialization_id'] !== $specialization->value
+            ) {
+                throw new \InvalidArgumentException();
+            }
+        } catch (\Throwable) {
+            throw new ValidationException([
+                ['field' => 'review_token', 'message' => 'Review the requirements assignment again.'],
+            ]);
+        }
+        return [$data, $p];
     }
 
     private function verifyDecision(

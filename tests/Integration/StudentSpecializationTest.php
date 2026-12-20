@@ -145,6 +145,31 @@ final class StudentSpecializationTest extends TestCase
         self::assertFalse($f->service->view($f->student, $f->assignment)['cohort_changed']);
     }
 
+    public function testCommittedReadReturnsTheSelectionReceiptAndRecordsNothing(): void
+    {
+        $f = new StudentSpecializationFixture();
+        $review = $f->review([$f->choices[0]['id']]);
+        try {
+            $f->service->committed($f->student, $f->assignment, $review['review_token']);
+            self::fail('An unconfirmed selection was read back as committed.');
+        } catch (RecordNotFoundException) {
+            self::assertTrue(true);
+        }
+        $receipt = $f->service->commit($f->student, $f->assignment, $review['review_token']);
+        $tables = ['sis_history_events', 'sis_history_streams', 'sis_history_operations', 'sis_audit'];
+        $snapshot = static fn (): array => array_map(static fn (string $t): array => $f->sis->sql->rows($t), $tables);
+        $before = $snapshot();
+        self::assertSame($receipt, $f->service->committed($f->student, $f->assignment, $review['review_token']));
+        self::assertSame($before, $snapshot());
+        $f->sis->access->actor = $f->sis->user();
+        try {
+            $f->service->committed($f->student, $f->assignment, $review['review_token']);
+            self::fail('Another actor read the selection receipt.');
+        } catch (ValidationException) {
+            self::assertSame($before, $snapshot());
+        }
+    }
+
     public function testStaffReadAndAssignmentAuthorityAreSeparateAndForeignOrWrongActorReviewsAreRejected(): void
     {
         $f = new StudentSpecializationFixture();

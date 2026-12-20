@@ -8,6 +8,7 @@ use Domain\Audit\Repository\AuditTrail;
 use Domain\DegreeAudit\ValueObject\PursuitStart;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\Exception\ValidationException;
 use Domain\Shared\ValueObject\EntityId;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -113,6 +114,33 @@ final class StudentRequirementsConfirmationTest extends TestCase
         $sis->access->grants = ['sis:student:read'];
         $this->expectException(AccessDeniedException::class);
         $lookup();
+    }
+
+    public function testAssignedReadReturnsTheConfirmedReceiptAndRecordsNothing(): void
+    {
+        $f = new StudentRequirementsFixture();
+        $review = $f->review();
+        try {
+            $f->service->assigned($f->student, $f->assignment, $review['review_token']);
+            self::fail('An unconfirmed review was read back as assigned.');
+        } catch (RecordNotFoundException) {
+        }
+        $receipt = $f->service->assign($f->student, $f->assignment, $review['review_token']);
+        $before = $this->snapshot($f);
+        self::assertSame($receipt, $f->service->assigned($f->student, $f->assignment, $review['review_token']));
+        $f->service->assign($f->student, $f->assignment, $f->review('2026-02-01')['review_token']);
+        $later = $this->snapshot($f);
+        self::assertNotSame($before, $later);
+        self::assertSame($receipt, $f->service->assigned($f->student, $f->assignment, $review['review_token']));
+        self::assertSame($later, $this->snapshot($f));
+        $sis = $f->f->sis;
+        $sis->access->actor = $sis->user();
+        try {
+            $f->service->assigned($f->student, $f->assignment, $review['review_token']);
+            self::fail('Another staff member read the assignment receipt.');
+        } catch (AccessDeniedException) {
+            self::assertSame($later, $this->snapshot($f));
+        }
     }
 
     public static function lateChanges(): array

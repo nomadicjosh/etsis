@@ -5,93 +5,119 @@ declare(strict_types=1);
 namespace Application\Http\Controller;
 
 use Application\Http\FormInput;
-use Domain\DegreeAudit\Service\DegreeProgressService;
+use Codefy\CommandBus\CommandBus;
+use Codefy\QueryBus\QueryBus;
+use Domain\DegreeAudit\Query\SpecializationProgressQuery;
 use Domain\Shared\ValueObject\EntityId;
-use Domain\Student\Service\StudentSpecializationService;
+use Domain\Student\Command\AssignStudentSpecializationRequirementsCommand;
+use Domain\Student\Command\SelectStudentSpecializationsCommand;
+use Domain\Student\Query\StudentSpecializationHistoryQuery;
+use Domain\Student\Query\StudentSpecializationReceiptQuery;
+use Domain\Student\Query\StudentSpecializationRequirementAssignmentQuery;
+use Domain\Student\Query\StudentSpecializationRequirementChoicesQuery;
+use Domain\Student\Query\StudentSpecializationRequirementReviewQuery;
+use Domain\Student\Query\StudentSpecializationRequirementsQuery;
+use Domain\Student\Query\StudentSpecializationReviewQuery;
+use Domain\Student\Query\StudentSpecializationSelectionQuery;
+use Domain\Student\Query\StudentSpecializationsQuery;
 use Laminas\Diactoros\Response\JsonResponse;
 use Psr\Http\Message\ResponseInterface;
 use Qubus\Http\ServerRequest;
 
+use function Codefy\Framework\Helpers\trans;
+
 final readonly class SisStudentSpecializationController
 {
     public function __construct(
-        private StudentSpecializationService $service,
-        private DegreeProgressService $progress,
+        private CommandBus $commands,
+        private QueryBus $queries,
     ) {
     }
+
     public function view(string $student, string $assignment): ResponseInterface
     {
-        return new JsonResponse($this->service->view(new EntityId($student), new EntityId($assignment)));
+        return new JsonResponse($this->queries->execute(
+            new StudentSpecializationsQuery(new EntityId($student), new EntityId($assignment)),
+        ));
     }
+
     public function review(ServerRequest $request, string $student, string $assignment): ResponseInterface
     {
         $body = $request->getParsedBody();
         if (!is_array($body) || !is_array($body['specialization_ids'] ?? null)) {
-            throw new \InvalidArgumentException('Choose a specialization list.');
+            throw new \InvalidArgumentException(trans('Choose a specialization list.'));
         }
         $ids = $body['specialization_ids'];
         if (!array_is_list($ids) || count($ids) > 100) {
-            throw new \InvalidArgumentException('Choose a bounded specialization list.');
+            throw new \InvalidArgumentException(trans('Choose a bounded specialization list.'));
         }
         foreach ($ids as $id) {
             if (!is_string($id)) {
-                throw new \InvalidArgumentException('Use specialization identities.');
+                throw new \InvalidArgumentException(trans('Use specialization identities.'));
             }
         }
         $f = FormInput::from($request);
-        return new JsonResponse($this->service->review(
+        return new JsonResponse($this->queries->execute(new StudentSpecializationReviewQuery(
             new EntityId($student),
             new EntityId($assignment),
             $f->text('revision', 64),
             $ids,
             $f->bodyText('reason'),
-        ));
+        )));
     }
+
     public function commit(ServerRequest $request, string $student, string $assignment): ResponseInterface
     {
-        return new JsonResponse($this->service->commit(
-            new EntityId($student),
-            new EntityId($assignment),
-            FormInput::from($request)->text('review_token', 32768),
+        $token = FormInput::from($request)->text('review_token', 32768);
+        $this->commands->execute(
+            new SelectStudentSpecializationsCommand(new EntityId($student), new EntityId($assignment), $token),
+        );
+        return new JsonResponse($this->queries->execute(
+            new StudentSpecializationSelectionQuery(new EntityId($student), new EntityId($assignment), $token),
         ));
     }
+
     public function receipt(ServerRequest $request, string $student, string $assignment): ResponseInterface
     {
         return new JsonResponse([
-            'receipt' => $this->service->receipt(
+            'receipt' => $this->queries->execute(new StudentSpecializationReceiptQuery(
                 new EntityId($student),
                 new EntityId($assignment),
                 FormInput::from($request)->id('operation_id'),
-            ),
+            )),
         ]);
     }
 
     public function history(ServerRequest $request, string $student, string $assignment): ResponseInterface
     {
-        return new JsonResponse($this->service->history(
+        return new JsonResponse($this->queries->execute(new StudentSpecializationHistoryQuery(
             new EntityId($student),
             new EntityId($assignment),
             FormInput::from($request)->optionalText('cursor', 16384),
-        ));
+        )));
     }
+
     public function requirements(string $student, string $assignment, string $specialization): ResponseInterface
     {
-        return new JsonResponse($this->service->assignedRequirements(
+        return new JsonResponse($this->queries->execute(new StudentSpecializationRequirementsQuery(
+            new EntityId($student),
+            new EntityId($assignment),
+            new EntityId($specialization),
+        )));
+    }
+
+    public function progress(string $student, string $assignment, string $specialization): ResponseInterface
+    {
+        $result = $this->queries->execute(new SpecializationProgressQuery(
             new EntityId($student),
             new EntityId($assignment),
             new EntityId($specialization),
         ));
-    }
-    public function progress(string $student, string $assignment, string $specialization): ResponseInterface
-    {
-        $result = $this->progress->specialization(
-            new EntityId($student),
-            new EntityId($assignment),
-            new EntityId($specialization),
-        );
         if ($result['status'] === 'inconsistent') {
             return new JsonResponse([
-                'error' => 'Specialization progress could not be verified. Ask a registrar to review this record.',
+                'error' => trans(
+                    'Specialization progress could not be verified. Ask a registrar to review this record.',
+                ),
                 'status' => 'inconsistent',
             ], 409);
         }
@@ -99,19 +125,21 @@ final readonly class SisStudentSpecializationController
             'student_id' => $student, 'assignment_id' => $assignment, 'specialization_id' => $specialization,
         ]);
     }
+
     public function requirementChoices(
         ServerRequest $request,
         string $student,
         string $assignment,
         string $specialization,
     ): ResponseInterface {
-        return new JsonResponse($this->service->requirementChoices(
+        return new JsonResponse($this->queries->execute(new StudentSpecializationRequirementChoicesQuery(
             new EntityId($student),
             new EntityId($assignment),
             new EntityId($specialization),
             FormInput::from($request)->optionalText('cursor', 16384),
-        ));
+        )));
     }
+
     public function requirementReview(
         ServerRequest $request,
         string $student,
@@ -119,7 +147,7 @@ final readonly class SisStudentSpecializationController
         string $specialization,
     ): ResponseInterface {
         $f = FormInput::from($request);
-        return new JsonResponse($this->service->reviewRequirements(
+        return new JsonResponse($this->queries->execute(new StudentSpecializationRequirementReviewQuery(
             new EntityId($student),
             new EntityId($assignment),
             new EntityId($specialization),
@@ -127,19 +155,20 @@ final readonly class SisStudentSpecializationController
             $f->id('template_id'),
             $f->id('requirements_version_id'),
             $f->bodyText('reason'),
-        ));
+        )));
     }
+
     public function requirementCommit(
         ServerRequest $request,
         string $student,
         string $assignment,
         string $specialization,
     ): ResponseInterface {
-        return new JsonResponse($this->service->assignRequirements(
-            new EntityId($student),
-            new EntityId($assignment),
-            new EntityId($specialization),
-            FormInput::from($request)->text('review_token', 32768),
-        ));
+        $token = FormInput::from($request)->text('review_token', 32768);
+        $arguments = [new EntityId($student), new EntityId($assignment), new EntityId($specialization), $token];
+        $this->commands->execute(new AssignStudentSpecializationRequirementsCommand(...$arguments));
+        return new JsonResponse(
+            $this->queries->execute(new StudentSpecializationRequirementAssignmentQuery(...$arguments)),
+        );
     }
 }

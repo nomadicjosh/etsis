@@ -21,6 +21,8 @@ use Domain\Shared\ValueObject\EntityId;
 use Domain\Student\Repository\StudentRecordRepository;
 use Domain\Student\StudentProgram;
 
+use function Codefy\Framework\Helpers\trans;
+
 /** Registrar cohort maintenance. Requirements and specializations retain their separate selections. */
 final readonly class StudentCatalogService
 {
@@ -186,55 +188,19 @@ final readonly class StudentCatalogService
             $actor,
         ): array {
             $p = $this->lock($student, $assignment, $actor);
-            $previous = $this->catalogs->action($operation);
-            if ($previous !== null) {
-                $receipt =
-                    $previous["encrypted_note"] === null
-                        ? null
-                        : json_decode(
-                            $this->cipher->open($previous["encrypted_note"]),
-                            true,
-                            16,
-                            JSON_THROW_ON_ERROR,
-                        );
-                if (
-                    $previous["assignment_id"] !== $assignment->value ||
-                    $previous["actor_id"] !== $actor->value ||
-                    $previous["catalog_id"] !== $catalog->value ||
-                    !is_array($receipt) ||
-                    ($receipt["version"] ?? null) !== $version ||
-                    ($receipt["note"] ?? null) !== $reason ||
-                    !is_string($receipt["review_revision"] ?? null)
-                ) {
-                    throw new ConcurrentModificationException(
-                        "The cohort operation belongs to another decision.",
-                    );
-                }
-                $this->reviews->validate(
-                    $reviewToken,
-                    "student.cohort",
-                    "change",
-                    $assignment,
-                    $actor,
-                    $operation,
-                    $receipt["review_revision"],
-                    accepted: true,
-                );
-                $result = $this->programs->cohortReceipt(
-                    $p,
-                    $operation,
-                    $actor,
-                    $reason,
-                    $previous['previous_catalog_id'],
-                );
-                if (
-                    ($result["catalog"]["catalog_id"] ?? null) !== $catalog->value ||
-                    ($result["binding_version"] ?? null) !== $version + 1
-                ) {
-                    throw new CorruptHistoryException();
-                }
-                $this->authorize($actor);
-                return $result + ["student_id" => $student->value];
+            $accepted = $this->accepted(
+                $p,
+                $student,
+                $assignment,
+                $catalog,
+                $operation,
+                $version,
+                $reason,
+                $reviewToken,
+                $actor,
+            );
+            if ($accepted !== null) {
+                return $accepted;
             }
             $context = $this->context($p, $catalog, $version, $reason);
             $revision = self::revision($context);
@@ -292,6 +258,111 @@ final readonly class StudentCatalogService
             );
             return $result + ["student_id" => $student->value];
         });
+    }
+
+    /**
+     * The confirmed result of a cohort decision, read back without recording anything.
+     *
+     * @return array<string,mixed>
+     */
+    public function committed(
+        EntityId $student,
+        EntityId $assignment,
+        EntityId $catalog,
+        EntityId $operation,
+        int $version,
+        #[\SensitiveParameter] string $reason,
+        #[\SensitiveParameter] string $reviewToken,
+    ): array {
+        $actor = $this->authorize();
+        $reason = $this->reason($reason);
+        return $this->transactions->run(function () use (
+            $student,
+            $assignment,
+            $catalog,
+            $operation,
+            $version,
+            $reason,
+            $reviewToken,
+            $actor,
+        ): array {
+            return $this->accepted(
+                $this->lock($student, $assignment, $actor),
+                $student,
+                $assignment,
+                $catalog,
+                $operation,
+                $version,
+                $reason,
+                $reviewToken,
+                $actor,
+            ) ?? throw new RecordNotFoundException(trans("No confirmed catalog decision matches this review."));
+        });
+    }
+
+    /** @return array<string,mixed>|null */
+    private function accepted(
+        StudentProgram $p,
+        EntityId $student,
+        EntityId $assignment,
+        EntityId $catalog,
+        EntityId $operation,
+        int $version,
+        #[\SensitiveParameter] string $reason,
+        #[\SensitiveParameter] string $reviewToken,
+        EntityId $actor,
+    ): ?array {
+        $previous = $this->catalogs->action($operation);
+        if ($previous === null) {
+            return null;
+        }
+        $receipt =
+        $previous["encrypted_note"] === null
+        ? null
+        : json_decode(
+            $this->cipher->open($previous["encrypted_note"]),
+            true,
+            16,
+            JSON_THROW_ON_ERROR,
+        );
+        if (
+            $previous["assignment_id"] !== $assignment->value ||
+            $previous["actor_id"] !== $actor->value ||
+            $previous["catalog_id"] !== $catalog->value ||
+            !is_array($receipt) ||
+            ($receipt["version"] ?? null) !== $version ||
+            ($receipt["note"] ?? null) !== $reason ||
+            !is_string($receipt["review_revision"] ?? null)
+        ) {
+            throw new ConcurrentModificationException(
+                "The cohort operation belongs to another decision.",
+            );
+        }
+        $this->reviews->validate(
+            $reviewToken,
+            "student.cohort",
+            "change",
+            $assignment,
+            $actor,
+            $operation,
+            $receipt["review_revision"],
+            accepted: true,
+        );
+        $result = $this->programs->cohortReceipt(
+            $p,
+            $operation,
+            $actor,
+            $reason,
+            $previous['previous_catalog_id'],
+        );
+        if (
+            ($result["catalog"]["catalog_id"] ?? null) !== $catalog->value ||
+            ($result["binding_version"] ?? null) !== $version + 1
+        ) {
+            throw new CorruptHistoryException();
+        }
+        $this->authorize($actor);
+        return $result + ["student_id" => $student->value];
     }
 
     public function receipt(EntityId $student, EntityId $assignment, EntityId $operation): ?array

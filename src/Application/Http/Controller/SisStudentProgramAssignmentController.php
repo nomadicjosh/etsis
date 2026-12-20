@@ -5,15 +5,23 @@ declare(strict_types=1);
 namespace Application\Http\Controller;
 
 use Application\Http\FormInput;
+use Codefy\CommandBus\CommandBus;
+use Codefy\QueryBus\QueryBus;
 use Domain\Shared\ValueObject\EntityId;
-use Domain\Student\Service\StudentProgramAssignmentService;
+use Domain\Student\Command\AssignStudentProgramCommand;
+use Domain\Student\Command\ChangeStudentProgramCommand;
+use Domain\Student\Query\AssignedStudentProgramQuery;
+use Domain\Student\Query\ChangedStudentProgramQuery;
+use Domain\Student\Query\StudentProgramAssignmentReceiptQuery;
+use Domain\Student\Query\StudentProgramAssignmentReviewQuery;
+use Domain\Student\Query\StudentProgramChangeReviewQuery;
 use Laminas\Diactoros\Response\JsonResponse;
 use Psr\Http\Message\ResponseInterface;
 use Qubus\Http\ServerRequest;
 
 final readonly class SisStudentProgramAssignmentController
 {
-    public function __construct(private StudentProgramAssignmentService $service)
+    public function __construct(private CommandBus $commands, private QueryBus $queries)
     {
     }
 
@@ -21,7 +29,11 @@ final readonly class SisStudentProgramAssignmentController
     {
         $operation = FormInput::from($request)->id('operation_id');
         return new JsonResponse(
-            ['receipt' => $this->service->receipt(new EntityId($id), $operation)],
+            [
+                'receipt' => $this->queries->execute(
+                    new StudentProgramAssignmentReceiptQuery(new EntityId($id), $operation),
+                ),
+            ],
             200,
             ['Cache-Control' => 'private, no-store'],
         );
@@ -31,41 +43,47 @@ final readonly class SisStudentProgramAssignmentController
     {
         $f = FormInput::from($request);
         return new JsonResponse(
-            $this->service->review(
-                new EntityId($id),
-                $f->id("program_id"),
-                $f->id("entry_term_id"),
-                $f->text("revision", 64),
-                $f->bodyText("reason"),
+            $this->queries->execute(
+                new StudentProgramAssignmentReviewQuery(
+                    new EntityId($id),
+                    $f->id("program_id"),
+                    $f->id("entry_term_id"),
+                    $f->text("revision", 64),
+                    $f->bodyText("reason"),
+                ),
             ),
         );
     }
+
     public function commit(ServerRequest $request, string $id): ResponseInterface
     {
-        return new JsonResponse(
-            $this->service->commit(
-                new EntityId($id),
-                FormInput::from($request)->text("review_token", 100000),
-            ),
-            201,
-        );
+        $student = new EntityId($id);
+        $token = FormInput::from($request)->text("review_token", 100000);
+        $this->commands->execute(new AssignStudentProgramCommand($student, $token));
+        return new JsonResponse($this->queries->execute(new AssignedStudentProgramQuery($student, $token)), 201);
     }
+
     public function reviewChange(ServerRequest $request, string $id): ResponseInterface
     {
         $f = FormInput::from($request);
-        return new JsonResponse($this->service->reviewChange(
-            new EntityId($id),
-            $f->id('program_id'),
-            $f->id('entry_term_id'),
-            $f->text('revision', 64),
-            $f->bodyText('reason')
-        ));
+        return new JsonResponse(
+            $this->queries->execute(
+                new StudentProgramChangeReviewQuery(
+                    new EntityId($id),
+                    $f->id('program_id'),
+                    $f->id('entry_term_id'),
+                    $f->text('revision', 64),
+                    $f->bodyText('reason'),
+                ),
+            ),
+        );
     }
+
     public function changeProgram(ServerRequest $request, string $id): ResponseInterface
     {
-        return new JsonResponse($this->service->changeProgram(
-            new EntityId($id),
-            FormInput::from($request)->text('review_token', 100000)
-        ), 201);
+        $student = new EntityId($id);
+        $token = FormInput::from($request)->text('review_token', 100000);
+        $this->commands->execute(new ChangeStudentProgramCommand($student, $token));
+        return new JsonResponse($this->queries->execute(new ChangedStudentProgramQuery($student, $token)), 201);
     }
 }

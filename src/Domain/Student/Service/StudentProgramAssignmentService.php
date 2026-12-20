@@ -29,6 +29,8 @@ use Domain\Student\StudentProgram;
 use JsonException;
 use Qubus\Exception\Data\TypeException;
 
+use function Codefy\Framework\Helpers\trans;
+
 final readonly class StudentProgramAssignmentService
 {
     public function __construct(
@@ -119,34 +121,7 @@ final readonly class StudentProgramAssignmentService
         ?EntityId $correlation = null,
     ): array {
         $actor = $this->access->requirePermission("sis:registration:manage");
-        try {
-            if (strlen($token) > 100000) {
-                throw new \InvalidArgumentException();
-            }
-            $p = json_decode($this->cipher->open($token), true, 8, JSON_THROW_ON_ERROR);
-            if (
-                !is_array($p) ||
-                count($p) !== 9 ||
-                ($p["purpose"] ?? null) !== "student-program-assignment.v1" ||
-                ($p["student"] ?? null) !== $student->value ||
-                ($p["actor"] ?? null) !== $actor->value ||
-                !is_string($p["program"] ?? null) ||
-                !is_string($p["term"] ?? null) ||
-                !is_string($p["assignment"] ?? null) ||
-                !is_string($p["reason"] ?? null) ||
-                !is_string($p["context"] ?? null) ||
-                !is_int($p["expires"] ?? null)
-            ) {
-                throw new \InvalidArgumentException();
-            }
-            $program = new EntityId($p["program"]);
-            $term = new EntityId($p["term"]);
-            $id = new EntityId($p["assignment"]);
-        } catch (\Throwable) {
-            throw new ValidationException([
-                ["field" => "review_token", "message" => "Review this program assignment again."],
-            ]);
-        }
+        [$program, $term, $id, $p] = $this->assignmentReview($student, $token, $actor);
         return $this->transactions->run(function () use (
             $student,
             $program,
@@ -157,24 +132,8 @@ final readonly class StudentProgramAssignmentService
             $correlation
         ): array {
             $s = $this->lock($student, $program, $term, $actor);
-            try {
-                $existing = $this->students->assignment($id);
-            } catch (RecordNotFoundException) {
-                $existing = null;
-            }
-            if ($existing !== null) {
-                if (
-                    $existing->studentId->value !== $student->value ||
-                    $existing->programId->value !== $program->value ||
-                    $existing->entryTermId->value !== $term->value
-                ) {
-                    throw new CorruptHistoryException();
-                }
-                $accepted = $this->ledger->receipt($existing, $id, $actor) ??
-                    throw new ConcurrentModificationException(
-                        "This assignment identity already exists. Review the record again.",
-                    );
-                $this->checkAssignmentReceipt($s, $existing, $actor, $correlation ?? $id, $accepted);
+            $accepted = $this->acceptedAssignment($s, $student, $program, $term, $id, $actor, $correlation ?? $id);
+            if ($accepted !== null) {
                 return $accepted;
             }
             $reviewedSource = $this->entry->proposal($program, $term);
@@ -203,6 +162,89 @@ final readonly class StudentProgramAssignmentService
             }
             return $result;
         });
+    }
+
+    /**
+     * The confirmed result of a reviewed assignment, read back without recording anything.
+     *
+     * @return array<string,mixed>
+     */
+    public function assignedResult(EntityId $student, #[\SensitiveParameter] string $token): array
+    {
+        $actor = $this->access->requirePermission("sis:registration:manage");
+        [$program, $term, $id] = $this->assignmentReview($student, $token, $actor);
+        return $this->transactions->run(function () use ($student, $program, $term, $id, $actor): array {
+            $s = $this->lock($student, $program, $term, $actor);
+            return $this->acceptedAssignment($s, $student, $program, $term, $id, $actor, $id)
+                ?? throw new RecordNotFoundException(trans("No confirmed program assignment matches this review."));
+        });
+    }
+
+    /** @return array{EntityId,EntityId,EntityId,array<string,mixed>} */
+    private function assignmentReview(
+        EntityId $student,
+        #[\SensitiveParameter] string $token,
+        EntityId $actor,
+    ): array {
+        try {
+            if (strlen($token) > 100000) {
+                throw new \InvalidArgumentException();
+            }
+            $p = json_decode($this->cipher->open($token), true, 8, JSON_THROW_ON_ERROR);
+            if (
+                !is_array($p) ||
+                count($p) !== 9 ||
+                ($p["purpose"] ?? null) !== "student-program-assignment.v1" ||
+                ($p["student"] ?? null) !== $student->value ||
+                ($p["actor"] ?? null) !== $actor->value ||
+                !is_string($p["program"] ?? null) ||
+                !is_string($p["term"] ?? null) ||
+                !is_string($p["assignment"] ?? null) ||
+                !is_string($p["reason"] ?? null) ||
+                !is_string($p["context"] ?? null) ||
+                !is_int($p["expires"] ?? null)
+            ) {
+                throw new \InvalidArgumentException();
+            }
+            return [new EntityId($p["program"]), new EntityId($p["term"]), new EntityId($p["assignment"]), $p];
+        } catch (\Throwable) {
+            throw new ValidationException([
+                ["field" => "review_token", "message" => "Review this program assignment again."],
+            ]);
+        }
+    }
+
+    /** @return array<string,mixed>|null */
+    private function acceptedAssignment(
+        Student $s,
+        EntityId $student,
+        EntityId $program,
+        EntityId $term,
+        EntityId $id,
+        EntityId $actor,
+        EntityId $correlation,
+    ): ?array {
+        try {
+            $existing = $this->students->assignment($id);
+        } catch (RecordNotFoundException) {
+            $existing = null;
+        }
+        if ($existing === null) {
+            return null;
+        }
+        if (
+            $existing->studentId->value !== $student->value ||
+            $existing->programId->value !== $program->value ||
+            $existing->entryTermId->value !== $term->value
+        ) {
+            throw new CorruptHistoryException();
+        }
+        $accepted = $this->ledger->receipt($existing, $id, $actor) ??
+        throw new ConcurrentModificationException(
+            "This assignment identity already exists. Review the record again.",
+        );
+        $this->checkAssignmentReceipt($s, $existing, $actor, $correlation, $accepted);
+        return $accepted;
     }
 
     /** @return array{Student,StudentProgram} */
@@ -270,59 +312,16 @@ final readonly class StudentProgramAssignmentService
     public function changeProgram(EntityId $student, #[\SensitiveParameter] string $token): array
     {
         $actor = $this->access->requirePermission('sis:registration:manage');
-        try {
-            if (strlen($token) > 100000) {
-                throw new \InvalidArgumentException();
-            }
-            $p = json_decode($this->cipher->open($token), true, 8, JSON_THROW_ON_ERROR);
-            if (
-                !is_array($p) || count($p) !== 10 || ($p['purpose'] ?? null) !== 'student-program-change' ||
-                ($p['student'] ?? null) !== $student->value || ($p['actor'] ?? null) !== $actor->value ||
-                !is_int($p['expires'] ?? null) || !is_int($p['original_version'] ?? null) ||
-                !is_int($p['primary_version'] ?? null) || !is_string($p['assignment_review'] ?? null)
-            ) {
-                throw new \InvalidArgumentException();
-            }
-            $oldId = new EntityId($p['original_assignment_id']);
-            $newId = new EntityId($p['assignment_id']);
-            $operation = new EntityId($p['operation']);
-        } catch (\Throwable) {
-            throw new ValidationException([
-                ['field' => 'review_token', 'message' => 'Review this program change again.']
-            ]);
-        }
+        [$oldId, $newId, $operation, $p] = $this->changeReview($student, $token, $actor);
         return $this->transactions->run(function () use ($student, $p, $oldId, $newId, $operation, $actor): array {
-            $this->students->lock($student);
-            $this->changeActor($actor);
-            $s = $this->admissions->student($student);
-            $this->activity->verify($s);
-            $old = $this->students->assignment($oldId);
-            if ($old->studentId->value !== $student->value) {
-                throw new CorruptHistoryException();
-            }
+            [$s, $old] = $this->changeSubject($student, $oldId, $actor);
             $primaryOperation = \Domain\Gradebook\ValueObject\PublishedGradeId::forVersion(
                 $operation,
                 'program.change.primary'
             );
-            $receipt = $this->ledger->receipt($old, $operation, $actor);
-            if ($receipt !== null) {
-                $this->changeActor($actor);
-                $current = $this->admissions->student($student);
-                $new = $this->students->assignment($newId);
-                if (
-                    $current->personId->value !== $s->personId->value ||
-                    $new->studentId->value !== $student->value ||
-                    $this->ledger->receipt($this->students->assignment($oldId), $operation, $actor) !== $receipt ||
-                    ($this->ledger->receipt($new, $newId, $actor)['status'] ?? null) !== 'active' ||
-                    ($this->primary->receipt($current, $primaryOperation, $actor)['selection']['assignment_id'] ?? null)
-                        !== $newId->value
-                ) {
-                    throw new CorruptHistoryException();
-                }
-                $this->ledger->verifyReceiptOperation($operation);
-                $this->ledger->verifyReceiptOperation($newId);
-                $this->primary->verifyReceiptOperation($primaryOperation);
-                return self::changeResult($receipt, $oldId, $newId);
+            $accepted = $this->acceptedChange($student, $s, $old, $oldId, $newId, $operation, $actor);
+            if ($accepted !== null) {
+                return $accepted;
             }
             if (
                 $p['expires'] <= $this->clock->now()->getTimestamp() || $old->status !== 'active' ||
@@ -373,6 +372,102 @@ final readonly class StudentProgramAssignmentService
             $this->primary->verifyReceiptOperation($primaryOperation);
             return self::changeResult($receipt, $oldId, $newId);
         });
+    }
+
+    /**
+     * The confirmed result of a reviewed program change, read back without recording anything.
+     *
+     * @return array<string,mixed>
+     */
+    public function changedResult(EntityId $student, #[\SensitiveParameter] string $token): array
+    {
+        $actor = $this->access->requirePermission('sis:registration:manage');
+        [$oldId, $newId, $operation] = $this->changeReview($student, $token, $actor);
+        return $this->transactions->run(function () use ($student, $oldId, $newId, $operation, $actor): array {
+            [$s, $old] = $this->changeSubject($student, $oldId, $actor);
+            return $this->acceptedChange($student, $s, $old, $oldId, $newId, $operation, $actor)
+                ?? throw new RecordNotFoundException(trans('No confirmed program change matches this review.'));
+        });
+    }
+
+    /** @return array{EntityId,EntityId,EntityId,array<string,mixed>} */
+    private function changeReview(EntityId $student, #[\SensitiveParameter] string $token, EntityId $actor): array
+    {
+        try {
+            if (strlen($token) > 100000) {
+                throw new \InvalidArgumentException();
+            }
+            $p = json_decode($this->cipher->open($token), true, 8, JSON_THROW_ON_ERROR);
+            if (
+                !is_array($p) || count($p) !== 10 || ($p['purpose'] ?? null) !== 'student-program-change' ||
+                ($p['student'] ?? null) !== $student->value || ($p['actor'] ?? null) !== $actor->value ||
+                !is_int($p['expires'] ?? null) || !is_int($p['original_version'] ?? null) ||
+                !is_int($p['primary_version'] ?? null) || !is_string($p['assignment_review'] ?? null)
+            ) {
+                throw new \InvalidArgumentException();
+            }
+            return [
+                new EntityId($p['original_assignment_id']),
+                new EntityId($p['assignment_id']),
+                new EntityId($p['operation']),
+                $p,
+            ];
+        } catch (\Throwable) {
+            throw new ValidationException([
+                ['field' => 'review_token', 'message' => 'Review this program change again.']
+            ]);
+        }
+    }
+
+    /** @return array{Student,StudentProgram} */
+    private function changeSubject(EntityId $student, EntityId $oldId, EntityId $actor): array
+    {
+        $this->students->lock($student);
+        $this->changeActor($actor);
+        $s = $this->admissions->student($student);
+        $this->activity->verify($s);
+        $old = $this->students->assignment($oldId);
+        if ($old->studentId->value !== $student->value) {
+            throw new CorruptHistoryException();
+        }
+        return [$s, $old];
+    }
+
+    /** @return array<string,mixed>|null */
+    private function acceptedChange(
+        EntityId $student,
+        Student $s,
+        StudentProgram $old,
+        EntityId $oldId,
+        EntityId $newId,
+        EntityId $operation,
+        EntityId $actor,
+    ): ?array {
+        $primaryOperation = \Domain\Gradebook\ValueObject\PublishedGradeId::forVersion(
+            $operation,
+            'program.change.primary'
+        );
+        $receipt = $this->ledger->receipt($old, $operation, $actor);
+        if ($receipt === null) {
+            return null;
+        }
+        $this->changeActor($actor);
+        $current = $this->admissions->student($student);
+        $new = $this->students->assignment($newId);
+        if (
+            $current->personId->value !== $s->personId->value ||
+            $new->studentId->value !== $student->value ||
+            $this->ledger->receipt($this->students->assignment($oldId), $operation, $actor) !== $receipt ||
+            ($this->ledger->receipt($new, $newId, $actor)['status'] ?? null) !== 'active' ||
+            ($this->primary->receipt($current, $primaryOperation, $actor)['selection']['assignment_id'] ?? null)
+                !== $newId->value
+        ) {
+            throw new CorruptHistoryException();
+        }
+        $this->ledger->verifyReceiptOperation($operation);
+        $this->ledger->verifyReceiptOperation($newId);
+        $this->primary->verifyReceiptOperation($primaryOperation);
+        return self::changeResult($receipt, $oldId, $newId);
     }
 
     private function recordedPart(EntityId $id, EntityId $actor, EntityId $operation): ?StoredEvent

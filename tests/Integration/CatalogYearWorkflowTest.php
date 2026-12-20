@@ -285,4 +285,39 @@ final class CatalogYearWorkflowTest extends TestCase
         self::assertSame([], $f->sql->rows('sis_student_catalogs'));
         self::assertSame('accepted', $f->admissions->application($app->id)->status->value);
     }
+
+    public function testCommittedReadReturnsTheConfirmedChangeWithoutRecordingAndRefusesOthers(): void
+    {
+        $h = new HiatusFixture();
+        $f = $h->sis;
+        $this->release($h, $this->year($h, '2024', '2024-08-01', '2025-07-31'));
+        $b = $this->release($h, $this->year($h, '2025', '2025-08-01', '2026-07-31'));
+        $student = $this->student($h, '2024-09-01');
+        $assignment = $this->assignment($h, $student->id);
+        $service = $this->registrar($h);
+        $note = 'Fictional approved change';
+        $review = $service->review($student->id, $assignment, $b, 0, $note);
+        $op = new EntityId($review['operation_id']);
+        try {
+            $service->committed($student->id, $assignment, $b, $op, 0, $note, $review['review_token']);
+            self::fail('An unconfirmed catalog review was read as confirmed.');
+        } catch (RecordNotFoundException) {
+        }
+        $result = $service->commit($student->id, $assignment, $b, $op, 0, $note, $review['review_token']);
+        $tables = array_map(
+            fn(string $t): array => $f->sql->rows($t),
+            ['sis_history_events', 'sis_history_operations', 'sis_audit', 'sis_student_catalog_changes'],
+        );
+        self::assertSame(
+            $result,
+            $service->committed($student->id, $assignment, $b, $op, 0, $note, $review['review_token']),
+        );
+        self::assertSame($tables, array_map(
+            fn(string $t): array => $f->sql->rows($t),
+            ['sis_history_events', 'sis_history_operations', 'sis_audit', 'sis_student_catalog_changes'],
+        ));
+        $f->access->actor = EntityId::generate();
+        $this->expectException(ConcurrentModificationException::class);
+        $service->committed($student->id, $assignment, $b, $op, 0, $note, $review['review_token']);
+    }
 }

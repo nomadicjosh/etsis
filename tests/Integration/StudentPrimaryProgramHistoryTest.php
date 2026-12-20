@@ -611,4 +611,32 @@ final class StudentPrimaryProgramHistoryTest extends TestCase
             $f->accounts->get(new \Domain\Finance\ValueObject\AccountId($next["id"]))->balance()->minor,
         );
     }
+
+    public function testSelectedReadReturnsTheConfirmedResultWithoutRecordingAndRefusesOthers(): void
+    {
+        $f = new SisFixture();
+        $p = $this->pursuit($f);
+        $preview = $this->review($f, $p);
+        try {
+            $f->primaryProgramService()->selected($p->studentId, $p->id, $preview["review_token"]);
+            self::fail("An unconfirmed primary-program review was read as confirmed.");
+        } catch (RecordNotFoundException) {
+        }
+        $receipt = $f->primaryProgramService()->commit($p->studentId, $p->id, $preview["review_token"]);
+        $tables = array_map(
+            fn(string $t): array => $f->sql->rows($t),
+            ['sis_history_events', 'sis_history_operations', 'sis_audit', 'sis_student_programs'],
+        );
+        self::assertSame(
+            $receipt,
+            $f->primaryProgramService()->selected($p->studentId, $p->id, $preview["review_token"]),
+        );
+        self::assertSame($tables, array_map(
+            fn(string $t): array => $f->sql->rows($t),
+            ['sis_history_events', 'sis_history_operations', 'sis_audit', 'sis_student_programs'],
+        ));
+        $f->access->actor = EntityId::generate();
+        $this->expectException(ValidationException::class);
+        $f->primaryProgramService()->selected($p->studentId, $p->id, $preview["review_token"]);
+    }
 }
