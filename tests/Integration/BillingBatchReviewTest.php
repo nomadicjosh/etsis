@@ -376,6 +376,40 @@ final class BillingBatchReviewTest extends TestCase
         $service->confirm($review['review_token']);
     }
 
+    public function testConfirmedReadReturnsTheConfirmationAndRecordsNothing(): void
+    {
+        require_once dirname(__DIR__) . '/Support/ServiceBuses.php';
+        $s = new SisFixture();
+        $this->fee($s);
+        $service = $s->billingBatches();
+        $review = $service->review($s->term, [$s->student()->id], 'Fictional fees.');
+        $before = $this->facts($s);
+        try {
+            $service->confirmed($review['review_token']);
+            self::fail('An unconfirmed review returned a result.');
+        } catch (RecordNotFoundException) {
+            self::assertSame($before, $this->facts($s));
+        }
+        $buses = new \ServiceBuses($service);
+        $controller = new \Application\Http\Controller\SisLedgerController($buses->commands(), $buses->queries());
+        $response = $controller->confirmBills(
+            new \Qubus\Http\ServerRequest()->withParsedBody(['review_token' => $review['review_token']]),
+        );
+        $saved = json_decode((string) $response->getBody(), true);
+        self::assertSame($review['operation_id'], $saved['batch_id']);
+        self::assertSame(1, $saved['posted']);
+        $after = $this->facts($s);
+        self::assertSame($saved, $service->confirmed($review['review_token']));
+        self::assertSame($after, $this->facts($s));
+        $s->access->actor = $s->user();
+        try {
+            $service->confirmed($review['review_token']);
+            self::fail('A different billing officer read the confirmation.');
+        } catch (AccessDeniedException) {
+            self::assertSame($after, $this->facts($s));
+        }
+    }
+
     public function testBillingReceiptRequiresAcceptedReferenceSubmittingActorAndCurrentDuties(): void
     {
         $s = new SisFixture();

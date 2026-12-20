@@ -136,6 +136,15 @@ final readonly class LedgerService
         });
     }
 
+    /** Whether a journal a reversal names is already reversed; it records nothing. */
+    public function journalReversed(JournalId $id): bool
+    {
+        $actor = $this->access->requirePermission('sis:finance:ledger');
+        $reversed = $this->repository->get($id)->isReversed();
+        $this->commands->assertActor($actor, 'sis:finance:ledger');
+        return $reversed;
+    }
+
     public function get(JournalId $id): Journal
     {
         $actor = $this->access->requirePermission('sis:finance:ledger');

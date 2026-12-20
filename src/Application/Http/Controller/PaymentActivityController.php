@@ -5,7 +5,10 @@ declare(strict_types=1);
 namespace Application\Http\Controller;
 
 use Application\Http\FormInput;
-use Domain\Payments\Service\CaptureActivity;
+use Codefy\CommandBus\CommandBus;
+use Codefy\QueryBus\QueryBus;
+use Domain\Payments\Command\RequestPaymentVerificationCommand;
+use Domain\Payments\Query\PaymentActivityQuery;
 use Domain\Shared\ValueObject\EntityId;
 use Laminas\Diactoros\Response\JsonResponse;
 use Psr\Http\Message\ResponseInterface;
@@ -13,8 +16,10 @@ use Qubus\Http\ServerRequest;
 
 final readonly class PaymentActivityController
 {
-    public function __construct(private CaptureActivity $service)
-    {
+    public function __construct(
+        private CommandBus $commands,
+        private QueryBus $queries,
+    ) {
     }
 
     public function ownerShow(ServerRequest $request, string $kind, string $id): ResponseInterface
@@ -31,7 +36,7 @@ final readonly class PaymentActivityController
     {
         $f = new FormInput($request->getQueryParams());
         return new JsonResponse(
-            $this->service->show($kind, new EntityId($id), $mode, $f->optionalId('after')),
+            $this->queries->execute(new PaymentActivityQuery($kind, new EntityId($id), $mode, $f->optionalId('after'))),
             200,
             ['Cache-Control' => 'private, no-store']
         );
@@ -49,10 +54,8 @@ final readonly class PaymentActivityController
 
     private function retry(string $id, string $mode): ResponseInterface
     {
-        return new JsonResponse(
-            $this->service->retry(new EntityId($id), $mode),
-            200,
-            ['Cache-Control' => 'private, no-store']
-        );
+        // Queuing verification either succeeds or throws; its result never varies.
+        $this->commands->execute(new RequestPaymentVerificationCommand(new EntityId($id), $mode));
+        return new JsonResponse(['status' => 'queued'], 200, ['Cache-Control' => 'private, no-store']);
     }
 }

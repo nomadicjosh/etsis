@@ -126,22 +126,12 @@ final readonly class ServiceFeeService
             $channel,
             $actor,
         ): array {
-            $this->admissions->lockPerson($person);
-            $this->authorize($person, $channel, $actor);
-            $p = $this->admissions->person($person);
-            $owner = $p->ownerUserId ?? throw new AccessDeniedException();
-            $labels = $this->target(
+            [$owner, $labels, $existing] = $this->assessmentTarget(
                 $person,
                 $purpose,
                 $target,
                 $channel,
-                $owner,
-            );
-            $existing = $this->records->active(
-                $person,
-                $owner,
-                $purpose,
-                $target,
+                $actor,
             );
             if ($existing !== null) {
                 return $this->show(new EntityId($existing["id"]), $channel);
@@ -198,6 +188,102 @@ final readonly class ServiceFeeService
             );
             return $this->show($id, $channel);
         });
+    }
+
+    /**
+     * Reads back what prepare left for this person and target without recording anything.
+     *
+     * It takes the same permission, person lock and target checks as prepare, then returns
+     * the active assessment, or the cleared answer when the published fee is zero.
+     */
+    public function prepared(
+        EntityId $person,
+        string $purpose,
+        array $target,
+        string $channel,
+    ): array {
+        $actor = $this->authorize($person, $channel);
+        FeeSchema::purpose($purpose);
+        FeeSchema::target($purpose, $target);
+        return $this->transactions->run(function () use (
+            $person,
+            $purpose,
+            $target,
+            $channel,
+            $actor,
+        ): array {
+            [, , $existing] = $this->assessmentTarget(
+                $person,
+                $purpose,
+                $target,
+                $channel,
+                $actor,
+            );
+            if ($existing !== null) {
+                return $this->show(new EntityId($existing["id"]), $channel);
+            }
+            if ($this->records->policy($purpose)->minor === 0) {
+                return [
+                    "required" => false,
+                    "fee_id" => null,
+                    "cleared" => true,
+                ];
+            }
+            throw new RecordNotFoundException(
+                trans("No fee was prepared for this request."),
+            );
+        });
+    }
+
+    /**
+     * Locks the person and resolves the fee owner, target labels and any active assessment.
+     *
+     * @return array{0: EntityId, 1: array, 2: ?array}
+     */
+    private function assessmentTarget(
+        EntityId $person,
+        string $purpose,
+        array $target,
+        string $channel,
+        EntityId $actor,
+    ): array {
+        $this->admissions->lockPerson($person);
+        $this->authorize($person, $channel, $actor);
+        $p = $this->admissions->person($person);
+        $owner = $p->ownerUserId ?? throw new AccessDeniedException();
+        $labels = $this->target(
+            $person,
+            $purpose,
+            $target,
+            $channel,
+            $owner,
+        );
+        $existing = $this->records->active(
+            $person,
+            $owner,
+            $purpose,
+            $target,
+        );
+        return [$owner, $labels, $existing];
+    }
+
+    /**
+     * Reads back a saved fee policy at the revision its save produced, without recording anything.
+     */
+    public function savedPolicy(string $purpose, int $revision): array
+    {
+        FeeSchema::purpose($purpose);
+        $actor = $this->access->requirePermission(self::CONFIGURE);
+        $policy = $this->records->policy($purpose);
+        if ($policy->revision !== $revision) {
+            throw new ConcurrentModificationException(
+                trans("This fee policy changed. Reload it."),
+            );
+        }
+        if ($this->access->requirePermission(self::CONFIGURE)->value !== $actor->value) {
+            throw new AccessDeniedException();
+        }
+        return $policy->values();
     }
 
     /** Read only the original application fee clearance for the open staff intake. */

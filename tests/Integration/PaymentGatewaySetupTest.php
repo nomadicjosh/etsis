@@ -9,6 +9,7 @@ use Domain\Payments\Service\GatewayConfiguration;
 use Domain\Payments\Service\GatewaySetup;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\ValueObject\EntityId;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\PaymentGatewayFixture;
@@ -36,6 +37,59 @@ final class PaymentGatewaySetupTest extends TestCase
         self::assertNull($f->sis->sql->one('sis_payment_reviews', ['id' => $r['review_id']])['sealed_data']);
         self::assertArrayNotHasKey('secret', $f->setup->show(new EntityId($saved['id'])));
         self::assertSame($before, $f->sis->sql->rows('sis_history_events'));
+    }
+
+    public function testStagedReviewReadReturnsTheStagingShapeAndRecordsNothing(): void
+    {
+        $f = new PaymentGatewayFixture(false);
+        $id = EntityId::generate();
+        try {
+            $f->setup->staged($id);
+            self::fail('An unstaged review has no presentation.');
+        } catch (RecordNotFoundException) {
+        }
+        $staged = $f->setup->review('connection', $f->input, 'Approve fictional provider connection.', $id);
+        self::assertSame($id->value, $staged['review_id']);
+        $tables = ['sis_history_events', 'sis_history_operations', 'sis_audit', 'sis_payment_reviews'];
+        $before = array_map(static fn(string $t): array => $f->sis->sql->rows($t), $tables);
+        $read = $f->setup->staged($id);
+        self::assertSame(array_keys($staged), array_keys($read));
+        unset($staged['review_token']);
+        $token = $read['review_token'];
+        unset($read['review_token']);
+        self::assertSame($staged, $read);
+        self::assertStringNotContainsString('sk_test_', json_encode($read));
+        self::assertSame($before, array_map(static fn(string $t): array => $f->sis->sql->rows($t), $tables));
+        self::assertSame('saved', $f->setup->confirm($id, $token)['status']);
+        try {
+            $f->setup->staged($id);
+            self::fail('An accepted review is no longer staged.');
+        } catch (RecordNotFoundException) {
+        }
+        $other = $f->setup->review('connection', $f->input, 'Approve another fictional connection.');
+        $f->sis->access->actor = $f->sis->user();
+        $this->expectException(AccessDeniedException::class);
+        $f->setup->staged(new EntityId($other['review_id']));
+    }
+
+    public function testAcceptedResultReadReturnsTheConfirmationAndRecordsNothing(): void
+    {
+        $f = new PaymentGatewayFixture(false);
+        $r = $f->setup->review('connection', $f->input, 'Approve fictional provider connection.');
+        $review = new EntityId($r['review_id']);
+        try {
+            $f->setup->confirmed($review, $r['review_token']);
+            self::fail('An unaccepted review has no result.');
+        } catch (RecordNotFoundException) {
+        }
+        $saved = $f->setup->confirm($review, $r['review_token']);
+        $tables = ['sis_history_events', 'sis_history_operations', 'sis_audit', 'sis_payment_reviews'];
+        $before = array_map(static fn(string $t): array => $f->sis->sql->rows($t), $tables);
+        self::assertSame($saved, $f->setup->confirmed($review, $r['review_token']));
+        self::assertSame($before, array_map(static fn(string $t): array => $f->sis->sql->rows($t), $tables));
+        $f->sis->access->actor = $f->sis->user();
+        $this->expectException(AccessDeniedException::class);
+        $f->setup->confirmed($review, $r['review_token']);
     }
 
     public function testCurrentAuthorityStillControlsAnAcceptedRetry(): void

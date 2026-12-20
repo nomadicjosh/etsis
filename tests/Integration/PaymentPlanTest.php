@@ -316,6 +316,36 @@ final class PaymentPlanTest extends TestCase
         );
         return $operation;
     }
+    public function testConfirmedResultReadReturnsTheConfirmationAndRecordsNothing(): void
+    {
+        $f = $this->configured();
+        $s = $f["s"];
+        $service = $s->paymentPlans();
+        $q = $service->quote($f["bill"], "default", null);
+        $r = $service->reviewPlan(
+            $f["bill"],
+            $q["version"],
+            "default",
+            null,
+            $q["definition"]["installments"],
+            "Fictional reviewed arrangement.",
+        );
+        try {
+            $service->confirmed($r["review_token"]);
+            self::fail("An unconfirmed review has no result.");
+        } catch (\Domain\Shared\Exception\RecordNotFoundException) {
+            self::assertTrue(true);
+        }
+        $result = $service->confirm($r["review_token"]);
+        $tables = ["sis_history_events", "sis_history_operations", "sis_audit", "sis_account_payment_plans"];
+        $before = array_map(static fn(string $t): array => $s->sql->rows($t), $tables);
+        self::assertSame($result, $service->confirmed($r["review_token"]));
+        self::assertSame($before, array_map(static fn(string $t): array => $s->sql->rows($t), $tables));
+        $s->access->actor = $s->user();
+        $this->expectException(\Domain\Shared\Exception\AccessDeniedException::class);
+        $service->confirmed($r["review_token"]);
+    }
+
     public function testOwnerRequestDoesNotActivateAndStaffAcceptanceCommitsBothDecisions(): void
     {
         $f = $this->configured();

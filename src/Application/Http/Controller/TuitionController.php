@@ -5,8 +5,22 @@ declare(strict_types=1);
 namespace Application\Http\Controller;
 
 use Application\Http\FormInput;
+use Codefy\CommandBus\CommandBus;
+use Codefy\QueryBus\QueryBus;
 use Domain\Shared\ValueObject\EntityId;
-use Domain\Tuition\Service\TuitionService;
+use Domain\Tuition\Command\ConfirmTuitionReviewCommand;
+use Domain\Tuition\Query\ConfirmedTuitionReviewQuery;
+use Domain\Tuition\Query\TuitionAssignmentQuery;
+use Domain\Tuition\Query\TuitionAssignmentReviewQuery;
+use Domain\Tuition\Query\TuitionBillQuery;
+use Domain\Tuition\Query\TuitionBillReceiptQuery;
+use Domain\Tuition\Query\TuitionBillsQuery;
+use Domain\Tuition\Query\TuitionInvoiceQuery;
+use Domain\Tuition\Query\TuitionInvoiceReviewQuery;
+use Domain\Tuition\Query\TuitionRepriceReviewQuery;
+use Domain\Tuition\Query\TuitionScheduleQuery;
+use Domain\Tuition\Query\TuitionScheduleReviewQuery;
+use Domain\Tuition\Query\TuitionSchedulesQuery;
 use Laminas\Diactoros\Response\HtmlResponse;
 use Laminas\Diactoros\Response\JsonResponse;
 use Psr\Http\Message\ResponseInterface;
@@ -14,8 +28,10 @@ use Qubus\Http\ServerRequest;
 
 final readonly class TuitionController
 {
-    public function __construct(private TuitionService $service)
-    {
+    public function __construct(
+        private CommandBus $commands,
+        private QueryBus $queries,
+    ) {
     }
     private function json(array $data): ResponseInterface
     {
@@ -26,23 +42,23 @@ final readonly class TuitionController
     public function schedules(ServerRequest $request): ResponseInterface
     {
         return $this->json(
-            $this->service->schedules(
+            $this->queries->execute(new TuitionSchedulesQuery(
                 new FormInput($request->getQueryParams())->optionalId("after"),
-            ),
+            )),
         );
     }
     public function schedule(string $id): ResponseInterface
     {
-        return $this->json($this->service->schedule(new EntityId($id)));
+        return $this->json($this->queries->execute(new TuitionScheduleQuery(new EntityId($id))));
     }
     public function assignment(ServerRequest $request): ResponseInterface
     {
         $f = new FormInput($request->getQueryParams());
         return $this->json(
-            $this->service->assignment(
+            $this->queries->execute(new TuitionAssignmentQuery(
                 $f->text("scope", 16),
                 $f->id("scope_id"),
-            ),
+            )),
         );
     }
     public function reviewSchedule(ServerRequest $request): ResponseInterface
@@ -61,7 +77,7 @@ final readonly class TuitionController
             ];
         }
         return $this->json(
-            $this->service->reviewSchedule(
+            $this->queries->execute(new TuitionScheduleReviewQuery(
                 $f->optionalId("id"),
                 $f->integer("version"),
                 $f->text("name"),
@@ -69,38 +85,38 @@ final readonly class TuitionController
                 $f->id("income"),
                 $rows,
                 $f->bodyText("reason"),
-            ),
+            )),
         );
     }
     public function reviewAssignment(ServerRequest $request): ResponseInterface
     {
         $f = FormInput::from($request);
         return $this->json(
-            $this->service->reviewAssignment(
+            $this->queries->execute(new TuitionAssignmentReviewQuery(
                 $f->text("scope", 16),
                 $f->id("scope_id"),
                 $f->requiredNullableId("schedule_id"),
                 $f->integer("version"),
                 $f->bodyText("reason"),
-            ),
+            )),
         );
     }
     public function staffBills(ServerRequest $request): ResponseInterface
     {
         $f = new FormInput($request->getQueryParams());
         return $this->json(
-            $this->service->bills(
+            $this->queries->execute(new TuitionBillsQuery(
                 $f->boolean("pending", true),
                 "staff",
                 $f->optionalId("after"),
-            ),
+            )),
         );
     }
     public function ownerBills(ServerRequest $request): ResponseInterface
     {
         $f = new FormInput($request->getQueryParams());
         return $this->json(
-            $this->service->bills(false, "owner", $f->optionalId("after")),
+            $this->queries->execute(new TuitionBillsQuery(false, "owner", $f->optionalId("after"))),
         );
     }
     public function staffBill(
@@ -108,13 +124,13 @@ final readonly class TuitionController
         string $id,
     ): ResponseInterface {
         return $this->json(
-            $this->service->bill(
+            $this->queries->execute(new TuitionBillQuery(
                 new EntityId($id),
                 "staff",
                 new FormInput($request->getQueryParams())->optionalId(
                     "invoice_after",
                 ),
-            ),
+            )),
         );
     }
     public function ownerBill(
@@ -122,13 +138,13 @@ final readonly class TuitionController
         string $id,
     ): ResponseInterface {
         return $this->json(
-            $this->service->bill(
+            $this->queries->execute(new TuitionBillQuery(
                 new EntityId($id),
                 "owner",
                 new FormInput($request->getQueryParams())->optionalId(
                     "invoice_after",
                 ),
-            ),
+            )),
         );
     }
     public function reviewInvoice(
@@ -145,13 +161,13 @@ final readonly class TuitionController
             ];
         }
         return $this->json(
-            $this->service->reviewInvoice(
+            $this->queries->execute(new TuitionInvoiceReviewQuery(
                 new EntityId($id),
                 $f->integer("version"),
                 $lines,
                 $f->date("due_on")->format("Y-m-d"),
                 $f->bodyText("reason"),
-            ),
+            )),
         );
     }
     public function reviewReprice(
@@ -160,50 +176,48 @@ final readonly class TuitionController
     ): ResponseInterface {
         $f = FormInput::from($request);
         return $this->json(
-            $this->service->reviewReprice(
+            $this->queries->execute(new TuitionRepriceReviewQuery(
                 new EntityId($id),
                 $f->integer("version"),
                 $f->bodyText("reason"),
-            ),
+            )),
         );
     }
     public function billReceipt(ServerRequest $request, string $id): ResponseInterface
     {
         $input = FormInput::from($request);
-        return $this->json(['receipt' => $this->service->billReceipt(
+        return $this->json(['receipt' => $this->queries->execute(new TuitionBillReceiptQuery(
             new EntityId($id),
             $input->id('operation_id'),
             $input->boolean('compare'),
-        )]);
+        ))]);
     }
 
     public function confirm(ServerRequest $request): ResponseInterface
     {
-        return $this->json(
-            $this->service->confirm(
-                FormInput::from($request)->text("review_token", 262144),
-            ),
-        );
+        $token = FormInput::from($request)->text("review_token", 262144);
+        $this->commands->execute(new ConfirmTuitionReviewCommand($token));
+        return $this->json($this->queries->execute(new ConfirmedTuitionReviewQuery($token)));
     }
     public function staffInvoice(string $id): ResponseInterface
     {
-        return $this->json($this->service->invoice(new EntityId($id), "staff"));
+        return $this->json($this->invoice($id, "staff"));
     }
     public function ownerInvoice(string $id): ResponseInterface
     {
-        return $this->json($this->service->invoice(new EntityId($id), "owner"));
+        return $this->json($this->invoice($id, "owner"));
     }
     public function staffPrint(string $id): ResponseInterface
     {
-        return $this->printInvoice(
-            $this->service->invoice(new EntityId($id), "staff"),
-        );
+        return $this->printInvoice($this->invoice($id, "staff"));
     }
     public function ownerPrint(string $id): ResponseInterface
     {
-        return $this->printInvoice(
-            $this->service->invoice(new EntityId($id), "owner"),
-        );
+        return $this->printInvoice($this->invoice($id, "owner"));
+    }
+    private function invoice(string $id, string $mode): array
+    {
+        return $this->queries->execute(new TuitionInvoiceQuery(new EntityId($id), $mode));
     }
     private function printInvoice(array $invoice): ResponseInterface
     {

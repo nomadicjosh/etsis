@@ -12,6 +12,7 @@ use Domain\Portal\Service\HostedCheckout;
 use Domain\Portal\Service\PaymentGateway;
 use Domain\ServiceFee\Repository\ServiceFeeRepository;
 use Domain\Shared\Exception\AccessDeniedException;
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\Exception\ValidationException;
 use Domain\Shared\Persistence\UnitOfWork;
 use Domain\Shared\Security\StudentAccess;
@@ -218,6 +219,38 @@ final readonly class ServiceFeeCheckout
             "url" => $current["cleared"] ? null : $url,
             "cleared" => $current["cleared"],
         ];
+    }
+
+    /**
+     * The hosted page already attached to the owner's open fee checkout; reading it starts no provider session.
+     *
+     * @return array{url: ?string, cleared: bool}
+     */
+    public function checkoutPage(EntityId $fee): array
+    {
+        $actor = $this->access->authenticatedUserId();
+        $current = $this->fees->show($fee, "owner");
+        if ($current["cleared"]) {
+            return ["url" => null, "cleared" => true];
+        }
+        $active =
+        $this->payments->activeFee($fee, $this->clock->now()->getTimestamp() + 60) ??
+        throw new RecordNotFoundException(
+            trans("No fee checkout is open. Start the payment again."),
+        );
+        if (
+            $active["owner_user_id"] !== $actor->value ||
+            $active["purpose"] !== $current["purpose"] ||
+            $active["account_id"] !== null ||
+            $active["fee_id"] !== $fee->value
+        ) {
+            throw new AccessDeniedException();
+        }
+        $url = $this->hosted->page($active);
+        if ($this->access->authenticatedUserId()->value !== $actor->value) {
+            throw new AccessDeniedException();
+        }
+        return ["url" => $url, "cleared" => false];
     }
 
     private static function waiting(): never

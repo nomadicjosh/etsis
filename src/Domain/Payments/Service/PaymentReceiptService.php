@@ -15,6 +15,7 @@ use Domain\Gradebook\ValueObject\PublishedGradeId;
 use Domain\Portal\Repository\PaymentRepository;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\Persistence\UnitOfWork;
 use Domain\Shared\Security\StudentAccess;
 use Domain\Shared\Service\Clock;
@@ -250,7 +251,16 @@ final readonly class PaymentReceiptService
         return $this->resend($token, true);
     }
 
-    private function resend(#[\SensitiveParameter] string $token, bool $readOnly): array
+    /**
+     * The result an accepted resend returned, read back through the status check without its audit entry.
+     * It records nothing; a resend that was never accepted is not found.
+     */
+    public function resent(#[\SensitiveParameter] string $token): array
+    {
+        return $this->resend($token, true, false);
+    }
+
+    private function resend(#[\SensitiveParameter] string $token, bool $readOnly, bool $audited = true): array
     {
         $actor = $this->staff();
         try {
@@ -269,7 +279,7 @@ final readonly class PaymentReceiptService
         } catch (\Throwable) {
             throw new AccessDeniedException();
         }
-        return $this->transactions->run(function () use ($p, $actor, $readOnly): array {
+        return $this->transactions->run(function () use ($p, $actor, $readOnly, $audited): array {
             $id = new EntityId($p["id"]);
             $row =
                 $this->sharing->records->receipt($id) ??
@@ -277,7 +287,9 @@ final readonly class PaymentReceiptService
             if ($row['attempt_id'] === $p['attempt']) {
                 $this->delivery($row);
                 if ($readOnly) {
-                    $this->audit->record($actor, 'payment.receipt_resend_checked', $id);
+                    if ($audited) {
+                        $this->audit->record($actor, 'payment.receipt_resend_checked', $id);
+                    }
                     if ($this->sharing->records->receipt($id) !== $row) {
                         throw new ConcurrentModificationException();
                     }
@@ -288,7 +300,8 @@ final readonly class PaymentReceiptService
                 return self::resendResult($id, $row);
             }
             if ($readOnly) {
-                throw new ConcurrentModificationException();
+                throw $audited ? new ConcurrentModificationException()
+                    : new RecordNotFoundException(trans('This receipt resend has not been accepted.'));
             }
             $age = $this->clock->now()->getTimestamp() - $p["issued"];
             if (

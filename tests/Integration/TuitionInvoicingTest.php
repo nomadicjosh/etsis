@@ -131,6 +131,69 @@ final class TuitionInvoicingTest extends TestCase
         );
     }
 
+    public function testConfirmedReadReturnsTheConfirmReceiptAndRecordsNothing(): void
+    {
+        [$g, $student] = $this->configured();
+        $f = $g->sis;
+        $f->service->register($student->id, $f->section(fee: 1000)->id);
+        $id = TuitionLedger::billId($student->id, $f->term);
+        $bill = $f->tuition()->bill($id);
+        $r = $f->tuition()->reviewInvoice(
+            $id,
+            $bill["version"],
+            array_map(
+                static fn(array $l): array => ["key" => $l["key"], "minor" => $l["minor"]],
+                $bill["lines"],
+            ),
+            "2026-08-31",
+            "Issue fictional reviewed tuition.",
+        );
+        $tables = fn(): array => [
+            $f->sql->rows("sis_history_events"),
+            $f->sql->rows("sis_history_operations"),
+            $f->sql->rows("sis_audit"),
+            $f->sql->rows("sis_journals"),
+            $f->sql->rows("sis_student_accounts"),
+        ];
+        $before = $tables();
+        try {
+            $f->tuition()->confirmed($r["review_token"]);
+            self::fail("An unconfirmed tuition review was read back.");
+        } catch (RecordNotFoundException) {
+            self::assertSame($before, $tables());
+        }
+        $result = $f->tuition()->confirm($r["review_token"]);
+        $after = $tables();
+        self::assertSame($result, $f->tuition()->confirmed($r["review_token"]));
+        self::assertSame($after, $tables());
+        $schedule = $f->tuition()->reviewSchedule(
+            null,
+            0,
+            "Fictional second tuition",
+            "USD",
+            $g->income,
+            [[
+                "from_milli" => 0,
+                "through_milli" => 999999,
+                "flat_minor" => 0,
+                "rate_minor" => 100,
+                "rate_from_milli" => 0,
+            ]],
+            "Approve a second fictional schedule.",
+        );
+        $saved = $f->tuition()->confirm($schedule["review_token"]);
+        $after = $tables();
+        self::assertSame($saved, $f->tuition()->confirmed($schedule["review_token"]));
+        self::assertSame($after, $tables());
+        $f->access->actor = $f->user();
+        try {
+            $f->tuition()->confirmed($r["review_token"]);
+            self::fail("Another staff member read back a confirmed tuition review.");
+        } catch (\Domain\Shared\Exception\AccessDeniedException) {
+            self::assertSame($after, $tables());
+        }
+    }
+
     private function issue(
         \SisFixture $f,
         EntityId $bill,

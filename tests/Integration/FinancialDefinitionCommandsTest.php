@@ -33,6 +33,7 @@ final class FinancialDefinitionCommandsTest extends TestCase
     public static function setUpBeforeClass(): void
     {
         require_once dirname(__DIR__) . '/Support/SisFixture.php';
+        require_once dirname(__DIR__) . '/Support/ServiceBuses.php';
     }
 
     private function rules(SisFixture $s, ?AuditTrail $audit = null): TermBillingService
@@ -111,6 +112,96 @@ final class FinancialDefinitionCommandsTest extends TestCase
     {
         return array_map($s->sql->rows(...), ['sis_billing_rules', 'sis_journals', 'sis_ledger_accounts',
             'sis_history_events', 'sis_history_streams', 'sis_history_operations', 'sis_audit']);
+    }
+
+    public function testBusControllerKeepsLedgerAndRuleResponsesWhileStatusReadsRecordNothing(): void
+    {
+        $s = new SisFixture();
+        $ledger = $this->ledger($s);
+        $rules = $this->rules($s);
+        $buses = new \ServiceBuses($ledger, $rules);
+        $controller = new \Application\Http\Controller\SisLedgerController($buses->commands(), $buses->queries());
+        $request = static fn(array $body): \Qubus\Http\ServerRequest => new \Qubus\Http\ServerRequest()
+            ->withParsedBody($body);
+        $json = static function (\Psr\Http\Message\ResponseInterface $r): array {
+            return json_decode((string) $r->getBody(), true);
+        };
+        $added = $controller->account($request([
+            'code' => 'AR',
+            'title' => 'Fictional receivable',
+            'currency' => 'USD',
+        ]));
+        self::assertSame(201, $added->getStatusCode());
+        $receivable = $json($added)['id'];
+        $revenue = $json($controller->account($request([
+            'code' => 'REV',
+            'title' => 'Fictional revenue',
+            'currency' => 'USD',
+        ])))['id'];
+        $operation = EntityId::generate();
+        $posted = $controller->post($request([
+            'operation_id' => $operation->value,
+            'currency' => 'USD',
+            'reference' => 'FICT.1',
+            'posted_on' => '2026-07-01',
+            'reason' => 'Fictional approved journal.',
+            'lines' => [
+                ['account_id' => $receivable, 'amount_minor' => '1000'],
+                ['account_id' => $revenue, 'amount_minor' => '-1000'],
+            ],
+        ]));
+        self::assertSame([201, ['id' => $operation->value]], [$posted->getStatusCode(), $json($posted)]);
+        $journal = new JournalId($operation->value);
+        $before = $this->facts($s);
+        self::assertFalse($ledger->journalReversed($journal));
+        self::assertSame($before, $this->facts($s));
+        $reverse = ['position' => '1', 'reason' => 'Correct a fictional journal.'];
+        self::assertSame(['status' => 'reversed'], $json($controller->reverse($request($reverse), $operation->value)));
+        $before = $this->facts($s);
+        self::assertSame(
+            ['status' => 'already_recorded'],
+            $json($controller->reverse($request($reverse), $operation->value)),
+        );
+        self::assertSame($before, $this->facts($s));
+        $ruleOperation = EntityId::generate();
+        $defined = $controller->defineBillingRule($request([
+            'operation_id' => $ruleOperation->value,
+            'term_id' => $s->term->value,
+            'program_id' => $s->program->value,
+            'name' => 'Registration fee',
+            'kind' => 'fee',
+            'amount_minor' => '2500',
+            'currency' => 'USD',
+            'reason' => 'Fictional term fee.',
+        ]));
+        self::assertSame([201, ['id' => $ruleOperation->value]], [$defined->getStatusCode(), $json($defined)]);
+        $rule = new BillingRuleId($ruleOperation->value);
+        $before = $this->facts($s);
+        self::assertFalse($rules->ruleRetired($rule));
+        self::assertSame($before, $this->facts($s));
+        $retire = ['position' => '1', 'reason' => 'Retire a fictional fee.'];
+        self::assertSame(
+            ['status' => 'retired'],
+            $json($controller->retireBillingRule($request($retire), $ruleOperation->value)),
+        );
+        $before = $this->facts($s);
+        self::assertSame(
+            ['status' => 'already_recorded'],
+            $json($controller->retireBillingRule($request($retire), $ruleOperation->value)),
+        );
+        self::assertTrue($rules->ruleRetired($rule));
+        self::assertSame($before, $this->facts($s));
+        $s->access->staff = false;
+        $s->access->grants = ['sis:finance:read'];
+        $reads = [static fn() => $ledger->journalReversed($journal), static fn() => $rules->ruleRetired($rule)];
+        foreach ($reads as $read) {
+            try {
+                $read();
+                self::fail('A reader without write authority read a write status.');
+            } catch (AccessDeniedException) {
+                self::assertSame($before, $this->facts($s));
+            }
+        }
     }
 
     public function testRuleCreationAndRetirementPreserveTheirOriginalFactsAndProtectedContext(): void

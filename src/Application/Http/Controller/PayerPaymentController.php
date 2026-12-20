@@ -5,9 +5,23 @@ declare(strict_types=1);
 namespace Application\Http\Controller;
 
 use Application\Http\FormInput;
-use Domain\Payments\Service\PayerLinkService;
-use Domain\Payments\Service\PayerSessionService;
-use Domain\Payments\Service\PaymentReceiptService;
+use Codefy\CommandBus\CommandBus;
+use Codefy\QueryBus\QueryBus;
+use Domain\Payments\Command\ConfirmPayerLinkCommand;
+use Domain\Payments\Command\RequestPayerVerificationCommand;
+use Domain\Payments\Command\ResendPaymentReceiptCommand;
+use Domain\Payments\Command\ResumePayerCheckoutCommand;
+use Domain\Payments\Command\StartPayerCheckoutCommand;
+use Domain\Payments\Query\NextPayerSessionGrantQuery;
+use Domain\Payments\Query\PayerCheckoutQuery;
+use Domain\Payments\Query\PayerLinkQuery;
+use Domain\Payments\Query\PayerLinkReviewQuery;
+use Domain\Payments\Query\PayerSessionGrantQuery;
+use Domain\Payments\Query\PayerSessionStateQuery;
+use Domain\Payments\Query\PaymentReceiptResendResultQuery;
+use Domain\Payments\Query\PaymentReceiptResendReviewQuery;
+use Domain\Payments\Query\PaymentReceiptResendStatusQuery;
+use Domain\Payments\ValueObject\PayerSession;
 use Domain\Payments\ValueObject\ReceiptChoice;
 use Domain\Shared\ValueObject\EntityId;
 use Laminas\Diactoros\Response\JsonResponse;
@@ -16,13 +30,14 @@ use Psr\Http\Message\ResponseInterface;
 use Qubus\Http\ServerRequest;
 use Qubus\View\Native\NativeLoader;
 
+use function Codefy\Framework\Helpers\trans;
+
 final readonly class PayerPaymentController
 {
     public const string COOKIE = "__Secure-etsis_payer";
     public function __construct(
-        private PayerLinkService $links,
-        private PayerSessionService $sessions,
-        private PaymentReceiptService $receipts,
+        private CommandBus $commands,
+        private QueryBus $queries,
     ) {
     }
     private function json(array $data): ResponseInterface
@@ -44,7 +59,7 @@ final readonly class PayerPaymentController
                 "=" .
                 rawurlencode($cookie) .
                 "; Path=/payer/; Max-Age=" .
-                PayerSessionService::LIFETIME .
+                PayerSession::LIFETIME .
                 "; Secure; HttpOnly; SameSite=Lax",
         );
     }
@@ -67,7 +82,7 @@ final readonly class PayerPaymentController
     }
     public function viewLink(string $id): ResponseInterface
     {
-        return $this->json($this->links->view(new EntityId($id)));
+        return $this->json($this->queries->execute(new PayerLinkQuery(new EntityId($id))));
     }
     public function reviewLink(
         ServerRequest $request,
@@ -77,48 +92,46 @@ final readonly class PayerPaymentController
         $action = $f->text("action", 16);
         if ($action === "regenerate" && !$f->boolean("consent")) {
             throw new \InvalidArgumentException(
-                "Confirm sharing this term account before creating a payer link.",
+                trans("Confirm sharing this term account before creating a payer link."),
             );
         }
         return $this->json(
-            $this->links->review(
+            $this->queries->execute(new PayerLinkReviewQuery(
                 new EntityId($id),
                 $f->integer("version"),
                 $action,
-            ),
+            )),
         );
     }
     public function confirmLink(ServerRequest $request): ResponseInterface
     {
-        return $this->json(
-            $this->links->confirm(
-                FormInput::from($request)->text("review_token", 65536),
-            ),
+        // Recording the link either succeeds or throws; its result never varies.
+        $this->commands->execute(
+            new ConfirmPayerLinkCommand(FormInput::from($request)->text("review_token", 65536)),
         );
+        return $this->json(["accepted" => true]);
     }
     public function exchange(ServerRequest $request): ResponseInterface
     {
         return $this->session(
-            $this->sessions->exchange(
+            $this->queries->execute(new PayerSessionGrantQuery(
                 FormInput::from($request)->text("token", 80),
-            ),
+            )),
         );
     }
     public function state(ServerRequest $request): ResponseInterface
     {
-        return $this->json($this->sessions->state($this->cookie($request)));
+        return $this->json($this->queries->execute(new PayerSessionStateQuery($this->cookie($request))));
     }
     public function checkout(ServerRequest $request): ResponseInterface
     {
         $f = FormInput::from($request);
+        $cookie = $this->cookie($request);
         if ($f->boolean("resume")) {
-            return $this->json([
-                "url" => $this->sessions->resume($this->cookie($request)),
-            ]);
-        }
-        return $this->json([
-            "url" => $this->sessions->checkout(
-                $this->cookie($request),
+            $this->commands->execute(new ResumePayerCheckoutCommand($cookie));
+        } else {
+            $this->commands->execute(new StartPayerCheckoutCommand(
+                $cookie,
                 $f->integer("amount_minor"),
                 new ReceiptChoice(
                     $f->boolean("email_student"),
@@ -128,16 +141,21 @@ final readonly class PayerPaymentController
                         : null,
                 ),
                 $f->optionalText('collection', 8),
-            ),
+            ));
+        }
+        return $this->json([
+            "url" => $this->queries->execute(new PayerCheckoutQuery($cookie)),
         ]);
     }
     public function next(ServerRequest $request): ResponseInterface
     {
-        return $this->session($this->sessions->next($this->cookie($request)));
+        return $this->session($this->queries->execute(new NextPayerSessionGrantQuery($this->cookie($request))));
     }
     public function verify(ServerRequest $request): ResponseInterface
     {
-        return $this->json($this->sessions->verify($this->cookie($request)));
+        // Queuing verification either succeeds or throws; its result never varies.
+        $this->commands->execute(new RequestPayerVerificationCommand($this->cookie($request)));
+        return $this->json(["status" => "queued"]);
     }
     public function reviewResend(
         ServerRequest $request,
@@ -145,26 +163,26 @@ final readonly class PayerPaymentController
     ): ResponseInterface {
         $f = FormInput::from($request);
         return $this->json(
-            $this->receipts->reviewResend(
+            $this->queries->execute(new PaymentReceiptResendReviewQuery(
                 new EntityId($id),
                 $f->integer("version"),
                 $f->bodyText("reason"),
-            ),
+            )),
         );
     }
     public function resendStatus(ServerRequest $request): ResponseInterface
     {
         return $this->json(
-            $this->receipts->resendStatus(FormInput::from($request)->text('review_token', 65536)),
+            $this->queries->execute(
+                new PaymentReceiptResendStatusQuery(FormInput::from($request)->text('review_token', 65536)),
+            ),
         );
     }
 
     public function confirmResend(ServerRequest $request): ResponseInterface
     {
-        return $this->json(
-            $this->receipts->confirmResend(
-                FormInput::from($request)->text("review_token", 65536),
-            ),
-        );
+        $token = FormInput::from($request)->text("review_token", 65536);
+        $this->commands->execute(new ResendPaymentReceiptCommand($token));
+        return $this->json($this->queries->execute(new PaymentReceiptResendResultQuery($token)));
     }
 }

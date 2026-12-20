@@ -29,10 +29,6 @@ NotificationEmailController
 NotificationPreferencesController
 OnlineMeetingsController
 OperationsConsoleController
-PayerPaymentController
-PaymentActivityController
-PaymentPlanController
-PaymentWebhookController
 PellAwardController
 PellCashCheckVoidController
 PellCashProgramReturnController
@@ -45,8 +41,6 @@ PellRecipientCashController
 PellReturnBankController
 PellReturnCodController
 PellSettingsController
-ProcessorSettlementController
-ProcessorStatementController
 ReceivedDirectoryPrivacyController
 RegisterController
 SapAssessmentController
@@ -54,7 +48,6 @@ SapOutcomeController
 SisAcademicCalendarController
 SisAcademicWorkController
 SisAccessController
-SisAccountingController
 SisAdvisingController
 SisArchivedCeuCorrectionController
 SisAuditController
@@ -68,9 +61,6 @@ SisDegreeAuditController
 SisDegreeProgressRecordController
 SisEarnedCeuController
 SisEmploymentDatesController
-SisFinanceController
-SisFinancialReviewController
-SisGeneralLedgerReportController
 SisGradebookController
 SisGradeCertificationController
 SisGradeChangeController
@@ -81,12 +71,10 @@ SisHiatusReturnController
 SisHiatusWorkflowController
 SisHrLibraryController
 SisImportQueueController
-SisLedgerController
 SisMappedImportController
 SisOfficeController
 SisOpeningPositionController
 SisOperationsController
-SisPaymentGatewayController
 SisPersonEditorController
 SisPersonImportController
 SisPortalController
@@ -101,7 +89,6 @@ SisReportRequestController
 SisRequirementAdjustmentController
 SisRestrictionController
 SisRoomController
-SisServiceFeeController
 SisTimePolicyController
 SisTimesheetController
 SisTranscriptFulfillmentController
@@ -110,12 +97,9 @@ SisWorkPursuitController
 SisWorkspaceController
 SmsController
 StandingProposalPolicyController
-StatementCertificationController
 TranscriptCalculationPolicyController
 TranscriptDesignController
 TranscriptWorklistController
-TuitionController
-TuitionRefundController
 WebsiteFormAccessController
 WebsiteFormController
 WebsitePublicationController

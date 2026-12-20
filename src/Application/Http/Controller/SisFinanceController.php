@@ -5,19 +5,28 @@ declare(strict_types=1);
 namespace Application\Http\Controller;
 
 use Application\Http\FormInput;
+use Codefy\CommandBus\CommandBus;
 use Codefy\Framework\Http\BaseController;
+use Codefy\QueryBus\QueryBus;
+use Domain\Finance\Command\ConfirmAccountEntryDecisionCommand;
+use Domain\Finance\Command\OpenStudentAccountCommand;
+use Domain\Finance\Command\PostAccountEntryCommand;
 use Domain\Finance\Enum\AccountEntryAction;
 use Domain\Finance\Enum\EntryType;
 use Domain\Finance\Enum\PaymentMethod;
-use Domain\Finance\ValueObject\PaymentDetails;
-use Domain\Finance\ValueObject\RefundAllocation;
-use Domain\Finance\Service\StudentAccountService;
-use Domain\Finance\Service\AccountEntryReviewService;
-use Domain\Finance\Service\AccountEntryHistory;
+use Domain\Finance\Query\AccountDecisionReceiptQuery;
+use Domain\Finance\Query\AccountEntryDecisionQuery;
+use Domain\Finance\Query\AccountEntryHistoryQuery;
+use Domain\Finance\Query\AccountEntryReceiptQuery;
+use Domain\Finance\Query\AccountEntryRecordedQuery;
+use Domain\Finance\Query\AccountEntryReviewQuery;
+use Domain\Finance\Query\StudentAccountQuery;
 use Domain\Finance\ValueObject\AccountId;
 use Domain\Finance\ValueObject\Money;
-use Domain\Shared\ValueObject\EntityId;
+use Domain\Finance\ValueObject\PaymentDetails;
+use Domain\Finance\ValueObject\RefundAllocation;
 use Domain\Shared\Exception\ValidationException;
+use Domain\Shared\ValueObject\EntityId;
 use InvalidArgumentException;
 use Laminas\Diactoros\Response\JsonResponse;
 use Psr\Http\Message\ResponseInterface;
@@ -28,9 +37,8 @@ use function Codefy\Framework\Helpers\trans;
 final class SisFinanceController extends BaseController
 {
     public function __construct(
-        private readonly StudentAccountService $service,
-        private readonly AccountEntryReviewService $reviews,
-        private readonly AccountEntryHistory $history,
+        private readonly CommandBus $commands,
+        private readonly QueryBus $queries,
     ) {
     }
 
@@ -38,83 +46,71 @@ final class SisFinanceController extends BaseController
     {
         $data = $request->getParsedBody();
         if (!is_array($data)) {
-            throw new InvalidArgumentException("A parsed form body is required.");
+            throw new InvalidArgumentException(trans("A parsed form body is required."));
         }
-        $account = $this->service->open(
+        $id = new AccountId();
+        $this->commands->execute(new OpenStudentAccountCommand(
+            $id,
             new EntityId($this->text($data, "student_id")),
             new EntityId($this->text($data, "term_id")),
             $this->text($data, "currency"),
-        );
+        ));
 
-        return new JsonResponse(["id" => (string) $account->aggregateId()], 201);
+        return new JsonResponse(["id" => (string) $id], 201);
     }
 
     public function show(string $id): ResponseInterface
     {
-        $profile = $this->service->accountProfile(new AccountId($id));
-        $account = $profile->account;
-
-        return new JsonResponse([
-            "id" => (string) $account->aggregateId(),
-            "student_id" => $account->studentId()->value,
-            "institutional_id" => $profile->person->institutionalId->value,
-            "term_id" => $account->termId()->value,
-            "balance_minor" => $account->balance()->minor,
-            "entries" => array_map(
-                static fn(array $entry): array => $entry + [
-                    "can_refund_payment" => $account->canRefundPayment(new EntityId($entry["operation_id"])),
-                    "can_credit_charge" => $account->canCreditCharge(new EntityId($entry["operation_id"])),
-                    "can_correct_amount" => $account->canCorrectAmount(new EntityId($entry["operation_id"])),
-                    "can_correct_payment_details" => $account->canCorrectPaymentDetails(
-                        new EntityId($entry["operation_id"]),
-                    ),
-                ],
-                $account->entries(),
-            ),
-            "position" => $account->playhead(),
-            "currency" => $account->balance()->currency,
-        ]);
+        return new JsonResponse($this->queries->execute(new StudentAccountQuery(new AccountId($id))));
     }
 
     public function post(ServerRequest $request, string $id): ResponseInterface
     {
         $data = $request->getParsedBody();
         if (!is_array($data)) {
-            throw new InvalidArgumentException("A parsed form body is required.");
+            throw new InvalidArgumentException(trans("A parsed form body is required."));
         }
         $type = EntryType::tryFrom($this->text($data, "type"));
         $minor = $this->text($data, "amount_minor");
         if ($type === null || preg_match('/^[1-9][0-9]{0,9}$/D', $minor) !== 1) {
             throw new InvalidArgumentException(
-                "A supported entry type and positive minor-unit amount are required.",
+                trans("A supported entry type and positive minor-unit amount are required."),
             );
         }
-        $result = $this->service->post(
-            new AccountId($id),
-            new EntityId($this->text($data, "operation_id")),
+        $account = new AccountId($id);
+        $operation = new EntityId($this->text($data, "operation_id"));
+        $amount = new Money((int) $minor, $this->text($data, "currency"));
+        $f = FormInput::from($request);
+        $position = $f->integer("position", 1);
+        $reason = $f->bodyText("reason");
+        $details = $this->paymentDetails($f);
+        // A command returns nothing, so whether this posting is new is read before it is sent.
+        $recorded = $this->queries->execute(new AccountEntryRecordedQuery($account, $operation));
+        $this->commands->execute(new PostAccountEntryCommand(
+            $account,
+            $operation,
             $type,
-            new Money((int) $minor, $this->text($data, "currency")),
-            FormInput::from($request)->integer("position", 1),
-            FormInput::from($request)->bodyText("reason"),
-            $this->paymentDetails(FormInput::from($request)),
-        );
+            $amount,
+            $position,
+            $reason,
+            $details,
+        ));
 
-        return new JsonResponse($result);
+        return new JsonResponse(["status" => $recorded ? "already_recorded" : "posted"]);
     }
 
     public function reviewCorrection(ServerRequest $request, string $id, string $operation): ResponseInterface
     {
         $f = FormInput::from($request);
-        return new JsonResponse(
-            $this->reviews->reviewCorrection(
-                new AccountId($id),
-                new EntityId($operation),
-                new Money($f->integer("amount_minor", 1, Money::MAX_MINOR), $f->text("currency", 3)),
-                $f->integer("position", 1),
-                $f->bodyText("reason"),
-                $this->refundAllocation($f),
-            ),
-        );
+        return new JsonResponse($this->queries->execute(new AccountEntryReviewQuery(
+            AccountEntryAction::Correction,
+            new AccountId($id),
+            new EntityId($operation),
+            amount: new Money($f->integer("amount_minor", 1, Money::MAX_MINOR), $f->text("currency", 3)),
+            position: $f->integer("position", 1),
+            reason: $f->bodyText("reason"),
+            allocation: $this->refundAllocation($f),
+        )));
     }
 
     public function reviewPosting(ServerRequest $request, string $id): ResponseInterface
@@ -122,18 +118,18 @@ final class SisFinanceController extends BaseController
         $f = FormInput::from($request);
         $type =
         EntryType::tryFrom($f->text("type", 24)) ??
-        throw new ValidationException([["field" => "type", "message" => "Choose charge, payment or refund."]]);
-        return new JsonResponse(
-            $this->reviews->reviewPosting(
-                new AccountId($id),
-                $type,
-                new Money($f->integer("amount_minor", 1, Money::MAX_MINOR), $f->text("currency", 3)),
-                $f->integer("position", 1),
-                $f->bodyText("reason"),
-                $this->paymentDetails($f),
-                $this->refundAllocation($f),
-            ),
-        );
+        throw new ValidationException([["field" => "type", "message" => trans("Choose charge, payment or refund.")]]);
+        return new JsonResponse($this->queries->execute(new AccountEntryReviewQuery(
+            AccountEntryAction::Posting,
+            new AccountId($id),
+            null,
+            type: $type,
+            amount: new Money($f->integer("amount_minor", 1, Money::MAX_MINOR), $f->text("currency", 3)),
+            position: $f->integer("position", 1),
+            reason: $f->bodyText("reason"),
+            details: $this->paymentDetails($f),
+            allocation: $this->refundAllocation($f),
+        )));
     }
 
     public function decisionReceipt(#[\SensitiveParameter] ServerRequest $request, string $id): ResponseInterface
@@ -146,168 +142,144 @@ final class SisFinanceController extends BaseController
                 'message' => trans('Choose a reviewed account action.'),
             ]]);
         }
-        return new JsonResponse($this->reviews->decisionReceipt(
+        return new JsonResponse($this->queries->execute(new AccountDecisionReceiptQuery(
             $action,
             new AccountId($id),
             $input->optionalId('source_operation_id'),
             $input->bodyText('review_token'),
-        ));
+        )));
     }
 
     public function commitPosting(#[\SensitiveParameter] ServerRequest $request, string $id): ResponseInterface
     {
-        return new JsonResponse(
-            $this->reviews->commitPosting(new AccountId($id), FormInput::from($request)->bodyText("review_token")),
-        );
+        return $this->decide(AccountEntryAction::Posting, $request, $id, null);
     }
 
     public function commitCorrection(
         #[\SensitiveParameter] ServerRequest $request,
         string $id,
         string $operation,
-    ): ResponseInterface
-    {
-        return new JsonResponse(
-            $this->reviews->commitCorrection(
-                new AccountId($id),
-                new EntityId($operation),
-                FormInput::from($request)->bodyText("review_token"),
-            ),
-        );
+    ): ResponseInterface {
+        return $this->decide(AccountEntryAction::Correction, $request, $id, $operation);
     }
 
     public function history(ServerRequest $request, string $id, string $operation): ResponseInterface
     {
         $f = FormInput::from($request);
-        return new JsonResponse(
-            $this->history->page(
-                new AccountId($id),
-                new EntityId($operation),
-                $f->optionalInteger("after") ?? 0,
-                $f->optionalInteger("through_position"),
-            ),
-        );
+        return new JsonResponse($this->queries->execute(new AccountEntryHistoryQuery(
+            new AccountId($id),
+            new EntityId($operation),
+            $f->optionalInteger("after") ?? 0,
+            $f->optionalInteger("through_position"),
+        )));
     }
 
     public function receipt(string $id, string $operation): ResponseInterface
     {
-        return new JsonResponse($this->reviews->receipt(new AccountId($id), new EntityId($operation)));
+        return new JsonResponse($this->queries->execute(
+            new AccountEntryReceiptQuery(new AccountId($id), new EntityId($operation)),
+        ));
     }
 
     public function reviewPaymentDetails(ServerRequest $request, string $id, string $operation): ResponseInterface
     {
         $f = FormInput::from($request);
-        return new JsonResponse(
-            $this->reviews->reviewPaymentDetails(
-                new AccountId($id),
-                new EntityId($operation),
-                $this->paymentDetails($f),
-                $f->integer("position", 1),
-                $f->bodyText("reason"),
-            ),
-        );
+        return new JsonResponse($this->queries->execute(new AccountEntryReviewQuery(
+            AccountEntryAction::PaymentDetails,
+            new AccountId($id),
+            new EntityId($operation),
+            details: $this->paymentDetails($f),
+            position: $f->integer("position", 1),
+            reason: $f->bodyText("reason"),
+        )));
     }
 
     public function commitPaymentDetails(
         #[\SensitiveParameter] ServerRequest $request,
         string $id,
         string $operation,
-    ): ResponseInterface
-    {
-        return new JsonResponse(
-            $this->reviews->commitPaymentDetails(
-                new AccountId($id),
-                new EntityId($operation),
-                FormInput::from($request)->bodyText("review_token"),
-            ),
-        );
+    ): ResponseInterface {
+        return $this->decide(AccountEntryAction::PaymentDetails, $request, $id, $operation);
     }
 
     public function reviewReversal(ServerRequest $request, string $id, string $operation): ResponseInterface
     {
         $f = FormInput::from($request);
-        return new JsonResponse(
-            $this->reviews->reviewReversal(
-                new AccountId($id),
-                new EntityId($operation),
-                $f->integer("position", 1),
-                $f->bodyText("reason"),
-            ),
-        );
+        return new JsonResponse($this->queries->execute(new AccountEntryReviewQuery(
+            AccountEntryAction::Reversal,
+            new AccountId($id),
+            new EntityId($operation),
+            position: $f->integer("position", 1),
+            reason: $f->bodyText("reason"),
+        )));
     }
 
     public function commitReversal(
         #[\SensitiveParameter] ServerRequest $request,
         string $id,
         string $operation,
-    ): ResponseInterface
-    {
-        return new JsonResponse(
-            $this->reviews->commitReversal(
-                new AccountId($id),
-                new EntityId($operation),
-                FormInput::from($request)->bodyText("review_token"),
-            ),
-        );
+    ): ResponseInterface {
+        return $this->decide(AccountEntryAction::Reversal, $request, $id, $operation);
     }
 
     public function reviewChargeCredit(ServerRequest $request, string $id, string $operation): ResponseInterface
     {
         $f = FormInput::from($request);
-        return new JsonResponse(
-            $this->reviews->reviewChargeCredit(
-                new AccountId($id),
-                new EntityId($operation),
-                new Money($f->integer("amount_minor", 1, Money::MAX_MINOR), $f->text("currency", 3)),
-                $f->integer("position", 1),
-                $f->bodyText("reason"),
-            ),
-        );
+        return new JsonResponse($this->queries->execute(new AccountEntryReviewQuery(
+            AccountEntryAction::ChargeCredit,
+            new AccountId($id),
+            new EntityId($operation),
+            amount: new Money($f->integer("amount_minor", 1, Money::MAX_MINOR), $f->text("currency", 3)),
+            position: $f->integer("position", 1),
+            reason: $f->bodyText("reason"),
+        )));
     }
 
     public function commitChargeCredit(
         #[\SensitiveParameter] ServerRequest $request,
         string $id,
         string $operation,
-    ): ResponseInterface
-    {
-        return new JsonResponse(
-            $this->reviews->commitChargeCredit(
-                new AccountId($id),
-                new EntityId($operation),
-                FormInput::from($request)->bodyText("review_token"),
-            ),
-        );
+    ): ResponseInterface {
+        return $this->decide(AccountEntryAction::ChargeCredit, $request, $id, $operation);
     }
 
     public function reviewRefund(ServerRequest $request, string $id, string $operation): ResponseInterface
     {
         $f = FormInput::from($request);
-        return new JsonResponse(
-            $this->reviews->reviewRefund(
-                new AccountId($id),
-                new EntityId($operation),
-                new Money($f->integer("amount_minor", 1, Money::MAX_MINOR), $f->text("currency", 3)),
-                $f->integer("position", 1),
-                $f->bodyText("reason"),
-                $this->paymentDetails($f),
-                $this->refundAllocation($f),
-            ),
-        );
+        return new JsonResponse($this->queries->execute(new AccountEntryReviewQuery(
+            AccountEntryAction::Refund,
+            new AccountId($id),
+            new EntityId($operation),
+            amount: new Money($f->integer("amount_minor", 1, Money::MAX_MINOR), $f->text("currency", 3)),
+            position: $f->integer("position", 1),
+            reason: $f->bodyText("reason"),
+            details: $this->paymentDetails($f),
+            allocation: $this->refundAllocation($f),
+        )));
     }
 
     public function commitRefund(
         #[\SensitiveParameter] ServerRequest $request,
         string $id,
         string $operation,
-    ): ResponseInterface
-    {
+    ): ResponseInterface {
+        return $this->decide(AccountEntryAction::Refund, $request, $id, $operation);
+    }
+
+    /** Confirm a reviewed decision, then read back the result it recorded. */
+    private function decide(
+        AccountEntryAction $action,
+        #[\SensitiveParameter] ServerRequest $request,
+        string $id,
+        ?string $operation,
+    ): ResponseInterface {
+        $account = new AccountId($id);
+        $source = $operation === null ? null : new EntityId($operation);
+        $token = FormInput::from($request)->bodyText("review_token");
+        $this->commands->execute(new ConfirmAccountEntryDecisionCommand($action, $account, $source, $token));
+
         return new JsonResponse(
-            $this->reviews->commitRefund(
-                new AccountId($id),
-                new EntityId($operation),
-                FormInput::from($request)->bodyText("review_token"),
-            ),
+            $this->queries->execute(new AccountEntryDecisionQuery($action, $account, $source, $token)),
         );
     }
 
@@ -322,7 +294,7 @@ final class SisFinanceController extends BaseController
             throw new ValidationException([
                 [
                     "field" => "refund_allocations",
-                    "message" => "Choose up to ten recorded payments and a positive amount for each share.",
+                    "message" => trans("Choose up to ten recorded payments and a positive amount for each share."),
                 ],
             ]);
         }
@@ -335,7 +307,7 @@ final class SisFinanceController extends BaseController
         $choice = $method === null ? null : PaymentMethod::tryFrom($method);
         if ($method !== null && $choice === null) {
             throw new ValidationException([
-                ["field" => "payment_method", "message" => "Choose a supported payment method."],
+                ["field" => "payment_method", "message" => trans("Choose a supported payment method.")],
             ]);
         }
         return new PaymentDetails($choice, $f->search("payment_reference", 480));
@@ -345,7 +317,7 @@ final class SisFinanceController extends BaseController
     private function text(array $data, string $key): string
     {
         if (!isset($data[$key]) || !is_string($data[$key]) || trim($data[$key]) === "") {
-            throw new InvalidArgumentException("A required field is missing or invalid.");
+            throw new InvalidArgumentException(trans("A required field is missing or invalid."));
         }
 
         return trim($data[$key]);

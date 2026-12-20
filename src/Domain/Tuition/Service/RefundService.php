@@ -678,9 +678,47 @@ final readonly class RefundService
             throw new ConcurrentModificationException();
         }
     }
-    public function confirm(string $token): array
+    /**
+     * Reads back the result of a confirmed refund review without recording anything.
+     *
+     * It takes the same permission, proof, staff and lock checks as confirm, then returns
+     * the receipt confirm's own replay returns. A review that was never confirmed is not found.
+     *
+     * @return array{id: string, kind: string}
+     */
+    public function confirmed(#[\SensitiveParameter] string $token): array
     {
         $actor = $this->staff(true);
+        $p = $this->reviewed($token, $actor);
+        $setup = $p["kind"] !== "credit";
+        $this->same($actor, true, $setup);
+        return $this->transactions->run(function () use (
+            $p,
+            $actor,
+            $setup,
+        ): array {
+            $id = new EntityId($p["id"]);
+            if (!$setup) {
+                $this->lockBill($id, $actor);
+            } else {
+                $this->control->records->lock();
+            }
+            $old =
+                $this->evidence->operationEvents(new EntityId($p["operation"])) ??
+                throw new RecordNotFoundException(
+                    "This refund review was not confirmed.",
+                );
+            return $this->accepted($p, $actor, $setup, $id, $old);
+        });
+    }
+
+    /**
+     * Opens a refund review token sealed for this staff member.
+     *
+     * @return array<string,mixed>
+     */
+    private function reviewed(#[\SensitiveParameter] string $token, EntityId $actor): array
+    {
         try {
             if (strlen($token) > 262144) {
                 throw new \InvalidArgumentException();
@@ -706,6 +744,47 @@ final readonly class RefundService
         } catch (\Throwable) {
             throw new AccessDeniedException();
         }
+        return $p;
+    }
+
+    /**
+     * Confirms that a recorded operation is this review's own decision and returns its receipt.
+     *
+     * @param array<string,mixed> $p
+     * @param list<\Domain\Shared\EventSourcing\StoredEvent> $old
+     * @return array{id: string, kind: string}
+     */
+    private function accepted(
+        array $p,
+        EntityId $actor,
+        bool $setup,
+        EntityId $id,
+        array $old,
+    ): array {
+        $d = $p["definition"];
+        $stored = $old[0];
+        $payload = $stored->event->payload();
+        if (
+            (string) $stored->event->aggregateId() !== $id->value ||
+            $stored->context->actor?->value !== $actor->value ||
+            $stored->context->reason !== $p["reason"] ||
+            LedgerSchema::hash(
+                $payload["definition"] ?? $payload["details"],
+            ) !== LedgerSchema::hash($d)
+        ) {
+            throw new CorruptHistoryException();
+        }
+        $this->same($actor, true, $setup);
+        return [
+            "id" => $setup ? $id->value : $d["case_id"],
+            "kind" => $p["kind"],
+        ];
+    }
+
+    public function confirm(string $token): array
+    {
+        $actor = $this->staff(true);
+        $p = $this->reviewed($token, $actor);
         $setup = $p["kind"] !== "credit";
         $this->same($actor, true, $setup);
         return $this->transactions->run(function () use (
@@ -724,23 +803,7 @@ final readonly class RefundService
             }
             $old = $this->evidence->operationEvents($operation);
             if ($old !== null) {
-                $stored = $old[0];
-                $payload = $stored->event->payload();
-                if (
-                    (string) $stored->event->aggregateId() !== $id->value ||
-                    $stored->context->actor?->value !== $actor->value ||
-                    $stored->context->reason !== $p["reason"] ||
-                    LedgerSchema::hash(
-                        $payload["definition"] ?? $payload["details"],
-                    ) !== LedgerSchema::hash($d)
-                ) {
-                    throw new CorruptHistoryException();
-                }
-                $this->same($actor, true, $setup);
-                return [
-                    "id" => $setup ? $id->value : $d["case_id"],
-                    "kind" => $p["kind"],
-                ];
+                return $this->accepted($p, $actor, $setup, $id, $old);
             }
             $this->fresh($p);
             $this->same($actor, true, $setup);

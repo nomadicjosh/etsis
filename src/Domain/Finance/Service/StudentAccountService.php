@@ -31,12 +31,16 @@ final readonly class StudentAccountService
     ) {
     }
 
-    public function open(EntityId $studentId, EntityId $termId, string $currency): StudentAccount
-    {
+    public function open(
+        EntityId $studentId,
+        EntityId $termId,
+        string $currency,
+        ?AccountId $id = null,
+    ): StudentAccount {
         $actor = $this->access->requirePermission('sis:finance:post');
-        return $this->transactions->run(function () use ($studentId, $termId, $currency, $actor): StudentAccount {
+        return $this->transactions->run(function () use ($studentId, $termId, $currency, $actor, $id): StudentAccount {
             $this->admissions->student($studentId);
-            $account = StudentAccount::open(new AccountId(), $studentId, $termId, $currency);
+            $account = StudentAccount::open($id ?? new AccountId(), $studentId, $termId, $currency);
             $id = new EntityId((string) $account->aggregateId());
             $this->commands->assertActor($actor, 'sis:finance:post');
             $this->accounts->save($account, $this->commands->context(
@@ -116,6 +120,24 @@ final readonly class StudentAccountService
             $this->commands->assertActor($actor, 'sis:finance:post');
             return ['status' => $existing ? 'already_recorded' : 'reversed'];
         });
+    }
+
+    /** Whether this account already holds the operation a staff posting would record; it records nothing. */
+    public function entryRecorded(AccountId $id, EntityId $operationId): bool
+    {
+        $actor = $this->access->requirePermission('sis:finance:post');
+        $recorded = $this->accounts->get($id)->entry($operationId) !== null;
+        $this->commands->assertActor($actor, 'sis:finance:post');
+        return $recorded;
+    }
+
+    /** Whether the entry a staff reversal names is already reversed; it records nothing. */
+    public function entryReversed(AccountId $id, EntityId $operationId): bool
+    {
+        $actor = $this->access->requirePermission('sis:finance:post');
+        $reversed = (bool) ($this->accounts->get($id)->entry($operationId)['reversed'] ?? false);
+        $this->commands->assertActor($actor, 'sis:finance:post');
+        return $reversed;
     }
 
     public function account(AccountId $id): StudentAccount

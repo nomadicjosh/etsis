@@ -25,6 +25,7 @@ final class FinancialCommandContextTest extends TestCase
     public static function setUpBeforeClass(): void
     {
         require_once dirname(__DIR__) . '/Support/SisFixture.php';
+        require_once dirname(__DIR__) . '/Support/ServiceBuses.php';
     }
 
     private function facts(SisFixture $s): array
@@ -43,6 +44,70 @@ final class FinancialCommandContextTest extends TestCase
     private function account(SisFixture $s): AccountId
     {
         return $s->finance()->open($s->student()->id, $s->term, 'USD')->aggregateId();
+    }
+
+    public function testBusControllersKeepOpenPostingAndReversalResponsesWhileStatusReadsRecordNothing(): void
+    {
+        $s = new SisFixture();
+        $buses = new \ServiceBuses($s->finance());
+        $finance = new \Application\Http\Controller\SisFinanceController($buses->commands(), $buses->queries());
+        $ledger = new \Application\Http\Controller\SisLedgerController($buses->commands(), $buses->queries());
+        $request = static fn(array $body): \Qubus\Http\ServerRequest => new \Qubus\Http\ServerRequest()
+            ->withParsedBody($body);
+        $student = $s->student()->id;
+        $opened = $finance->open($request([
+            'student_id' => $student->value,
+            'term_id' => $s->term->value,
+            'currency' => 'USD',
+        ]));
+        self::assertSame(201, $opened->getStatusCode());
+        $id = new AccountId(json_decode((string) $opened->getBody(), true)['id']);
+        self::assertSame($student->value, $s->accounts->get($id)->studentId()->value);
+        $operation = EntityId::generate();
+        $body = [
+            'operation_id' => $operation->value,
+            'type' => 'payment',
+            'amount_minor' => '1000',
+            'currency' => 'USD',
+            'position' => '1',
+            'reason' => 'Fictional bank receipt.',
+        ];
+        $before = $this->facts($s);
+        self::assertFalse($s->finance()->entryRecorded($id, $operation));
+        self::assertSame($before, $this->facts($s));
+        self::assertSame(['status' => 'posted'], json_decode((string) $finance->post($request($body), (string) $id)
+            ->getBody(), true));
+        $before = $this->facts($s);
+        self::assertTrue($s->finance()->entryRecorded($id, $operation));
+        self::assertSame(['status' => 'already_recorded'], json_decode((string) $finance->post(
+            $request(['reason' => 'A retry cannot replace the earlier reason.'] + $body),
+            (string) $id,
+        )->getBody(), true));
+        self::assertSame($before, $this->facts($s));
+        self::assertSame('Fictional bank receipt.', $this->history($s, $id)[1]->context->reason);
+        $reverse = ['position' => '2', 'reason' => 'Fictional reversal.'];
+        self::assertFalse($s->finance()->entryReversed($id, $operation));
+        self::assertSame($before, $this->facts($s));
+        self::assertSame(['status' => 'reversed'], json_decode((string) $ledger->reverseEntry(
+            $request($reverse),
+            (string) $id,
+            $operation->value,
+        )->getBody(), true));
+        $before = $this->facts($s);
+        self::assertSame(['status' => 'already_recorded'], json_decode((string) $ledger->reverseEntry(
+            $request($reverse),
+            (string) $id,
+            $operation->value,
+        )->getBody(), true));
+        self::assertSame($before, $this->facts($s));
+        $s->access->staff = false;
+        $s->access->grants = ['sis:finance:read'];
+        try {
+            $s->finance()->entryRecorded($id, $operation);
+            self::fail('A reader without posting authority read posting state.');
+        } catch (AccessDeniedException) {
+            self::assertSame($before, $this->facts($s));
+        }
     }
 
     public function testManualPostingAndReversalRetainTrustedProtectedCommandContext(): void

@@ -16,9 +16,11 @@ use Domain\Shared\Persistence\UnitOfWork;
 use Domain\Shared\Service\Clock;
 use Domain\Shared\ValueObject\EntityId;
 
+use function Codefy\Framework\Helpers\trans;
+
 final readonly class PayerSessionService
 {
-    public const int LIFETIME = 43200;
+    public const int LIFETIME = \Domain\Payments\ValueObject\PayerSession::LIFETIME;
     public function __construct(
         private PayerLinkService $links,
         private PaymentSharingLedger $sharing,
@@ -221,6 +223,20 @@ final readonly class PayerSessionService
             $receipts,
             $collection,
         );
+    }
+    /**
+     * The hosted page of the checkout this payer session staged and opened. It records nothing and starts no
+     * provider session; a session without an opened checkout has none.
+     */
+    public function checkoutUrl(#[\SensitiveParameter] string $cookie): string
+    {
+        $c = $this->claim($cookie);
+        $this->links->authorized($c);
+        $r = $this->payment($c);
+        if ($r === null) {
+            throw new \DomainException(trans('This checkout is not open yet. Start the payment again.'));
+        }
+        return $this->checkout->payerCheckoutUrl($r, $c);
     }
     public function resume(#[\SensitiveParameter] string $cookie): string
     {

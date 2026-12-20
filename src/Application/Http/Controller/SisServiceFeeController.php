@@ -5,41 +5,66 @@ declare(strict_types=1);
 namespace Application\Http\Controller;
 
 use Application\Http\FormInput;
-use Domain\Portal\Repository\CampusRepository;
-use Domain\ServiceFee\Service\ServiceFeeCheckout;
-use Domain\ServiceFee\Service\ServiceFeeService;
-use Domain\Shared\Exception\AccessDeniedException;
-use Domain\Shared\Security\StudentAccess;
+use Codefy\CommandBus\CommandBus;
+use Codefy\QueryBus\QueryBus;
+use Domain\ServiceFee\Command\PrepareOwnServiceFeeCommand;
+use Domain\ServiceFee\Command\PrepareServiceFeeCommand;
+use Domain\ServiceFee\Command\RecordServiceFeeDecisionCommand;
+use Domain\ServiceFee\Command\SaveServiceFeePolicyCommand;
+use Domain\ServiceFee\Command\StartServiceFeeCheckoutCommand;
+use Domain\ServiceFee\Query\ApplicationFeeClearanceQuery;
+use Domain\ServiceFee\Query\OwnPreparedServiceFeeQuery;
+use Domain\ServiceFee\Query\OwnServiceFeesQuery;
+use Domain\ServiceFee\Query\OwnServiceFeeStatusQuery;
+use Domain\ServiceFee\Query\PersonServiceFeeReceiptQuery;
+use Domain\ServiceFee\Query\PreparedServiceFeeQuery;
+use Domain\ServiceFee\Query\SavedServiceFeePolicyQuery;
+use Domain\ServiceFee\Query\ServiceFeeCheckoutQuery;
+use Domain\ServiceFee\Query\ServiceFeeDecisionReceiptQuery;
+use Domain\ServiceFee\Query\ServiceFeePoliciesQuery;
+use Domain\ServiceFee\Query\ServiceFeeQuery;
+use Domain\ServiceFee\Query\ServiceFeeReceiptQuery;
+use Domain\ServiceFee\Query\ServiceFeeReviewQuery;
+use Domain\ServiceFee\Query\ServiceFeesQuery;
+use Domain\ServiceFee\Query\ServiceFeeTimelineQuery;
 use Domain\Shared\ValueObject\EntityId;
 use Laminas\Diactoros\Response\JsonResponse;
 use Psr\Http\Message\ResponseInterface;
 use Qubus\Http\ServerRequest;
 
+use function Codefy\Framework\Helpers\trans;
+
 final readonly class SisServiceFeeController
 {
     public function __construct(
-        private ServiceFeeService $fees,
-        private ServiceFeeCheckout $checkout,
-        private CampusRepository $campus,
-        private StudentAccess $access,
+        private CommandBus $commands,
+        private QueryBus $queries,
     ) {
     }
     public function policies(): ResponseInterface
     {
-        return new JsonResponse($this->fees->policies(), 200, ['Cache-Control' => 'private, no-store']);
+        return new JsonResponse(
+            $this->queries->execute(new ServiceFeePoliciesQuery()),
+            200,
+            ['Cache-Control' => 'private, no-store'],
+        );
     }
     public function policy(
         ServerRequest $request,
         string $purpose,
     ): ResponseInterface {
         $i = FormInput::from($request);
+        $version = $i->integer("version");
+        $this->commands->execute(new SaveServiceFeePolicyCommand(
+            $purpose,
+            $version,
+            $i->integer("minor"),
+            $i->text("currency", 3),
+            $i->boolean("waivers"),
+        ));
         return new JsonResponse(
-            ['purpose' => $purpose] + $this->fees->savePolicy(
-                $purpose,
-                $i->integer("version"),
-                $i->integer("minor"),
-                $i->text("currency", 3),
-                $i->boolean("waivers"),
+            ['purpose' => $purpose] + $this->queries->execute(
+                new SavedServiceFeePolicyQuery($purpose, $version + 1),
             ),
             200,
             ['Cache-Control' => 'private, no-store'],
@@ -51,68 +76,78 @@ final readonly class SisServiceFeeController
     ): ResponseInterface {
         $input = FormInput::from($request);
         return new JsonResponse(
-            $this->fees->page(
+            $this->queries->execute(new ServiceFeesQuery(
                 new EntityId($person),
-                "staff",
                 $input->optionalId('after'),
-                fee: $input->optionalId('fee_id'),
-            ),
+                $input->optionalId('fee_id'),
+            )),
         );
     }
     public function ownerPage(ServerRequest $request): ResponseInterface
     {
         $input = FormInput::from($request);
-        $person = $this->person();
-        if ($input->id('person_id')->value !== $person->value) {
-            throw new AccessDeniedException();
-        }
-        return new JsonResponse($this->fees->page(
-            $person,
-            'owner',
-            $input->optionalId('after'),
+        return new JsonResponse($this->queries->execute(new OwnServiceFeesQuery(
+            $input->id('person_id'),
             $input->text('purpose', 20),
+            $input->optionalId('after'),
             $input->optionalId('fee_id'),
-        ));
+        )));
     }
 
     public function prepare(
         ServerRequest $request,
         string $person,
     ): ResponseInterface {
-        return $this->assess($request, new EntityId($person), "staff");
+        $i = FormInput::from($request);
+        $person = new EntityId($person);
+        $purpose = $i->text("purpose", 16);
+        $target = $this->target($i, $purpose);
+        $this->commands->execute(new PrepareServiceFeeCommand($person, $purpose, $target));
+        return new JsonResponse(
+            $this->queries->execute(new PreparedServiceFeeQuery($person, $purpose, $target)),
+        );
     }
 
     public function applicationClearance(ServerRequest $request, string $person): ResponseInterface
     {
         $input = FormInput::from($request);
-        return new JsonResponse($this->fees->applicationClearance(
+        return new JsonResponse($this->queries->execute(new ApplicationFeeClearanceQuery(
             new EntityId($person),
             $input->id('fee_id'),
             $input->id('program_id'),
             $input->id('term_id'),
-        ));
+        )));
     }
 
     public function ownerPrepare(ServerRequest $request): ResponseInterface
     {
-        return $this->assess($request, $this->person(), "owner");
+        $i = FormInput::from($request);
+        $purpose = $i->text("purpose", 16);
+        $person = $purpose === 'application' ? $i->id('person_id') : null;
+        $target = $this->target($i, $purpose);
+        $this->commands->execute(new PrepareOwnServiceFeeCommand($purpose, $target, $person));
+        return new JsonResponse(
+            $this->queries->execute(new OwnPreparedServiceFeeQuery($purpose, $target)),
+        );
     }
     public function show(string $fee): ResponseInterface
     {
-        return new JsonResponse($this->fees->show(new EntityId($fee), "staff"));
+        return new JsonResponse($this->queries->execute(new ServiceFeeQuery(new EntityId($fee))));
     }
     public function ownerShow(string $fee): ResponseInterface
     {
-        return new JsonResponse($this->checkout->status(new EntityId($fee)));
+        return new JsonResponse($this->queries->execute(new OwnServiceFeeStatusQuery(new EntityId($fee))));
     }
     public function checkout(ServerRequest $request, string $fee): ResponseInterface
     {
         $input = FormInput::from($request);
-        return new JsonResponse($this->checkout->checkout(
-            new EntityId($fee),
+        $fee = new EntityId($fee);
+        $this->commands->execute(new StartServiceFeeCheckoutCommand(
+            $fee,
             $input->optionalText('collection', 8),
             $input->optionalInteger('policy_revision'),
         ));
+        return new JsonResponse($this->queries->execute(new ServiceFeeCheckoutQuery($fee)));
     }
     public function history(
         ServerRequest $request,
@@ -132,47 +167,60 @@ final readonly class SisServiceFeeController
     ): ResponseInterface {
         $i = FormInput::from($request);
         return new JsonResponse(
-            $this->fees->review(
+            $this->queries->execute(new ServiceFeeReviewQuery(
                 new EntityId($fee),
                 $i->text("action", 12),
                 $this->details($request),
                 $i->bodyText("reason"),
-            ),
+            )),
         );
     }
     public function confirm(
         ServerRequest $request,
         string $fee,
     ): ResponseInterface {
-        return $this->decision($request, $fee, $this->fees->confirm(...));
+        $i = FormInput::from($request);
+        $fee = new EntityId($fee);
+        $operation = $i->id("operation_id");
+        $action = $i->text("action", 12);
+        $this->commands->execute(new RecordServiceFeeDecisionCommand(
+            $fee,
+            $operation,
+            $action,
+            $this->details($request),
+            $i->bodyText("reason"),
+            $i->text("revision", 64),
+            $i->bodyText("review_token"),
+        ));
+        return new JsonResponse([
+            'fee_id' => $fee->value,
+            'operation_id' => $operation->value,
+            'action' => $action,
+            'status' => 'recorded',
+        ]);
     }
 
     public function findPersonReceipt(ServerRequest $request, string $person): ResponseInterface
     {
-        return new JsonResponse($this->fees->findPersonReceipt(
+        return new JsonResponse($this->queries->execute(new PersonServiceFeeReceiptQuery(
             new EntityId($person),
             FormInput::from($request)->id('operation_id'),
-        ));
+        )));
     }
 
     public function findReceipt(ServerRequest $request, string $fee): ResponseInterface
     {
-        return new JsonResponse($this->fees->findReceipt(
+        return new JsonResponse($this->queries->execute(new ServiceFeeReceiptQuery(
             new EntityId($fee),
             FormInput::from($request)->id('operation_id'),
-        ));
+        )));
     }
 
     public function receipt(ServerRequest $request, string $fee): ResponseInterface
     {
-        return $this->decision($request, $fee, $this->fees->receipt(...));
-    }
-
-    private function decision(ServerRequest $request, string $fee, callable $handle): ResponseInterface
-    {
         $i = FormInput::from($request);
         return new JsonResponse(
-            $handle(
+            $this->queries->execute(new ServiceFeeDecisionReceiptQuery(
                 new EntityId($fee),
                 $i->id("operation_id"),
                 $i->text("action", 12),
@@ -180,29 +228,19 @@ final readonly class SisServiceFeeController
                 $i->bodyText("reason"),
                 $i->text("revision", 64),
                 $i->bodyText("review_token"),
-            ),
+            )),
         );
     }
-    private function assess(
-        ServerRequest $request,
-        EntityId $person,
-        string $channel,
-    ): ResponseInterface {
-        $i = FormInput::from($request);
-        $purpose = $i->text("purpose", 16);
-        if ($channel === 'owner' && $purpose === 'application' && $i->id('person_id')->value !== $person->value) {
-            throw new AccessDeniedException();
-        }
-        $target =
-        $purpose === "application"
+
+    /** @return array<string,string> */
+    private function target(FormInput $i, string $purpose): array
+    {
+        return $purpose === "application"
         ? [
-                    "program_id" => $i->id("program_id")->value,
-                    "term_id" => $i->id("term_id")->value,
-                ]
+                "program_id" => $i->id("program_id")->value,
+                "term_id" => $i->id("term_id")->value,
+            ]
         : ["student_id" => $i->id("student_id")->value];
-        return new JsonResponse(
-            $this->fees->prepare($person, $purpose, $target, $channel),
-        );
     }
     private function timeline(
         ServerRequest $request,
@@ -211,19 +249,13 @@ final readonly class SisServiceFeeController
     ): ResponseInterface {
         $i = FormInput::from($request);
         return new JsonResponse(
-            $this->fees->timeline(
+            $this->queries->execute(new ServiceFeeTimelineQuery(
                 new EntityId($fee),
                 $channel,
                 $i->optionalInteger("before") ?? 201,
                 $i->optionalInteger("payment_version"),
                 $i->optionalInteger("adjustment_version"),
-            ),
-        );
-    }
-    private function person(): EntityId
-    {
-        return $this->campus->personForUser(
-            $this->access->authenticatedUserId(),
+            )),
         );
     }
     private function details(ServerRequest $request): array
@@ -231,7 +263,7 @@ final readonly class SisServiceFeeController
         $d = $request->getParsedBody()["details"] ?? null;
         if (!is_array($d)) {
             throw new \InvalidArgumentException(
-                "Fee decision details are required.",
+                trans("Fee decision details are required."),
             );
         }
         return $d;

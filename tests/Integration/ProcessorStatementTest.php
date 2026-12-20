@@ -167,6 +167,33 @@ final class ProcessorStatementTest extends TestCase
         $f->store->load(new EntityId($r["id"]), EntityId::generate());
     }
 
+    public function testStartedReadReturnsTheQueuedStatementAndRecordsNothing(): void
+    {
+        $f = new ProcessorStatementFixture();
+        $s = $f->f->g->sis;
+        try {
+            $f->service->started($f->f->g->connection, "po_fictional");
+            self::fail("A statement that was never started must not be found.");
+        } catch (\Domain\Shared\Exception\RecordNotFoundException) {
+        }
+        $r = $f->start();
+        $tables = [
+            "sis_history_events",
+            "sis_history_operations",
+            "sis_audit",
+            "sis_processor_statements",
+            "sis_import_jobs",
+            "sis_import_artifacts",
+        ];
+        $before = array_map(static fn(string $table): array => $s->sql->rows($table), $tables);
+        self::assertSame($r, $f->service->started($f->f->g->connection, "po_fictional"));
+        self::assertSame($before, array_map(static fn(string $table): array => $s->sql->rows($table), $tables));
+        self::assertSame(0, $f->calls);
+        $s->access->actor = $s->user();
+        $this->expectException(AccessDeniedException::class);
+        $f->service->started($f->f->g->connection, "po_fictional");
+    }
+
     public function testCompletionAuditFailureRollsBackTheLastPageAndEmitsOnlyAttentionNotice(): void
     {
         $audit = new class implements \Domain\Audit\Repository\AuditTrail {

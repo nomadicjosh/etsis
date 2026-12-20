@@ -115,6 +115,46 @@ final class StatementCertificationTest extends TestCase
         $f->service->confirm(...$confirm);
     }
 
+    public function testConfirmedReadReturnsTheConfirmationAndRecordsNothing(): void
+    {
+        $f = $this->fixture();
+        $s = $f->statement->f->g->sis;
+        $facts = static fn(): array => array_map($s->sql->rows(...), [
+            'sis_history_events',
+            'sis_history_operations',
+            'sis_audit',
+        ]);
+        $args = $f->args();
+        $r = $f->service->review(...$args);
+        $confirm = [...$args, new EntityId($r['operation_id']), $r['review_token']];
+        $before = $facts();
+        try {
+            $f->service->confirmed(...$confirm);
+            self::fail('An unconfirmed review returned a certification.');
+        } catch (\Domain\Shared\Exception\RecordNotFoundException) {
+            self::assertSame($before, $facts());
+        }
+        $saved = $f->service->confirm(...$confirm);
+        $before = $facts();
+        self::assertSame($saved, $f->service->confirmed(...$confirm));
+        self::assertSame($before, $facts());
+        $changed = $confirm;
+        $changed[5] = 'Fictional altered retry reason.';
+        try {
+            $f->service->confirmed(...$changed);
+            self::fail('A changed instruction read the certification.');
+        } catch (\Domain\Shared\Exception\AccessDeniedException) {
+            self::assertSame($before, $facts());
+        }
+        $s->access->actor = EntityId::generate();
+        try {
+            $f->service->confirmed(...$confirm);
+            self::fail('Another staff member read the certification.');
+        } catch (\Domain\Shared\Exception\AccessDeniedException) {
+            self::assertSame($before, $facts());
+        }
+    }
+
     public function testCurrentSqlDutiesAndOwnerScopeProtectReadsAndAcceptance(): void
     {
         foreach (['sis:import:manage', 'sis:payments:reconcile', 'sis:finance:read', 'sis:finance:ledger'] as $duty) {

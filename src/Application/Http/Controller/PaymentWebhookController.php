@@ -4,7 +4,8 @@ declare(strict_types=1);
 
 namespace Application\Http\Controller;
 
-use Domain\Portal\Service\PaymentConfirmationService;
+use Codefy\CommandBus\CommandBus;
+use Domain\Portal\Command\ReceivePaymentWebhookCommand;
 use InvalidArgumentException;
 use Laminas\Diactoros\Response\JsonResponse;
 use Psr\Http\Message\ResponseInterface;
@@ -12,7 +13,7 @@ use Throwable;
 
 final readonly class PaymentWebhookController
 {
-    public function __construct(private PaymentConfirmationService $payments)
+    public function __construct(private CommandBus $commands)
     {
     }
 
@@ -25,7 +26,7 @@ final readonly class PaymentWebhookController
             return new JsonResponse(['status' => 'invalid'], 400, $headers);
         }
         try {
-            $this->payments->receive($raw, $signature);
+            $this->commands->execute(new ReceivePaymentWebhookCommand($raw, $signature));
         } catch (InvalidArgumentException) {
             return new JsonResponse(['status' => 'invalid'], 400, $headers);
         } catch (Throwable) {

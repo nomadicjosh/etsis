@@ -166,6 +166,52 @@ final class StudentLedgerTest extends TestCase
         self::assertSame("900", $service->reconcile($period)["ar_net_minor"]);
     }
 
+    public function testConfirmedReadReturnsTheAcceptedReceiptAndRecordsNothing(): void
+    {
+        [$s, $service, $period] = $this->setupLedger();
+        $scan = $service->reconcile($period);
+        $close = $service->reviewClosing(
+            $period,
+            false,
+            $scan["continuation"],
+            "Close the reconciled fictional period.",
+        );
+        $open = $service->reviewPeriod(
+            "USD",
+            "September 2026",
+            "2026-09-01",
+            "2026-09-30",
+            "Open the next fictional period.",
+        );
+        foreach ([$close, $open] as $review) {
+            try {
+                $service->confirmed($review["review_token"]);
+                self::fail("An unconfirmed accounting review produced a receipt.");
+            } catch (\Domain\Shared\Exception\RecordNotFoundException) {
+            }
+            $accepted = $service->confirm($review["review_token"]);
+            $tables = [
+                "sis_history_events",
+                "sis_history_operations",
+                "sis_audit",
+                "sis_ledger_accounts",
+                "sis_journals",
+            ];
+            $before = array_map(
+                static fn(string $table): array => $s->sql->rows($table),
+                $tables,
+            );
+            self::assertSame($accepted, $service->confirmed($review["review_token"]));
+            self::assertSame(
+                $before,
+                array_map(static fn(string $table): array => $s->sql->rows($table), $tables),
+            );
+        }
+        $s->access->actor = $s->user();
+        $this->expectException(\Domain\Shared\Exception\AccessDeniedException::class);
+        $service->confirmed($close["review_token"]);
+    }
+
     public function testChangedSourcesInvalidateAClosingReview(): void
     {
         [$s, $service, $period, $account] = $this->setupLedger();

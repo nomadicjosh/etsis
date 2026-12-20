@@ -5,8 +5,25 @@ declare(strict_types=1);
 namespace Application\Http\Controller;
 
 use Application\Http\FormInput;
+use Codefy\CommandBus\CommandBus;
+use Codefy\QueryBus\QueryBus;
 use Domain\Shared\ValueObject\EntityId;
-use Domain\Tuition\Service\PaymentPlanService;
+use Domain\Tuition\Command\ConfirmPaymentPlanChangeCommand;
+use Domain\Tuition\Command\SubmitPaymentPlanRequestCommand;
+use Domain\Tuition\Query\PaymentPlanAssignmentQuery;
+use Domain\Tuition\Query\PaymentPlanAssignmentReviewQuery;
+use Domain\Tuition\Query\PaymentPlanCancelReviewQuery;
+use Domain\Tuition\Query\PaymentPlanChangeResultQuery;
+use Domain\Tuition\Query\PaymentPlanDeclineReviewQuery;
+use Domain\Tuition\Query\PaymentPlanQuery;
+use Domain\Tuition\Query\PaymentPlanQuoteQuery;
+use Domain\Tuition\Query\PaymentPlanReceiptQuery;
+use Domain\Tuition\Query\PaymentPlanRequestsQuery;
+use Domain\Tuition\Query\PaymentPlanReviewQuery;
+use Domain\Tuition\Query\PaymentPlanSettingReceiptQuery;
+use Domain\Tuition\Query\PaymentPlanTemplateQuery;
+use Domain\Tuition\Query\PaymentPlanTemplateReviewQuery;
+use Domain\Tuition\Query\PaymentPlanTemplatesQuery;
 use Domain\Tuition\ValueObject\PaymentPlanSchema;
 use Laminas\Diactoros\Response\JsonResponse;
 use Psr\Http\Message\ResponseInterface;
@@ -14,8 +31,10 @@ use Qubus\Http\ServerRequest;
 
 final readonly class PaymentPlanController
 {
-    public function __construct(private PaymentPlanService $service)
-    {
+    public function __construct(
+        private CommandBus $commands,
+        private QueryBus $queries,
+    ) {
     }
     private function json(array $data): ResponseInterface
     {
@@ -26,41 +45,43 @@ final readonly class PaymentPlanController
     public function templates(ServerRequest $request): ResponseInterface
     {
         return $this->json(
-            $this->service->templates(
+            $this->queries->execute(new PaymentPlanTemplatesQuery(
                 new FormInput($request->getQueryParams())->optionalId("after"),
-            ),
+            )),
         );
     }
     public function template(string $id): ResponseInterface
     {
-        return $this->json($this->service->template(new EntityId($id)));
+        return $this->json($this->queries->execute(new PaymentPlanTemplateQuery(new EntityId($id))));
     }
     public function assignment(string $id): ResponseInterface
     {
-        return $this->json($this->service->assignment(new EntityId($id)));
+        return $this->json($this->queries->execute(new PaymentPlanAssignmentQuery(new EntityId($id))));
     }
     public function show(string $id): ResponseInterface
     {
-        return $this->json($this->service->show(new EntityId($id)));
+        return $this->json($this->queries->execute(new PaymentPlanQuery(new EntityId($id))));
     }
     public function ownerShow(string $id): ResponseInterface
     {
-        return $this->json($this->service->show(new EntityId($id), "owner"));
+        return $this->json($this->queries->execute(new PaymentPlanQuery(new EntityId($id), "owner")));
     }
 
     public function receipt(ServerRequest $request, string $id): ResponseInterface
     {
         $operation = FormInput::from($request)->id('operation_id');
-        return $this->json(['receipt' => $this->service->receipt(new EntityId($id), $operation, 'staff')]);
+        return $this->json([
+            'receipt' => $this->queries->execute(new PaymentPlanReceiptQuery(new EntityId($id), $operation, 'staff')),
+        ]);
     }
 
     public function settingReceipt(ServerRequest $request): ResponseInterface
     {
         $input = FormInput::from($request);
-        return $this->json(['receipt' => $this->service->settingReceipt(
+        return $this->json(['receipt' => $this->queries->execute(new PaymentPlanSettingReceiptQuery(
             $input->id('operation_id'),
             $input->optionalId('schedule_id')
-        )]);
+        ))]);
     }
 
     public function ownerReceipt(ServerRequest $request, string $id): ResponseInterface
@@ -73,7 +94,9 @@ final readonly class PaymentPlanController
             'note' => ($request->getParsedBody()['note'] ?? '') === '' ? '' : $input->bodyText('note'),
         ] : null;
         return $this->json([
-            'receipt' => $this->service->receipt(new EntityId($id), $input->id('operation_id'), 'owner', $expected),
+            'receipt' => $this->queries->execute(
+                new PaymentPlanReceiptQuery(new EntityId($id), $input->id('operation_id'), 'owner', $expected),
+            ),
         ]);
     }
 
@@ -81,11 +104,11 @@ final readonly class PaymentPlanController
     {
         $f = new FormInput($request->getQueryParams());
         return $this->json(
-            $this->service->quote(
+            $this->queries->execute(new PaymentPlanQuoteQuery(
                 new EntityId($id),
                 $f->text("selection", 16),
                 $f->optionalId("template_id"),
-            ),
+            )),
         );
     }
     public function reviewTemplate(ServerRequest $request): ResponseInterface
@@ -105,7 +128,7 @@ final readonly class PaymentPlanController
             ];
         }
         return $this->json(
-            $this->service->reviewTemplate(
+            $this->queries->execute(new PaymentPlanTemplateReviewQuery(
                 $f->optionalId("id"),
                 $f->integer("version"),
                 [
@@ -115,19 +138,19 @@ final readonly class PaymentPlanController
                     "periods" => $periods,
                 ],
                 $f->bodyText("reason"),
-            ),
+            )),
         );
     }
     public function reviewAssignment(ServerRequest $request): ResponseInterface
     {
         $f = FormInput::from($request);
         return $this->json(
-            $this->service->reviewAssignment(
+            $this->queries->execute(new PaymentPlanAssignmentReviewQuery(
                 $f->id("schedule_id"),
                 $f->requiredNullableId("template_id"),
                 $f->integer("version"),
                 $f->bodyText("reason"),
-            ),
+            )),
         );
     }
     public function reviewPlan(
@@ -143,7 +166,7 @@ final readonly class PaymentPlanController
             ];
         }
         return $this->json(
-            $this->service->reviewPlan(
+            $this->queries->execute(new PaymentPlanReviewQuery(
                 new EntityId($id),
                 $f->integer("version"),
                 $f->text("selection", 16),
@@ -151,7 +174,7 @@ final readonly class PaymentPlanController
                 $rows,
                 $f->bodyText("reason"),
                 $f->optionalId("request_id"),
-            ),
+            )),
         );
     }
     public function reviewCancel(
@@ -160,19 +183,19 @@ final readonly class PaymentPlanController
     ): ResponseInterface {
         $f = FormInput::from($request);
         return $this->json(
-            $this->service->reviewCancel(
+            $this->queries->execute(new PaymentPlanCancelReviewQuery(
                 new EntityId($id),
                 $f->integer("version"),
                 $f->bodyText("reason"),
-            ),
+            )),
         );
     }
     public function requests(ServerRequest $request): ResponseInterface
     {
         return $this->json(
-            $this->service->requests(
+            $this->queries->execute(new PaymentPlanRequestsQuery(
                 new FormInput($request->getQueryParams())->optionalId("after"),
-            ),
+            )),
         );
     }
     public function submitRequest(
@@ -180,18 +203,18 @@ final readonly class PaymentPlanController
         string $id,
     ): ResponseInterface {
         $f = FormInput::from($request);
-        return $this->json(
-            $this->service->submitRequest(
-                new EntityId($id),
-                $f->id("operation_id"),
-                $f->integer("version"),
-                $f->integer("installment_count"),
-                $f->text("first_due_on", 10),
-                ($request->getParsedBody()["note"] ?? "") === ""
-                    ? ""
-                    : $f->bodyText("note"),
-            ),
-        );
+        // Submitting either succeeds or throws; its result never varies.
+        $this->commands->execute(new SubmitPaymentPlanRequestCommand(
+            new EntityId($id),
+            $f->id("operation_id"),
+            $f->integer("version"),
+            $f->integer("installment_count"),
+            $f->text("first_due_on", 10),
+            ($request->getParsedBody()["note"] ?? "") === ""
+                ? ""
+                : $f->bodyText("note"),
+        ));
+        return $this->json(["status" => "submitted"]);
     }
     public function reviewDecline(
         ServerRequest $request,
@@ -199,20 +222,18 @@ final readonly class PaymentPlanController
     ): ResponseInterface {
         $f = FormInput::from($request);
         return $this->json(
-            $this->service->reviewDecline(
+            $this->queries->execute(new PaymentPlanDeclineReviewQuery(
                 new EntityId($id),
                 $f->id("request_id"),
                 $f->integer("version"),
                 $f->bodyText("reason"),
-            ),
+            )),
         );
     }
     public function confirm(ServerRequest $request): ResponseInterface
     {
-        return $this->json(
-            $this->service->confirm(
-                FormInput::from($request)->text("review_token", 262144),
-            ),
-        );
+        $token = FormInput::from($request)->text("review_token", 262144);
+        $this->commands->execute(new ConfirmPaymentPlanChangeCommand($token));
+        return $this->json($this->queries->execute(new PaymentPlanChangeResultQuery($token)));
     }
 }

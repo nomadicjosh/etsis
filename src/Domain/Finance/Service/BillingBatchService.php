@@ -172,6 +172,22 @@ final readonly class BillingBatchService
         });
     }
 
+    /**
+     * The result a confirmed billing batch recorded, read back for the staff member who confirmed it.
+     * It takes the confirm's own proof and replay checks and records nothing.
+     *
+     * @return array<string,mixed>
+     */
+    public function confirmed(#[\SensitiveParameter] string $token): array
+    {
+        $actor = $this->authorize();
+        $proof = $this->proof($token, $actor);
+        $operation = new EntityId($proof["operation_id"]);
+        $receipt = $this->batches->receipt($operation)
+        ?? throw new RecordNotFoundException(trans('No billing receipt matches this review.'));
+        return $this->replay($receipt, $actor, hash("sha256", $token));
+    }
+
     /** @return array<string,mixed> */
     public function receipt(EntityId $operation): array
     {

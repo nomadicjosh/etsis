@@ -478,6 +478,54 @@ final class TuitionRefundTest extends TestCase
         self::assertTrue($s->studentLedger()->reconcile($period)["done"]);
     }
 
+    public function testConfirmedReadReturnsTheConfirmReceiptAndRecordsNothing(): void
+    {
+        [$g, $student, $a] = $this->configured();
+        $s = $g->sis;
+        $drop = $this->withdraw($s, $student->id, $a->id);
+        $id = new EntityId($drop["tuition_refund"]["id"]);
+        $r = $this->reviewCredit($s, $id);
+        $tables = fn(): array => [
+            $s->sql->rows("sis_history_events"),
+            $s->sql->rows("sis_history_operations"),
+            $s->sql->rows("sis_audit"),
+            $s->sql->rows("sis_journals"),
+            $s->sql->rows("sis_account_balances"),
+        ];
+        $before = $tables();
+        try {
+            $s->refunds()->confirmed($r["review_token"]);
+            self::fail("An unconfirmed refund review was read back.");
+        } catch (\Domain\Shared\Exception\RecordNotFoundException) {
+            self::assertSame($before, $tables());
+        }
+        $result = $s->refunds()->confirm($r["review_token"]);
+        $after = $tables();
+        self::assertSame($result, $s->refunds()->confirmed($r["review_token"]));
+        self::assertSame($after, $tables());
+        $policy = $s->refunds()->reviewPolicy(
+            null,
+            0,
+            [
+                "name" => "Fictional second refund policy",
+                "periods" => [["through_day" => 10, "basis_points" => 2500]],
+                "sources" => ["term_tuition"],
+            ],
+            "Approve a second fictional refund policy.",
+        );
+        $saved = $s->refunds()->confirm($policy["review_token"]);
+        $after = $tables();
+        self::assertSame($saved, $s->refunds()->confirmed($policy["review_token"]));
+        self::assertSame($after, $tables());
+        $s->access->actor = $s->user();
+        try {
+            $s->refunds()->confirmed($r["review_token"]);
+            self::fail("Another staff member read back a confirmed refund review.");
+        } catch (\Domain\Shared\Exception\AccessDeniedException) {
+            self::assertSame($after, $tables());
+        }
+    }
+
     private function withdraw(
         \SisFixture $s,
         EntityId $student,

@@ -5,7 +5,12 @@ declare(strict_types=1);
 namespace Application\Http\Controller;
 
 use Application\Http\FormInput;
-use Domain\Payments\Service\StatementCertificationService;
+use Codefy\CommandBus\CommandBus;
+use Codefy\QueryBus\QueryBus;
+use Domain\Payments\Command\CertifyStatementCommand;
+use Domain\Payments\Query\StatementCertificationConfirmationQuery;
+use Domain\Payments\Query\StatementCertificationQuery;
+use Domain\Payments\Query\StatementCertificationReviewQuery;
 use Domain\Shared\ValueObject\EntityId;
 use Laminas\Diactoros\Response\JsonResponse;
 use Psr\Http\Message\ResponseInterface;
@@ -13,7 +18,7 @@ use Qubus\Http\ServerRequest;
 
 final readonly class StatementCertificationController
 {
-    public function __construct(private StatementCertificationService $service)
+    public function __construct(private CommandBus $commands, private QueryBus $queries)
     {
     }
 
@@ -25,11 +30,11 @@ final readonly class StatementCertificationController
     public function show(ServerRequest $request, string $id): ResponseInterface
     {
         $query = $request->getQueryParams();
-        return $this->json($this->service->show(
+        return $this->json($this->queries->execute(new StatementCertificationQuery(
             new EntityId($id),
             array_key_exists('offset', $query) ? new FormInput($query)->integer('offset') : 0,
             new FormInput($query)->optionalInteger('revision')
-        ));
+        )));
     }
 
     private function values(FormInput $f): array
@@ -41,13 +46,17 @@ final readonly class StatementCertificationController
 
     public function review(ServerRequest $request): ResponseInterface
     {
-        return $this->json($this->service->review(...$this->values(FormInput::from($request))));
+        return $this->json($this->queries->execute(
+            new StatementCertificationReviewQuery(...$this->values(FormInput::from($request))),
+        ));
     }
 
     public function confirm(ServerRequest $request): ResponseInterface
     {
         $f = FormInput::from($request);
-        return $this->json($this->service->confirm(...[...$this->values($f),
-            $f->id('operation_id'), $f->text('review_token', 8192)]));
+        $values = [...$this->values($f), $f->id('operation_id'), $f->text('review_token', 8192)];
+        $this->commands->execute(new CertifyStatementCommand(...$values));
+
+        return $this->json($this->queries->execute(new StatementCertificationConfirmationQuery(...$values)));
     }
 }

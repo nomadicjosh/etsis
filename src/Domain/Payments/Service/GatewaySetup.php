@@ -125,8 +125,12 @@ final readonly class GatewaySetup
             'next_after' => count($rows) > 20 ? $rows[19]['id'] : null];
     }
 
-    public function review(string $kind, #[\SensitiveParameter] array $input, string $reason): array
-    {
+    public function review(
+        string $kind,
+        #[\SensitiveParameter] array $input,
+        string $reason,
+        ?EntityId $id = null,
+    ): array {
         $actor = $this->actor();
         $reason = trim($reason);
         if (
@@ -143,7 +147,7 @@ final readonly class GatewaySetup
             'classification' => $this->classificationCandidate($input),
             default => throw new InvalidArgumentException('Invalid payment setup action.'),
         };
-        $id = EntityId::generate();
+        $id ??= EntityId::generate();
         $payload = ['id' => $id->value, 'actor_id' => $actor->value, 'kind' => $kind,
             'candidate' => $candidate, 'reason' => $reason];
         $revision = hash('sha256', json_encode($payload, JSON_THROW_ON_ERROR));
@@ -157,6 +161,53 @@ final readonly class GatewaySetup
                 'sealed_data' => $this->configuration->seal($payload), 'sealed_result' => null]);
             $this->actor($actor);
         });
+        return $this->presented($id, $actor, $kind, $candidate, $reason, $revision);
+    }
+
+    /**
+     * A staged, unexpired review presented as staging returned it, for the staff member who staged it. It
+     * issues a fresh confirmation proof for the same review and revision, and records nothing.
+     */
+    public function staged(EntityId $id): array
+    {
+        $actor = $this->actor();
+        return $this->transactions->run(function () use ($id, $actor): array {
+            $this->roles->lock();
+            $this->actor($actor);
+            try {
+                $row = $this->configuration->records->review($id, true);
+            } catch (RecordNotFoundException) {
+                throw new RecordNotFoundException(trans('This payment setup review is not staged.'));
+            }
+            if ($row['actor_id'] !== $actor->value) {
+                throw new AccessDeniedException();
+            }
+            if (
+                $row['sealed_result'] !== null || $row['sealed_data'] === null
+                || (int) $row['expires_at'] <= $this->clock->now()->getTimestamp()
+            ) {
+                throw new RecordNotFoundException(trans('This payment setup review is not staged.'));
+            }
+            $p = $this->configuration->open($row['sealed_data']);
+            if (
+                $p['id'] !== $id->value || $p['actor_id'] !== $actor->value
+                || !hash_equals($row['revision'], hash('sha256', json_encode($p, JSON_THROW_ON_ERROR)))
+            ) {
+                throw new DomainException('Invalid payment setup review.');
+            }
+            $this->actor($actor);
+            return $this->presented($id, $actor, $p['kind'], $p['candidate'], $p['reason'], $row['revision']);
+        });
+    }
+
+    private function presented(
+        EntityId $id,
+        EntityId $actor,
+        string $kind,
+        #[\SensitiveParameter] array $candidate,
+        string $reason,
+        string $revision,
+    ): array {
         $preview = $candidate['data'];
         if ($kind === 'connection') {
             $preview = GatewayConfiguration::summary($preview);
@@ -183,14 +234,7 @@ final readonly class GatewaySetup
             $accepted = $row['sealed_result'] !== null;
             $this->proof->validate($token, 'payment-setup', 'confirm', $id, $actor, $id, $row['revision'], $accepted);
             if ($accepted) {
-                $receipt = $this->configuration->open($row['sealed_result']);
-                if (
-                    $receipt['id'] !== $id->value || $receipt['actor_id'] !== $actor->value
-                    || $receipt['revision'] !== $row['revision']
-                ) {
-                    throw new DomainException('Invalid payment setup receipt.');
-                }
-                return $receipt['result'];
+                return $this->acceptedResult($row, $id, $actor);
             }
             if ($row['sealed_data'] === null || (int) $row['expires_at'] <= $this->clock->now()->getTimestamp()) {
                 throw new ConcurrentModificationException('This review expired. Review payment setup again.');
@@ -252,6 +296,40 @@ final readonly class GatewaySetup
                     : $d + ($kind === 'route' ? ['selected_connection' => $c['connection']['summary'] ?? null] : [])]));
             return $result;
         });
+    }
+
+    /**
+     * The result an accepted review returned, read back under the same locks and proof check as its replay.
+     * It records nothing; a review that was never accepted is not found.
+     */
+    public function confirmed(EntityId $id, #[\SensitiveParameter] string $token): array
+    {
+        $actor = $this->actor();
+        return $this->transactions->run(function () use ($id, $token, $actor): array {
+            $this->roles->lock();
+            $this->actor($actor);
+            $row = $this->configuration->records->review($id, true);
+            if ($row['actor_id'] !== $actor->value) {
+                throw new AccessDeniedException();
+            }
+            if ($row['sealed_result'] === null) {
+                throw new RecordNotFoundException(trans('This payment setup review has not been accepted.'));
+            }
+            $this->proof->validate($token, 'payment-setup', 'confirm', $id, $actor, $id, $row['revision'], true);
+            return $this->acceptedResult($row, $id, $actor);
+        });
+    }
+
+    private function acceptedResult(array $row, EntityId $id, EntityId $actor): array
+    {
+        $receipt = $this->configuration->open($row['sealed_result']);
+        if (
+            $receipt['id'] !== $id->value || $receipt['actor_id'] !== $actor->value
+            || $receipt['revision'] !== $row['revision']
+        ) {
+            throw new DomainException('Invalid payment setup receipt.');
+        }
+        return $receipt['result'];
     }
 
     private function connectionCandidate(#[\SensitiveParameter] array $i): array

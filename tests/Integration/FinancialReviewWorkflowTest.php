@@ -353,6 +353,44 @@ final class FinancialReviewWorkflowTest extends TestCase
         $service->change($id, $operation, 1, "complete", "Fictional verified outcome.", [$reference]);
     }
 
+    public function testChangedReadReturnsTheRecordedResultAndRecordsNothing(): void
+    {
+        $h = new HiatusFixture();
+        $f = $h->sis;
+        [$source, $id] = $this->claimed($h);
+        $service = $this->service($h);
+        $op = EntityId::generate();
+        $note = 'Fictional completed review.';
+        try {
+            $service->changed($id, $op, 1, 'complete', $note);
+            self::fail('An unrecorded decision must not have a result.');
+        } catch (RecordNotFoundException) {
+        }
+        $completed = $service->change($id, $op, 1, 'complete', $note);
+        $tables = [
+            'sis_history_events',
+            'sis_history_operations',
+            'sis_audit',
+            'sis_financial_reviews',
+            'sis_financial_review_actions',
+        ];
+        $before = array_map(static fn(string $table): array => $f->sql->rows($table), $tables);
+        self::assertSame($completed, $service->changed($id, $op, 1, 'complete', $note));
+        self::assertSame($before, array_map(static fn(string $table): array => $f->sql->rows($table), $tables));
+        self::assertSame(
+            $service->request($source->studentId, $source->id),
+            $service->progress($source->studentId, $source->id),
+        );
+        try {
+            $service->changed($id, $op, 1, 'complete', 'Changed.');
+            self::fail('A different request must not receive the result.');
+        } catch (ConcurrentModificationException) {
+        }
+        $f->access->actor = EntityId::generate();
+        $this->expectException(ConcurrentModificationException::class);
+        $service->changed($id, $op, 1, 'complete', $note);
+    }
+
     public function testReceiptChecksTheReviewerCaseAndOriginalRequestThroughAudit(): void
     {
         $h = new HiatusFixture();

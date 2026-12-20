@@ -134,6 +134,39 @@ final class ProcessorSettlementTest extends TestCase
         );
         self::assertSame($original, $f->service->confirm($r["review_token"]));
     }
+    public function testConfirmedReadReturnsTheRecordedResultAndRecordsNothing(): void
+    {
+        $f = new SettlementFixture();
+        $s = $f->g->sis;
+        $r = $f->review();
+        try {
+            $f->service->confirmed($r["review_token"]);
+            self::fail("An unconfirmed settlement review produced a result.");
+        } catch (\Domain\Shared\Exception\RecordNotFoundException) {
+        }
+        $original = $f->service->confirm($r["review_token"]);
+        $correction = $f->service->reviewCorrection(
+            new EntityId($original["id"]),
+            1,
+            "2026-08-10",
+            "Fictional correction of the earlier cost recognition.",
+        );
+        $corrected = $f->service->confirm($correction["review_token"]);
+        $tables = [
+            "sis_history_events",
+            "sis_history_operations",
+            "sis_audit",
+            "sis_processor_settlements",
+            "sis_journals",
+        ];
+        $before = array_map(static fn(string $table): array => $s->sql->rows($table), $tables);
+        self::assertSame($original, $f->service->confirmed($r["review_token"]));
+        self::assertSame($corrected, $f->service->confirmed($correction["review_token"]));
+        self::assertSame($before, array_map(static fn(string $table): array => $s->sql->rows($table), $tables));
+        $s->access->actor = $s->user();
+        $this->expectException(\Domain\Shared\Exception\AccessDeniedException::class);
+        $f->service->confirmed($r["review_token"]);
+    }
     public function testOriginalClearingAndDuplicateIdentitySurviveConnectionChanges(): void
     {
         $f = new SettlementFixture();

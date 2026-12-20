@@ -11,6 +11,7 @@ use Domain\Import\Service\ImportQueueService;
 use Domain\Payments\ValueObject\SettlementSchema;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\Persistence\UnitOfWork;
 use Domain\Shared\Security\StudentAccess;
 use Domain\Shared\Service\Clock;
@@ -72,37 +73,11 @@ final readonly class ProcessorStatementService
         ): array {
             $this->roles->lock();
             $this->actor($actor);
-            $row = $this->configuration->records->connection($connection, true);
-            $c = $row === null ? null : $this->configuration->connection($row);
-            if (
-                $c === null ||
-                $c["provider"] !== "stripe" ||
-                (!$c["live"] && !$this->policy->allowTest())
-            ) {
-                throw new AccessDeniedException();
-            }
-            $binding = array_intersect_key(
-                $c,
-                array_flip(["provider", "merchant", "live", "currency"]),
-            );
+            [$c, $binding] = $this->binding($connection);
             $existing = $this->store->records->page($actor);
-            foreach ($existing as $item) {
-                $working = $this->store->load(
-                    new EntityId($item["id"]),
-                    $actor,
-                );
-                if (
-                    $working["binding"] === $binding &&
-                    $working["payout_id"] === $payout
-                ) {
-                    $this->actor($actor);
-                    return [
-                        "id" => $working["id"],
-                        "job" => $this->imports->status(
-                            new EntityId($working["job_id"]),
-                        ),
-                    ];
-                }
+            $working = $this->working($actor, $existing, $binding, $payout);
+            if ($working !== null) {
+                return $working;
             }
             if (count($existing) >= 20) {
                 throw new ConcurrentModificationException(
@@ -149,6 +124,71 @@ final readonly class ProcessorStatementService
             }
             return ["id" => $id->value, "job" => $job];
         });
+    }
+
+    /** The working statement this staff member started for the payout; records nothing. */
+    public function started(EntityId $connection, string $payout): array
+    {
+        $actor = $this->actor();
+        SettlementSchema::providerId($payout, "po");
+        return $this->transactions->run(function () use ($connection, $payout, $actor): array {
+            $this->roles->lock();
+            $this->actor($actor);
+            [, $binding] = $this->binding($connection);
+            return $this->working($actor, $this->store->records->page($actor), $binding, $payout)
+                ?? throw new RecordNotFoundException(trans('No working statement was started for this payout.'));
+        });
+    }
+
+    /**
+     * The locked processor connection and the binding a working statement records.
+     *
+     * @return array{0: array<string,mixed>, 1: array<string,mixed>}
+     */
+    private function binding(EntityId $connection): array
+    {
+        $row = $this->configuration->records->connection($connection, true);
+        $c = $row === null ? null : $this->configuration->connection($row);
+        if (
+            $c === null ||
+            $c["provider"] !== "stripe" ||
+            (!$c["live"] && !$this->policy->allowTest())
+        ) {
+            throw new AccessDeniedException();
+        }
+        $binding = array_intersect_key(
+            $c,
+            array_flip(["provider", "merchant", "live", "currency"]),
+        );
+        return [$c, $binding];
+    }
+
+    /**
+     * This staff member's working statement for the same binding and payout, if one exists.
+     *
+     * @param list<array<string,mixed>> $existing
+     */
+    private function working(EntityId $actor, array $existing, array $binding, string $payout): ?array
+    {
+        foreach ($existing as $item) {
+            $working = $this->store->load(
+                new EntityId($item["id"]),
+                $actor,
+            );
+            if (
+                $working["binding"] === $binding &&
+                $working["payout_id"] === $payout
+            ) {
+                $this->actor($actor);
+                return [
+                    "id" => $working["id"],
+                    "job" => $this->imports->status(
+                        new EntityId($working["job_id"]),
+                    ),
+                ];
+            }
+        }
+        return null;
     }
 
     public function directory(?EntityId $after = null): array

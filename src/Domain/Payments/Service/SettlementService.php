@@ -19,6 +19,7 @@ use Domain\Shared\EventSourcing\EventContext;
 use Domain\Shared\EventSourcing\HistoricalEventEvidence;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\Persistence\UnitOfWork;
 use Domain\Shared\Security\StudentAccess;
 use Domain\Shared\Service\Clock;
@@ -535,6 +536,21 @@ final readonly class SettlementService
             return $this->result($d);
         }
         return null;
+    }
+
+    /** The result of this administrator's confirmed settlement review; records nothing. */
+    public function confirmed(#[\SensitiveParameter] string $token): array
+    {
+        $actor = $this->actor();
+        $p = $this->open($token, "settlement.review", $actor);
+        SettlementSchema::definition($p["definition"]);
+        return $this->transactions->run(function () use ($actor, $p): array {
+            $this->roles->lock();
+            $this->control->records->lock();
+            $this->actor($actor);
+            return $this->accepted($p, $actor)
+                ?? throw new RecordNotFoundException(trans('No confirmed settlement matches this review.'));
+        });
     }
 
     public function confirm(#[\SensitiveParameter] string $token): array

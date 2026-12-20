@@ -7,10 +7,12 @@ namespace Tests\Integration;
 use Domain\Audit\Repository\AuditTrail;
 use Domain\Finance\Enum\AccountEntryAction;
 use Domain\Finance\Enum\EntryType;
+use Domain\Finance\Enum\PaymentMethod;
 use Domain\Finance\Repository\AccountRepository;
 use Domain\Finance\Service\AccountEntryReviewService;
 use Domain\Finance\ValueObject\AccountId;
 use Domain\Finance\ValueObject\Money;
+use Domain\Finance\ValueObject\PaymentDetails;
 use Domain\Shared\EventSourcing\HistoryReadLimitException;
 use Domain\Shared\EventSourcing\StreamReference;
 use Domain\Shared\Exception\AccessDeniedException;
@@ -526,6 +528,107 @@ final class AccountEntryReviewTest extends TestCase
         });
         $this->expectException(AccessDeniedException::class);
         $this->service($s, $audit)->decisionReceipt(AccountEntryAction::Posting, $id, null, $token);
+    }
+
+    public function testDecidedReadReturnsEachConfirmedResultAndRecordsNothing(): void
+    {
+        $s = new SisFixture();
+        $id = $this->account($s);
+        $service = $this->service($s);
+        $head = static fn(): int => $s->accounts->get($id)->playhead();
+        $staffPayment = function (int $minor, string $reference) use ($s, $id, $head): EntityId {
+            $operation = EntityId::generate();
+            $s->finance()->post(
+                $id,
+                $operation,
+                EntryType::Payment,
+                new Money($minor, "USD"),
+                $head(),
+                "Fictional staff-recorded payment.",
+                new PaymentDetails(PaymentMethod::Check, $reference),
+            );
+            return $operation;
+        };
+        $receiptSource = $staffPayment(400, "FICT-RECEIPT");
+        $refundSource = $staffPayment(600, "FICT-REFUND");
+        $correctionSource = $staffPayment(300, "FICT-CORRECT");
+        $creditSource = $this->post($s, $id, EntryType::Charge, 900);
+        $reversalSource = $this->post($s, $id, EntryType::Charge, 50);
+        $cases = [
+            [AccountEntryAction::Posting, null, static fn(): array => $service->reviewPosting(
+                $id,
+                EntryType::Payment,
+                new Money(700, "USD"),
+                $head(),
+                "Fictional reviewed payment.",
+            )],
+            [AccountEntryAction::Correction, $correctionSource, static fn(): array => $service->reviewCorrection(
+                $id,
+                $correctionSource,
+                new Money(350, "USD"),
+                $head(),
+                "Fictional corrected amount.",
+            )],
+            [AccountEntryAction::PaymentDetails, $receiptSource, static fn(): array => $service->reviewPaymentDetails(
+                $id,
+                $receiptSource,
+                new PaymentDetails(PaymentMethod::Grant, "FICT-RECEIPT-2"),
+                $head(),
+                "Fictional receipt correction.",
+            )],
+            [AccountEntryAction::ChargeCredit, $creditSource, static fn(): array => $service->reviewChargeCredit(
+                $id,
+                $creditSource,
+                new Money(100, "USD"),
+                $head(),
+                "Fictional charge credit.",
+            )],
+            [AccountEntryAction::Refund, $refundSource, static fn(): array => $service->reviewRefund(
+                $id,
+                $refundSource,
+                new Money(200, "USD"),
+                $head(),
+                "Fictional refund.",
+                new PaymentDetails(PaymentMethod::Check, "FICT-REFUND-OUT"),
+            )],
+            [AccountEntryAction::Reversal, $reversalSource, static fn(): array => $service->reviewReversal(
+                $id,
+                $reversalSource,
+                $head(),
+                "Fictional reversal.",
+            )],
+        ];
+        $actor = $s->access->actor;
+        foreach ($cases as [$action, $source, $review]) {
+            $token = $review()["review_token"];
+            $before = $this->facts($s);
+            try {
+                $service->decided($action, $id, $source, $token);
+                self::fail("An unconfirmed {$action->value} review returned a result.");
+            } catch (RecordNotFoundException) {
+                self::assertSame($before, $this->facts($s));
+            }
+            $result = match ($action) {
+                AccountEntryAction::Posting => $service->commitPosting($id, $token),
+                AccountEntryAction::Correction => $service->commitCorrection($id, $source, $token),
+                AccountEntryAction::PaymentDetails => $service->commitPaymentDetails($id, $source, $token),
+                AccountEntryAction::ChargeCredit => $service->commitChargeCredit($id, $source, $token),
+                AccountEntryAction::Refund => $service->commitRefund($id, $source, $token),
+                AccountEntryAction::Reversal => $service->commitReversal($id, $source, $token),
+            };
+            $facts = $this->facts($s);
+            self::assertSame($result, $service->decided($action, $id, $source, $token));
+            self::assertSame($facts, $this->facts($s));
+            $s->access->actor = EntityId::generate();
+            try {
+                $service->decided($action, $id, $source, $token);
+                self::fail("Another staff member read a {$action->value} result.");
+            } catch (AccessDeniedException) {
+                self::assertSame($facts, $this->facts($s));
+            } finally {
+                $s->access->actor = $actor;
+            }
+        }
     }
 
     public function testPostingRetriesKeepTheirOriginalResultAfterLaterCorrectionReversalAndExpiry(): void

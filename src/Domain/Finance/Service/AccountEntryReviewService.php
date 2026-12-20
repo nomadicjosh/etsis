@@ -476,19 +476,47 @@ final readonly class AccountEntryReviewService
         ?EntityId $source,
         #[\SensitiveParameter] string $token,
     ): array {
+        return $this->savedDecision($action, $id, $source, $token, true);
+    }
+
+    /**
+     * The result a confirmed review recorded, read back for the staff member who confirmed it.
+     * It takes the confirm's own checks and records nothing.
+     *
+     * @return array<string,mixed>
+     */
+    public function decided(
+        AccountEntryAction $action,
+        AccountId $id,
+        ?EntityId $source,
+        #[\SensitiveParameter] string $token,
+    ): array {
+        return $this->savedDecision($action, $id, $source, $token, false);
+    }
+
+    /** @return array<string,mixed> */
+    private function savedDecision(
+        AccountEntryAction $action,
+        AccountId $id,
+        ?EntityId $source,
+        #[\SensitiveParameter] string $token,
+        bool $audited,
+    ): array {
         $actor = $this->authorize();
         $proof = $this->boundProof($action, $id, $source, $token, $actor);
         $operation = new EntityId($proof["operation_id"]);
         $hash = hash("sha256", $token);
-        return $this->transactions->run(function () use ($action, $id, $operation, $actor, $hash): array {
+        return $this->transactions->run(function () use ($action, $id, $operation, $actor, $hash, $audited): array {
             $account = $this->accounts->get($id, new HistoryReadBudget());
             $this->actor($actor);
             $accepted = $this->accepted($account, $action, $operation, $actor, $hash);
             if ($accepted === null) {
                 throw new RecordNotFoundException(trans('No saved account decision matches this review.'));
             }
-            $this->audit->record($actor, "account.decision_receipt_read", $operation);
-            $this->actor($actor);
+            if ($audited) {
+                $this->audit->record($actor, "account.decision_receipt_read", $operation);
+                $this->actor($actor);
+            }
             return $accepted;
         });
     }

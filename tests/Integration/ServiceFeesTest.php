@@ -961,6 +961,68 @@ final class ServiceFeesTest extends TestCase
         $this->expectException(AccessDeniedException::class);
         $f->fees()->show($fee, "owner");
     }
+    public function testWriteReadBacksReturnTheWriteResultsAndRecordNothing(): void
+    {
+        [$c, $s, $fee] = $this->fixture();
+        $f = $c->sis;
+        $fees = $f->fees();
+        $tables = fn(): array => [
+            $f->sql->rows("sis_history_events"),
+            $f->sql->rows("sis_history_operations"),
+            $f->sql->rows("sis_audit"),
+            $f->sql->rows("sis_service_fees"),
+            $f->sql->rows("sis_service_fee_policies"),
+            $f->sql->rows("sis_portal_payments"),
+        ];
+        $target = ["student_id" => $s->id->value];
+        $prepared = $fees->prepare($s->personId, "transcript", $target, "staff");
+        self::assertSame($fee->value, $prepared["fee_id"]);
+        $before = $tables();
+        self::assertSame($prepared, $fees->prepared($s->personId, "transcript", $target, "staff"));
+        $policies = $fees->policies();
+        self::assertSame(
+            array_diff_key($policies["transcript"], ["purpose" => true]),
+            $fees->savedPolicy("transcript", 1),
+        );
+        self::assertSame($before, $tables());
+        try {
+            $fees->savedPolicy("transcript", 2);
+            self::fail("A fee policy revision that was never saved was read back.");
+        } catch (ConcurrentModificationException) {
+            self::assertSame($before, $tables());
+        }
+        $other = $f->student();
+        try {
+            $fees->prepared($other->personId, "transcript", ["student_id" => $other->id->value], "staff");
+            self::fail("A fee that was never prepared was read back.");
+        } catch (RecordNotFoundException) {
+            self::assertSame($before, $tables());
+        }
+        $checkout = $this->checkout($c);
+        $started = $checkout->checkout($fee);
+        $after = $tables();
+        $calls = count($c->gateway->calls);
+        self::assertSame($started, $checkout->checkoutPage($fee));
+        self::assertSame($after, $tables());
+        self::assertCount($calls, $c->gateway->calls);
+        $original = $f->access->actor;
+        $f->access->actor = $f->user();
+        try {
+            $checkout->checkoutPage($fee);
+            self::fail("Another user read back the owner's fee checkout.");
+        } catch (AccessDeniedException) {
+            self::assertSame($after, $tables());
+        }
+        $f->access->actor = $original;
+        $f->access->staff = false;
+        $f->access->grants = [];
+        try {
+            $fees->prepared($s->personId, "transcript", $target, "staff");
+            self::fail("A user without fee permission read back a prepared fee.");
+        } catch (AccessDeniedException) {
+            self::assertSame($after, $tables());
+        }
+    }
     public function testHostedConfirmationIsExactIdempotentAndCreatesNoStudentAccount(): void
     {
         [$c, $s, $fee] = $this->fixture();

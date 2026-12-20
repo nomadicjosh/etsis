@@ -23,11 +23,14 @@ use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\EventSourcing\HistoricalEventEvidence;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\Persistence\UnitOfWork;
 use Domain\Shared\Security\StudentAccess;
 use Domain\Shared\Service\Clock;
 use Domain\Shared\ValueObject\EntityId;
 use DomainException;
+
+use function Codefy\Framework\Helpers\trans;
 
 final readonly class StudentLedgerService
 {
@@ -399,7 +402,12 @@ final readonly class StudentLedgerService
         ];
     }
 
-    public function confirm(#[\SensitiveParameter] string $token): array
+    /**
+     * Opens a confirmation token with the same checks for a confirm and for its read-back.
+     *
+     * @return array{0: array<string,mixed>, 1: EntityId, 2: bool}
+     */
+    private function confirmation(#[\SensitiveParameter] string $token): array
     {
         $actor = $this->actor();
         $claim = $this->open($token, "review", $actor, false);
@@ -408,6 +416,86 @@ final readonly class StudentLedgerService
         }
         $closing = in_array($claim["action"], ["close", "reopen"], true);
         $this->fresh($actor, $closing);
+        return [$claim, $actor, $closing];
+    }
+
+    /**
+     * The receipt of an already accepted confirmation, or null when none was recorded.
+     * Callers hold the ledger lock.
+     */
+    private function accepted(#[\SensitiveParameter] array $claim, EntityId $actor, bool $closing): ?array
+    {
+        $operation = new EntityId($claim["operation"]);
+        $saved = $this->evidence->operationEvents($operation);
+        if ($claim['action'] === 'expense') {
+            $posted = $this->control->postedJournal($claim['id']);
+            $saved = $posted === null ? null : [$posted];
+        }
+        $definition = $claim["definition"];
+        if ($saved !== null) {
+            $stored = $saved[0];
+            $p = $stored->event->payload();
+            if ($claim['action'] === 'expense') {
+                $expected = array_map(static fn($line): array => ['account_id' => $line->accountId->value,
+                    'minor' => $line->amount->minor], $this->expenseLines($definition));
+                if (
+                    !$stored->event instanceof JournalWasPosted || $p['lines'] !== $expected
+                    || $p['reference'] !== $definition['reference'] || $p['posted_on'] !== $definition['posted_on']
+                    || $p['currency'] !== $definition['currency']
+                    || $stored->context->actor?->value !== $actor->value
+                    || $stored->context->reason !== $claim['reason']
+                    || $stored->context->origin !== 'command'
+                    || $stored->context->correlation?->value !== $claim['operation']
+                    || (string) $stored->event->aggregateId() !== $claim['id']
+                ) {
+                    throw new ConcurrentModificationException('This expense belongs to another instruction.');
+                }
+                $this->fresh($actor);
+                return ['id' => $claim['id'], 'action' => 'expense', 'position' => 1];
+            }
+            if (
+                $stored->context->actor?->value !== $actor->value ||
+                (string) $stored->event->aggregateId() !== $claim["id"] ||
+                !(
+                    $stored->event instanceof LedgerBookWasPublished ||
+                    $stored->event instanceof LedgerPeriodWasRecorded
+                ) ||
+                LedgerSchema::hash($p["definition"]) !==
+                    LedgerSchema::hash($definition) ||
+                $stored->context->reason !== $claim["reason"]
+            ) {
+                throw new ConcurrentModificationException(
+                    "This accounting operation belongs to another instruction.",
+                );
+            }
+            $this->control->validateDecision($stored);
+            if ($claim['action'] === 'fee_mapping') {
+                $this->commands->assertActor($actor, 'sis:fees:configure');
+            }
+            $this->fresh($actor, $closing);
+            return [
+                "id" => $claim["id"],
+                "action" => $claim["action"],
+                "position" => $stored->event->playhead(),
+            ];
+        }
+        return null;
+    }
+
+    /** The receipt of this administrator's confirmed accounting action; records nothing. */
+    public function confirmed(#[\SensitiveParameter] string $token): array
+    {
+        [$claim, $actor, $closing] = $this->confirmation($token);
+        return $this->transactions->run(function () use ($claim, $actor, $closing): array {
+            $this->control->records->lock();
+            return $this->accepted($claim, $actor, $closing)
+                ?? throw new RecordNotFoundException(trans('No confirmed accounting action matches this review.'));
+        });
+    }
+
+    public function confirm(#[\SensitiveParameter] string $token): array
+    {
+        [$claim, $actor, $closing] = $this->confirmation($token);
         return $this->transactions->run(function () use (
             $token,
             $claim,
@@ -415,60 +503,12 @@ final readonly class StudentLedgerService
             $closing,
         ): array {
             $this->control->records->lock();
+            $accepted = $this->accepted($claim, $actor, $closing);
+            if ($accepted !== null) {
+                return $accepted;
+            }
             $operation = new EntityId($claim["operation"]);
-            $saved = $this->evidence->operationEvents($operation);
-            if ($claim['action'] === 'expense') {
-                $posted = $this->control->postedJournal($claim['id']);
-                $saved = $posted === null ? null : [$posted];
-            }
             $definition = $claim["definition"];
-            if ($saved !== null) {
-                $stored = $saved[0];
-                $p = $stored->event->payload();
-                if ($claim['action'] === 'expense') {
-                    $expected = array_map(static fn($line): array => ['account_id' => $line->accountId->value,
-                        'minor' => $line->amount->minor], $this->expenseLines($definition));
-                    if (
-                        !$stored->event instanceof JournalWasPosted || $p['lines'] !== $expected
-                        || $p['reference'] !== $definition['reference'] || $p['posted_on'] !== $definition['posted_on']
-                        || $p['currency'] !== $definition['currency']
-                        || $stored->context->actor?->value !== $actor->value
-                        || $stored->context->reason !== $claim['reason']
-                        || $stored->context->origin !== 'command'
-                        || $stored->context->correlation?->value !== $claim['operation']
-                        || (string) $stored->event->aggregateId() !== $claim['id']
-                    ) {
-                        throw new ConcurrentModificationException('This expense belongs to another instruction.');
-                    }
-                    $this->fresh($actor);
-                    return ['id' => $claim['id'], 'action' => 'expense', 'position' => 1];
-                }
-                if (
-                    $stored->context->actor?->value !== $actor->value ||
-                    (string) $stored->event->aggregateId() !== $claim["id"] ||
-                    !(
-                        $stored->event instanceof LedgerBookWasPublished ||
-                        $stored->event instanceof LedgerPeriodWasRecorded
-                    ) ||
-                    LedgerSchema::hash($p["definition"]) !==
-                        LedgerSchema::hash($definition) ||
-                    $stored->context->reason !== $claim["reason"]
-                ) {
-                    throw new ConcurrentModificationException(
-                        "This accounting operation belongs to another instruction.",
-                    );
-                }
-                $this->control->validateDecision($stored);
-                if ($claim['action'] === 'fee_mapping') {
-                    $this->commands->assertActor($actor, 'sis:fees:configure');
-                }
-                $this->fresh($actor, $closing);
-                return [
-                    "id" => $claim["id"],
-                    "action" => $claim["action"],
-                    "position" => $stored->event->playhead(),
-                ];
-            }
             $this->open($token, "review", $actor);
             $book = $this->control->book($definition["currency"]);
             if ($book !== null) {

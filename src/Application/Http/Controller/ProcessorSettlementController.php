@@ -5,7 +5,18 @@ declare(strict_types=1);
 namespace Application\Http\Controller;
 
 use Application\Http\FormInput;
-use Domain\Payments\Service\SettlementService;
+use Codefy\CommandBus\CommandBus;
+use Codefy\QueryBus\QueryBus;
+use Domain\Payments\Command\ConfirmProcessorSettlementCommand;
+use Domain\Payments\Query\ConfirmedProcessorSettlementQuery;
+use Domain\Payments\Query\ProcessorConnectionsQuery;
+use Domain\Payments\Query\ProcessorSettlementAccountsQuery;
+use Domain\Payments\Query\ProcessorSettlementCorrectionReviewQuery;
+use Domain\Payments\Query\ProcessorSettlementDirectoryQuery;
+use Domain\Payments\Query\ProcessorSettlementInspectionQuery;
+use Domain\Payments\Query\ProcessorSettlementJournalsQuery;
+use Domain\Payments\Query\ProcessorSettlementQuery;
+use Domain\Payments\Query\ProcessorSettlementReviewQuery;
 use Domain\Shared\ValueObject\EntityId;
 use Laminas\Diactoros\Response\JsonResponse;
 use Psr\Http\Message\ResponseInterface;
@@ -13,8 +24,10 @@ use Qubus\Http\ServerRequest;
 
 final readonly class ProcessorSettlementController
 {
-    public function __construct(private SettlementService $service)
-    {
+    public function __construct(
+        private CommandBus $commands,
+        private QueryBus $queries,
+    ) {
     }
 
     private function json(array $data): ResponseInterface
@@ -27,8 +40,10 @@ final readonly class ProcessorSettlementController
     public function directory(ServerRequest $request): ResponseInterface
     {
         return $this->json(
-            $this->service->directory(
-                new FormInput($request->getQueryParams())->optionalId("after"),
+            $this->queries->execute(
+                new ProcessorSettlementDirectoryQuery(
+                    new FormInput($request->getQueryParams())->optionalId("after"),
+                ),
             ),
         );
     }
@@ -36,8 +51,10 @@ final readonly class ProcessorSettlementController
     public function connections(ServerRequest $request): ResponseInterface
     {
         return $this->json(
-            $this->service->connections(
-                new FormInput($request->getQueryParams())->optionalId("after"),
+            $this->queries->execute(
+                new ProcessorConnectionsQuery(
+                    new FormInput($request->getQueryParams())->optionalId("after"),
+                ),
             ),
         );
     }
@@ -46,10 +63,12 @@ final readonly class ProcessorSettlementController
     {
         $f = new FormInput($request->getQueryParams());
         return $this->json(
-            $this->service->accounts(
-                $f->text("currency", 3),
-                $f->text("kind", 16),
-                $f->optionalId("after"),
+            $this->queries->execute(
+                new ProcessorSettlementAccountsQuery(
+                    $f->text("currency", 3),
+                    $f->text("kind", 16),
+                    $f->optionalId("after"),
+                ),
             ),
         );
     }
@@ -57,22 +76,26 @@ final readonly class ProcessorSettlementController
     public function journals(ServerRequest $request): ResponseInterface
     {
         $f = new FormInput($request->getQueryParams());
-        return $this->json($this->service->journalChoices($f->text('currency', 3), $f->optionalId('after')));
+        return $this->json($this->queries->execute(
+            new ProcessorSettlementJournalsQuery($f->text('currency', 3), $f->optionalId('after')),
+        ));
     }
 
     public function show(string $id): ResponseInterface
     {
-        return $this->json($this->service->show(new EntityId($id)));
+        return $this->json($this->queries->execute(new ProcessorSettlementQuery(new EntityId($id))));
     }
 
     public function inspect(ServerRequest $request): ResponseInterface
     {
         $f = FormInput::from($request);
         return $this->json(
-            $this->service->inspect(
-                $f->id("connection_id"),
-                $f->text("kind", 16),
-                $f->text("reference", 191),
+            $this->queries->execute(
+                new ProcessorSettlementInspectionQuery(
+                    $f->id("connection_id"),
+                    $f->text("kind", 16),
+                    $f->text("reference", 191),
+                ),
             ),
         );
     }
@@ -91,16 +114,12 @@ final readonly class ProcessorSettlementController
             'existing_confirmed' => $journal !== null && $f->requiredBoolean('existing_confirmed'),
             'allocate' => $journal !== null && $f->boolean('allocate'),
         ];
-        return $this->json($journal === null ? $this->service->review(
-            $f->text('source_token', 32768),
-            $input,
-            $f->bodyText('reason')
-        ) : $this->service->reviewAssociation(
+        return $this->json($this->queries->execute(new ProcessorSettlementReviewQuery(
             $f->text('source_token', 32768),
             $input,
             $f->bodyText('reason'),
-            $journal
-        ));
+            $journal,
+        )));
     }
 
     public function correction(
@@ -109,21 +128,23 @@ final readonly class ProcessorSettlementController
     ): ResponseInterface {
         $f = FormInput::from($request);
         return $this->json(
-            $this->service->reviewCorrection(
-                new EntityId($id),
-                $f->integer("version"),
-                $f->date("posted_on")->format("Y-m-d"),
-                $f->bodyText("reason"),
+            $this->queries->execute(
+                new ProcessorSettlementCorrectionReviewQuery(
+                    new EntityId($id),
+                    $f->integer("version"),
+                    $f->date("posted_on")->format("Y-m-d"),
+                    $f->bodyText("reason"),
+                ),
             ),
         );
     }
 
     public function confirm(ServerRequest $request): ResponseInterface
     {
+        $token = FormInput::from($request)->text("review_token", 32768);
+        $this->commands->execute(new ConfirmProcessorSettlementCommand($token));
         return $this->json(
-            $this->service->confirm(
-                FormInput::from($request)->text("review_token", 32768),
-            ),
+            $this->queries->execute(new ConfirmedProcessorSettlementQuery($token)),
         );
     }
 }

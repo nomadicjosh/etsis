@@ -180,17 +180,7 @@ final readonly class FinancialReviewService
             $current = $this->reviews->get($id);
             $previous = $this->reviews->action($operation);
             if ($previous !== null) {
-                $data = $this->payload($previous);
-                if (
-                    ($data["result"]["id"] ?? null) !== $id->value ||
-                    $previous["review_id"] !== $id->value ||
-                    $previous["actor_id"] !== $actor->value ||
-                    $data["request"] !== $request
-                ) {
-                    throw new ConcurrentModificationException("This operation belongs to another finance change.");
-                }
-                $this->staff($actor, $references !== []);
-                return $data["result"];
+                return $this->accepted($previous, $id, $actor, $request, $references);
             }
             if ($current->version !== $version) {
                 throw new ConcurrentModificationException("The finance review changed. Reload it before saving.");
@@ -228,6 +218,59 @@ final readonly class FinancialReviewService
             }
             return $result;
         });
+    }
+
+    /**
+     * The result of this staff member's recorded finance change; records nothing.
+     *
+     * @param list<PostingReference> $postings
+     * @return array<string, mixed>
+     */
+    public function changed(
+        EntityId $id,
+        EntityId $operation,
+        int $version,
+        string $action,
+        #[\SensitiveParameter] string $reason,
+        array $postings = [],
+    ): array {
+        $actor = $this->staff(accounts: $postings !== []);
+        $references = $this->references($postings);
+        $request = $this->decisionRequest($version, $action, $reason, $references);
+        return $this->transactions->run(function () use ($id, $operation, $actor, $request, $references): array {
+            $this->reviews->lock($id);
+            $previous = $this->reviews->action($operation)
+                ?? throw new RecordNotFoundException(trans('No matching finance review change was found.'));
+            return $this->accepted($previous, $id, $actor, $request, $references);
+        });
+    }
+
+    /**
+     * A recorded change replays only for the same review, staff member and request.
+     *
+     * @param array<string, mixed> $previous
+     * @param array<string, mixed> $request
+     * @param list<PostingReference> $references
+     * @return array<string, mixed>
+     */
+    private function accepted(
+        #[\SensitiveParameter] array $previous,
+        EntityId $id,
+        EntityId $actor,
+        #[\SensitiveParameter] array $request,
+        array $references,
+    ): array {
+        $data = $this->payload($previous);
+        if (
+            ($data["result"]["id"] ?? null) !== $id->value ||
+            $previous["review_id"] !== $id->value ||
+            $previous["actor_id"] !== $actor->value ||
+            $data["request"] !== $request
+        ) {
+            throw new ConcurrentModificationException("This operation belongs to another finance change.");
+        }
+        $this->staff($actor, $references !== []);
+        return $data["result"];
     }
 
     /** @param list<PostingReference> $postings

@@ -12,6 +12,7 @@ use Domain\Payments\ValueObject\StatementCloseRules;
 use Domain\Shared\EventSourcing\EventContext;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\Persistence\UnitOfWork;
 use Domain\Shared\Security\StudentAccess;
 use Domain\Shared\Service\Clock;
@@ -207,31 +208,20 @@ final readonly class StatementCertificationService
 ): array {
             $this->roles->lock();
             $this->control->records->lock();
-            $old = $this->ledger->load($id);
-            foreach ($old['history'] ?? [] as $h) {
-                if ($h['operation_id'] !== $operation->value) {
-                    continue;
-                }
-                $input = LedgerSchema::hash([$id->value, $version, $statement?->value, $statementVersion,
-                    $action, $reason, $attested]);
-                if (
-                    $h['actor_id'] !== $actor->value || $h['version'] !== $version + 1 ||
-                    $h['reason'] !== $reason || $h['input_hash'] !== $input
-                ) {
-                    throw new AccessDeniedException();
-                }
-                $p = ['definition' => $h['definition'], 'input_hash' => $input];
-                $this->proof->validate(
-                    $token,
-                    'statement_close',
-                    $action,
-                    $id,
-                    $actor,
-                    $operation,
-                    LedgerSchema::hash($p),
-                    true
-                );
-                return ['id' => $id->value, 'version' => $h['version']];
+            $accepted = $this->accepted(
+                $id,
+                $version,
+                $statement,
+                $statementVersion,
+                $action,
+                $reason,
+                $attested,
+                $operation,
+                $token,
+                $actor
+            );
+            if ($accepted !== null) {
+                return $accepted;
             }
             $p = $this->proposal($id, $version, $statement, $statementVersion, $action, $reason, $attested, $actor);
             $this->proof->validate($token, 'statement_close', $action, $id, $actor, $operation, LedgerSchema::hash($p));
@@ -264,6 +254,93 @@ final readonly class StatementCertificationService
             }
             return $saved;
         });
+    }
+
+    /**
+     * The certification a confirmed review recorded, read back for the staff member who confirmed it.
+     * It takes the confirm's locks and replay checks and records nothing.
+     */
+    public function confirmed(
+        EntityId $id,
+        int $version,
+        ?EntityId $statement,
+        ?int $statementVersion,
+        string $action,
+        #[\SensitiveParameter] string $reason,
+        bool $attested,
+        EntityId $operation,
+        #[\SensitiveParameter] string $token
+    ): array {
+        $actor = $this->actor(import: $action === 'certify');
+        return $this->transactions->run(function () use (
+            $id,
+            $version,
+            $statement,
+            $statementVersion,
+            $action,
+            $reason,
+            $attested,
+            $operation,
+            $token,
+            $actor
+): array {
+            $this->roles->lock();
+            $this->control->records->lock();
+            return $this->accepted(
+                $id,
+                $version,
+                $statement,
+                $statementVersion,
+                $action,
+                $reason,
+                $attested,
+                $operation,
+                $token,
+                $actor
+            ) ?? throw new RecordNotFoundException(trans('No statement certification matches this review.'));
+        });
+    }
+
+    /** The original result when this operation already recorded the reviewed certification. */
+    private function accepted(
+        EntityId $id,
+        int $version,
+        ?EntityId $statement,
+        ?int $statementVersion,
+        string $action,
+        #[\SensitiveParameter] string $reason,
+        bool $attested,
+        EntityId $operation,
+        #[\SensitiveParameter] string $token,
+        EntityId $actor
+    ): ?array {
+        $old = $this->ledger->load($id);
+        foreach ($old['history'] ?? [] as $h) {
+            if ($h['operation_id'] !== $operation->value) {
+                continue;
+            }
+            $input = LedgerSchema::hash([$id->value, $version, $statement?->value, $statementVersion,
+                $action, $reason, $attested]);
+            if (
+                $h['actor_id'] !== $actor->value || $h['version'] !== $version + 1 ||
+                $h['reason'] !== $reason || $h['input_hash'] !== $input
+            ) {
+                throw new AccessDeniedException();
+            }
+            $p = ['definition' => $h['definition'], 'input_hash' => $input];
+            $this->proof->validate(
+                $token,
+                'statement_close',
+                $action,
+                $id,
+                $actor,
+                $operation,
+                LedgerSchema::hash($p),
+                true
+            );
+            return ['id' => $id->value, 'version' => $h['version']];
+        }
+        return null;
     }
 
     private function summary(array $d): array

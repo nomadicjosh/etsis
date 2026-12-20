@@ -94,6 +94,15 @@ final readonly class TermBillingService
         return $rule;
     }
 
+    /** Whether a billing rule a retirement names is already retired; it records nothing. */
+    public function ruleRetired(BillingRuleId $id): bool
+    {
+        $actor = $this->access->requirePermission("sis:finance:post");
+        $retired = $this->rules->get($id)->isRetired();
+        $this->commands->assertActor($actor, "sis:finance:post");
+        return $retired;
+    }
+
     /** @return array{status:string} */
     public function retire(
         BillingRuleId $id,

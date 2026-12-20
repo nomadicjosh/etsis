@@ -31,6 +31,8 @@ use Domain\Tuition\Event\PaymentPlanTemplateWasRecorded;
 use Domain\Tuition\ValueObject\InvoiceCharge;
 use Domain\Tuition\ValueObject\PaymentPlanSchema;
 
+use function Codefy\Framework\Helpers\trans;
+
 final readonly class PaymentPlanService
 {
     public function __construct(
@@ -772,32 +774,7 @@ final readonly class PaymentPlanService
     public function confirm(string $token): array
     {
         $actor = $this->staff(true);
-        try {
-            if (strlen($token) > 262144) {
-                throw new \InvalidArgumentException();
-            }
-            $p = json_decode(
-                $this->cipher->open($token),
-                true,
-                25,
-                JSON_THROW_ON_ERROR,
-            );
-            if (
-                ($p["purpose"] ?? null) !== "payment.plan.review" ||
-                $p["actor"] !== $actor->value ||
-                !is_int($p["issued"]) ||
-                !is_int($p["version"]) ||
-                !in_array(
-                    $p["kind"],
-                    ["templates", "assignments", "plans", "cancel", "decline"],
-                    true,
-                )
-            ) {
-                throw new \InvalidArgumentException();
-            }
-        } catch (\Throwable) {
-            throw new AccessDeniedException();
-        }
+        $p = $this->reviewed($token, $actor);
         $setup = in_array($p["kind"], ["templates", "assignments"], true);
         $this->same($actor, true, $setup);
         return $this->transactions->run(function () use (
@@ -820,53 +797,7 @@ final readonly class PaymentPlanService
             }
             $old = $this->evidence->operationEvents($operation);
             if ($old !== null) {
-                $stored = $old[0];
-                $payload = $stored->event->payload();
-                if (
-                    (string) $stored->event->aggregateId() !== $id->value ||
-                    $stored->context->actor?->value !== $actor->value ||
-                    $stored->context->reason !== $p["reason"] ||
-                    LedgerSchema::hash($payload["definition"] ?? []) !==
-                        LedgerSchema::hash($d) ||
-                    $payload["operation_id"] !== $operation->value
-                ) {
-                    throw new CorruptHistoryException();
-                }
-                $this->plans->setting($kind, $id);
-                if (
-                    $p["kind"] === "plans" &&
-                    ($p["basis"]["request"] ?? null) !== null
-                ) {
-                    $child = \Domain\Gradebook\ValueObject\PublishedGradeId::forVersion(
-                        $operation,
-                        "payment-plan-request-acceptance",
-                    );
-                    $accepted = ($this->evidence->operationEvents($child) ??
-                        throw new CorruptHistoryException())[0];
-                    $request = $p["basis"]["request"]["definition"];
-                    $request["status"] = "accepted";
-                    $request[
-                        "plan_event_id"
-                    ] = (string) $stored->event->eventId();
-                    if (
-                        !(
-                            $accepted->event instanceof
-                            \Domain\Tuition\Event\PaymentPlanRequestWasRecorded
-                        ) ||
-                        $accepted->context->actor?->value !== $actor->value ||
-                        LedgerSchema::hash(
-                            $accepted->event->payload()["definition"],
-                        ) !== LedgerSchema::hash($request)
-                    ) {
-                        throw new CorruptHistoryException();
-                    }
-                }
-                $this->same($actor, true, $setup);
-                return [
-                    "id" => $id->value,
-                    "kind" => $p["kind"],
-                    "bill_id" => $d["bill_id"] ?? null,
-                ];
+                return $this->accepted($p, $actor, $setup, $id, $kind, $d, $operation, $old);
             }
             $this->fresh($p);
             $this->same($actor, true, $setup);
@@ -934,6 +865,134 @@ final readonly class PaymentPlanService
                 "kind" => $p["kind"],
                 "bill_id" => $d["bill_id"] ?? null,
             ];
+        });
+    }
+
+    /** The sealed review a confirmation presents, opened for the same staff member who issued it. */
+    private function reviewed(#[\SensitiveParameter] string $token, EntityId $actor): array
+    {
+        try {
+            if (strlen($token) > 262144) {
+                throw new \InvalidArgumentException();
+            }
+            $p = json_decode(
+                $this->cipher->open($token),
+                true,
+                25,
+                JSON_THROW_ON_ERROR,
+            );
+            if (
+                ($p["purpose"] ?? null) !== "payment.plan.review" ||
+                $p["actor"] !== $actor->value ||
+                !is_int($p["issued"]) ||
+                !is_int($p["version"]) ||
+                !in_array(
+                    $p["kind"],
+                    ["templates", "assignments", "plans", "cancel", "decline"],
+                    true,
+                )
+            ) {
+                throw new \InvalidArgumentException();
+            }
+        } catch (\Throwable) {
+            throw new AccessDeniedException();
+        }
+        return $p;
+    }
+
+    /**
+     * The original result of an operation already recorded from this review, verified against its stored events.
+     *
+     * @param list<\Domain\Shared\EventSourcing\StoredEvent> $old
+     */
+    private function accepted(
+        array $p,
+        EntityId $actor,
+        bool $setup,
+        EntityId $id,
+        string $kind,
+        array $d,
+        EntityId $operation,
+        array $old,
+    ): array {
+        $stored = $old[0];
+        $payload = $stored->event->payload();
+        if (
+            (string) $stored->event->aggregateId() !== $id->value ||
+            $stored->context->actor?->value !== $actor->value ||
+            $stored->context->reason !== $p["reason"] ||
+            LedgerSchema::hash($payload["definition"] ?? []) !==
+                LedgerSchema::hash($d) ||
+            $payload["operation_id"] !== $operation->value
+        ) {
+            throw new CorruptHistoryException();
+        }
+        $this->plans->setting($kind, $id);
+        if (
+            $p["kind"] === "plans" &&
+            ($p["basis"]["request"] ?? null) !== null
+        ) {
+            $child = \Domain\Gradebook\ValueObject\PublishedGradeId::forVersion(
+                $operation,
+                "payment-plan-request-acceptance",
+            );
+            $accepted = ($this->evidence->operationEvents($child) ??
+                throw new CorruptHistoryException())[0];
+            $request = $p["basis"]["request"]["definition"];
+            $request["status"] = "accepted";
+            $request[
+            "plan_event_id"
+            ] = (string) $stored->event->eventId();
+            if (
+                !(
+                    $accepted->event instanceof
+                    \Domain\Tuition\Event\PaymentPlanRequestWasRecorded
+                ) ||
+                $accepted->context->actor?->value !== $actor->value ||
+                LedgerSchema::hash(
+                    $accepted->event->payload()["definition"],
+                ) !== LedgerSchema::hash($request)
+            ) {
+                throw new CorruptHistoryException();
+            }
+        }
+        $this->same($actor, true, $setup);
+        return [
+            "id" => $id->value,
+            "kind" => $p["kind"],
+            "bill_id" => $d["bill_id"] ?? null,
+        ];
+    }
+
+    /**
+     * The result an accepted review returned, read back under the confirmation's locks and replay checks.
+     * It records nothing; a review that was never confirmed is not found.
+     */
+    public function confirmed(#[\SensitiveParameter] string $token): array
+    {
+        $actor = $this->staff(true);
+        $p = $this->reviewed($token, $actor);
+        $setup = in_array($p["kind"], ["templates", "assignments"], true);
+        $this->same($actor, true, $setup);
+        return $this->transactions->run(function () use ($p, $actor, $setup): array {
+            $id = new EntityId($p["id"]);
+            $kind = match ($p["kind"]) {
+                "cancel" => "plans",
+                "decline" => "requests",
+                default => $p["kind"],
+            };
+            $d = $p["definition"];
+            $operation = new EntityId($p["operation"]);
+            if ($setup) {
+                $this->control->records->lock();
+            } else {
+                $this->lockBill(new EntityId($d["bill_id"]), $actor);
+            }
+            $old = $this->evidence->operationEvents($operation);
+            if ($old === null) {
+                throw new RecordNotFoundException(trans('This payment plan review has not been confirmed.'));
+            }
+            return $this->accepted($p, $actor, $setup, $id, $kind, $d, $operation, $old);
         });
     }
 

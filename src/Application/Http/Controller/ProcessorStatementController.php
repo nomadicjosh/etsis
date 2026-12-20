@@ -5,7 +5,13 @@ declare(strict_types=1);
 namespace Application\Http\Controller;
 
 use Application\Http\FormInput;
-use Domain\Payments\Service\ProcessorStatementService;
+use Codefy\CommandBus\CommandBus;
+use Codefy\QueryBus\QueryBus;
+use Domain\Payments\Command\RemoveProcessorStatementCommand;
+use Domain\Payments\Command\StartProcessorStatementCommand;
+use Domain\Payments\Query\ProcessorStatementQuery;
+use Domain\Payments\Query\ProcessorStatementsQuery;
+use Domain\Payments\Query\StartedProcessorStatementQuery;
 use Domain\Shared\ValueObject\EntityId;
 use Laminas\Diactoros\Response\JsonResponse;
 use Psr\Http\Message\ResponseInterface;
@@ -13,8 +19,10 @@ use Qubus\Http\ServerRequest;
 
 final readonly class ProcessorStatementController
 {
-    public function __construct(private ProcessorStatementService $service)
-    {
+    public function __construct(
+        private CommandBus $commands,
+        private QueryBus $queries,
+    ) {
     }
 
     private function json(array $data): ResponseInterface
@@ -27,8 +35,10 @@ final readonly class ProcessorStatementController
     public function directory(ServerRequest $request): ResponseInterface
     {
         return $this->json(
-            $this->service->directory(
-                new FormInput($request->getQueryParams())->optionalId("after"),
+            $this->queries->execute(
+                new ProcessorStatementsQuery(
+                    new FormInput($request->getQueryParams())->optionalId("after"),
+                ),
             ),
         );
     }
@@ -36,11 +46,11 @@ final readonly class ProcessorStatementController
     public function start(ServerRequest $request): ResponseInterface
     {
         $f = FormInput::from($request);
+        $connection = $f->id("connection_id");
+        $payout = $f->text("reference", 191);
+        $this->commands->execute(new StartProcessorStatementCommand($connection, $payout));
         return $this->json(
-            $this->service->start(
-                $f->id("connection_id"),
-                $f->text("reference", 191),
-            ),
+            $this->queries->execute(new StartedProcessorStatementQuery($connection, $payout)),
         );
     }
 
@@ -48,11 +58,13 @@ final readonly class ProcessorStatementController
     {
         $f = new FormInput($request->getQueryParams());
         return $this->json(
-            $this->service->show(
-                new EntityId($id),
-                array_key_exists("offset", $request->getQueryParams())
-                    ? $f->integer("offset")
-                    : 0,
+            $this->queries->execute(
+                new ProcessorStatementQuery(
+                    new EntityId($id),
+                    array_key_exists("offset", $request->getQueryParams())
+                        ? $f->integer("offset")
+                        : 0,
+                ),
             ),
         );
     }
@@ -61,11 +73,12 @@ final readonly class ProcessorStatementController
         ServerRequest $request,
         string $id,
     ): ResponseInterface {
-        return $this->json(
-            $this->service->remove(
+        $this->commands->execute(
+            new RemoveProcessorStatementCommand(
                 new EntityId($id),
                 FormInput::from($request)->integer("version"),
             ),
         );
+        return $this->json(["removed" => true]);
     }
 }

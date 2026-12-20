@@ -227,6 +227,28 @@ final readonly class PortalPaymentService
         $this->links->authorized($grant);
         return $url;
     }
+    /**
+     * The hosted page already attached to a payer session's checkout. The session coordinator authenticates the
+     * browser claim and binds the record to it first; reading the page starts no provider session.
+     */
+    public function payerCheckoutUrl(array $record, array $grant): string
+    {
+        $this->links->authorized($grant);
+        $now = $this->clock->now()->getTimestamp();
+        if (
+            $record['purpose'] !== 'account' || $record['fee_id'] !== null
+            || ($record['payer_link_id'] ?? null) !== $grant['id']
+        ) {
+            throw new AccessDeniedException();
+        }
+        if ($record['status'] !== 'pending' || (int) $record['expires_at'] <= $now + 60) {
+            throw new DomainException(trans('This checkout has completed or expired. Reload this payment.'));
+        }
+        $url = $this->hosted->page($record);
+        $this->links->authorized($grant);
+        return $url;
+    }
+
     private function sameIntent(
         array $record,
         ?int $minor,

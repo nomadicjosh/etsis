@@ -768,40 +768,7 @@ final readonly class TuitionService
             $op = new EntityId($p["operation"]);
             $old = $this->evidence->operationEvents($op);
             if ($old !== null) {
-                $stored = $old[0];
-                $payload = $stored->event->payload();
-                if (
-                    $stored->context->actor?->value !== $actor->value ||
-                    $stored->context->reason !== $p["reason"] ||
-                    (string) $stored->event->aggregateId() !== $p["id"]
-                ) {
-                    throw new ConcurrentModificationException(
-                        "This operation belongs to another tuition decision.",
-                    );
-                }
-                if ($p["action"] === "invoice") {
-                    $result =
-                        $root->state()["invoices"][
-                            $p["definition"]["invoice_id"]
-                        ] ?? throw new CorruptHistoryException();
-                    $this->checkInvoiceReceipt($p, $result);
-                    $this->invoice(new EntityId($result["invoice_id"]));
-                } elseif (
-                    LedgerSchema::hash(
-                        $payload["definition"] ?? $payload["details"],
-                    ) !== LedgerSchema::hash($p["definition"])
-                ) {
-                    throw new CorruptHistoryException();
-                }
-                $this->sameActor($actor, true, $setup);
-                return [
-                    "id" =>
-                        $p["action"] === "invoice"
-                            ? $p["definition"]["invoice_id"]
-                            : $id->value,
-                    "action" => $p["action"],
-                    "bill_id" => $p["action"] === "invoice" ? $id->value : null,
-                ];
+                return $this->accepted($p, $actor, $setup, $id, $old, $root ?? null);
             }
             $this->fresh($p);
             $this->sameActor($actor, true, $setup);
@@ -1010,6 +977,95 @@ final readonly class TuitionService
                 "bill_id" => $p["action"] === "invoice" ? $id->value : null,
             ];
         });
+    }
+
+    /**
+     * Reads back the result of a confirmed tuition review without recording anything.
+     *
+     * It takes the same permission, proof, staff and lock checks as confirm, then returns
+     * the receipt confirm's own replay returns. A review that was never confirmed is not found.
+     *
+     * @return array{id: string, action: string, bill_id: ?string}
+     */
+    public function confirmed(#[\SensitiveParameter] string $token): array
+    {
+        $actor = $this->staff(true);
+        $p = $this->proof($token, $actor);
+        $setup = in_array(
+            $p["action"],
+            ["schedule", "assignment", "reprice"],
+            true,
+        );
+        $this->sameActor($actor, true, $setup);
+        return $this->transactions->run(function () use (
+            $p,
+            $actor,
+            $setup,
+        ): array {
+            $id = new EntityId($p["id"]);
+            if (in_array($p["action"], ["invoice", "reprice"], true)) {
+                [, , , , $root] = $this->lockedBill($id);
+            } else {
+                $this->control->records->lock();
+            }
+            $old =
+                $this->evidence->operationEvents(new EntityId($p["operation"])) ??
+                throw new RecordNotFoundException(
+                    "This tuition review was not confirmed.",
+                );
+            return $this->accepted($p, $actor, $setup, $id, $old, $root ?? null);
+        });
+    }
+
+    /**
+     * Confirms that a recorded operation is this review's own decision and returns its receipt.
+     *
+     * @param array<string,mixed> $p
+     * @param list<\Domain\Shared\EventSourcing\StoredEvent> $old
+     * @return array{id: string, action: string, bill_id: ?string}
+     */
+    private function accepted(
+        array $p,
+        EntityId $actor,
+        bool $setup,
+        EntityId $id,
+        array $old,
+        ?TuitionBill $root,
+    ): array {
+        $stored = $old[0];
+        $payload = $stored->event->payload();
+        if (
+            $stored->context->actor?->value !== $actor->value ||
+            $stored->context->reason !== $p["reason"] ||
+            (string) $stored->event->aggregateId() !== $p["id"]
+        ) {
+            throw new ConcurrentModificationException(
+                "This operation belongs to another tuition decision.",
+            );
+        }
+        if ($p["action"] === "invoice") {
+            $result =
+            $root?->state()["invoices"][
+            $p["definition"]["invoice_id"]
+            ] ?? throw new CorruptHistoryException();
+            $this->checkInvoiceReceipt($p, $result);
+            $this->invoice(new EntityId($result["invoice_id"]));
+        } elseif (
+            LedgerSchema::hash(
+                $payload["definition"] ?? $payload["details"],
+            ) !== LedgerSchema::hash($p["definition"])
+        ) {
+            throw new CorruptHistoryException();
+        }
+        $this->sameActor($actor, true, $setup);
+        return [
+            "id" =>
+                $p["action"] === "invoice"
+                    ? $p["definition"]["invoice_id"]
+                    : $id->value,
+            "action" => $p["action"],
+            "bill_id" => $p["action"] === "invoice" ? $id->value : null,
+        ];
     }
 
     private function checkInvoiceReceipt(array $p, array $d): void

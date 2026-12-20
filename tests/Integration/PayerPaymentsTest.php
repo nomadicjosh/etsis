@@ -83,6 +83,32 @@ final class PayerPaymentsTest extends TestCase
         )[0];
         self::assertSame("payer", $entry["payment_origin"]);
     }
+    public function testCheckoutPageReadReturnsTheOpenedPageAndRecordsNothing(): void
+    {
+        $f = $this->configured();
+        $g = $f["g"];
+        $payers = $f["payers"];
+        try {
+            $payers->checkoutUrl($f["cookie"]);
+            self::fail("A session without an opened checkout has no page.");
+        } catch (\DomainException) {
+            self::assertCount(0, $g->sis->sql->rows("sis_portal_payments"));
+        }
+        $url = $payers->checkout($f["cookie"], 3456, new ReceiptChoice());
+        $tables = ["sis_portal_payments", "sis_audit", "sis_history_events", "sis_history_operations"];
+        $before = array_map(static fn(string $t): array => $g->sis->sql->rows($t), $tables);
+        self::assertSame($url, $payers->checkoutUrl($f["cookie"]));
+        self::assertSame($before, array_map(static fn(string $t): array => $g->sis->sql->rows($t), $tables));
+        try {
+            $payers->checkoutUrl($f["cookie"] . "x");
+            self::fail("A forged session read another checkout.");
+        } catch (\Domain\Shared\Exception\AccessDeniedException) {
+            self::assertTrue(true);
+        }
+        self::assertSame(1, $g->campus->worker($g->gateway)->run()["done"]);
+        $this->expectException(\DomainException::class);
+        $payers->checkoutUrl($f["cookie"]);
+    }
     public function testRegenerationRevokesNewAccessButDoesNotAbandonAnEarlierAuthorization(): void
     {
         $f = $this->configured();
@@ -245,7 +271,17 @@ final class PayerPaymentsTest extends TestCase
         } catch (\Domain\Shared\Exception\ConcurrentModificationException) {
             self::assertSame([$row], $s->sql->rows('sis_payment_receipts'));
         }
-        $service->confirmResend($r['review_token']);
+        try {
+            $service->resent($r['review_token']);
+            self::fail('An unconfirmed resend has no result.');
+        } catch (\Domain\Shared\Exception\RecordNotFoundException) {
+            self::assertSame([$row], $s->sql->rows('sis_payment_receipts'));
+        }
+        $accepted = $service->confirmResend($r['review_token']);
+        $tables = ['sis_payment_receipts', 'sis_audit', 'sis_history_events', 'sis_history_operations'];
+        $before = array_map(static fn(string $t): array => $s->sql->rows($t), $tables);
+        self::assertSame($accepted, $service->resent($r['review_token']));
+        self::assertSame($before, array_map(static fn(string $t): array => $s->sql->rows($t), $tables));
         $pending = $s->sql->rows('sis_payment_receipts');
         $saved = $service->resendStatus($r['review_token']);
         self::assertSame('queued', $saved['status']);
@@ -265,6 +301,9 @@ final class PayerPaymentsTest extends TestCase
         self::assertStringContainsString("USD 10.00", $mail->messages[1][2]);
         self::assertStringNotContainsString($f["token"], $mail->messages[1][2]);
         self::assertStringNotContainsString("cs_", $mail->messages[1][2]);
+        $s->access->actor = $s->user();
+        $this->expectException(\Domain\Shared\Exception\AccessDeniedException::class);
+        $service->resent($r['review_token']);
     }
     public function testStaffRolesCannotCopyAnotherStudentsPayerLink(): void
     {
