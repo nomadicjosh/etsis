@@ -40,11 +40,11 @@ final readonly class TransferService
     ) {
     }
 
-    public function addInstitution(string $code, string $name): EntityId
+    public function addInstitution(string $code, string $name, ?EntityId $id = null): EntityId
     {
         $actor = $this->access->requirePermission("sis:transfer:manage");
         $label = new TransferLabel($code, $name, "name");
-        $id = EntityId::generate();
+        $id ??= EntityId::generate();
         $this->transactions->run(function () use ($id, $label, $actor): void {
             $this->repository->addInstitution($id, $label->code, $label->title);
             $this->audit->record($actor, "transfer.institution_created", $id);
@@ -53,11 +53,15 @@ final readonly class TransferService
         return $id;
     }
 
-    public function addExternalCourse(EntityId $institution, string $code, string $title): EntityId
-    {
+    public function addExternalCourse(
+        EntityId $institution,
+        string $code,
+        string $title,
+        ?EntityId $id = null,
+    ): EntityId {
         $actor = $this->access->requirePermission("sis:transfer:manage");
         $label = new TransferLabel($code, $title);
-        $id = EntityId::generate();
+        $id ??= EntityId::generate();
         $this->transactions->run(function () use ($id, $institution, $label, $actor): void {
             $this->catalog->lock("institutions", $institution);
             $this->repository->addExternalCourse($id, $institution, $label->code, $label->title);
@@ -142,6 +146,43 @@ final readonly class TransferService
                         'The reviewed transfer setup changed during confirmation. Review the award again.'
                     ));
                 }
+                $this->awardActor($actor);
+
+                return $accepted->credit;
+            });
+        } catch (HistoryReadLimitException) {
+            $this->awardActor($actor);
+            throw new ValidationException([
+                ['field' => 'academic_history', 'message' => trans(
+                    'This transfer award exceeds the bounded history limit and needs records-office review. '
+                    . 'No partial award was accepted.'
+                )],
+            ]);
+        }
+    }
+
+    /**
+     * Read back the credit an original transfer award request accepted.
+     *
+     * Applies award's permission, student-lock and actor checks and its original-request replay
+     * check. Records no audit or event; a request that was never accepted is not found.
+     */
+    public function awarded(TransferAwardRequest $request): EntityId
+    {
+        $actor = $this->access->requirePermission('sis:transfer:manage');
+        $this->access->requirePermission('sis:student:read');
+
+        try {
+            return $this->transactions->run(function () use ($request, $actor): EntityId {
+                $this->registration->lockStudent($request->student);
+                $this->admissions->student($request->student);
+                $this->awardActor($actor);
+                $budget = new HistoryReadBudget(maximumBytes: 4194304, maximumMilliseconds: 5000);
+                $accepted = $this->credits->openingReceipt($request, $actor, $budget)
+                    ?? throw new \Domain\Shared\Exception\RecordNotFoundException(
+                        trans('The transfer award was not found.')
+                    );
+                $this->credits->assertAcceptance($request->student, $accepted, $budget);
                 $this->awardActor($actor);
 
                 return $accepted->credit;

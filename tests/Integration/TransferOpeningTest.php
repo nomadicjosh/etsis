@@ -360,6 +360,40 @@ final class TransferOpeningTest extends TestCase
         );
     }
 
+    public function testAwardReadBackReturnsTheAcceptedCreditAndRecordsNothing(): void
+    {
+        $t = $this->fixture();
+        $instruction = $t->request($t->courseVersion, '2026-05-02');
+        $before = $this->snapshot($t);
+        try {
+            $this->service($t)->awarded($instruction);
+            self::fail('An award that was never accepted was read back.');
+        } catch (\Domain\Shared\Exception\RecordNotFoundException) {
+            self::assertSame($before, $this->snapshot($t));
+        }
+        $credit = $this->service($t)->award($instruction);
+        $after = $this->snapshot($t);
+        self::assertSame($credit->value, $this->service($t)->awarded($instruction)->value);
+        self::assertSame($after, $this->snapshot($t));
+        self::assertSame($t->credit->value, $this->service($t)->awarded($t->openingRequest)->value);
+        $values = get_object_vars($instruction);
+        $values['gradeRank'] = 4;
+        try {
+            $this->service($t)->awarded(new \Domain\Transfer\ValueObject\TransferAwardRequest(...$values));
+            self::fail('A changed instruction read back an original award.');
+        } catch (ConcurrentModificationException) {
+            self::assertSame($after, $this->snapshot($t));
+        }
+        $t->sis->access->actor = $t->sis->user();
+        $after = $this->snapshot($t);
+        try {
+            $this->service($t)->awarded($instruction);
+            self::fail('Another registrar read back an original award.');
+        } catch (ConcurrentModificationException) {
+            self::assertSame($after, $this->snapshot($t));
+        }
+    }
+
     public function testReceiptVerificationFailureCannotAcknowledgeAnAcceptedOpening(): void
     {
         $t = $this->fixture();

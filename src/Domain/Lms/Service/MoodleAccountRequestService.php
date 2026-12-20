@@ -19,6 +19,7 @@ use Domain\Lms\ValueObject\MoodleBinding;
 use Domain\Person\Person;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\Exception\ValidationException;
 use Domain\Shared\Persistence\UnitOfWork;
 use Domain\Shared\Security\StudentAccess;
@@ -27,6 +28,8 @@ use Domain\Shared\ValueObject\EntityId;
 use Domain\User\Service\UserAccountAccess;
 use InvalidArgumentException;
 use Throwable;
+
+use function Codefy\Framework\Helpers\trans;
 
 /** Review and durable intake only. No account creation, email or external write occurs here. */
 final readonly class MoodleAccountRequestService
@@ -134,23 +137,7 @@ final readonly class MoodleAccountRequestService
     /** @return array{request:array<string,string>,processing_available:bool} */
     public function confirm(EntityId $id, #[\SensitiveParameter] string $token): array
     {
-        [$actor, $person] = $this->authorize($id);
-        $data = $this->proof($token);
-        if ($data["actor_id"] !== $actor->value || $data["person_id"] !== $id->value) {
-            throw new AccessDeniedException(
-                "This account review belongs to another person or administrator.",
-            );
-        }
-        $binding = $this->binding();
-        if (
-            $binding->id->value !== $data["binding_id"] ||
-            !hash_equals($this->bindingHash($binding), $data["binding_hash"])
-        ) {
-            throw new ConcurrentModificationException(
-                "The approved installation changed. Review the account request again.",
-            );
-        }
-        $hash = hash("sha256", json_encode($data, JSON_THROW_ON_ERROR));
+        [$actor, $person, $data, $binding, $hash] = $this->reviewed($id, $token);
         $existing = $this->completed($binding, $id, $data["id"], $actor, $hash);
         if ($existing !== null) {
             $this->actor($actor, $id);
@@ -195,6 +182,43 @@ final readonly class MoodleAccountRequestService
             $request = $this->accounts->update($person->ownerUserId, $save);
         }
         return $this->result($request);
+    }
+
+    /**
+     * The creation request this administrator confirmed from the review. Records nothing,
+     * contacts no server and queues nothing.
+     *
+     * @return array{request:array<string,string>,processing_available:bool}
+     */
+    public function confirmed(EntityId $id, #[\SensitiveParameter] string $token): array
+    {
+        [$actor, , $data, $binding, $hash] = $this->reviewed($id, $token);
+        $existing = $this->completed($binding, $id, $data["id"], $actor, $hash) ??
+        throw new RecordNotFoundException(trans("No Moodle account request matches this review."));
+        $this->actor($actor, $id);
+        return $this->result($existing);
+    }
+
+    /** @return array{0:EntityId,1:Person,2:array<string,mixed>,3:MoodleBinding,4:string} */
+    private function reviewed(EntityId $id, #[\SensitiveParameter] string $token): array
+    {
+        [$actor, $person] = $this->authorize($id);
+        $data = $this->proof($token);
+        if ($data["actor_id"] !== $actor->value || $data["person_id"] !== $id->value) {
+            throw new AccessDeniedException(
+                "This account review belongs to another person or administrator.",
+            );
+        }
+        $binding = $this->binding();
+        if (
+            $binding->id->value !== $data["binding_id"] ||
+            !hash_equals($this->bindingHash($binding), $data["binding_hash"])
+        ) {
+            throw new ConcurrentModificationException(
+                "The approved installation changed. Review the account request again.",
+            );
+        }
+        return [$actor, $person, $data, $binding, hash("sha256", json_encode($data, JSON_THROW_ON_ERROR))];
     }
 
     /** @return array{EntityId,Person} */

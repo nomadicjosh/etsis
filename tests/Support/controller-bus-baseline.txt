@@ -84,13 +84,6 @@ SisImportQueueController
 SisInternalTransferController
 SisLedgerController
 SisMappedImportController
-SisMoodleAccountRequestController
-SisMoodleBindingController
-SisMoodleCategoryController
-SisMoodleController
-SisMoodleGradeImportController
-SisMoodlePersonLinkController
-SisMoodleSectionController
 SisOfficeController
 SisOpeningPositionController
 SisOperationsController
@@ -124,9 +117,6 @@ SisTimePolicyController
 SisTimesheetController
 SisTranscriptFulfillmentController
 SisTranscriptReleasePolicyController
-SisTransferAwardController
-SisTransferCatalogController
-SisTransferController
 SisWorkPursuitController
 SisWorkspaceController
 SmsController

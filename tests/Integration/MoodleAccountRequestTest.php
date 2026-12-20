@@ -21,6 +21,7 @@ use Domain\Person\Person;
 use Domain\Person\ValueObject\InstitutionalId;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\Exception\ValidationException;
 use Domain\Shared\ValueObject\EntityId;
 use Domain\User\Service\UserAccountAccess;
@@ -1241,6 +1242,55 @@ final class MoodleAccountRequestTest extends TestCase
         self::assertCount(1, $this->f->sql->rows("sis_moodle_account_requests"));
         self::assertCount(1, $this->f->sql->rows("sis_moodle_provisioning_outbox"));
         self::assertSame($audit, $this->f->audit->forSubject($this->person->id));
+    }
+
+    public function testRequestReadReturnsTheConfirmationWithoutRecordingContactingOrQueueing(): void
+    {
+        $review = $this->review();
+        try {
+            $this->service->confirmed($this->person->id, $review["review_token"]);
+            self::fail("An unconfirmed review has no request to read.");
+        } catch (RecordNotFoundException) {
+        }
+        $saved = $this->service->confirm($this->person->id, $review["review_token"]);
+        $calls = $this->reader->calls;
+        $tables = ["sis_audit", "sis_moodle_account_requests", "sis_moodle_provisioning_outbox"];
+        $before = array_map(fn(string $table): array => $this->f->sql->rows($table), $tables);
+        $this->policy->active = false;
+        self::assertSame($saved, $this->service->confirmed($this->person->id, $review["review_token"]));
+        self::assertSame($calls, $this->reader->calls);
+        self::assertSame($before, array_map(fn(string $table): array => $this->f->sql->rows($table), $tables));
+        try {
+            $this->service->confirmed($this->person()->id, $review["review_token"]);
+            self::fail("The review belongs to one person.");
+        } catch (AccessDeniedException) {
+        }
+        $this->f->access->actor = $this->f->user();
+        $this->expectException(AccessDeniedException::class);
+        $this->service->confirmed($this->person->id, $review["review_token"]);
+    }
+
+    public function testRecoveryReadReturnsTheConfirmationWithoutRecordingOrContactingMoodle(): void
+    {
+        $this->stoppedRequest();
+        $reader = $this->receiptReader();
+        $service = $this->inspector($reader);
+        $review = $service->reviewRecovery($this->person->id, "Verified identity.");
+        try {
+            $service->recovered($this->person->id, $review["review_token"]);
+            self::fail("An unconfirmed review has no recovery to read.");
+        } catch (RecordNotFoundException) {
+        }
+        $result = $service->confirmRecovery($this->person->id, $review["review_token"]);
+        $calls = $reader->calls;
+        $tables = ["sis_audit", "sis_moodle_person_links", "sis_moodle_account_recoveries"];
+        $before = array_map(fn(string $table): array => $this->f->sql->rows($table), $tables);
+        self::assertSame($result, $service->recovered($this->person->id, $review["review_token"]));
+        self::assertSame($calls, $reader->calls);
+        self::assertSame($before, array_map(fn(string $table): array => $this->f->sql->rows($table), $tables));
+        $this->f->access->actor = $this->f->user();
+        $this->expectException(AccessDeniedException::class);
+        $service->recovered($this->person->id, $review["review_token"]);
     }
 
     public function testNonFacultyPersonCanRequestWithIndependentPermissionButLinkingPermissionAloneCannot(): void

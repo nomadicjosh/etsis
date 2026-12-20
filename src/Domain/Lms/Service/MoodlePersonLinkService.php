@@ -20,6 +20,7 @@ use Domain\Lms\ValueObject\MoodleResourceKind;
 use Domain\Person\Person;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\Exception\ValidationException;
 use Domain\Shared\Persistence\UnitOfWork;
 use Domain\Shared\Security\StudentAccess;
@@ -28,6 +29,8 @@ use Domain\Shared\ValueObject\EntityId;
 use Domain\User\Service\UserAccountAccess;
 use InvalidArgumentException;
 use Throwable;
+
+use function Codefy\Framework\Helpers\trans;
 
 /** Explicit administrative reference only; never match by email or enable sign-in here. */
 final readonly class MoodlePersonLinkService
@@ -108,16 +111,7 @@ final readonly class MoodlePersonLinkService
     /** @return array{person_id:string,link:array<string,string>} */
     public function confirm(EntityId $id, #[\SensitiveParameter] string $token): array
     {
-        [$actor, $person] = $this->authorize($id);
-        $data = $this->proof($token);
-        if ($data["actor_id"] !== $actor->value || $data["person_id"] !== $id->value) {
-            throw new AccessDeniedException(
-                "This Moodle link review belongs to another person or administrator.",
-            );
-        }
-        $binding = $this->binding();
-        $this->assertBinding($binding, $data);
-        $external = new MoodleExternalId($data["external_id"]);
+        [$actor, $person, $data, $binding, $external] = $this->reviewed($id, $token);
         $existing = $this->completed($binding, $id, $external, $data["id"], $actor);
         if ($existing !== null) {
             $this->actor($actor, $id);
@@ -174,6 +168,35 @@ final readonly class MoodlePersonLinkService
             $link = $this->accounts->update($person->ownerUserId, $save);
         }
         return ["person_id" => $link->person->value, "link" => $link->describe()];
+    }
+
+    /**
+     * The link this administrator approved from the review. Records nothing and contacts no server.
+     *
+     * @return array{person_id:string,link:array<string,string>}
+     */
+    public function confirmed(EntityId $id, #[\SensitiveParameter] string $token): array
+    {
+        [$actor, , $data, $binding, $external] = $this->reviewed($id, $token);
+        $existing = $this->completed($binding, $id, $external, $data["id"], $actor) ??
+        throw new RecordNotFoundException(trans("No approved Moodle link matches this review."));
+        $this->actor($actor, $id);
+        return ["person_id" => $existing->person->value, "link" => $existing->describe()];
+    }
+
+    /** @return array{0:EntityId,1:Person,2:array<string,mixed>,3:MoodleBinding,4:MoodleExternalId} */
+    private function reviewed(EntityId $id, #[\SensitiveParameter] string $token): array
+    {
+        [$actor, $person] = $this->authorize($id);
+        $data = $this->proof($token);
+        if ($data["actor_id"] !== $actor->value || $data["person_id"] !== $id->value) {
+            throw new AccessDeniedException(
+                "This Moodle link review belongs to another person or administrator.",
+            );
+        }
+        $binding = $this->binding();
+        $this->assertBinding($binding, $data);
+        return [$actor, $person, $data, $binding, new MoodleExternalId($data["external_id"])];
     }
 
     private function read(

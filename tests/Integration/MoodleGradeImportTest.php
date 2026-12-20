@@ -197,6 +197,60 @@ final class MoodleGradeImportTest extends TestCase
         self::assertSame(1, $f->remote->calls);
     }
 
+    public function testDecisionReadReturnsTheConfirmationWithoutAuditingOrPublishing(): void
+    {
+        $f = new MoodleGradeImportFixture();
+        $row = $f->collect();
+        $section = $f->offering->section->id;
+        $id = new EntityId($row["id"]);
+        $grade = new EntityId($f->service()->view($section, $id)["choices"]["items"][0]["id"]);
+        $review = $f->service()->review($section, $id, 1, "accept", $grade, "Fictional registrar grade decision.");
+        try {
+            $f->service()->decided($section, $id, $review["review_token"]);
+            self::fail("An unconfirmed review has no decision to read.");
+        } catch (\Domain\Shared\Exception\RecordNotFoundException) {
+        }
+        $receipt = $f->service()->confirm($section, $id, $review["review_token"]);
+        $digest = EventStoreFixture::historyDigest($f->sis->sql);
+        $tables = ["sis_audit", "sis_moodle_grade_candidates", "sis_moodle_grade_notices"];
+        $before = array_map(fn(string $table): array => $f->sis->sql->rows($table), $tables);
+        $f->policy->on = false;
+        self::assertSame($receipt, $f->service()->decided($section, $id, $review["review_token"]));
+        self::assertSame($digest, EventStoreFixture::historyDigest($f->sis->sql));
+        self::assertSame($before, array_map(fn(string $table): array => $f->sis->sql->rows($table), $tables));
+        self::assertSame(1, $f->remote->calls);
+        $f->sis->access->actor = $f->sis->user();
+        $this->expectException(\Domain\Shared\Exception\ValidationException::class);
+        $f->service()->decided($section, $id, $review["review_token"]);
+    }
+
+    public function testIntakeReadReturnsTheRequestWithoutQueueingOrAuditing(): void
+    {
+        $f = new MoodleGradeImportFixture();
+        $section = $f->offering->section->id;
+        $p = $f->service()->page($section);
+        $request = new EntityId($p["request_id"]);
+        $reason = "Fictional intake request.";
+        try {
+            $f->service()->requested($section, $request, $reason);
+            self::fail("Nothing was requested yet.");
+        } catch (\Domain\Shared\Exception\RecordNotFoundException) {
+        }
+        $saved = $f->service()->request($section, $request, $p["revision"], $reason);
+        $tables = ["sis_audit", "sis_moodle_grade_imports"];
+        $before = array_map(fn(string $table): array => $f->sis->sql->rows($table), $tables);
+        self::assertSame($saved, $f->service()->requested($section, $request, $reason));
+        self::assertSame($before, array_map(fn(string $table): array => $f->sis->sql->rows($table), $tables));
+        try {
+            $f->service()->requested($section, $request, "A different fictional reason.");
+            self::fail("The read must match the original request.");
+        } catch (ConcurrentModificationException) {
+        }
+        $f->sis->access->actor = $f->sis->user();
+        $this->expectException(ConcurrentModificationException::class);
+        $f->service()->requested($section, $request, $reason);
+    }
+
     public function testNewObservationInvalidatesAnUnacceptedReview(): void
     {
         $f = new MoodleGradeImportFixture();

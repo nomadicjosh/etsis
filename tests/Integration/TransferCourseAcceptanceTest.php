@@ -105,6 +105,33 @@ final class TransferCourseAcceptanceTest extends TestCase
             array_column($t->periods()->history($t->student, $t->award)["items"], "action"),
         );
     }
+    public function testConfirmedCourseReceiptReadMatchesCommitAndRecordsNothing(): void
+    {
+        foreach ([false, true] as $legacy) {
+            $t = $this->fixture($legacy);
+            $r = $this->review($t, $this->publish($t));
+            $tables = ["sis_history_events", "sis_history_operations", "sis_audit", "sis_academic_credits"];
+            $before = array_map($t->sis->sql->rows(...), $tables);
+            try {
+                $t->courses()->committed($t->student, $t->award, $r["review_token"]);
+                self::fail("An unconfirmed course review was read back as accepted.");
+            } catch (\Domain\Shared\Exception\RecordNotFoundException) {
+                self::assertSame($before, array_map($t->sis->sql->rows(...), $tables));
+            }
+            $receipt = $t->courses()->commit($t->student, $t->award, $r["review_token"]);
+            $after = array_map($t->sis->sql->rows(...), $tables);
+            self::assertSame($receipt, $t->courses()->committed($t->student, $t->award, $r["review_token"]));
+            self::assertSame($after, array_map($t->sis->sql->rows(...), $tables));
+            $t->sis->access->actor = EntityId::generate();
+            try {
+                $t->courses()->committed($t->student, $t->award, $r["review_token"]);
+                self::fail("Another registrar read this course decision.");
+            } catch (AccessDeniedException) {
+                self::assertSame($after, array_map($t->sis->sql->rows(...), $tables));
+            }
+        }
+    }
+
     public function testOnlyOriginalRegistrarRecoversOriginalPublicationAfterReplacement(): void
     {
         $t = $this->fixture();

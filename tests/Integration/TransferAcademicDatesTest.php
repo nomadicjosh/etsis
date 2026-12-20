@@ -74,6 +74,34 @@ final class TransferAcademicDatesTest extends TestCase
         self::assertArrayNotHasKey("actor_id", $history[1]);
     }
 
+    public function testConfirmedDatesReceiptReadMatchesCommitAndRecordsNothing(): void
+    {
+        foreach ([false, true] as $legacy) {
+            $t = $this->fixture($legacy);
+            $s = $t->sis;
+            $r = $this->review($t);
+            $tables = ["sis_history_events", "sis_history_operations", "sis_audit", "sis_transfer_awards"];
+            $before = array_map($s->sql->rows(...), $tables);
+            try {
+                $t->periods()->committed($t->student, $t->award, $r["review_token"]);
+                self::fail("An unconfirmed academic-details review was read back as accepted.");
+            } catch (\Domain\Shared\Exception\RecordNotFoundException) {
+                self::assertSame($before, array_map($s->sql->rows(...), $tables));
+            }
+            $receipt = $t->periods()->commit($t->student, $t->award, $r["review_token"]);
+            $after = array_map($s->sql->rows(...), $tables);
+            self::assertSame($receipt, $t->periods()->committed($t->student, $t->award, $r["review_token"]));
+            self::assertSame($after, array_map($s->sql->rows(...), $tables));
+            $s->access->actor = EntityId::generate();
+            try {
+                $t->periods()->committed($t->student, $t->award, $r["review_token"]);
+                self::fail("Another registrar read this academic-details decision.");
+            } catch (\Domain\Shared\Exception\AccessDeniedException) {
+                self::assertSame($after, array_map($s->sql->rows(...), $tables));
+            }
+        }
+    }
+
     public function testOriginalAwardRetrySurvivesCorrectionAndCorrectedDateCannotCreateDuplicateCredit(): void
     {
         $t = $this->fixture();
@@ -304,6 +332,8 @@ final class TransferAcademicDatesTest extends TestCase
         $s->clock->time = $s->clock->time->modify("+1 day");
         $events = $s->sql->rows("sis_history_events");
         self::assertSame($receipt, $t->periods()->commit($t->student, $t->award, $token));
+        self::assertSame($events, $s->sql->rows("sis_history_events"));
+        self::assertSame($receipt, $t->periods()->committed($t->student, $t->award, $token));
         self::assertSame($events, $s->sql->rows("sis_history_events"));
         self::assertSame("2026-05-12", $t->service()->view($t->student, $t->award)["completed_on"]);
     }

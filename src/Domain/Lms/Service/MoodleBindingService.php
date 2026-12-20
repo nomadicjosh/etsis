@@ -13,6 +13,7 @@ use Domain\Lms\ValueObject\MoodleBinding;
 use Domain\Lms\ValueObject\MoodleInstallation;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\Exception\ValidationException;
 use Domain\Shared\Persistence\UnitOfWork;
 use Domain\Shared\Security\StudentAccess;
@@ -20,6 +21,8 @@ use Domain\Shared\Service\Clock;
 use Domain\Shared\ValueObject\EntityId;
 use InvalidArgumentException;
 use Throwable;
+
+use function Codefy\Framework\Helpers\trans;
 
 /** Audited administrative configuration; does not grant SSO or academic write authority. */
 final readonly class MoodleBindingService
@@ -81,11 +84,7 @@ final readonly class MoodleBindingService
     /** @return array{binding:array<string,string>} */
     public function confirm(#[\SensitiveParameter] string $token): array
     {
-        $actor = $this->access->requirePermission(MoodleAdministrationService::MANAGE);
-        $data = $this->proof($token);
-        if ($data["actor_id"] !== $actor->value) {
-            throw new AccessDeniedException("This installation review belongs to another administrator.");
-        }
+        [$actor, $data] = $this->reviewed($token);
         $existing = $this->completed($data, $actor);
         if ($existing !== null) {
             return ["binding" => $existing->describe()];
@@ -122,6 +121,31 @@ final readonly class MoodleBindingService
             $this->enabled();
             return ["binding" => $binding->describe()];
         });
+    }
+
+    /**
+     * The installation this administrator approved from the review. Records nothing and contacts no server.
+     *
+     * @return array{binding:array<string,string>}
+     */
+    public function confirmed(#[\SensitiveParameter] string $token): array
+    {
+        [$actor, $data] = $this->reviewed($token);
+        $existing = $this->completed($data, $actor) ??
+        throw new RecordNotFoundException(trans("No approved installation matches this review."));
+        $this->actor($actor);
+        return ["binding" => $existing->describe()];
+    }
+
+    /** @return array{0:EntityId,1:array{kind:string,actor_id:string,id:string,site_fingerprint:string,instance_fingerprint:string,reason:string,expires_at:int}} */
+    private function reviewed(#[\SensitiveParameter] string $token): array
+    {
+        $actor = $this->access->requirePermission(MoodleAdministrationService::MANAGE);
+        $data = $this->proof($token);
+        if ($data["actor_id"] !== $actor->value) {
+            throw new AccessDeniedException("This installation review belongs to another administrator.");
+        }
+        return [$actor, $data];
     }
 
     /** @return array{binding:array<string,string>,verified:bool} */

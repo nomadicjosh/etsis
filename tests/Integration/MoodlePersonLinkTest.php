@@ -149,6 +149,32 @@ final class MoodlePersonLinkTest extends TestCase
         self::assertSame(2, $this->reader->calls);
         self::assertSame($events, $this->f->sql->rows("sis_history_events"));
     }
+    public function testApprovalReadReturnsTheConfirmedLinkWithoutRecordingOrContactingMoodle(): void
+    {
+        $review = $this->review();
+        try {
+            $this->service->confirmed($this->person->id, $review["review_token"]);
+            self::fail("An unconfirmed review has no link to read.");
+        } catch (\Domain\Shared\Exception\RecordNotFoundException) {
+        }
+        $saved = $this->service->confirm($this->person->id, $review["review_token"]);
+        $calls = $this->reader->calls;
+        $audit = $this->f->sql->rows("sis_audit");
+        $links = $this->f->sql->rows("sis_moodle_person_links");
+        $this->reader->active = false;
+        self::assertSame($saved, $this->service->confirmed($this->person->id, $review["review_token"]));
+        self::assertSame($calls, $this->reader->calls);
+        self::assertSame($audit, $this->f->sql->rows("sis_audit"));
+        self::assertSame($links, $this->f->sql->rows("sis_moodle_person_links"));
+        try {
+            $this->service->confirmed($this->person()->id, $review["review_token"]);
+            self::fail("The review belongs to one person.");
+        } catch (AccessDeniedException) {
+        }
+        $this->f->access->actor = $this->f->user();
+        $this->expectException(AccessDeniedException::class);
+        $this->service->confirmed($this->person->id, $review["review_token"]);
+    }
     public function testMoodleAdministrationAloneDoesNotGrantPersonLinkAccess(): void
     {
         $this->f->access->staff = false;

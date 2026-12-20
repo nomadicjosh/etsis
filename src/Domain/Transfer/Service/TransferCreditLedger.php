@@ -569,6 +569,48 @@ final readonly class TransferCreditLedger
         return null;
     }
 
+    /**
+     * Read-only receipt of one accepted decision, in the event store's receipt shape.
+     *
+     * Caller must authorize and hold the student lock. Matches only the original actor's
+     * decision with the reviewed reason and records nothing.
+     *
+     * @param list<class-string> $kinds
+     * @return array{operation_id: string, first_version: int, last_version: int, event_ids: list<string>}
+     */
+    public function decisionReceipt(
+        EntityId $award,
+        EntityId $operation,
+        EntityId $actor,
+        #[\SensitiveParameter] string $reason,
+        array $kinds,
+        HistoryReadBudget $budget,
+    ): array {
+        $stored = $this->decisionEvent($award, $operation, $budget);
+        if (
+            $stored === null
+            || !in_array($stored->event::class, $kinds, true)
+            || $stored->operation?->value !== $operation->value
+            || $stored->context->actor?->value !== $actor->value
+            || $stored->context->reason !== $reason
+        ) {
+            throw new \Domain\Shared\Exception\RecordNotFoundException(
+                trans('The transfer decision was not found.')
+            );
+        }
+        if ($this->history->verifyOperation($operation) !== 1) {
+            throw new CorruptHistoryException();
+        }
+        $version = $stored->event->playhead();
+
+        return [
+            'operation_id' => $operation->value,
+            'first_version' => $version,
+            'last_version' => $version,
+            'event_ids' => [(string) $stored->event->eventId()],
+        ];
+    }
+
     public function verifyDecisionOperation(EntityId $operation): void
     {
         $this->history->verifyOperation($operation);

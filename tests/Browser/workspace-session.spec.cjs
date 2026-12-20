@@ -6,7 +6,7 @@ async function setup(page) {
     await page.route('**/sis/**', async route => {
         const request = route.request();
         const path = new URL(request.url()).pathname;
-        if (state.status !== 200) {
+        if (state.status !== 200 && (!state.only || state.only === path)) {
             await route.fulfill({ status: state.status, json: { error: state.status === 401
                 ? 'Sign in again to continue.' : 'Access denied.' } });
             return;
@@ -36,6 +36,9 @@ test('an expired form goes to sign-in without forwarding or replaying its privat
     await page.getByRole('button', { name: 'Add employment', exact: true }).click();
     await page.getByLabel(/^Person/).selectOption(person);
     await page.getByLabel(/^Job title/).fill('Fictional private title');
+    // Only the submit expires here; a background read answering 401 first would
+    // also open sign-in, but before the click this test needs to make.
+    state.only = '/sis/employees/';
     state.status = 401;
     await page.locator('#drawer-body button[type="submit"]').click();
     await expect(page).toHaveURL(/\/login\/$/);

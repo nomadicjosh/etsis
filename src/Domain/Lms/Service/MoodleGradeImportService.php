@@ -110,19 +110,9 @@ final readonly class MoodleGradeImportService
                 $actor->value,
                 $reason,
             ]);
-            if (($job["request_id"] ?? null) === $request->value) {
-                $old = json_decode(
-                    $this->cipher->open($job["encrypted_context"]),
-                    true,
-                    flags: JSON_THROW_ON_ERROR,
-                );
-                if (($old["intent"] ?? null) !== $intent) {
-                    throw new ConcurrentModificationException();
-                }
-                return [
-                    "request_id" => $request->value,
-                    "state" => $job["state"],
-                ];
+            $replayed = $this->replayed($job, $request, $intent);
+            if ($replayed !== null) {
+                return $replayed;
             }
             $this->enabled();
             if (
@@ -173,6 +163,47 @@ final readonly class MoodleGradeImportService
             ]);
             return ["request_id" => $request->value, "state" => "queued"];
         });
+    }
+
+    /**
+     * The intake this staff member requested with this identifier and reason. Records nothing and queues nothing.
+     *
+     * @return array{request_id:string,state:string}
+     */
+    public function requested(EntityId $section, EntityId $request, #[\SensitiveParameter] string $reason): array
+    {
+        $actor = $this->authorize();
+        $reason = $this->reason($reason);
+        return $this->transactions->run(function () use ($section, $request, $reason, $actor): array {
+            $this->roles->lock();
+            $this->authorize($actor);
+            $intent = MoodleGradeSource::hash([$section->value, $request->value, $actor->value, $reason]);
+            return $this->replayed($this->records->job($section), $request, $intent) ??
+                throw new RecordNotFoundException(trans("No grade intake matches this request."));
+        });
+    }
+
+    /**
+     * @param array<string,mixed>|null $job
+     * @return array{request_id:string,state:string}|null
+     */
+    private function replayed(?array $job, EntityId $request, string $intent): ?array
+    {
+        if (($job["request_id"] ?? null) === $request->value) {
+            $old = json_decode(
+                $this->cipher->open($job["encrypted_context"]),
+                true,
+                flags: JSON_THROW_ON_ERROR,
+            );
+            if (($old["intent"] ?? null) !== $intent) {
+                throw new ConcurrentModificationException();
+            }
+            return [
+                "request_id" => $request->value,
+                "state" => $job["state"],
+            ];
+        }
+        return null;
     }
 
     public function cancel(EntityId $section, int $revision): array
@@ -359,30 +390,7 @@ final readonly class MoodleGradeImportService
         bool $readOnly = false,
     ): array {
         $actor = $this->authorize();
-        try {
-            if (strlen($token) > self::REVIEW_TOKEN_LIMIT) {
-                throw new \InvalidArgumentException();
-            }
-            $d = json_decode(
-                $this->cipher->open($token),
-                true,
-                16,
-                JSON_THROW_ON_ERROR,
-            );
-            if (
-                !is_array($d) ||
-                ($d["kind"] ?? null) !== "moodle-grade-review" ||
-                ($d["section_id"] ?? null) !== $section->value ||
-                ($d["candidate_id"] ?? null) !== $candidate->value ||
-                ($d["actor_id"] ?? null) !== $actor->value
-            ) {
-                throw new \InvalidArgumentException();
-            }
-        } catch (Throwable) {
-            self::invalid(
-                trans("Review this Moodle result again before confirming."),
-            );
-        }
+        $d = $this->reviewToken($section, $candidate, $token, $actor);
         return $this->transactions->run(function () use (
             $section,
             $candidate,
@@ -396,10 +404,7 @@ final readonly class MoodleGradeImportService
             $row = $this->case($section, $candidate);
             $intent = hash("sha256", $token);
             if ($row["accepted_hash"] !== null) {
-                $this->same($row["accepted_hash"], $intent);
-                if ($row['student_id'] !== $d['student_id']) {
-                    throw new \Domain\Shared\EventSourcing\CorruptHistoryException();
-                }
+                $this->accepted($row, $intent, $d);
                 if ($readOnly) {
                     $this->auditReceipt($section, $candidate, $actor, $row);
                 }
@@ -477,6 +482,71 @@ final readonly class MoodleGradeImportService
             ]);
             return $result;
         });
+    }
+
+    /**
+     * The decision this staff member confirmed from the review. Unlike the receipt read, it records
+     * no audit entry: it only returns the confirmation's own result.
+     *
+     * @return array<string,mixed>
+     */
+    public function decided(EntityId $section, EntityId $candidate, #[\SensitiveParameter] string $token): array
+    {
+        $actor = $this->authorize();
+        $d = $this->reviewToken($section, $candidate, $token, $actor);
+        return $this->transactions->run(function () use ($section, $candidate, $token, $actor, $d): array {
+            $this->roles->lock();
+            $this->authorize($actor);
+            $row = $this->case($section, $candidate);
+            if ($row["accepted_hash"] === null) {
+                throw new RecordNotFoundException(trans('No saved grade decision matches this review.'));
+            }
+            $this->accepted($row, hash("sha256", $token), $d);
+            return $this->verifiedDisposition($row, $actor, new EntityId($d['operation_id']))['result'];
+        });
+    }
+
+    /** @return array<string,mixed> */
+    private function reviewToken(
+        EntityId $section,
+        EntityId $candidate,
+        #[\SensitiveParameter] string $token,
+        EntityId $actor,
+    ): array {
+        try {
+            if (strlen($token) > self::REVIEW_TOKEN_LIMIT) {
+                throw new \InvalidArgumentException();
+            }
+            $d = json_decode(
+                $this->cipher->open($token),
+                true,
+                16,
+                JSON_THROW_ON_ERROR,
+            );
+            if (
+                !is_array($d) ||
+                ($d["kind"] ?? null) !== "moodle-grade-review" ||
+                ($d["section_id"] ?? null) !== $section->value ||
+                ($d["candidate_id"] ?? null) !== $candidate->value ||
+                ($d["actor_id"] ?? null) !== $actor->value
+            ) {
+                throw new \InvalidArgumentException();
+            }
+        } catch (Throwable) {
+            self::invalid(
+                trans("Review this Moodle result again before confirming."),
+            );
+        }
+        return $d;
+    }
+
+    /** @param array<string,mixed> $row @param array<string,mixed> $d */
+    private function accepted(array $row, string $intent, array $d): void
+    {
+        $this->same($row["accepted_hash"], $intent);
+        if ($row['student_id'] !== $d['student_id']) {
+            throw new \Domain\Shared\EventSourcing\CorruptHistoryException();
+        }
     }
 
     public function findReceipt(EntityId $section, EntityId $candidate, EntityId $operation): array

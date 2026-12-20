@@ -21,6 +21,7 @@ use Domain\Lms\ValueObject\MoodleProvisionedAccount;
 use Domain\Person\Person;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\Exception\ValidationException;
 use Domain\Shared\Persistence\UnitOfWork;
 use Domain\Shared\Service\Clock;
@@ -28,6 +29,8 @@ use Domain\Shared\Security\StudentAccess;
 use Domain\Shared\ValueObject\EntityId;
 use Domain\User\Service\UserAccountAccess;
 use Throwable;
+
+use function Codefy\Framework\Helpers\trans;
 
 /**
  * Inspect original receipts and explicitly recover missing links without retrying external effects.
@@ -156,14 +159,7 @@ final readonly class MoodleAccountReconciliationService
     /** @return array{state:string,link:array<string,string>} */
     public function confirmRecovery(EntityId $personId, #[\SensitiveParameter] string $token): array
     {
-        [$actor, $person] = $this->authorizeRecovery($personId);
-        $data = $this->proof($token);
-        if ($data["actor_id"] !== $actor->value || $data["person_id"] !== $personId->value) {
-            throw new AccessDeniedException(
-                "This recovery review belongs to another person or administrator.",
-            );
-        }
-        $hash = hash("sha256", json_encode($data, JSON_THROW_ON_ERROR));
+        [$actor, $person, $data, $hash] = $this->recoveryReview($personId, $token);
         $completed = $this->completedRecovery($personId, $data, $hash);
         if ($completed !== null) {
             $this->recoveryActor($actor, $personId);
@@ -232,6 +228,33 @@ final readonly class MoodleAccountReconciliationService
                 "link" => $link->describe(),
             ];
         });
+    }
+
+    /**
+     * The link recovery this administrator confirmed from the review. Records nothing and contacts no server.
+     *
+     * @return array{state:string,link:array<string,string>}
+     */
+    public function recovered(EntityId $personId, #[\SensitiveParameter] string $token): array
+    {
+        [$actor, , $data, $hash] = $this->recoveryReview($personId, $token);
+        $completed = $this->completedRecovery($personId, $data, $hash) ??
+        throw new RecordNotFoundException(trans("No recovered Moodle link matches this review."));
+        $this->recoveryActor($actor, $personId);
+        return $completed;
+    }
+
+    /** @return array{0:EntityId,1:Person,2:RecoveryProof,3:string} */
+    private function recoveryReview(EntityId $personId, #[\SensitiveParameter] string $token): array
+    {
+        [$actor, $person] = $this->authorizeRecovery($personId);
+        $data = $this->proof($token);
+        if ($data["actor_id"] !== $actor->value || $data["person_id"] !== $personId->value) {
+            throw new AccessDeniedException(
+                "This recovery review belongs to another person or administrator.",
+            );
+        }
+        return [$actor, $person, $data, hash("sha256", json_encode($data, JSON_THROW_ON_ERROR))];
     }
 
     /** @return array{EntityId,Person} */

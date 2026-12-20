@@ -202,28 +202,7 @@ final readonly class TransferCourseService
     public function commit(EntityId $student, EntityId $award, #[\SensitiveParameter] string $token): array
     {
         $actor = $this->authorize();
-        try {
-            if (strlen($token) > 16384) {
-                throw new \InvalidArgumentException();
-            }
-            $d = json_decode($this->cipher->open($token), true, 8, JSON_THROW_ON_ERROR);
-            if (
-                !is_array($d) ||
-                ($d["kind"] ?? null) !== "transfer-course-review" ||
-                ($d["student_id"] ?? null) !== $student->value ||
-                ($d["award_id"] ?? null) !== $award->value ||
-                !is_int($d["expires_at"] ?? null) ||
-                !is_int($d["expected_version"] ?? null) ||
-                !is_int($d["credit_version"] ?? null)
-            ) {
-                throw new \InvalidArgumentException();
-            }
-        } catch (Throwable) {
-            self::invalid("review_token", "Review the accepted course definition again.");
-        }
-        if ($d["actor_id"] !== $actor->value) {
-            throw new AccessDeniedException("This review belongs to another registrar.");
-        }
+        $d = $this->reviewed($student, $award, $actor, $token);
         return $this->transactions->run(function () use ($student, $award, $actor, $d): array {
             $this->lock($student, $award, $actor);
             $budget = new HistoryReadBudget();
@@ -320,6 +299,74 @@ final readonly class TransferCourseService
             $this->actor($actor);
             return $receipt;
         });
+    }
+
+    /**
+     * Read the receipt of an accepted-course decision this registrar already confirmed.
+     *
+     * Applies commit's proof checks and locks, then returns the recorded decision's receipt.
+     * Records nothing; a review that was never confirmed is not found.
+     *
+     * @return array<string, mixed>
+     */
+    public function committed(EntityId $student, EntityId $award, #[\SensitiveParameter] string $token): array
+    {
+        $actor = $this->authorize();
+        $d = $this->reviewed($student, $award, $actor, $token);
+        return $this->transactions->run(function () use ($student, $award, $actor, $d): array {
+            $this->lock($student, $award, $actor);
+            $budget = new HistoryReadBudget();
+            [, $facts] = $this->credits->decisionRecord($student, $award, $budget);
+            if ($facts["id"] !== $d["credit_id"]) {
+                throw new CorruptHistoryException();
+            }
+            $receipt = $this->credits->decisionReceipt(
+                $award,
+                new EntityId($d["operation_id"]),
+                $actor,
+                $d["reason"],
+                [TransferCourseWasAccepted::class, TransferCourseWasReplaced::class],
+                $budget,
+            );
+            $this->actor($actor);
+            return $receipt;
+        });
+    }
+
+    /**
+     * Opens an accepted-course review proof issued to this registrar for this award.
+     *
+     * @return array<string, mixed>
+     */
+    private function reviewed(
+        EntityId $student,
+        EntityId $award,
+        EntityId $actor,
+        #[\SensitiveParameter] string $token,
+    ): array {
+        try {
+            if (strlen($token) > 16384) {
+                throw new \InvalidArgumentException();
+            }
+            $d = json_decode($this->cipher->open($token), true, 8, JSON_THROW_ON_ERROR);
+            if (
+                !is_array($d) ||
+                ($d["kind"] ?? null) !== "transfer-course-review" ||
+                ($d["student_id"] ?? null) !== $student->value ||
+                ($d["award_id"] ?? null) !== $award->value ||
+                !is_int($d["expires_at"] ?? null) ||
+                !is_int($d["expected_version"] ?? null) ||
+                !is_int($d["credit_version"] ?? null)
+            ) {
+                throw new \InvalidArgumentException();
+            }
+        } catch (Throwable) {
+            self::invalid("review_token", "Review the accepted course definition again.");
+        }
+        if ($d["actor_id"] !== $actor->value) {
+            throw new AccessDeniedException("This review belongs to another registrar.");
+        }
+        return $d;
     }
 
     /** Curated frozen decisions, with no raw payload, protected reason or actor.

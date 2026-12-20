@@ -144,6 +144,28 @@ final class MoodleBindingTest extends TestCase
         }
     }
 
+    public function testApprovalReadReturnsTheConfirmationWithoutRecordingOrContactingMoodle(): void
+    {
+        $review = $this->review();
+        try {
+            $this->service->confirmed($review["review_token"]);
+            self::fail("An unconfirmed review has no approval to read.");
+        } catch (\Domain\Shared\Exception\RecordNotFoundException) {
+        }
+        $result = $this->service->confirm($review["review_token"]);
+        $calls = $this->reader->calls;
+        $audit = $this->f->sql->rows("sis_audit");
+        $bindings = $this->f->sql->rows("sis_moodle_bindings");
+        $this->reader->active = false;
+        self::assertSame($result, $this->service->confirmed($review["review_token"]));
+        self::assertSame($calls, $this->reader->calls);
+        self::assertSame($audit, $this->f->sql->rows("sis_audit"));
+        self::assertSame($bindings, $this->f->sql->rows("sis_moodle_bindings"));
+        $this->f->access->actor = $this->f->user();
+        $this->expectException(AccessDeniedException::class);
+        $this->service->confirmed($review["review_token"]);
+    }
+
     public function testAnotherActorCannotUseTheReview(): void
     {
         $review = $this->review();
@@ -371,7 +393,12 @@ final class MoodleBindingTest extends TestCase
         $this->reader->duringCall = static function (): never {
             throw new MoodleConnectionUnavailableException(MoodleSetupIssue::VerificationDisabled);
         };
-        $controller = new \Application\Http\Controller\SisMoodleBindingController($this->service);
+        require_once dirname(__DIR__) . '/Support/ServiceBuses.php';
+        $buses = new \ServiceBuses($this->service);
+        $controller = new \Application\Http\Controller\SisMoodleBindingController(
+            $buses->commands(),
+            $buses->queries(),
+        );
         $response = $controller->review(
             new \Qubus\Http\ServerRequest()->withParsedBody(["reason" => "Fictional institutional setup."]),
         );
