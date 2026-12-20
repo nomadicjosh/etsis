@@ -5,8 +5,23 @@ declare(strict_types=1);
 namespace Application\Http\Controller;
 
 use Application\Http\FormInput;
+use Codefy\CommandBus\CommandBus;
+use Codefy\QueryBus\QueryBus;
 use Domain\Shared\ValueObject\EntityId;
-use Domain\Student\Service\StudentStandingService;
+use Domain\Student\Command\RecordStudentStandingCommand;
+use Domain\Student\Command\SaveStandingDefinitionCommand;
+use Domain\Student\Query\OwnStandingDecisionQuery;
+use Domain\Student\Query\SavedStandingDefinitionQuery;
+use Domain\Student\Query\StandingDecisionReceiptQuery;
+use Domain\Student\Query\StandingDefinitionQuery;
+use Domain\Student\Query\StandingDefinitionsQuery;
+use Domain\Student\Query\StandingProposalQuery;
+use Domain\Student\Query\StandingProposalTermsQuery;
+use Domain\Student\Query\StandingTimelineQuery;
+use Domain\Student\Query\StudentStandingDecisionQuery;
+use Domain\Student\Query\StudentStandingQuery;
+use Domain\Student\Query\StudentStandingReadQuery;
+use Domain\Student\Query\StudentStandingReviewQuery;
 use Laminas\Diactoros\Response\JsonResponse;
 use Psr\Http\Message\ResponseInterface;
 use Qubus\Http\ServerRequest;
@@ -15,8 +30,10 @@ use function Codefy\Framework\Helpers\trans;
 
 final readonly class SisStudentStandingController
 {
-    public function __construct(private StudentStandingService $service)
-    {
+    public function __construct(
+        private CommandBus $commands,
+        private QueryBus $queries,
+    ) {
     }
 
     public function definitions(ServerRequest $request): ResponseInterface
@@ -33,7 +50,9 @@ final readonly class SisStudentStandingController
     {
         $f = FormInput::from($request);
         return new JsonResponse(
-            $this->service->definitions($f->search("search", 80), $f->optionalId("after"), $setup),
+            $this->queries->execute(
+                new StandingDefinitionsQuery($f->search("search", 80), $f->optionalId("after"), $setup),
+            ),
         );
     }
 
@@ -47,27 +66,32 @@ final readonly class SisStudentStandingController
                     'message' => trans('Provide the standing definition identity and version explicitly.')],
             ]);
         }
+        $id = $f->optionalId("id");
+        $code = $f->text("code", 32);
+        $title = $f->text("title", 120);
+        $active = $f->requiredBoolean("active");
+        $version = $f->optionalInteger("version");
+        $this->commands->execute(
+            new SaveStandingDefinitionCommand($id, $code, $title, $active, $version, $operation),
+        );
         return new JsonResponse([
             'operation_id' => $operation->value,
-            'definition' => $this->service->saveDefinition(
-                $f->optionalId("id"),
-                $f->text("code", 32),
-                $f->text("title", 120),
-                $f->requiredBoolean("active"),
-                $f->optionalInteger("version"),
-                $operation,
+            'definition' => $this->queries->execute(
+                new SavedStandingDefinitionQuery($id, $code, $title, $active, $version, $operation),
             ),
         ]);
     }
 
     public function definition(string $id): ResponseInterface
     {
-        return new JsonResponse($this->service->definition(new EntityId($id)));
+        return new JsonResponse($this->queries->execute(new StandingDefinitionQuery(new EntityId($id))));
     }
 
     public function view(string $student, string $pursuit): ResponseInterface
     {
-        return new JsonResponse($this->service->view(new EntityId($student), new EntityId($pursuit)));
+        return new JsonResponse(
+            $this->queries->execute(new StudentStandingQuery(new EntityId($student), new EntityId($pursuit))),
+        );
     }
 
     public function review(
@@ -77,7 +101,7 @@ final readonly class SisStudentStandingController
     ): ResponseInterface {
         $f = $this->input($request);
         return new JsonResponse(
-            $this->service->review(
+            $this->queries->execute(new StudentStandingReviewQuery(
                 new EntityId($student),
                 new EntityId($pursuit),
                 $f->values("rows", 50),
@@ -85,7 +109,7 @@ final readonly class SisStudentStandingController
                 $f->bodyText("reason"),
                 $f->boolean("historical_evidence"),
                 $this->proposal($request),
-            ),
+            )),
         );
     }
 
@@ -95,60 +119,64 @@ final readonly class SisStudentStandingController
         string $pursuit,
     ): ResponseInterface {
         $f = $this->input($request);
-        return new JsonResponse(
-            $this->service->commit(
-                new EntityId($student),
-                new EntityId($pursuit),
-                $f->id("operation_id"),
-                $f->values("rows", 50),
-                $f->text("revision", 64),
-                $f->bodyText("reason"),
-                $f->bodyText("review_token"),
-                $f->boolean("historical_evidence"),
-                $this->proposal($request),
-            ),
-        );
+        $arguments = [
+            new EntityId($student),
+            new EntityId($pursuit),
+            $f->id("operation_id"),
+            $f->values("rows", 50),
+            $f->text("revision", 64),
+            $f->bodyText("reason"),
+            $f->bodyText("review_token"),
+            $f->boolean("historical_evidence"),
+            $this->proposal($request),
+        ];
+        $this->commands->execute(new RecordStudentStandingCommand(...$arguments));
+        return new JsonResponse($this->queries->execute(new StudentStandingDecisionQuery(...$arguments)));
     }
 
     public function owner(string $student, string $pursuit): ResponseInterface
     {
-        return new JsonResponse($this->service->read(new EntityId($student), new EntityId($pursuit)));
+        return new JsonResponse(
+            $this->queries->execute(
+                new StudentStandingReadQuery(new EntityId($student), new EntityId($pursuit), false),
+            ),
+        );
     }
 
     public function ownerDecision(string $student, string $pursuit, string $reference): ResponseInterface
     {
-        return new JsonResponse($this->service->ownerDecision(
+        return new JsonResponse($this->queries->execute(new OwnStandingDecisionQuery(
             new EntityId($student),
             new EntityId($pursuit),
             new EntityId($reference),
-        ));
+        )));
     }
 
     public function advisor(string $student, string $pursuit): ResponseInterface
     {
         $s = new EntityId($student);
         $p = new EntityId($pursuit);
-        $result = $this->service->read($s, $p, advisor: true);
+        $result = $this->queries->execute(new StudentStandingReadQuery($s, $p, true));
         return new JsonResponse(['student_id' => $s->value, 'pursuit_id' => $p->value] + $result);
     }
 
     public function decisionReceipt(string $student, string $pursuit, string $reference): ResponseInterface
     {
-        return new JsonResponse($this->service->decisionReceipt(
+        return new JsonResponse($this->queries->execute(new StandingDecisionReceiptQuery(
             new EntityId($student),
             new EntityId($pursuit),
             new EntityId($reference),
-        ));
+        )));
     }
 
     public function timeline(ServerRequest $request, string $student, string $pursuit): ResponseInterface
     {
         return new JsonResponse(
-            $this->service->timeline(
+            $this->queries->execute(new StandingTimelineQuery(
                 new EntityId($student),
                 new EntityId($pursuit),
                 FormInput::from($request)->optionalText("cursor", 8192),
-            ),
+            )),
         );
     }
 
@@ -158,12 +186,12 @@ final readonly class SisStudentStandingController
         string $pursuit
     ): ResponseInterface {
         $input = FormInput::from($request);
-        return new JsonResponse($this->service->proposalTerms(
+        return new JsonResponse($this->queries->execute(new StandingProposalTermsQuery(
             new EntityId($student),
             new EntityId($pursuit),
             $input->search('search', 80),
-            $input->optionalId('after')
-        ));
+            $input->optionalId('after'),
+        )));
     }
 
     public function propose(
@@ -171,12 +199,13 @@ final readonly class SisStudentStandingController
         string $student,
         string $pursuit
     ): ResponseInterface {
-        return new JsonResponse($this->service->propose(
+        $input = FormInput::from($request);
+        return new JsonResponse($this->queries->execute(new StandingProposalQuery(
             new EntityId($student),
             new EntityId($pursuit),
-            FormInput::from($request)->optionalId('term_id'),
-            FormInput::from($request)->optionalId('load_id')
-        ));
+            $input->optionalId('term_id'),
+            $input->optionalId('load_id'),
+        )));
     }
 
     private function proposal(#[\SensitiveParameter] ServerRequest $request): ?array
@@ -197,7 +226,7 @@ final readonly class SisStudentStandingController
                 [
                     "field" => "rows",
                     "message" =>
-                        "Provide the standing periods, including an explicit empty list to clear them.",
+                        trans("Provide the standing periods, including an explicit empty list to clear them."),
                 ],
             ]);
         }

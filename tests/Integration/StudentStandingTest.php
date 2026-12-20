@@ -196,6 +196,77 @@ final class StudentStandingTest extends TestCase
         $service->decisionReceipt($student, $pursuit, $reference);
     }
 
+    public function testConfirmedDecisionReadReturnsTheConfirmResultAndRecordsNothing(): void
+    {
+        $s = new SisFixture();
+        $student = $s->student()->id;
+        $pursuit = $this->pursuit($s, $student);
+        $service = $this->service($s);
+        $definition = $service->saveDefinition(null, 'ADV', 'Fictional advising', true, null, EntityId::generate());
+        $review = $this->review($service, $student, $pursuit, [$this->row($definition)]);
+        $read = fn (): array => $service->committed(
+            $student,
+            $pursuit,
+            new EntityId($review['operation_id']),
+            $review['rows'],
+            $review['revision'],
+            $review['reason'],
+            $review['review_token'],
+            $review['historical_evidence'],
+        );
+        try {
+            $read();
+            self::fail('An unconfirmed review was read as a decision.');
+        } catch (RecordNotFoundException) {
+            self::assertSame([], $service->view($student, $pursuit)['rows']);
+        }
+        $result = $this->commit($service, $student, $pursuit, $review);
+        $tables = ['sis_history_events', 'sis_history_operations', 'sis_audit', 'sis_student_standing'];
+        $before = array_map(fn (string $table): array => $s->sql->rows($table), $tables);
+        self::assertSame($result, $read());
+        self::assertSame($before, array_map(fn (string $table): array => $s->sql->rows($table), $tables));
+
+        $s->access->actor = EntityId::generate();
+        try {
+            $read();
+            self::fail('Another staff member read the confirmed decision.');
+        } catch (RecordNotFoundException | AccessDeniedException | ConcurrentModificationException) {
+            self::assertSame($before, array_map(fn (string $table): array => $s->sql->rows($table), $tables));
+        }
+    }
+
+    public function testSavedDefinitionReadReturnsTheSaveResultAndRecordsNothing(): void
+    {
+        $s = new SisFixture();
+        $service = $this->service($s);
+        $operation = EntityId::generate();
+        $read = fn (): array => $service->savedDefinition(null, 'adv', 'Fictional advising', true, null, $operation);
+        try {
+            $read();
+            self::fail('An unsaved definition was read back.');
+        } catch (RecordNotFoundException) {
+            self::assertSame([], $s->sql->rows('sis_audit'));
+        }
+        $saved = $service->saveDefinition(null, 'adv', 'Fictional advising', true, null, $operation);
+        $tables = ['sis_audit', 'sis_standing_definitions', 'sis_standing_definition_saves'];
+        $before = array_map(fn (string $table): array => $s->sql->rows($table), $tables);
+        self::assertSame($saved, $read());
+        self::assertSame($before, array_map(fn (string $table): array => $s->sql->rows($table), $tables));
+        try {
+            $service->savedDefinition(null, 'adv', 'Changed title', true, null, $operation);
+            self::fail('A different instruction matched the saved receipt.');
+        } catch (ConcurrentModificationException) {
+            self::assertSame($before, array_map(fn (string $table): array => $s->sql->rows($table), $tables));
+        }
+        $s->access->actor = EntityId::generate();
+        try {
+            $read();
+            self::fail('Another staff member read the saved definition.');
+        } catch (RecordNotFoundException | AccessDeniedException) {
+            self::assertSame($before, array_map(fn (string $table): array => $s->sql->rows($table), $tables));
+        }
+    }
+
     public function testOwnerAndStaffStandingReceiptsCheckProtectedEvidenceAfterAudit(): void
     {
         $s = new SisFixture();

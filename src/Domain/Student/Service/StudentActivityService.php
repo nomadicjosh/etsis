@@ -9,6 +9,7 @@ use Domain\Audit\Repository\AuditTrail;
 use Domain\Communications\Service\MessageCipher;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\Exception\ValidationException;
 use Domain\Shared\Persistence\UnitOfWork;
 use Domain\Shared\Security\StudentAccess;
@@ -16,6 +17,8 @@ use Domain\Shared\Service\Clock;
 use Domain\Shared\ValueObject\EntityId;
 use Domain\Student\Repository\StudentRecordRepository;
 use Domain\Student\Student;
+
+use function Codefy\Framework\Helpers\trans;
 
 final readonly class StudentActivityService
 {
@@ -97,33 +100,7 @@ final readonly class StudentActivityService
     public function commit(EntityId $id, #[\SensitiveParameter] string $token): array
     {
         $actor = $this->access->requirePermission("sis:registration:manage");
-        try {
-            if (strlen($token) > 100000) {
-                throw new \InvalidArgumentException();
-            }
-            $p = json_decode($this->cipher->open($token), true, 8, JSON_THROW_ON_ERROR);
-            if (
-                !is_array($p) ||
-                count($p) !== 10 ||
-                ($p["purpose"] ?? null) !== "student-activity.v1" ||
-                ($p["student"] ?? null) !== $id->value ||
-                ($p["actor"] ?? null) !== $actor->value ||
-                !is_bool($p["active"] ?? null) ||
-                !is_string($p["on"] ?? null) ||
-                !is_string($p["reason"] ?? null) ||
-                !is_string($p["revision"] ?? null) ||
-                !is_int($p["version"] ?? null) ||
-                !is_int($p["expires"] ?? null) ||
-                !is_string($p["operation"] ?? null)
-            ) {
-                throw new \InvalidArgumentException();
-            }
-            $operation = new EntityId($p["operation"]);
-        } catch (\Throwable) {
-            throw new ValidationException([
-                ["field" => "review_token", "message" => "Review this activity decision again."],
-            ]);
-        }
+        [$p, $operation] = $this->reviewed($id, $actor, $token);
         return $this->transactions->run(function () use ($id, $actor, $operation, $p): array {
             $student = $this->lock($id, $actor);
             $previous = $this->ledger->receipt($student, $operation, $actor);
@@ -157,6 +134,63 @@ final readonly class StudentActivityService
                 throw new ConcurrentModificationException("The activity review changed. Review this decision again.");
             }
             return $result + ["student_id" => $id->value, "person_id" => $student->personId->value];
+        });
+    }
+
+    /**
+     * Opens a review token for this student and staff member. Shared by commit and committed.
+     *
+     * @return array{0: array<string,mixed>, 1: EntityId}
+     */
+    private function reviewed(EntityId $id, EntityId $actor, #[\SensitiveParameter] string $token): array
+    {
+        try {
+            if (strlen($token) > 100000) {
+                throw new \InvalidArgumentException();
+            }
+            $p = json_decode($this->cipher->open($token), true, 8, JSON_THROW_ON_ERROR);
+            if (
+                !is_array($p) ||
+                count($p) !== 10 ||
+                ($p["purpose"] ?? null) !== "student-activity.v1" ||
+                ($p["student"] ?? null) !== $id->value ||
+                ($p["actor"] ?? null) !== $actor->value ||
+                !is_bool($p["active"] ?? null) ||
+                !is_string($p["on"] ?? null) ||
+                !is_string($p["reason"] ?? null) ||
+                !is_string($p["revision"] ?? null) ||
+                !is_int($p["version"] ?? null) ||
+                !is_int($p["expires"] ?? null) ||
+                !is_string($p["operation"] ?? null)
+            ) {
+                throw new \InvalidArgumentException();
+            }
+            $operation = new EntityId($p["operation"]);
+        } catch (\Throwable) {
+            throw new ValidationException([
+                ["field" => "review_token", "message" => "Review this activity decision again."],
+            ]);
+        }
+        return [$p, $operation];
+    }
+
+    /**
+     * Reads back the receipt of a confirmed activity decision. It takes the same permission and lock as
+     * commit, records nothing and refuses a review that was never confirmed.
+     *
+     * @return array<string,mixed>
+     */
+    public function committed(EntityId $id, #[\SensitiveParameter] string $token): array
+    {
+        $actor = $this->access->requirePermission("sis:registration:manage");
+        [, $operation] = $this->reviewed($id, $actor, $token);
+        return $this->transactions->run(function () use ($id, $actor, $operation): array {
+            $student = $this->lock($id, $actor);
+            $previous = $this->ledger->receipt($student, $operation, $actor)
+                ?? throw new RecordNotFoundException(
+                    trans("No confirmed activity decision matches this review."),
+                );
+            return $previous + ["student_id" => $id->value, "person_id" => $student->personId->value];
         });
     }
 

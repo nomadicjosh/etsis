@@ -102,10 +102,6 @@ SisRequirementAdjustmentController
 SisRestrictionController
 SisRoomController
 SisServiceFeeController
-SisStudentActivityController
-SisStudentPrivacyController
-SisStudentRecordController
-SisStudentStandingController
 SisTimePolicyController
 SisTimesheetController
 SisTranscriptFulfillmentController

@@ -8,6 +8,7 @@ use Domain\Audit\Repository\AuditTrail;
 use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\Exception\ValidationException;
 use Domain\Shared\ValueObject\DateRange;
 use Domain\Shared\ValueObject\EntityId;
@@ -163,6 +164,35 @@ final class StudentActivityHistoryTest extends TestCase
             self::assertSame([], $f->sql->rows("sis_history_operations"));
             self::assertSame([], $f->sql->rows("sis_student_activity"));
             self::assertTrue($f->admissions->student($id)->active);
+        }
+    }
+    public function testConfirmedReadReturnsTheCommitReceiptAndRecordsNothing(): void
+    {
+        $f = new SisFixture();
+        $id = $f->student()->id;
+        $unconfirmed = $this->review($f, $id, false);
+        $tables = fn() => [
+            $f->sql->rows("sis_history_events"),
+            $f->sql->rows("sis_history_operations"),
+            $f->sql->rows("sis_audit"),
+        ];
+        $before = $tables();
+        try {
+            $f->activityService()->committed($id, $unconfirmed["review_token"]);
+            self::fail("An unconfirmed activity review was read back.");
+        } catch (RecordNotFoundException) {
+            self::assertSame($before, $tables());
+        }
+        $receipt = $f->activityService()->commit($id, $unconfirmed["review_token"]);
+        $after = $tables();
+        self::assertSame($receipt, $f->activityService()->committed($id, $unconfirmed["review_token"]));
+        self::assertSame($after, $tables());
+        $f->access->actor = $f->user();
+        try {
+            $f->activityService()->committed($id, $unconfirmed["review_token"]);
+            self::fail("Another staff member read back a confirmed activity decision.");
+        } catch (ValidationException) {
+            self::assertSame($after, $tables());
         }
     }
     public function testOwnersAndReadOnlyStaffCannotReadActivityHistoryOrWriteDecisions(): void

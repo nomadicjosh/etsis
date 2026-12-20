@@ -86,16 +86,7 @@ final readonly class StudentStandingService
         EntityId $operation,
     ): array {
         $actor = $this->authorize(self::CONFIGURE);
-        $code = strtoupper(trim($code));
-        $title = trim($title);
-        try {
-            StandingPeriods::label($code, $title);
-        } catch (\InvalidArgumentException $invalid) {
-            throw new ValidationException([["field" => "code", "message" => $invalid->getMessage()]]);
-        }
-        if (($id === null) !== ($version === null) || ($version !== null && ($version < 1 || $version >= 2147483646))) {
-            throw new ConcurrentModificationException("Reload the standing definition before saving.");
-        }
+        [$code, $title] = $this->definitionInput($id, $code, $title, $version);
         return $this->transactions->run(function () use (
             $id,
             $code,
@@ -107,18 +98,10 @@ final readonly class StudentStandingService
         ): array {
             $this->records->lockDefinitionAuthor($actor);
             $this->authorize(self::CONFIGURE, $actor);
-            $command = hash('sha256', json_encode(
-                [$id?->value, $code, $title, $active, $version],
-                JSON_THROW_ON_ERROR
-            ));
+            $command = $this->definitionCommand($id, $code, $title, $active, $version);
             $receipt = $this->records->definitionReceipt($operation);
             if ($receipt !== null) {
-                if ($receipt['actor_id'] !== $actor->value) {
-                    throw new AccessDeniedException();
-                }
-                $original = $this->definitionReceipt($receipt, $command);
-                $definition = new EntityId($original['id']);
-                $this->records->lockDefinition($definition);
+                [$original, $definition] = $this->savedReceipt($receipt, $actor, $command);
                 $current = $this->records->definition($definition);
                 $this->audit->record($actor, 'standing.definition_receipt_read', $definition);
                 $this->authorize(self::CONFIGURE, $actor);
@@ -157,6 +140,83 @@ final readonly class StudentStandingService
             }
             return $result;
         });
+    }
+
+    /**
+     * Read back a confirmed definition save without recording anything.
+     *
+     * It runs the save's own input checks, locks and receipt matching, then returns the result the save recorded.
+     *
+     * @return array<string,mixed>
+     */
+    public function savedDefinition(
+        ?EntityId $id,
+        string $code,
+        string $title,
+        bool $active,
+        ?int $version,
+        EntityId $operation,
+    ): array {
+        $actor = $this->authorize(self::CONFIGURE);
+        [$code, $title] = $this->definitionInput($id, $code, $title, $version);
+        return $this->transactions->run(function () use (
+            $id,
+            $code,
+            $title,
+            $active,
+            $version,
+            $actor,
+            $operation,
+        ): array {
+            $this->records->lockDefinitionAuthor($actor);
+            $this->authorize(self::CONFIGURE, $actor);
+            $command = $this->definitionCommand($id, $code, $title, $active, $version);
+            $receipt = $this->records->definitionReceipt($operation)
+                ?? throw new RecordNotFoundException(trans('Saved standing definition not found.'));
+            [$original] = $this->savedReceipt($receipt, $actor, $command);
+            $this->authorize(self::CONFIGURE, $actor);
+            return $original;
+        });
+    }
+
+    /** @return array{0: string, 1: string} */
+    private function definitionInput(?EntityId $id, string $code, string $title, ?int $version): array
+    {
+        $code = strtoupper(trim($code));
+        $title = trim($title);
+        try {
+            StandingPeriods::label($code, $title);
+        } catch (\InvalidArgumentException $invalid) {
+            throw new ValidationException([["field" => "code", "message" => $invalid->getMessage()]]);
+        }
+        if (($id === null) !== ($version === null) || ($version !== null && ($version < 1 || $version >= 2147483646))) {
+            throw new ConcurrentModificationException("Reload the standing definition before saving.");
+        }
+        return [$code, $title];
+    }
+
+    private function definitionCommand(?EntityId $id, string $code, string $title, bool $active, ?int $version): string
+    {
+        return hash('sha256', json_encode(
+            [$id?->value, $code, $title, $active, $version],
+            JSON_THROW_ON_ERROR
+        ));
+    }
+
+    /**
+     * Match a stored definition receipt to this staff member and instruction, and lock its definition.
+     *
+     * @return array{0: array<string,mixed>, 1: EntityId}
+     */
+    private function savedReceipt(#[\SensitiveParameter] array $receipt, EntityId $actor, string $command): array
+    {
+        if ($receipt['actor_id'] !== $actor->value) {
+            throw new AccessDeniedException();
+        }
+        $original = $this->definitionReceipt($receipt, $command);
+        $definition = new EntityId($original['id']);
+        $this->records->lockDefinition($definition);
+        return [$original, $definition];
     }
 
     public function definition(EntityId $id): array
@@ -319,21 +379,7 @@ final readonly class StudentStandingService
             $historicalEvidence,
             $proposal,
         ): array {
-            $this->students->lock($student);
-            [$s, $p] = $this->scope($student, $pursuit);
-            $root = $this->ledger->load($student, $pursuit);
-            $receipt = $root->receipt($operation, $actor, $intent);
-            $this->proofs->validate(
-                $token,
-                "standing",
-                "registrar",
-                $pursuit,
-                $actor,
-                $operation,
-                $intent,
-                $receipt !== null,
-            );
-            $this->staff($actor);
+            [$receipt, $s, $p, $root] = $this->accepted($student, $pursuit, $operation, $token, $actor, $intent);
             if ($receipt !== null) {
                 return $receipt;
             }
@@ -423,6 +469,74 @@ final readonly class StudentStandingService
             $this->notifications->verify($notification);
             return $root->receipt($operation, $actor, $intent) ?? throw new CorruptHistoryException();
         });
+    }
+
+    /**
+     * Read back a confirmed standing decision without recording anything.
+     *
+     * It runs the confirm's own input checks, lock, proof validation and replay match; a review that was never
+     * confirmed, or one confirmed by another staff member, is not found.
+     *
+     * @return array<string,mixed>
+     */
+    public function committed(
+        EntityId $student,
+        EntityId $pursuit,
+        EntityId $operation,
+        #[\SensitiveParameter] array $rows,
+        string $revision,
+        #[\SensitiveParameter] string $reason,
+        #[\SensitiveParameter] string $token,
+        bool $historicalEvidence = false,
+        #[\SensitiveParameter] ?array $proposal = null,
+    ): array {
+        $actor = $this->staff();
+        $next = $this->validateRows($rows);
+        $this->reason($reason);
+        $intent = $this->intent($student, $pursuit, $next, $revision, trim($reason), $historicalEvidence, $proposal);
+        return $this->transactions->run(function () use (
+            $student,
+            $pursuit,
+            $operation,
+            $token,
+            $actor,
+            $intent,
+        ): array {
+            [$receipt] = $this->accepted($student, $pursuit, $operation, $token, $actor, $intent);
+            return $receipt ?? throw new RecordNotFoundException(trans('Saved standing decision not found.'));
+        });
+    }
+
+    /**
+     * Lock the student and match a confirm to its recorded decision, if one exists.
+     *
+     * @return array{0: ?array<string,mixed>, 1: \Domain\Student\Student, 2: \Domain\Student\StudentProgram,
+     *     3: StudentStanding}
+     */
+    private function accepted(
+        EntityId $student,
+        EntityId $pursuit,
+        EntityId $operation,
+        #[\SensitiveParameter] string $token,
+        EntityId $actor,
+        string $intent,
+    ): array {
+        $this->students->lock($student);
+        [$s, $p] = $this->scope($student, $pursuit);
+        $root = $this->ledger->load($student, $pursuit);
+        $receipt = $root->receipt($operation, $actor, $intent);
+        $this->proofs->validate(
+            $token,
+            "standing",
+            "registrar",
+            $pursuit,
+            $actor,
+            $operation,
+            $intent,
+            $receipt !== null,
+        );
+        $this->staff($actor);
+        return [$receipt, $s, $p, $root];
     }
 
     public function decisionReceipt(EntityId $student, EntityId $pursuit, EntityId $reference): array
