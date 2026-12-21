@@ -6,7 +6,13 @@ namespace Application\Http\Controller;
 
 use Application\Http\FormInput;
 use Application\View\CampusRenderer;
-use Domain\User\Service\EmailVerificationService;
+use Codefy\CommandBus\CommandBus;
+use Codefy\QueryBus\QueryBus;
+use Domain\User\Command\ConfirmEmailVerificationCommand;
+use Domain\User\Command\RequestEmailVerificationCommand;
+use Domain\User\Query\ConfirmedEmailVerificationQuery;
+use Domain\User\Query\EmailVerificationStatusQuery;
+use Domain\User\Query\RequestedEmailVerificationQuery;
 use Laminas\Diactoros\Response\JsonResponse;
 use Psr\Http\Message\ResponseInterface;
 use Qubus\Http\ServerRequest;
@@ -15,8 +21,11 @@ use function Codefy\Framework\Helpers\trans;
 
 final readonly class EmailVerificationController
 {
-    public function __construct(private EmailVerificationService $service, private CampusRenderer $renderer)
-    {
+    public function __construct(
+        private CommandBus $commands,
+        private QueryBus $queries,
+        private CampusRenderer $renderer,
+    ) {
     }
 
     public function page(): ResponseInterface
@@ -31,16 +40,20 @@ final readonly class EmailVerificationController
 
     public function status(): ResponseInterface
     {
-        return new JsonResponse($this->service->status());
+        return new JsonResponse($this->queries->execute(new EmailVerificationStatusQuery()));
     }
 
     public function request(#[\SensitiveParameter] ServerRequest $request): ResponseInterface
     {
-        return new JsonResponse($this->service->request(FormInput::from($request)->integer('version', 0, 2147483646)));
+        $version = FormInput::from($request)->integer('version', 0, 2147483646);
+        $this->commands->execute(new RequestEmailVerificationCommand($version));
+        return new JsonResponse($this->queries->execute(new RequestedEmailVerificationQuery($version)));
     }
 
     public function confirm(#[\SensitiveParameter] ServerRequest $request): ResponseInterface
     {
-        return new JsonResponse($this->service->confirm(FormInput::from($request)->text('token', 64)));
+        $token = FormInput::from($request)->text('token', 64);
+        $this->commands->execute(new ConfirmEmailVerificationCommand($token));
+        return new JsonResponse($this->queries->execute(new ConfirmedEmailVerificationQuery($token)));
     }
 }

@@ -7,6 +7,7 @@ namespace Domain\User\Service;
 use Domain\Access\Repository\AccessRepository;
 use Domain\Audit\Repository\AuditTrail;
 use Domain\Shared\Exception\{AccessDeniedException, ConcurrentModificationException, ValidationException};
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\Persistence\UnitOfWork;
 use Domain\Shared\Security\StudentAccess;
 use Domain\Shared\Service\{Clock, ReviewProof};
@@ -128,6 +129,32 @@ final readonly class InstitutionalSsoSettingsService
         EntityId $operation,
         #[\SensitiveParameter] string $token,
     ): array {
+        return $this->confirming($provider, $version, $input, $reason, $operation, $token, false);
+    }
+
+    /**
+     * Reads back an accepted save under the save's own permission, locks and proof checks. Records nothing.
+     */
+    public function confirmed(
+        string $provider,
+        int $version,
+        #[\SensitiveParameter] array $input,
+        #[\SensitiveParameter] string $reason,
+        EntityId $operation,
+        #[\SensitiveParameter] string $token,
+    ): array {
+        return $this->confirming($provider, $version, $input, $reason, $operation, $token, true);
+    }
+
+    private function confirming(
+        string $provider,
+        int $version,
+        #[\SensitiveParameter] array $input,
+        #[\SensitiveParameter] string $reason,
+        EntityId $operation,
+        #[\SensitiveParameter] string $token,
+        bool $replay,
+    ): array {
         $actor = $this->authorize();
         [$input, $reason] = $this->normalize($input, $reason);
         return $this->transactions->run(function () use (
@@ -138,6 +165,7 @@ final readonly class InstitutionalSsoSettingsService
             $operation,
             $token,
             $actor,
+            $replay,
         ): array {
             $this->permissions->lock();
             $this->authorize($actor);
@@ -165,13 +193,18 @@ final readonly class InstitutionalSsoSettingsService
                     $saved['revision'],
                     accepted: true
                 );
-                $this->audit->record($actor, 'sso.settings_receipt_read', $scope);
+                if (!$replay) {
+                    $this->audit->record($actor, 'sso.settings_receipt_read', $scope);
+                }
                 $this->authorize($actor);
                 $this->unchanged($provider, $source);
                 if ($this->records->receipt($operation) !== $receipt) {
                     throw new ConcurrentModificationException();
                 }
                 return $saved['result'];
+            }
+            if ($replay) {
+                throw new RecordNotFoundException(trans('Settings change not found.'));
             }
             $revision = hash('sha256', $source . ':' . $command);
             $this->proof->validate($token, 'sso-settings', 'save', $scope, $actor, $operation, $revision);

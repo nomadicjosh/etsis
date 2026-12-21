@@ -9,7 +9,8 @@ use Domain\Audit\Repository\AuditTrail;
 use Domain\Person\Person;
 use Domain\Shared\EventSourcing\{CorruptHistoryException, EventPage, HistoricalEventStore, HistoryReadBudget,
 HistoryReadLimitException, StoredEvent};
-use Domain\Shared\Exception\{AccessDeniedException, ConcurrentModificationException, ValidationException};
+use Domain\Shared\Exception\{AccessDeniedException, ConcurrentModificationException, RecordNotFoundException,
+ValidationException};
 use Domain\Shared\ValueObject\EntityId;
 use Domain\User\ValueObject\{InstitutionalIdentity, InstitutionalSubject, InstitutionalSessionContext};
 use Domain\User\Event\InstitutionalSubjectOwnershipWasCorrected;
@@ -587,5 +588,35 @@ final class InstitutionalOwnershipCorrectionTest extends TestCase
         } catch (ValidationException | AccessDeniedException) {
             self::assertSame($before, $f->people->sis->sql->rows('sis_history_events'));
         }
+    }
+
+    public function testConfirmedReadsBackAnAcceptedCorrectionWithoutRecordingAnything(): void
+    {
+        $f = $this->fixture();
+        $source = $f->person();
+        $target = $f->person();
+        $f->configure('google');
+        $this->bind($f, $source, $f->input($source, 'google'));
+        $input = $this->input($f, $source, $target, 'google');
+        $reason = 'Fictional correction of a wrong-person reservation.';
+        $s = $f->recovery();
+        $review = $s->review($source->id, $input, $reason);
+        $operation = new EntityId($review['operation_id']);
+        $sql = $f->people->sis->sql;
+        $events = $sql->rows('sis_history_events');
+        try {
+            $s->confirmed($source->id, $input, $reason, $operation, $review['review_token']);
+            self::fail('An unrecorded correction was read back.');
+        } catch (RecordNotFoundException) {
+            self::assertSame($events, $sql->rows('sis_history_events'));
+        }
+        $receipt = $s->confirm($source->id, $input, $reason, $operation, $review['review_token']);
+        $events = $sql->rows('sis_history_events');
+        $audit = $sql->rows('sis_audit');
+        self::assertSame($receipt, $s->confirmed($source->id, $input, $reason, $operation, $review['review_token']));
+        self::assertSame($events, $sql->rows('sis_history_events'));
+        self::assertSame($audit, $sql->rows('sis_audit'));
+        $this->expectException(AccessDeniedException::class);
+        $s->confirmed($source->id, $input, 'A different fictional reason.', $operation, $review['review_token']);
     }
 }

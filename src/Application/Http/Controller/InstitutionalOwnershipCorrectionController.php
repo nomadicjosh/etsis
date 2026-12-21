@@ -5,21 +5,28 @@ declare(strict_types=1);
 namespace Application\Http\Controller;
 
 use Application\Http\FormInput;
+use Codefy\CommandBus\CommandBus;
+use Codefy\QueryBus\QueryBus;
 use Domain\Shared\ValueObject\EntityId;
-use Domain\User\Service\InstitutionalOwnershipCorrectionService;
+use Domain\User\Command\CorrectInstitutionalOwnershipCommand;
+use Domain\User\Query\CorrectedInstitutionalOwnershipQuery;
+use Domain\User\Query\InstitutionalOwnershipCorrectionContextQuery;
+use Domain\User\Query\ReviewInstitutionalOwnershipCorrectionQuery;
 use Laminas\Diactoros\Response\JsonResponse;
 use Psr\Http\Message\ResponseInterface;
 use Qubus\Http\ServerRequest;
 
 final readonly class InstitutionalOwnershipCorrectionController
 {
-    public function __construct(private InstitutionalOwnershipCorrectionService $corrections)
+    public function __construct(private CommandBus $commands, private QueryBus $queries)
     {
     }
 
     public function context(string $id): ResponseInterface
     {
-        return new JsonResponse($this->corrections->context(new EntityId($id)));
+        return new JsonResponse(
+            $this->queries->execute(new InstitutionalOwnershipCorrectionContextQuery(new EntityId($id))),
+        );
     }
 
     private function input(ServerRequest $request): array
@@ -34,22 +41,24 @@ final readonly class InstitutionalOwnershipCorrectionController
     public function review(ServerRequest $request, string $id): ResponseInterface
     {
         $form = FormInput::from($request);
-        return new JsonResponse($this->corrections->review(
+        return new JsonResponse($this->queries->execute(new ReviewInstitutionalOwnershipCorrectionQuery(
             new EntityId($id),
             $this->input($request),
             $form->text('reason', 500)
-        ));
+        )));
     }
 
     public function confirm(ServerRequest $request, string $id): ResponseInterface
     {
         $form = FormInput::from($request);
-        return new JsonResponse($this->corrections->confirm(
+        $values = [
             new EntityId($id),
             $this->input($request),
             $form->text('reason', 500),
             $form->id('operation_id'),
-            $form->text('review_token', 8192)
-        ));
+            $form->text('review_token', 8192),
+        ];
+        $this->commands->execute(new CorrectInstitutionalOwnershipCommand(...$values));
+        return new JsonResponse($this->queries->execute(new CorrectedInstitutionalOwnershipQuery(...$values)));
     }
 }

@@ -47,6 +47,43 @@ final class EmailVerificationTest extends TestCase
         self::assertSame([], $f->sent);
     }
 
+    public function testBusRequestAndConfirmationReadBackWithoutRecordingOrExposingTheLink(): void
+    {
+        require_once dirname(__DIR__) . '/Support/ServiceBuses.php';
+        $f = new EmailVerificationFixture();
+        $s = $f->sis;
+        $service = $f->service();
+        $buses = new \ServiceBuses($service);
+        try {
+            $buses->queries()->execute(new \Domain\User\Query\RequestedEmailVerificationQuery(0));
+            self::fail('An unsent request must not read back.');
+        } catch (\Domain\Shared\Exception\RecordNotFoundException) {
+        }
+        self::assertSame([], $s->sql->rows('sis_email_verifications'));
+        $buses->commands()->execute(new \Domain\User\Command\RequestEmailVerificationCommand(0));
+        $rows = [$s->sql->rows('sis_email_verifications'), $s->sql->rows('sis_audit')];
+        $requested = $buses->queries()->execute(new \Domain\User\Query\RequestedEmailVerificationQuery(0));
+        self::assertSame($service->status(), $requested);
+        self::assertSame('queued', $requested['state']);
+        self::assertSame($rows, [$s->sql->rows('sis_email_verifications'), $s->sql->rows('sis_audit')]);
+        $token = $f->token();
+        self::assertStringNotContainsString($token, json_encode($requested));
+        try {
+            $buses->queries()->execute(new \Domain\User\Query\ConfirmedEmailVerificationQuery($token));
+            self::fail('An unconfirmed link must not read back.');
+        } catch (\Domain\Shared\Exception\RecordNotFoundException) {
+        }
+        $buses->commands()->execute(new \Domain\User\Command\ConfirmEmailVerificationCommand($token));
+        $rows = [$s->sql->rows('sis_email_verifications'), $s->sql->rows('sis_audit')];
+        $confirmed = $buses->queries()->execute(new \Domain\User\Query\ConfirmedEmailVerificationQuery($token));
+        self::assertTrue($confirmed['verified']);
+        self::assertSame($service->confirm($token), $confirmed);
+        self::assertSame($rows, [$s->sql->rows('sis_email_verifications'), $s->sql->rows('sis_audit')]);
+        self::assertStringNotContainsString($token, json_encode($confirmed));
+        $this->expectException(ValidationException::class);
+        $buses->queries()->execute(new \Domain\User\Query\ConfirmedEmailVerificationQuery(str_repeat('a', 64)));
+    }
+
     public function testRequiredGateIsOptionalAndAnUnverifiedOwnerIsRejected(): void
     {
         $f = new EmailVerificationFixture();

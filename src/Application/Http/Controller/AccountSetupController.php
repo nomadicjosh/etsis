@@ -5,7 +5,11 @@ declare(strict_types=1);
 namespace Application\Http\Controller;
 
 use Application\View\CampusRenderer;
-use Domain\Person\Service\AccountSetupService;
+use Codefy\CommandBus\CommandBus;
+use Codefy\QueryBus\QueryBus;
+use Domain\Person\Command\CompleteAccountSetupCommand;
+use Domain\Person\Command\ReissueAccountSetupCommand;
+use Domain\Person\Query\AccountSetupStatusQuery;
 use Domain\Shared\Exception\ValidationException;
 use Domain\Shared\ValueObject\EntityId;
 use Laminas\Diactoros\Response\JsonResponse;
@@ -16,20 +20,24 @@ use function Codefy\Framework\Helpers\trans;
 
 final readonly class AccountSetupController
 {
-    public function __construct(private CampusRenderer $renderer, private AccountSetupService $setups)
-    {
+    public function __construct(
+        private CampusRenderer $renderer,
+        private CommandBus $commands,
+        private QueryBus $queries,
+    ) {
     }
+
     public function show(): ResponseInterface
     {
         return $this->page(false);
     }
     public function status(string $id): ResponseInterface
     {
-        return new JsonResponse($this->setups->status(new EntityId($id)));
+        return new JsonResponse($this->queries->execute(new AccountSetupStatusQuery(new EntityId($id))));
     }
     public function reissue(string $id): ResponseInterface
     {
-        $this->setups->reissue(new EntityId($id));
+        $this->commands->execute(new ReissueAccountSetupCommand(new EntityId($id)));
         return new JsonResponse(['status' => 'queued']);
     }
     public function complete(ServerRequest $request): ResponseInterface
@@ -46,7 +54,7 @@ final readonly class AccountSetupController
             ) {
                 throw new \DomainException();
             }
-            $this->setups->complete($body['token'], $body['password']);
+            $this->commands->execute(new CompleteAccountSetupCommand($body['token'], $body['password']));
         } catch (ValidationException $e) {
             $error = $e->errors[0]['message'];
         } catch (\DomainException) {

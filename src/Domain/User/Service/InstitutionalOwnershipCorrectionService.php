@@ -12,6 +12,7 @@ use Domain\Person\Service\PersonProfileAccess;
 use Domain\Person\ValueObject\ProfileFacts;
 use Domain\Shared\EventSourcing\{CorruptHistoryException, HistoryReadBudget, StoredEvent};
 use Domain\Shared\Exception\{AccessDeniedException, ConcurrentModificationException, ValidationException};
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\Persistence\UnitOfWork;
 use Domain\Shared\Security\StudentAccess;
 use Domain\Shared\Service\{Clock, ReviewProof};
@@ -253,6 +254,31 @@ final readonly class InstitutionalOwnershipCorrectionService
         EntityId $operation,
         #[\SensitiveParameter] string $token,
     ): array {
+        return $this->confirming($source, $input, $reason, $operation, $token, false);
+    }
+
+    /**
+     * Reads back an accepted correction under the correction's own permission, locks and proof checks.
+     * Records nothing.
+     */
+    public function confirmed(
+        EntityId $source,
+        #[\SensitiveParameter] array $input,
+        #[\SensitiveParameter] string $reason,
+        EntityId $operation,
+        #[\SensitiveParameter] string $token,
+    ): array {
+        return $this->confirming($source, $input, $reason, $operation, $token, true);
+    }
+
+    private function confirming(
+        EntityId $source,
+        #[\SensitiveParameter] array $input,
+        #[\SensitiveParameter] string $reason,
+        EntityId $operation,
+        #[\SensitiveParameter] string $token,
+        bool $replay,
+    ): array {
         [$input, $reason] = $this->normalize($input, $reason);
         $target = new EntityId($input['target_person_id']);
         $subject = new InstitutionalSubject($input['provider'], $input['issuer'], $input['subject']);
@@ -267,6 +293,7 @@ final readonly class InstitutionalOwnershipCorrectionService
             $reason,
             $operation,
             $token,
+            $replay,
         ): array {
             $state = $this->capture($source, $target, $subject, $actor, $budget);
             $intent = InstitutionalOwnershipCorrection::intent($actor, $source, $input, $reason);
@@ -289,12 +316,17 @@ final readonly class InstitutionalOwnershipCorrectionService
                     $data['review_revision'],
                     accepted: true
                 );
-                $this->audit->record($actor, 'sso.ownership_receipt_read', $source);
+                if (!$replay) {
+                    $this->audit->record($actor, 'sso.ownership_receipt_read', $source);
+                }
                 $after = $this->capture($source, $target, $subject, $actor, $budget);
                 if ($state['revision'] !== $after['revision']) {
                     throw new ConcurrentModificationException();
                 }
                 return $this->receipt($saved);
+            }
+            if ($replay) {
+                throw new RecordNotFoundException(trans('Identity correction not found.'));
             }
             $link = $this->prepare($state, $subject);
             $revision = hash('sha256', $intent . ':' . $state['revision']);

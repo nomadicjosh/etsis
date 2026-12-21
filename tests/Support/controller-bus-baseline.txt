@@ -1,23 +1,16 @@
 # Controllers that still call domain services directly instead of the command and query buses.
 # Retrofit removes names from this list; BusConventionTest refuses additions.
-AccountSetupController
 AdminController
 AidController
 AttendanceBudgetController
-AuthController
 CampusAnnouncementController
 CampusEventController
 CampusEventFeedController
-ContactChangeReceiptController
 DirectoryPrivacyController
 EligibilityController
-EmailVerificationController
 FederalExchangeController
 HistoryCheckController
-InstitutionalBindingController
-InstitutionalOwnershipCorrectionController
 InstitutionalSsoController
-InstitutionalSsoSettingsController
 IsirCaseController
 IsirController
 NewsletterController
@@ -38,7 +31,6 @@ PellReturnBankController
 PellReturnCodController
 PellSettingsController
 ReceivedDirectoryPrivacyController
-RegisterController
 SapAssessmentController
 SapOutcomeController
 SisAccessController

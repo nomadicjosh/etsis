@@ -7,8 +7,12 @@ namespace Application\Http\Controller;
 use Codefy\Framework\Http\BaseController;
 use Application\View\CampusRenderer;
 use Codefy\Framework\Auth\Gate;
+use Codefy\CommandBus\CommandBus;
+use Codefy\QueryBus\QueryBus;
+use Domain\User\Command\RegisterPublicAccountCommand;
+use Domain\User\Exception\AccountCreationUnavailableException;
+use Domain\User\Query\PublicRegistrationPolicyQuery;
 use Domain\User\Validator\RegisterUserValidator;
-use Domain\User\Service\UserService;
 use Psr\Http\Message\ResponseInterface;
 use Qubus\Http\ServerRequest;
 use Qubus\Routing\Exceptions\NamedRouteNotFoundException;
@@ -22,7 +26,8 @@ final class RegisterController extends BaseController
         protected Psr7Router $router,
         private CampusRenderer $renderer,
         private Gate $gate,
-        private \Domain\User\Service\PublicRegistrationPolicyProvider $registration,
+        private CommandBus $commands,
+        private QueryBus $queries,
     ) {
     }
 
@@ -46,7 +51,7 @@ final class RegisterController extends BaseController
         }
 
         try {
-            $policy = $this->registration->current();
+            $policy = $this->queries->execute(new PublicRegistrationPolicyQuery());
         } catch (\Throwable) {
             return $this->refuse($request, 'unavailable');
         }
@@ -71,7 +76,7 @@ final class RegisterController extends BaseController
      * @throws \Exception
      * @throws \ReflectionException
      */
-    public function create(ServerRequest $request, UserService $service): ResponseInterface
+    public function create(ServerRequest $request): ResponseInterface
     {
         $selection = PortalContinuation::selection((array) $request->getParsedBody());
         if ($this->gate->isLoggedIn()) {
@@ -79,7 +84,7 @@ final class RegisterController extends BaseController
                 : PortalContinuation::target($selection));
         }
         try {
-            $policy = $this->registration->current();
+            $policy = $this->queries->execute(new PublicRegistrationPolicyQuery());
         } catch (\Throwable) {
             return $this->refuse($request, 'unavailable');
         }
@@ -92,13 +97,12 @@ final class RegisterController extends BaseController
             return $this->refuse($request, 'domain');
         }
         try {
-            $created = $service->createAccount(RegisterUserValidator::make($request));
+            $this->commands->execute(new RegisterPublicAccountCommand(RegisterUserValidator::make($request)));
         } catch (\Domain\User\Exception\PublicRegistrationRefusedException $error) {
             return $this->refuse($request, $error->reason);
         } catch (\Domain\Shared\Exception\ValidationException | \Qubus\Validation\ValidationException) {
             return $this->refuse($request, 'values');
-        }
-        if (!$created) {
+        } catch (AccountCreationUnavailableException) {
             return $this->refuse($request, 'unavailable');
         }
 

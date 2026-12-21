@@ -7,7 +7,7 @@ namespace Tests\Integration;
 use ArrayObject;
 use Domain\Access\Enum\GrantKind;
 use Domain\Audit\Repository\AuditTrail;
-use Domain\Shared\Exception\{AccessDeniedException, ConcurrentModificationException};
+use Domain\Shared\Exception\{AccessDeniedException, ConcurrentModificationException, RecordNotFoundException};
 use Domain\Shared\ValueObject\EntityId;
 use Domain\User\Service\InstitutionalSsoSettingsService;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -403,5 +403,62 @@ final class InstitutionalSsoSettingsTest extends TestCase
             self::assertSame($before, $f->records->settings('google'));
             self::assertCount(1, $f->sis->sql->rows('sis_sso_setting_receipts'));
         }
+    }
+
+    public function testConfirmedReadsBackAnAcceptedSaveWithoutRecordingAnything(): void
+    {
+        $f = $this->fixture();
+        $input = $f->input();
+        $review = $f->service()->review('google', 0, $input, 'Fictional setup.');
+        $operation = new EntityId($review['operation_id']);
+        try {
+            $f->service()->confirmed('google', 0, $input, 'Fictional setup.', $operation, $review['review_token']);
+            self::fail('An unsaved change was read back.');
+        } catch (RecordNotFoundException) {
+            self::assertSame(0, (int) $f->records->settings('google')['version']);
+        }
+        $token = $review['review_token'];
+        $accepted = $f->service()->confirm('google', 0, $input, 'Fictional setup.', $operation, $token);
+        $audit = $f->sis->sql->rows('sis_audit');
+        $settings = $f->records->settings('google');
+        $events = $f->sis->sql->rows('sis_history_events');
+        self::assertSame(
+            $accepted,
+            $f->service()->confirmed('google', 0, $input, 'Fictional setup.', $operation, $review['review_token'])
+        );
+        self::assertSame($audit, $f->sis->sql->rows('sis_audit'));
+        self::assertSame($settings, $f->records->settings('google'));
+        self::assertSame($events, $f->sis->sql->rows('sis_history_events'));
+        self::assertStringNotContainsString($input['client_secret'], json_encode($accepted));
+        $changed = $input;
+        $changed['students_enabled'] = true;
+        $this->expectException(ConcurrentModificationException::class);
+        $f->service()->confirmed('google', 0, $changed, 'Fictional setup.', $operation, $review['review_token']);
+    }
+
+    public function testControllerSavesThroughTheBusesAndAnswersWithTheReadBack(): void
+    {
+        require_once dirname(__DIR__) . '/Support/ServiceBuses.php';
+        $f = $this->fixture();
+        $buses = new \ServiceBuses($f->service());
+        $controller = new \Application\Http\Controller\InstitutionalSsoSettingsController(
+            $buses->commands(),
+            $buses->queries(),
+        );
+        $input = $f->input();
+        $request = new \Qubus\Http\ServerRequest()->withParsedBody(
+            ['version' => '0', 'settings' => $input, 'reason' => 'Fictional setup.']
+        );
+        $review = json_decode((string) $controller->review($request, 'google')->getBody(), true);
+        $response = $controller->confirm($request->withParsedBody([
+            'version' => '0', 'settings' => $input, 'reason' => 'Fictional setup.',
+            'operation_id' => $review['operation_id'], 'review_token' => $review['review_token'],
+        ]), 'google');
+        $body = json_decode((string) $response->getBody(), true);
+        self::assertSame(200, $response->getStatusCode());
+        self::assertSame($review['operation_id'], $body['operation_id']);
+        self::assertSame(1, (int) $f->records->settings('google')['version']);
+        self::assertStringNotContainsString($input['client_secret'], (string) $response->getBody());
+        self::assertCount(2, json_decode((string) $controller->view()->getBody(), true)['items']);
     }
 }

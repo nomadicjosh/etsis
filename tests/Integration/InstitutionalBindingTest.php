@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Integration;
 
+use Domain\Shared\Exception\{AccessDeniedException, RecordNotFoundException};
 use Domain\Shared\ValueObject\EntityId;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\InstitutionalBindingFixture;
@@ -55,5 +56,32 @@ final class InstitutionalBindingTest extends TestCase
         ));
         self::assertSame($after, $f->people->sis->sql->rows('sis_history_events'));
         self::assertStringNotContainsString($input['subject'], json_encode($after));
+    }
+
+    public function testConfirmedReadsBackAnAcceptedBindingWithoutRecordingAnything(): void
+    {
+        $f = $this->fixture();
+        $p = $f->person();
+        $f->configure();
+        $s = $f->service();
+        $input = $f->input($p);
+        $reason = 'Fictional verified directory mapping.';
+        $review = $s->review($p->id, 0, $input, $reason);
+        $operation = new EntityId($review['operation_id']);
+        $sql = $f->people->sis->sql;
+        try {
+            $s->confirmed($p->id, 0, $input, $reason, $operation, $review['review_token']);
+            self::fail('An unrecorded binding change was read back.');
+        } catch (RecordNotFoundException) {
+            self::assertFalse($s->context($p->id)['providers'][0]['linked']);
+        }
+        $accepted = $s->confirm($p->id, 0, $input, $reason, $operation, $review['review_token']);
+        $events = $sql->rows('sis_history_events');
+        $audit = $sql->rows('sis_audit');
+        self::assertSame($accepted, $s->confirmed($p->id, 0, $input, $reason, $operation, $review['review_token']));
+        self::assertSame($events, $sql->rows('sis_history_events'));
+        self::assertSame($audit, $sql->rows('sis_audit'));
+        $this->expectException(AccessDeniedException::class);
+        $s->confirmed($p->id, 0, $input, 'A different fictional reason.', $operation, $review['review_token']);
     }
 }

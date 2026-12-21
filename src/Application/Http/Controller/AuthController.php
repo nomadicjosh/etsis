@@ -6,7 +6,11 @@ namespace Application\Http\Controller;
 
 use Application\View\CampusRenderer;
 use Application\Http\Security\LoginCookieReader;
-use Domain\User\Service\LoginSessionAuthority;
+use Codefy\CommandBus\CommandBus;
+use Codefy\QueryBus\QueryBus;
+use Domain\User\Command\SignOutCommand;
+use Domain\User\Query\MaintenancePausedQuery;
+use Domain\User\Query\PublicRegistrationPolicyQuery;
 use Codefy\Framework\Auth\Gate;
 use Laminas\Diactoros\Response\RedirectResponse;
 use Psr\Http\Message\ResponseInterface;
@@ -14,7 +18,6 @@ use Qubus\Http\ServerRequest;
 use Qubus\Routing\Exceptions\NamedRouteNotFoundException;
 use Qubus\Routing\Exceptions\RouteParamFailedConstraintException;
 use Qubus\Routing\Psr7Router;
-use Domain\Shared\Operations\MaintenanceMode;
 use Application\Http\Security\PortalContinuation;
 
 final readonly class AuthController
@@ -24,12 +27,10 @@ final readonly class AuthController
         private CampusRenderer $renderer,
         private Gate $gate,
         private LoginCookieReader $cookies,
-        private LoginSessionAuthority $sessions,
-        private MaintenanceMode $maintenance,
-        private \Domain\User\Service\PublicRegistrationPolicyProvider $registration,
+        private CommandBus $commands,
+        private QueryBus $queries,
         private \Application\Http\Security\InstitutionalSignInOptions $institutionalOptions,
         private \Application\Http\Security\InstitutionalBrowserCookies $institutionalCookies,
-        private \Domain\User\Service\InstitutionalLoginAttempts $institutionalAttempts,
     ) {
     }
 
@@ -38,7 +39,7 @@ final readonly class AuthController
         $body = $request->getParsedBody();
         $query = PortalContinuation::query(is_array($body) ? $body : []);
         // The session cookie is written after this response. Resolve access on the next GET.
-        return new RedirectResponse($this->maintenance->status()->paused()
+        return new RedirectResponse($this->queries->execute(new MaintenancePausedQuery())
             ? '/admin/' : "/portal/sign-in/" . $query);
     }
 
@@ -50,7 +51,7 @@ final readonly class AuthController
     {
         $fields = PortalContinuation::fields($request->getQueryParams());
         $query = PortalContinuation::query($request->getQueryParams());
-        $maintenance = $this->maintenance->status()->paused();
+        $maintenance = $this->queries->execute(new MaintenancePausedQuery());
         $notice = $request->getQueryParams()['notice'] ?? null;
         $institutionalNotice = in_array($notice, ['institutional', 'institutional-cancelled'], true) ? $notice : null;
         if (
@@ -61,7 +62,7 @@ final readonly class AuthController
         }
         $failed = ($request->getQueryParams()["notice"] ?? null) === "credentials";
         try {
-            $publicRegistrationEnabled = $this->registration->current()->enabled;
+            $publicRegistrationEnabled = $this->queries->execute(new PublicRegistrationPolicyQuery())->enabled;
         } catch (\Throwable) {
             // Unavailable signup settings never prevent an existing account from signing in.
             $publicRegistrationEnabled = false;
@@ -100,8 +101,10 @@ final readonly class AuthController
      */
     public function logout(ServerRequest $request): ResponseInterface
     {
-        $this->institutionalAttempts->cancel($this->institutionalCookies->read($request)?->secret);
-        $this->sessions->revokeCurrent($this->cookies->read($request));
+        $this->commands->execute(new SignOutCommand(
+            $this->institutionalCookies->read($request)?->secret,
+            $this->cookies->read($request),
+        ));
         return $this->institutionalCookies->clear(new RedirectResponse($this->router->url("auth.login")));
     }
 }

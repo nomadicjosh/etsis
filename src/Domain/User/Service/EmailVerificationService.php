@@ -14,6 +14,7 @@ use Domain\Communications\Service\MessageCipher;
 use Domain\Person\Repository\PersonAccountRepository;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\Exception\ValidationException;
 use Domain\Shared\Persistence\UnitOfWork;
 use Domain\Shared\Security\StudentAccess;
@@ -194,12 +195,26 @@ final readonly class EmailVerificationService implements OwnerEmailVerification,
 
     public function request(int $version): array
     {
+        return $this->requesting($version, false);
+    }
+
+    /**
+     * The state an accepted request for this version answered with. It takes the request's locks and checks,
+     * records nothing and never sends a notice.
+     */
+    public function requested(int $version): array
+    {
+        return $this->requesting($version, true);
+    }
+
+    private function requesting(int $version, bool $replay): array
+    {
         $source = $this->owner();
         $id = new EntityId($source['user_id']);
         if ($version < 0 || $version > 2147483646) {
             throw new \InvalidArgumentException();
         }
-        return $this->transactions->run(function () use ($source, $id, $version): array {
+        return $this->transactions->run(function () use ($source, $id, $version, $replay): array {
             $this->permissions->lock();
             $this->admissions->lockPerson(new EntityId($source['person_id']));
             $this->records->lock($id);
@@ -216,6 +231,9 @@ final readonly class EmailVerificationService implements OwnerEmailVerification,
             }
             if ($this->verified($source, $row)) {
                 return $this->describe($source, $row);
+            }
+            if ($replay) {
+                throw new RecordNotFoundException(trans('Email verification request not found.'));
             }
             if (
                 !$this->policy->deliveryEnabled()
@@ -252,12 +270,26 @@ final readonly class EmailVerificationService implements OwnerEmailVerification,
 
     public function confirm(#[\SensitiveParameter] string $token): array
     {
+        return $this->confirming($token, false);
+    }
+
+    /**
+     * The state an accepted confirmation answered with, for the same link. It takes the confirmation's locks and
+     * checks and records nothing.
+     */
+    public function confirmed(#[\SensitiveParameter] string $token): array
+    {
+        return $this->confirming($token, true);
+    }
+
+    private function confirming(#[\SensitiveParameter] string $token, bool $replay): array
+    {
         if (preg_match('/\A[a-f0-9]{64}\z/', $token) !== 1) {
             self::invalid();
         }
         $source = $this->owner();
         $id = new EntityId($source['user_id']);
-        return $this->transactions->run(function () use ($source, $id, $token): array {
+        return $this->transactions->run(function () use ($source, $id, $token, $replay): array {
             $this->permissions->lock();
             $this->admissions->lockPerson(new EntityId($source['person_id']));
             $this->records->lock($id);
@@ -270,6 +302,9 @@ final readonly class EmailVerificationService implements OwnerEmailVerification,
             }
             if ($this->verified($source, $row)) {
                 return $this->describe($source, $row);
+            }
+            if ($replay) {
+                throw new RecordNotFoundException(trans('Email verification not found.'));
             }
             if ($row['expires_at'] <= $this->utc()) {
                 self::invalid();

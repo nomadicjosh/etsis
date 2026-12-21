@@ -11,6 +11,7 @@ use Domain\Person\Service\PersonProfileAccess;
 use Domain\Person\ValueObject\ProfileFacts;
 use Domain\Shared\EventSourcing\{HistoryReadBudget, CorruptHistoryException};
 use Domain\Shared\Exception\{AccessDeniedException, ConcurrentModificationException, ValidationException};
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\Persistence\UnitOfWork;
 use Domain\Shared\Security\StudentAccess;
 use Domain\Shared\Service\{Clock, ReviewProof};
@@ -194,6 +195,33 @@ final readonly class InstitutionalBindingService
         EntityId $operation,
         #[\SensitiveParameter] string $token
     ): array {
+        return $this->confirming($person, $version, $input, $reason, $operation, $token, false);
+    }
+
+    /**
+     * Reads back an accepted binding change under the change's own permission, locks and proof checks.
+     * Records nothing.
+     */
+    public function confirmed(
+        EntityId $person,
+        int $version,
+        #[\SensitiveParameter] array $input,
+        #[\SensitiveParameter] string $reason,
+        EntityId $operation,
+        #[\SensitiveParameter] string $token
+    ): array {
+        return $this->confirming($person, $version, $input, $reason, $operation, $token, true);
+    }
+
+    private function confirming(
+        EntityId $person,
+        int $version,
+        #[\SensitiveParameter] array $input,
+        #[\SensitiveParameter] string $reason,
+        EntityId $operation,
+        #[\SensitiveParameter] string $token,
+        bool $replay,
+    ): array {
         [$input, $reason] = $this->normalize($input, $reason);
         return $this->run($person, function (
             EntityId $actor,
@@ -206,6 +234,7 @@ final readonly class InstitutionalBindingService
             $reason,
             $operation,
             $token,
+            $replay,
         ): array {
             $intent = $this->intent($person, $actor, $version, $input, $reason);
             $saved = $state['root']->receipt($operation);
@@ -224,9 +253,14 @@ final readonly class InstitutionalBindingService
                     $d['review_revision'],
                     accepted: true
                 );
-                $this->audit->record($actor, 'sso.binding_receipt_read', $person);
+                if (!$replay) {
+                    $this->audit->record($actor, 'sso.binding_receipt_read', $person);
+                }
                 $this->verify($actor, $state, $budget);
                 return $this->receipt($saved);
+            }
+            if ($replay) {
+                throw new RecordNotFoundException(trans('Identity change not found.'));
             }
             $revision = hash('sha256', $intent . ':' . $state['revision']);
             $this->proof->validate($token, 'sso-binding', $input['action'], $person, $actor, $operation, $revision);

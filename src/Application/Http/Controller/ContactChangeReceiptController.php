@@ -5,8 +5,8 @@ declare(strict_types=1);
 namespace Application\Http\Controller;
 
 use Application\Http\FormInput;
-use Domain\Person\Service\ContactChangeReceipts;
-use Domain\Person\Service\ProfileLedger;
+use Codefy\QueryBus\QueryBus;
+use Domain\Person\Query\ContactChangeReceiptQuery;
 use Domain\Shared\ValueObject\EntityId;
 use InvalidArgumentException;
 use Laminas\Diactoros\Response\JsonResponse;
@@ -15,7 +15,7 @@ use Qubus\Http\ServerRequest;
 
 final readonly class ContactChangeReceiptController
 {
-    public function __construct(private ContactChangeReceipts $receipts)
+    public function __construct(private QueryBus $queries)
     {
     }
 
@@ -36,13 +36,13 @@ final readonly class ContactChangeReceiptController
         if ($form->has('submission') && !is_array($data['submission'])) {
             throw new InvalidArgumentException('Supply the original contact submission.');
         }
-        $receipt = $this->receipts->find(
+        $receipt = $this->queries->execute(new ContactChangeReceiptQuery(
             $person ?? $form->id('person_id'),
             $person !== null,
             $form->text('area', 20),
-            $form->integer('version', 1, ProfileLedger::MAX_EVENTS),
+            $form->integer('version', 1, ContactChangeReceiptQuery::MAX_VERSION),
             $data['submission'] ?? null,
-        );
+        ));
         return new JsonResponse(['receipt' => $receipt]);
     }
 }
