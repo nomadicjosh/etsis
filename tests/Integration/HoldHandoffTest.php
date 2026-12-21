@@ -125,11 +125,19 @@ final class HoldHandoffTest extends TestCase
             $review["review_token"],
         );
         self::assertArrayNotHasKey("from_authority", $review);
+        try {
+            $service->handedOff($hold->id, $review["review_token"]);
+            self::fail("An unconfirmed handoff was read back.");
+        } catch (\Domain\Shared\Exception\RecordNotFoundException) {
+        }
         $result = $service->confirmHandoff(
             $hold->id,
             $review["review_token"],
             true,
         );
+        $recorded = $f->sql->rows("sis_audit");
+        self::assertSame($result, $service->handedOff($hold->id, $review["review_token"]));
+        self::assertSame($recorded, $f->sql->rows("sis_audit"));
         self::assertSame($target->value, $result["to_office_id"]);
         self::assertSame(
             $target->value,

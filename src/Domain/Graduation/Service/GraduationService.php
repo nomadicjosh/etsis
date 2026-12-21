@@ -480,6 +480,32 @@ final readonly class GraduationService
         )["result"];
     }
 
+    /** The result of a recorded decision, read back under the decision's own checks; records nothing. */
+    public function confirmed(
+        EntityId $student,
+        EntityId $pursuit,
+        EntityId $operation,
+        string $action,
+        array $request,
+        string $revision,
+        #[\SensitiveParameter] string $reason,
+        #[\SensitiveParameter] string $token,
+    ): array {
+        return $this->recordReviewed(
+            $student,
+            $pursuit,
+            $operation,
+            $action,
+            $request,
+            $revision,
+            $reason,
+            $token,
+            new HistoryReadBudget(),
+            true,
+            true,
+        )["result"];
+    }
+
     /** Internal completion evidence stays within the transaction; it is never a customer response. */
     private function recordReviewed(
         EntityId $student,
@@ -492,6 +518,7 @@ final readonly class GraduationService
         #[\SensitiveParameter] string $token,
         HistoryReadBudget $budget,
         bool $verifyImmediately,
+        bool $replay = false,
     ): array {
         $actor = $this->authorize($student, $pursuit, $action);
         $this->reason($reason);
@@ -517,10 +544,14 @@ final readonly class GraduationService
             $intent,
             $budget,
             $verifyImmediately,
+            $replay,
         ): array {
             $this->students->lock($student);
             $root = $this->reader->load($student, $pursuit, $budget);
             $receipt = $root->receipt($operation->value);
+            if ($replay && $receipt === null) {
+                throw new RecordNotFoundException(trans('This graduation decision was not recorded.'));
+            }
             $this->proofs->validate(
                 $token,
                 "graduation",
@@ -747,6 +778,17 @@ final readonly class GraduationService
     /** One bounded, atomic ceremony selection; every entry retains its own review, authority and receipt. */
     public function confirmGroup(array $reviews): array
     {
+        return $this->confirmingGroup($reviews, false);
+    }
+
+    /** The result of a recorded ceremony group, read back under the group's own checks; records nothing. */
+    public function confirmedGroup(array $reviews): array
+    {
+        return $this->confirmingGroup($reviews, true);
+    }
+
+    private function confirmingGroup(array $reviews, bool $replay): array
+    {
         $actor = $this->access->requirePermission(self::CONFER);
         if (
             !array_is_list($reviews) ||
@@ -800,6 +842,7 @@ final readonly class GraduationService
             $locks,
             $selected,
             $actor,
+            $replay,
         ): array {
             foreach ($locks as $student) {
                 $this->students->lock($student);
@@ -810,6 +853,9 @@ final readonly class GraduationService
             $prior = $this->retainedGroup($reference, $actor);
             if ($prior !== null && $prior !== $members) {
                 throw new CorruptHistoryException();
+            }
+            if ($replay && $prior === null) {
+                throw new RecordNotFoundException(trans('Saved group conferral not found.'));
             }
             $results = $checks = [];
             // One allowance caps repeated source replay across at most ten candidates.
@@ -826,6 +872,7 @@ final readonly class GraduationService
                     $review["review_token"],
                     $budget,
                     false,
+                    $replay,
                 );
                 if (($accepted["check"] === null) !== ($prior !== null)) {
                     throw new ConcurrentModificationException(

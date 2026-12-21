@@ -40,15 +40,7 @@ final readonly class HiatusService
         ?HiatusImpact $impact = null,
     ): void {
         $actor = $this->access->requirePermission("sis:registration:manage");
-        $request = [
-            "code" => $hiatus->code->value,
-            "starts_on" => $hiatus->dates->start->format("Y-m-d"),
-            "ends_on" => $hiatus->dates->end?->format("Y-m-d"),
-            "note" => $this->note($comment),
-        ];
-        if ($impact !== null) {
-            $request["impact"] = $impact->request();
-        }
+        $request = $this->creationRequest($hiatus, $comment, $impact);
         if ($hiatus->voided || $hiatus->version !== 0) {
             throw new ValidationException([
                 [
@@ -110,6 +102,50 @@ final readonly class HiatusService
     }
 
     /** @return array<string, mixed> */
+    /**
+     * The impact a creation recorded for this hiatus and request, as the creation's retry check
+     * accepts it. Records nothing; an unrecorded creation is not found.
+     *
+     * @return array<string, mixed>|null
+     */
+    public function recordedImpact(
+        StudentHiatus $hiatus,
+        #[\SensitiveParameter] string $comment,
+        ?HiatusImpact $impact = null,
+    ): ?array {
+        $actor = $this->access->requirePermission("sis:registration:manage");
+        $request = $this->creationRequest($hiatus, $comment, $impact);
+        return $this->transactions->run(function () use ($hiatus, $actor, $request): ?array {
+            $this->repository->lockStudent($hiatus->studentId);
+            $this->admissions->student($hiatus->studentId);
+            $this->forStudent($hiatus->studentId, $hiatus->id);
+            if (!$this->repeated($hiatus->id, $hiatus->id, $actor, "created", $request)) {
+                throw new RecordNotFoundException("Hiatus record not found.");
+            }
+            $initial = $this->repository->action($hiatus->id)
+                ?? throw new RecordNotFoundException("Hiatus record not found.");
+            return $this->payload($initial)["impact_result"] ?? null;
+        });
+    }
+
+    /** @return array<string, mixed> */
+    private function creationRequest(
+        StudentHiatus $hiatus,
+        #[\SensitiveParameter] string $comment,
+        ?HiatusImpact $impact,
+    ): array {
+        $request = [
+            "code" => $hiatus->code->value,
+            "starts_on" => $hiatus->dates->start->format("Y-m-d"),
+            "ends_on" => $hiatus->dates->end?->format("Y-m-d"),
+            "note" => $this->note($comment),
+        ];
+        if ($impact !== null) {
+            $request["impact"] = $impact->request();
+        }
+        return $request;
+    }
+
     public function page(EntityId $studentId, ?EntityId $after = null): array
     {
         $actor = $this->access->requirePermission("sis:registration:manage");

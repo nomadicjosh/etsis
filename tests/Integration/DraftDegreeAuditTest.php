@@ -414,7 +414,16 @@ final class DraftDegreeAuditTest extends TestCase
         $d = new AuditRequirementsV3($f->f->definition);
         $f->f->degrees->save($template, $row['revision'], $d);
         $review = $f->f->degrees->review($template, 'Fictional what-if plan');
-        $version = new EntityId($f->f->degrees->publish($template, $review['review_token'])['operation_id']);
+        try {
+            $f->f->degrees->publication($template, $review['review_token']);
+            self::fail('An unrecorded publication was read back.');
+        } catch (\Domain\Shared\Exception\RecordNotFoundException) {
+        }
+        $receipt = $f->f->degrees->publish($template, $review['review_token']);
+        $version = new EntityId($receipt['operation_id']);
+        $audit = $s->sql->rows('sis_audit');
+        self::assertSame($receipt, $f->f->degrees->publication($template, $review['review_token']));
+        self::assertSame($audit, $s->sql->rows('sis_audit'));
         $before = $this->digest($f);
         $service = $this->service($f);
         self::assertSame('review', $service->test($template, $f->student, $f->assignment, $d)['status']);
@@ -1034,7 +1043,9 @@ final class DraftDegreeAuditTest extends TestCase
     public function testCombinedTrialHttpInputPreservesExactSourcesAndRejectsMalformedOverrides(): void
     {
         [$f, $degree, $definition, $specialization] = $this->combinedFixture();
-        $controller = new \Application\Http\Controller\SisDegreeAuditController($f->f->degrees, $this->service($f));
+        require_once dirname(__DIR__) . '/Support/ServiceBuses.php';
+        $buses = new \ServiceBuses($f->f->degrees, $this->service($f));
+        $controller = new \Application\Http\Controller\SisDegreeAuditController($buses->commands(), $buses->queries());
         $body = [
             "source" => "draft",
             "definition" => $definition->definition,

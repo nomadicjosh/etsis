@@ -18,6 +18,7 @@ use Domain\Shared\EventSourcing\StoredEvent;
 use Domain\Shared\EventSourcing\StreamReference;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\Exception\ValidationException;
 use Domain\Shared\Persistence\UnitOfWork;
 use Domain\Shared\Security\StudentAccess;
@@ -26,6 +27,8 @@ use Domain\Shared\Service\ReviewProof;
 use Domain\Shared\ValueObject\EntityId;
 use Domain\Student\Repository\StudentRecordRepository;
 use Domain\Student\Service\StudentSpecializationService;
+
+use function Codefy\Framework\Helpers\trans;
 
 final readonly class DegreeProgressRecordService
 {
@@ -90,6 +93,30 @@ final readonly class DegreeProgressRecordService
         #[\SensitiveParameter] string $reason,
         #[\SensitiveParameter] string $token,
     ): array {
+        return $this->confirming($student, $pursuit, $operation, $revision, $reason, $token, false);
+    }
+
+    /** The result of a recorded operation, read back under the record's own checks; records nothing. */
+    public function recorded(
+        EntityId $student,
+        EntityId $pursuit,
+        EntityId $operation,
+        string $revision,
+        #[\SensitiveParameter] string $reason,
+        #[\SensitiveParameter] string $token,
+    ): array {
+        return $this->confirming($student, $pursuit, $operation, $revision, $reason, $token, true);
+    }
+
+    private function confirming(
+        EntityId $student,
+        EntityId $pursuit,
+        EntityId $operation,
+        string $revision,
+        #[\SensitiveParameter] string $reason,
+        #[\SensitiveParameter] string $token,
+        bool $replay,
+    ): array {
         $actor = $this->authorize($student, $pursuit, "record");
         $this->reason($reason);
         $intent = $this->intent($student, $pursuit, $revision, $reason);
@@ -102,11 +129,15 @@ final readonly class DegreeProgressRecordService
             $token,
             $actor,
             $intent,
+            $replay,
         ): array {
             $this->students->lock($student);
             $budget = new HistoryReadBudget();
             $person = $this->admissions->student($student)->personId;
             $stored = $this->restore($operation, $budget);
+            if ($replay && $stored === null) {
+                throw new RecordNotFoundException(trans('This degree progress record was not recorded.'));
+            }
             $this->proofs->validate(
                 $token,
                 "degree-progress-record",

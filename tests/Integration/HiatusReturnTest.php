@@ -70,6 +70,14 @@ final class HiatusReturnTest extends TestCase
         $result = $service->commit($hiatus->studentId, $hiatus->id, $plan, $note);
         self::assertTrue($f->admissions->student($hiatus->studentId)->active);
         self::assertSame('2026-08-09', $h->repository->find($hiatus->id)->dates->end->format('Y-m-d'));
+        $audit = $f->sql->rows('sis_audit');
+        self::assertSame($result, $service->committed($hiatus->studentId, $hiatus->id, $plan->operation));
+        self::assertSame($audit, $f->sql->rows('sis_audit'));
+        try {
+            $service->committed($hiatus->studentId, $hiatus->id, EntityId::generate());
+            self::fail('An unrecorded return was read back.');
+        } catch (\Domain\Shared\Exception\RecordNotFoundException) {
+        }
         self::assertSame($result, $service->commit($hiatus->studentId, $hiatus->id, $plan, $note));
         self::assertSame($result, $service->saved($hiatus->studentId, $hiatus->id, $plan->operation));
         self::assertCount(2, $f->sql->rows('sis_student_hiatus_actions'));

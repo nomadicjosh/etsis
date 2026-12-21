@@ -5,9 +5,25 @@ declare(strict_types=1);
 namespace Application\Http\Controller;
 
 use Application\Http\FormInput;
-use Domain\DegreeAudit\Service\RequirementsService;
-use Domain\DegreeAudit\Service\DegreeAuditTrialService;
+use Codefy\CommandBus\CommandBus;
+use Codefy\QueryBus\QueryBus;
+use Domain\Catalog\ValueObject\ComponentCourseSharing;
+use Domain\DegreeAudit\Command\CloneDegreeRequirementsCommand;
+use Domain\DegreeAudit\Command\OpenDegreeRequirementsCommand;
+use Domain\DegreeAudit\Command\PublishDegreeRequirementsCommand;
+use Domain\DegreeAudit\Command\ReuseDegreeRequirementGroupsCommand;
+use Domain\DegreeAudit\Command\SaveDegreeRequirementsCommand;
+use Domain\DegreeAudit\Query\DegreeRequirementsDraftQuery;
+use Domain\DegreeAudit\Query\DegreeRequirementsDraftTrialQuery;
+use Domain\DegreeAudit\Query\DegreeRequirementsPageQuery;
+use Domain\DegreeAudit\Query\DegreeRequirementsPublicationReviewQuery;
+use Domain\DegreeAudit\Query\DegreeRequirementsPublicationTrialQuery;
+use Domain\DegreeAudit\Query\DegreeRequirementsVersionQuery;
+use Domain\DegreeAudit\Query\DegreeRequirementsVersionsQuery;
+use Domain\DegreeAudit\Query\OpenedDegreeRequirementsQuery;
+use Domain\DegreeAudit\Query\PublishedDegreeRequirementsQuery;
 use Domain\DegreeAudit\ValueObject\AuditRequirementsV3;
+use Domain\Shared\Exception\ValidationException;
 use Domain\Shared\ValueObject\EntityId;
 use JsonException;
 use Laminas\Diactoros\Response\JsonResponse;
@@ -16,46 +32,53 @@ use Qubus\Http\ServerRequest;
 
 final readonly class SisDegreeAuditController
 {
-    public function __construct(private RequirementsService $service, private DegreeAuditTrialService $trials)
+    public function __construct(private CommandBus $commands, private QueryBus $queries)
     {
     }
     public function page(ServerRequest $request, string $program): ResponseInterface
     {
-        return new JsonResponse(
-            $this->service->page(new EntityId($program), FormInput::from($request)->optionalId("after")),
-        );
+        return new JsonResponse($this->queries->execute(
+            new DegreeRequirementsPageQuery(new EntityId($program), FormInput::from($request)->optionalId("after")),
+        ));
     }
     public function specializationPage(
         ServerRequest $request,
         string $program,
         string $specialization,
     ): ResponseInterface {
-        return new JsonResponse($this->service->page(
+        return new JsonResponse($this->queries->execute(new DegreeRequirementsPageQuery(
             new EntityId($program),
             FormInput::from($request)->optionalId('after'),
             new EntityId($specialization),
-        ));
+        )));
     }
     public function specializationOpen(
         ServerRequest $request,
         string $program,
         string $specialization,
     ): ResponseInterface {
-        return new JsonResponse($this->service->open(
+        return $this->opened(
             new EntityId($program),
             FormInput::from($request)->id('academic_year_id'),
             new EntityId($specialization),
-        ));
+        );
     }
     public function open(ServerRequest $request, string $program): ResponseInterface
     {
+        return $this->opened(new EntityId($program), FormInput::from($request)->id("academic_year_id"));
+    }
+    private function opened(EntityId $program, EntityId $year, ?EntityId $specialization = null): ResponseInterface
+    {
+        $this->commands->execute(
+            new OpenDegreeRequirementsCommand($program, $year, EntityId::generate(), $specialization),
+        );
         return new JsonResponse(
-            $this->service->open(new EntityId($program), FormInput::from($request)->id("academic_year_id")),
+            $this->queries->execute(new OpenedDegreeRequirementsQuery($program, $year, $specialization)),
         );
     }
     public function view(string $id): ResponseInterface
     {
-        return new JsonResponse($this->service->view(new EntityId($id)));
+        return new JsonResponse($this->queries->execute(new DegreeRequirementsDraftQuery(new EntityId($id))));
     }
     /**
      * @throws JsonException
@@ -67,13 +90,13 @@ final readonly class SisDegreeAuditController
         if (!is_array($definition) || array_is_list($definition)) {
             throw new \InvalidArgumentException("Provide a requirement definition.");
         }
-        return new JsonResponse(
-            $this->service->save(
-                new EntityId($id),
-                FormInput::from($request)->integer("revision", 0),
-                new AuditRequirementsV3($definition),
-            ),
-        );
+        $draft = new EntityId($id);
+        $this->commands->execute(new SaveDegreeRequirementsCommand(
+            $draft,
+            FormInput::from($request)->integer("revision", 0),
+            new AuditRequirementsV3($definition),
+        ));
+        return new JsonResponse($this->queries->execute(new DegreeRequirementsDraftQuery($draft)));
     }
     /**
      * @throws JsonException
@@ -88,7 +111,7 @@ final readonly class SisDegreeAuditController
         $source = $input->text("source", 20);
         $includeExceptions = $input->boolean('include_exceptions');
         if ($includeExceptions && $source !== 'publication') {
-            throw new \Domain\Shared\Exception\ValidationException([
+            throw new ValidationException([
                 ['field' => 'include_exceptions',
                     'message' => 'Choose an exact assigned publication to include approved exceptions.'],
             ]);
@@ -98,7 +121,7 @@ final readonly class SisDegreeAuditController
             throw new \InvalidArgumentException("Provide a list of specialization test sources.");
         }
         $sharing = array_key_exists("sharing", $body)
-        ? \Domain\Catalog\ValueObject\ComponentCourseSharing::tryFrom($input->text("sharing", 30)) ??
+        ? ComponentCourseSharing::tryFrom($input->text("sharing", 30)) ??
         throw new \InvalidArgumentException("Choose a supported test sharing policy.")
         : null;
         $template = new EntityId($id);
@@ -119,78 +142,81 @@ final readonly class SisDegreeAuditController
                 throw new \InvalidArgumentException("A published audit test cannot override its retained definitions.");
             }
             return new JsonResponse(
-                $this->trials->testPublication(
+                $this->queries->execute(new DegreeRequirementsPublicationTrialQuery(
                     $template,
                     $version,
                     $student,
                     $assignment,
-                    companions: $companions,
-                    sharing: $sharing,
-                    includeExceptions: $includeExceptions,
-                ) + $scope,
+                    $companions,
+                    $sharing,
+                    $includeExceptions,
+                )) + $scope,
             );
         }
         if ($source !== "draft" || !is_array($body["definition"] ?? null) || array_key_exists("version_id", $body)) {
             throw new \InvalidArgumentException("Provide a working draft or an exact published audit version.");
         }
         return new JsonResponse(
-            $this->trials->test(
+            $this->queries->execute(new DegreeRequirementsDraftTrialQuery(
                 $template,
                 $student,
                 $assignment,
                 new AuditRequirementsV3($body["definition"]),
                 $input->boolean("use_group_drafts"),
-                companions: $companions,
-                sharing: $sharing,
-            ) + $scope,
+                $companions,
+                $sharing,
+            )) + $scope,
         );
     }
     public function clone(ServerRequest $request, string $id): ResponseInterface
     {
         $f = FormInput::from($request);
-        return new JsonResponse(
-            $this->service->cloneTo(
-                new EntityId($id),
-                $f->id("version_id"),
-                $f->id("program_id"),
-                $f->id("academic_year_id"),
-                $f->optionalId('specialization_id'),
-            ),
-            201,
-        );
+        $draft = EntityId::generate();
+        $this->commands->execute(new CloneDegreeRequirementsCommand(
+            $draft,
+            new EntityId($id),
+            $f->id("version_id"),
+            $f->id("program_id"),
+            $f->id("academic_year_id"),
+            $f->optionalId('specialization_id'),
+        ));
+        return new JsonResponse($this->queries->execute(new DegreeRequirementsDraftQuery($draft)), 201);
     }
     public function review(ServerRequest $request, string $id): ResponseInterface
     {
-        return new JsonResponse(
-            $this->service->review(new EntityId($id), FormInput::from($request)->bodyText("reason")),
-        );
+        return new JsonResponse($this->queries->execute(
+            new DegreeRequirementsPublicationReviewQuery(
+                new EntityId($id),
+                FormInput::from($request)->bodyText("reason"),
+            ),
+        ));
     }
     public function publish(ServerRequest $request, string $id): ResponseInterface
     {
-        return new JsonResponse(
-            $this->service->publish(
-                new EntityId($id),
-                FormInput::from($request)->text("review_token", 131072),
-            ),
-        );
+        $draft = new EntityId($id);
+        $token = FormInput::from($request)->text("review_token", 131072);
+        $this->commands->execute(new PublishDegreeRequirementsCommand($draft, $token));
+        return new JsonResponse($this->queries->execute(new PublishedDegreeRequirementsQuery($draft, $token)));
     }
     public function versions(ServerRequest $request, string $id): ResponseInterface
     {
-        return new JsonResponse(
-            $this->service->versions(
-                new EntityId($id),
-                FormInput::from($request)->optionalText("cursor", 16384),
-            ),
-        );
+        return new JsonResponse($this->queries->execute(new DegreeRequirementsVersionsQuery(
+            new EntityId($id),
+            FormInput::from($request)->optionalText("cursor", 16384),
+        )));
     }
     public function version(string $id, string $version): ResponseInterface
     {
-        return new JsonResponse($this->service->version(new EntityId($id), new EntityId($version)));
+        return new JsonResponse(
+            $this->queries->execute(new DegreeRequirementsVersionQuery(new EntityId($id), new EntityId($version))),
+        );
     }
     public function reuse(ServerRequest $request, string $id): ResponseInterface
     {
-        return new JsonResponse(
-            $this->service->reuseLegacy(new EntityId($id), FormInput::from($request)->integer("revision", 0)),
+        $draft = new EntityId($id);
+        $this->commands->execute(
+            new ReuseDegreeRequirementGroupsCommand($draft, FormInput::from($request)->integer("revision", 0)),
         );
+        return new JsonResponse($this->queries->execute(new DegreeRequirementsDraftQuery($draft)));
     }
 }

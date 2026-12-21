@@ -24,7 +24,18 @@ final class StandingProposalPolicyTest extends TestCase
         $service = $s->standingPolicies();
         $review = $service->review($f->rules, 0, 'Fictional original policy.');
         $operation = new EntityId($review['publication_id']);
+        try {
+            $service->published($operation, $review['rules'], 0, $review['reason'], $review['review_token']);
+            self::fail('An unpublished policy was read back.');
+        } catch (\Domain\Shared\Exception\RecordNotFoundException) {
+        }
         $receipt = $service->publish($operation, $review['rules'], 0, $review['reason'], $review['review_token']);
+        $audit = $s->sql->rows('sis_audit');
+        self::assertSame(
+            $receipt,
+            $service->published($operation, $review['rules'], 0, $review['reason'], $review['review_token']),
+        );
+        self::assertSame($audit, $s->sql->rows('sis_audit'));
         $f->rules['enabled'] = false;
         $f->publish();
         $s->standingService()->saveDefinition(

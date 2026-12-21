@@ -5,12 +5,15 @@ declare(strict_types=1);
 namespace Application\Http\Controller;
 
 use Application\Http\FormInput;
+use Codefy\CommandBus\CommandBus;
+use Codefy\QueryBus\QueryBus;
 use Domain\Shared\Exception\ValidationException;
 use Domain\Shared\ValueObject\DateRange;
 use Domain\Shared\ValueObject\EntityId;
+use Domain\Student\Command\StartStudentHiatusCommand;
 use Domain\Student\Enum\HiatusCode;
-use Domain\Student\Service\HiatusWorkflowService;
-use Domain\Student\StudentHiatus;
+use Domain\Student\Query\ReviewHiatusStartQuery;
+use Domain\Student\Query\StartedStudentHiatusQuery;
 use Domain\Student\ValueObject\HiatusImpact;
 use Laminas\Diactoros\Response\JsonResponse;
 use Psr\Http\Message\ResponseInterface;
@@ -18,7 +21,7 @@ use Qubus\Http\ServerRequest;
 
 final readonly class SisHiatusWorkflowController
 {
-    public function __construct(private HiatusWorkflowService $service)
+    public function __construct(private CommandBus $commands, private QueryBus $queries)
     {
     }
 
@@ -28,14 +31,14 @@ final readonly class SisHiatusWorkflowController
     ): ResponseInterface {
         $f = FormInput::from($request);
         return new JsonResponse(
-            $this->service->review(
+            $this->queries->execute(new ReviewHiatusStartQuery(
                 new EntityId($student),
                 HiatusCode::parse($f->text("code", 8)),
                 new DateRange(
                     $f->date("starts_on"),
                     $f->optionalDate("ends_on"),
                 ),
-            ),
+            )),
         );
     }
 
@@ -70,24 +73,28 @@ final readonly class SisHiatusWorkflowController
             }
             $ids[] = new EntityId($id);
         }
-        $hiatus = new StudentHiatus(
-            $f->id("operation_id"),
-            new EntityId($student),
-            HiatusCode::parse($f->text("code", 8)),
-            new DateRange($f->date("starts_on"), $f->optionalDate("ends_on")),
+        $id = $f->id("operation_id");
+        $studentId = new EntityId($student);
+        $code = HiatusCode::parse($f->text("code", 8));
+        $dates = new DateRange($f->date("starts_on"), $f->optionalDate("ends_on"));
+        $note = $f->bodyText("note");
+        $impact = new HiatusImpact(
+            $f->requiredBoolean("deactivate"),
+            $f->text("revision", 64),
+            [],
+            ...$ids,
         );
+        $this->commands->execute(new StartStudentHiatusCommand(
+            $id,
+            $studentId,
+            $code,
+            $dates,
+            $note,
+            $impact,
+            $f->text("review_token", 8192),
+        ));
         return new JsonResponse(
-            $this->service->commit(
-                $hiatus,
-                $f->bodyText("note"),
-                new HiatusImpact(
-                    $f->requiredBoolean("deactivate"),
-                    $f->text("revision", 64),
-                    [],
-                    ...$ids,
-                ),
-                $f->text("review_token", 8192),
-            ),
+            $this->queries->execute(new StartedStudentHiatusQuery($id, $studentId, $code, $dates, $note, $impact)),
             201,
         );
     }

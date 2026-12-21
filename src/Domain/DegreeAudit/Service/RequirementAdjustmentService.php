@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Domain\DegreeAudit\Service;
 
 use Domain\DegreeAudit\ValueObject\GroupWorkEligibility;
+use Codefy\Domain\EventSourcing\DomainEvent;
 use DateTimeImmutable;
 use Domain\Audit\Repository\AuditTrail;
 use Domain\Communications\Service\MessageCipher;
@@ -32,6 +33,8 @@ use InvalidArgumentException;
 use JsonException;
 use Qubus\Exception\Data\TypeException;
 use Throwable;
+
+use function Codefy\Framework\Helpers\trans;
 
 final readonly class RequirementAdjustmentService
 {
@@ -504,6 +507,32 @@ final readonly class RequirementAdjustmentService
         #[\SensitiveParameter] string $token,
         ?EntityId $specialization = null,
     ): array {
+        return $this->committing($student, $assignment, $token, $specialization, false);
+    }
+
+    /**
+     * The receipt of a recorded exception, read back by its review under the commit's own checks.
+     * Records nothing; throws when the reviewed operation was never accepted.
+     *
+     * @return array{operation_id: string, first_version: int, last_version: int, event_ids: list<string>}
+     */
+    public function committed(
+        EntityId $student,
+        EntityId $assignment,
+        #[\SensitiveParameter] string $token,
+        ?EntityId $specialization = null,
+    ): array {
+        return $this->committing($student, $assignment, $token, $specialization, true);
+    }
+
+    /** @return array{operation_id: string, first_version: int, last_version: int, event_ids: list<string>} */
+    private function committing(
+        EntityId $student,
+        EntityId $assignment,
+        #[\SensitiveParameter] string $token,
+        ?EntityId $specialization,
+        bool $replay,
+    ): array {
         $actor = $this->authorize();
         $this->requirements->view($student, $assignment);
         try {
@@ -539,7 +568,7 @@ final readonly class RequirementAdjustmentService
         if ($d["actor_id"] !== $actor->value) {
             throw new AccessDeniedException("This exception review belongs to another staff member.");
         }
-        return $this->transactions->run(function () use ($student, $assignment, $actor, $d): array {
+        return $this->transactions->run(function () use ($student, $assignment, $actor, $d, $replay): array {
             $this->students->lock($student);
             $specialization = isset($d["specialization_id"]) ? new EntityId($d["specialization_id"]) : null;
             $budget = new HistoryReadBudget();
@@ -581,6 +610,9 @@ final readonly class RequirementAdjustmentService
             $event = $class
                 ::occur($this->stream($assignment)->aggregateId, $p, $metadata)
                 ->withPlayhead($d["expected_version"] + 1);
+            if ($replay) {
+                return $this->recordedCommit($assignment, $parent, $actor, $op, $event, $class, $p);
+            }
             $receipt = $this->history->append(
                 $this->stream($assignment),
                 $op,
@@ -658,6 +690,61 @@ final readonly class RequirementAdjustmentService
             $this->assertActor($actor);
             return $receipt;
         });
+    }
+
+    /**
+     * Finds the event an accepted commit appended, without appending.
+     *
+     * @param class-string $class
+     * @return array{operation_id: string, first_version: int, last_version: int, event_ids: list<string>}
+     */
+    private function recordedCommit(
+        EntityId $assignment,
+        array $parent,
+        EntityId $actor,
+        EntityId $op,
+        DomainEvent $event,
+        string $class,
+        array $payload,
+    ): array {
+        $found = null;
+        $this->state(
+            $assignment,
+            $parent,
+            new HistoryReadBudget(),
+            static function (StoredEvent $stored) use ($op, &$found): void {
+                if ($stored->operation?->value !== $op->value) {
+                    return;
+                }
+                if ($found !== null) {
+                    throw new CorruptHistoryException();
+                }
+                $found = $stored;
+            },
+        );
+        if ($found === null) {
+            throw new RecordNotFoundException(trans('This student exception was not recorded. Review it again.'));
+        }
+        if (
+            !($found->event instanceof $class) ||
+            $found->context->actor?->value !== $actor->value ||
+            $found->event->playhead() !== $event->playhead() ||
+            !$this->same($found->event->payload(), $payload)
+        ) {
+            throw new ConcurrentModificationException(
+                trans('This exception review was recorded with different details.'),
+            );
+        }
+        if ($this->history->verifyOperation($op) !== 1) {
+            throw new CorruptHistoryException();
+        }
+        $this->assertActor($actor);
+        return [
+            'operation_id' => $op->value,
+            'first_version' => $found->event->playhead(),
+            'last_version' => $found->event->playhead(),
+            'event_ids' => [(string) $found->event->eventId()],
+        ];
     }
 
     /** Recover one original decision without disclosing the approval narrative or resubmitting the review. */

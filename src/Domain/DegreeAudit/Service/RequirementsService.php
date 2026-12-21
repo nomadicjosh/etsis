@@ -32,9 +32,12 @@ use Domain\Shared\Exception\ConcurrentModificationException;
 use Domain\Shared\Persistence\UnitOfWork;
 use Domain\Shared\Security\StudentAccess;
 use Domain\Shared\Service\Clock;
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\ValueObject\EntityId;
 use InvalidArgumentException;
 use Throwable;
+
+use function Codefy\Framework\Helpers\trans;
 
 final readonly class RequirementsService
 {
@@ -153,17 +156,21 @@ final readonly class RequirementsService
     /** Open/create one working draft for a program and an existing academic year.
      * @return array<string, mixed>
      */
-    public function open(EntityId $program, EntityId $year, ?EntityId $specialization = null): array
-    {
+    public function open(
+        EntityId $program,
+        EntityId $year,
+        ?EntityId $specialization = null,
+        ?EntityId $id = null,
+    ): array {
         $actor = $this->access->requirePermission("sis:catalog:manage");
-        return $this->transactions->run(function () use ($program, $year, $actor, $specialization): array {
+        return $this->transactions->run(function () use ($program, $year, $actor, $specialization, $id): array {
             $this->templates->lockContext($program, $year);
             $this->authorize($actor);
             $context = $this->templates->context($program, $year);
             $scope = $specialization === null ? null : $this->templates->specialization($program, $specialization);
             $row = $this->templates->find($program, $year, $specialization);
             if ($row === null) {
-                $id = EntityId::generate();
+                $id ??= EntityId::generate();
                 $this->templates->create(
                     $id,
                     $program,
@@ -173,6 +180,26 @@ final readonly class RequirementsService
                 );
                 $this->audit->record($actor, "degree_audit.draft_created", $id);
                 $row = $this->templates->get($id);
+            }
+            return $this->view(new EntityId($row["id"]));
+        });
+    }
+    /** The working draft open for a program year, under the same locks as opening it; never creates one.
+     * @return array<string, mixed>
+     */
+    public function opened(EntityId $program, EntityId $year, ?EntityId $specialization = null): array
+    {
+        $actor = $this->access->requirePermission("sis:catalog:manage");
+        return $this->transactions->run(function () use ($program, $year, $actor, $specialization): array {
+            $this->templates->lockContext($program, $year);
+            $this->authorize($actor);
+            $this->templates->context($program, $year);
+            if ($specialization !== null) {
+                $this->templates->specialization($program, $specialization);
+            }
+            $row = $this->templates->find($program, $year, $specialization);
+            if ($row === null) {
+                throw new RecordNotFoundException(trans('Degree requirements draft not found.'));
             }
             return $this->view(new EntityId($row["id"]));
         });
@@ -227,10 +254,18 @@ final readonly class RequirementsService
         EntityId $program,
         EntityId $year,
         ?EntityId $specialization = null,
+        ?EntityId $id = null,
     ): array {
         $actor = $this->access->requirePermission("sis:catalog:manage");
         $selected = $this->published($source, $version);
-        return $this->transactions->run(function () use ($selected, $program, $year, $actor, $specialization): array {
+        return $this->transactions->run(function () use (
+            $selected,
+            $program,
+            $year,
+            $actor,
+            $specialization,
+            $id,
+        ): array {
             $this->templates->lockContext($program, $year);
             $this->authorize($actor);
             $this->templates->context($program, $year);
@@ -260,7 +295,7 @@ final readonly class RequirementsService
             }
             unset($g);
             $definition = AuditRequirementsV3::draft($definition);
-            $id = EntityId::generate();
+            $id ??= EntityId::generate();
             $this->templates->create($id, $program, $year, $definition->definition, $specialization);
             $this->audit->record($actor, "degree_audit.draft_cloned", $id);
             return $this->view($id);
@@ -331,6 +366,23 @@ final readonly class RequirementsService
     /** @return array{operation_id: string, first_version: int, last_version: int, event_ids: list<string>} */
     public function publish(EntityId $id, #[\SensitiveParameter] string $token): array
     {
+        return $this->publishing($id, $token, false);
+    }
+
+    /**
+     * The receipt of a recorded publication, read back by its review under the publication's own checks.
+     * Records nothing; throws when the reviewed operation was never accepted.
+     *
+     * @return array{operation_id: string, first_version: int, last_version: int, event_ids: list<string>}
+     */
+    public function publication(EntityId $id, #[\SensitiveParameter] string $token): array
+    {
+        return $this->publishing($id, $token, true);
+    }
+
+    /** @return array{operation_id: string, first_version: int, last_version: int, event_ids: list<string>} */
+    private function publishing(EntityId $id, #[\SensitiveParameter] string $token, bool $replay): array
+    {
         $actor = $this->access->requirePermission("sis:catalog:manage");
         try {
             if (strlen($token) > 131072) {
@@ -381,7 +433,7 @@ final readonly class RequirementsService
         if ($data["actor_id"] !== $actor->value) {
             throw new AccessDeniedException("This requirement review belongs to another staff member.");
         }
-        return $this->transactions->run(function () use ($id, $data, $actor): array {
+        return $this->transactions->run(function () use ($id, $data, $actor, $replay): array {
             $row = $this->lock($id);
             $op = new EntityId($data["operation_id"]);
             if ($this->access->requirePermission("sis:catalog:manage")->value !== $actor->value) {
@@ -455,6 +507,9 @@ final readonly class RequirementsService
                     "last_version" => $accepted->event->playhead(),
                     "event_ids" => [(string) $accepted->event->eventId()],
                 ];
+            }
+            if ($replay) {
+                throw new RecordNotFoundException(trans('This publication was not recorded. Review it again.'));
             }
             if ($data["kind"] !== "degree-audit-publication-review") {
                 throw new ConcurrentModificationException("Prepare a fresh degree publication review.");

@@ -64,20 +64,47 @@ final class GraduationEvaluationTest extends TestCase
         );
         $progress = $service->review($curriculum->student, $curriculum->assignment, 'Fictional final progress review.');
         $reference = new EntityId($progress['operation_id']);
-        $service->confirm(
+        $recordArgs = [
             $curriculum->student,
             $curriculum->assignment,
             $reference,
             $progress['revision'],
             $progress['reason'],
             $progress['review_token'],
-        );
+        ];
+        try {
+            $service->recorded(...$recordArgs);
+            self::fail('An unrecorded progress record was read back.');
+        } catch (\Domain\Shared\Exception\RecordNotFoundException) {
+        }
+        $recorded = $service->confirm(...$recordArgs);
+        $facts = $f->facts();
+        self::assertSame($recorded, $service->recorded(...$recordArgs));
+        self::assertSame($facts, $f->facts());
         $request = ['proposal' => $f->proposal, 'attested' => true, 'history_acknowledged' => true,
             'progress_reference' => $reference->value];
         $eligibility = $f->review(request: $request);
         self::assertNotSame($reference->value, $eligibility['operation_id']);
         self::assertTrue($eligibility['summary']['eligible']);
+        $decision = [
+            $curriculum->student,
+            $curriculum->assignment,
+            new EntityId($eligibility['operation_id']),
+            $eligibility['action'],
+            $eligibility['request'],
+            $eligibility['revision'],
+            $eligibility['reason'],
+            $eligibility['review_token'],
+        ];
+        try {
+            $f->service->confirmed(...$decision);
+            self::fail('An unrecorded graduation decision was read back.');
+        } catch (\Domain\Shared\Exception\RecordNotFoundException) {
+        }
         $saved = $f->confirm($eligibility);
+        $facts = $f->facts();
+        self::assertSame($saved, $f->service->confirmed(...$decision));
+        self::assertSame($facts, $f->facts());
         self::assertSame($reference->value, $this->read($f)['progress_reference']);
         self::assertTrue($f->service->verifyEvaluation($curriculum->student, $curriculum->assignment, 1)['verified']);
 
@@ -112,7 +139,16 @@ final class GraduationEvaluationTest extends TestCase
             self::assertSame(2, $writes);
             self::assertSame($beforeGroup, $f->facts());
         }
-        self::assertCount(2, $f->service->confirmGroup($group['reviews'])['items']);
+        try {
+            $f->service->confirmedGroup($group['reviews']);
+            self::fail('An unrecorded ceremony group was read back.');
+        } catch (\Domain\Shared\Exception\RecordNotFoundException) {
+        }
+        $conferred = $f->service->confirmGroup($group['reviews']);
+        self::assertCount(2, $conferred['items']);
+        $facts = $f->facts();
+        self::assertSame($conferred, $f->service->confirmedGroup($group['reviews']));
+        self::assertSame($facts, $f->facts());
 
         $progressReceipt = $s->sql->one('sis_history_operations', ['id' => $reference->value]);
         self::assertNotNull($progressReceipt);

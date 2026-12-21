@@ -5,7 +5,21 @@ declare(strict_types=1);
 namespace Application\Http\Controller;
 
 use Application\Http\FormInput;
-use Domain\DegreeAudit\Service\RequirementAdjustmentService;
+use Codefy\CommandBus\CommandBus;
+use Codefy\QueryBus\QueryBus;
+use Domain\DegreeAudit\Command\CommitRequirementAdjustmentCommand;
+use Domain\DegreeAudit\Query\CommittedRequirementAdjustmentQuery;
+use Domain\DegreeAudit\Query\PlacementGroupsQuery;
+use Domain\DegreeAudit\Query\PlacementWorkQuery;
+use Domain\DegreeAudit\Query\ReplacementCourseVersionsQuery;
+use Domain\DegreeAudit\Query\ReplacementCoursesQuery;
+use Domain\DegreeAudit\Query\RequirementAdjustmentHistoryQuery;
+use Domain\DegreeAudit\Query\RequirementAdjustmentPreviewQuery;
+use Domain\DegreeAudit\Query\RequirementAdjustmentReceiptQuery;
+use Domain\DegreeAudit\Query\RequirementAdjustmentRoutingQuery;
+use Domain\DegreeAudit\Query\RequirementAdjustmentsQuery;
+use Domain\DegreeAudit\Query\RequirementGrantReviewQuery;
+use Domain\DegreeAudit\Query\RequirementRevokeReviewQuery;
 use Domain\Shared\ValueObject\EntityId;
 use Laminas\Diactoros\Response\JsonResponse;
 use Psr\Http\Message\ResponseInterface;
@@ -13,31 +27,33 @@ use Qubus\Http\ServerRequest;
 
 final readonly class SisRequirementAdjustmentController
 {
-    public function __construct(private RequirementAdjustmentService $service)
+    public function __construct(private CommandBus $commands, private QueryBus $queries)
     {
     }
     public function view(string $student, string $assignment, ?string $specialization = null): ResponseInterface
     {
         return new JsonResponse(
-            $this->service->view(
+            $this->queries->execute(new RequirementAdjustmentsQuery(
                 new EntityId($student),
                 new EntityId($assignment),
                 $specialization === null ? null : new EntityId($specialization),
-            ),
+            )),
         );
     }
     public function routing(string $student, string $assignment): ResponseInterface
     {
-        return new JsonResponse($this->service->routing(new EntityId($student), new EntityId($assignment)));
+        return new JsonResponse($this->queries->execute(
+            new RequirementAdjustmentRoutingQuery(new EntityId($student), new EntityId($assignment)),
+        ));
     }
     public function preview(string $student, string $assignment, ?string $specialization = null): ResponseInterface
     {
         return new JsonResponse(
-            $this->service->preview(
+            $this->queries->execute(new RequirementAdjustmentPreviewQuery(
                 new EntityId($student),
                 new EntityId($assignment),
                 $specialization === null ? null : new EntityId($specialization),
-            ),
+            )),
         );
     }
     public function replacementCourses(
@@ -48,13 +64,13 @@ final readonly class SisRequirementAdjustmentController
     ): ResponseInterface {
         $f = FormInput::from($request);
         return new JsonResponse(
-            $this->service->replacementCourses(
+            $this->queries->execute(new ReplacementCoursesQuery(
                 new EntityId($student),
                 new EntityId($assignment),
                 $f->search("search", 80),
                 $f->optionalId("after"),
                 $specialization === null ? null : new EntityId($specialization),
-            ),
+            )),
         );
     }
     public function replacementVersions(
@@ -65,13 +81,13 @@ final readonly class SisRequirementAdjustmentController
         ?string $specialization = null,
     ): ResponseInterface {
         return new JsonResponse(
-            $this->service->replacementVersions(
+            $this->queries->execute(new ReplacementCourseVersionsQuery(
                 new EntityId($student),
                 new EntityId($assignment),
                 new EntityId($course),
                 FormInput::from($request)->optionalText("cursor", 16384),
                 $specialization === null ? null : new EntityId($specialization),
-            ),
+            )),
         );
     }
     public function placementGroups(
@@ -82,13 +98,13 @@ final readonly class SisRequirementAdjustmentController
     ): ResponseInterface {
         $f = FormInput::from($request);
         return new JsonResponse(
-            $this->service->placementGroups(
+            $this->queries->execute(new PlacementGroupsQuery(
                 new EntityId($student),
                 new EntityId($assignment),
                 $f->id("course_id"),
                 $f->id("course_version_id"),
                 $specialization === null ? null : new EntityId($specialization),
-            ),
+            )),
         );
     }
     public function placementWork(
@@ -97,12 +113,12 @@ final readonly class SisRequirementAdjustmentController
         string $assignment,
         ?string $specialization = null,
     ): ResponseInterface {
-        return new JsonResponse($this->service->placementWork(
+        return new JsonResponse($this->queries->execute(new PlacementWorkQuery(
             new EntityId($student),
             new EntityId($assignment),
             FormInput::from($request)->id('course_id'),
             $specialization === null ? null : new EntityId($specialization),
-        ));
+        )));
     }
     public function review(
         ServerRequest $request,
@@ -117,13 +133,13 @@ final readonly class SisRequirementAdjustmentController
             throw new \InvalidArgumentException("Provide a student exception definition.");
         }
         return new JsonResponse(
-            $this->service->reviewGrant(
+            $this->queries->execute(new RequirementGrantReviewQuery(
                 new EntityId($student),
                 new EntityId($assignment),
                 $d,
                 $f->bodyText("reason"),
                 $specialization === null ? null : new EntityId($specialization),
-            ),
+            )),
         );
     }
     public function revokeReview(
@@ -134,13 +150,13 @@ final readonly class SisRequirementAdjustmentController
     ): ResponseInterface {
         $f = FormInput::from($request);
         return new JsonResponse(
-            $this->service->reviewRevoke(
+            $this->queries->execute(new RequirementRevokeReviewQuery(
                 new EntityId($student),
                 new EntityId($assignment),
                 $f->id("adjustment_id"),
                 $f->bodyText("reason"),
                 $specialization === null ? null : new EntityId($specialization),
-            ),
+            )),
         );
     }
     public function commit(
@@ -149,14 +165,14 @@ final readonly class SisRequirementAdjustmentController
         string $assignment,
         ?string $specialization = null,
     ): ResponseInterface {
-        return new JsonResponse(
-            $this->service->commit(
-                new EntityId($student),
-                new EntityId($assignment),
-                FormInput::from($request)->text("review_token", 32768),
-                $specialization === null ? null : new EntityId($specialization),
-            ),
-        );
+        $values = [
+            new EntityId($student),
+            new EntityId($assignment),
+            FormInput::from($request)->text("review_token", 32768),
+            $specialization === null ? null : new EntityId($specialization),
+        ];
+        $this->commands->execute(new CommitRequirementAdjustmentCommand(...$values));
+        return new JsonResponse($this->queries->execute(new CommittedRequirementAdjustmentQuery(...$values)));
     }
     public function receipt(
         ServerRequest $request,
@@ -165,12 +181,12 @@ final readonly class SisRequirementAdjustmentController
         ?string $specialization = null,
     ): ResponseInterface {
         return new JsonResponse([
-            'receipt' => $this->service->receipt(
+            'receipt' => $this->queries->execute(new RequirementAdjustmentReceiptQuery(
                 new EntityId($student),
                 new EntityId($assignment),
                 FormInput::from($request)->id('operation_id'),
                 $specialization === null ? null : new EntityId($specialization),
-            ),
+            )),
         ]);
     }
 
@@ -181,12 +197,12 @@ final readonly class SisRequirementAdjustmentController
         ?string $specialization = null,
     ): ResponseInterface {
         return new JsonResponse(
-            $this->service->history(
+            $this->queries->execute(new RequirementAdjustmentHistoryQuery(
                 new EntityId($student),
                 new EntityId($assignment),
                 FormInput::from($request)->optionalText("cursor", 16384),
                 $specialization === null ? null : new EntityId($specialization),
-            ),
+            )),
         );
     }
 }

@@ -110,6 +110,31 @@ final readonly class StandingProposalPolicyService
         #[\SensitiveParameter] string $reason,
         #[\SensitiveParameter] string $token,
     ): array {
+        return $this->publication($operation, $rules, $version, $reason, $token, false);
+    }
+
+    /**
+     * The publication accepted under the operation, as publishing answered it: the publish path's own
+     * permission, locks, proof and retry checks, stopping before any write. Records nothing.
+     */
+    public function published(
+        EntityId $operation,
+        array $rules,
+        int $version,
+        #[\SensitiveParameter] string $reason,
+        #[\SensitiveParameter] string $token,
+    ): array {
+        return $this->publication($operation, $rules, $version, $reason, $token, true);
+    }
+
+    private function publication(
+        EntityId $operation,
+        array $rules,
+        int $version,
+        #[\SensitiveParameter] string $reason,
+        #[\SensitiveParameter] string $token,
+        bool $replay,
+    ): array {
         $actor = $this->authorize();
         $rules = new StandingProposalRules($rules);
         $reason = StandingProposalRules::reason($reason);
@@ -122,6 +147,7 @@ final readonly class StandingProposalPolicyService
             $token,
             $actor,
             $intent,
+            $replay,
         ): array {
             $this->roles->lock();
             $counter = $this->state->current();
@@ -138,6 +164,11 @@ final readonly class StandingProposalPolicyService
                 static fn(array $r): bool => $r["publication_id"] === $operation->value,
             );
             $revision = StandingProposalRules::hash([$intent, $version]);
+            if ($replay && $known === null) {
+                throw new RecordNotFoundException(
+                    \Codefy\Framework\Helpers\trans('Saved standing policy publication not found.'),
+                );
+            }
             $this->proofs->validate(
                 $token,
                 "standing-proposal-policy",

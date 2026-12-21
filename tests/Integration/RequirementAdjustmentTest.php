@@ -97,6 +97,24 @@ final class RequirementAdjustmentTest extends TestCase
         $raw = json_encode($f->f->sis->sql->rows("sis_history_events"), JSON_THROW_ON_ERROR);
         self::assertStringNotContainsString("Fictional registrar exception approval", $raw);
     }
+    public function testCommittedExceptionReadsBackWithoutRecording(): void
+    {
+        $r = $this->waive();
+        try {
+            $this->service->committed($this->f->student, $this->f->assignment, $r["review_token"]);
+            self::fail("An unrecorded exception was read back.");
+        } catch (\Domain\Shared\Exception\RecordNotFoundException) {
+        }
+        $receipt = $this->commit($r);
+        $events = $this->f->f->digest("sis_history_events");
+        $audit = $this->f->f->sis->sql->rows("sis_audit");
+        self::assertSame(
+            $receipt,
+            $this->service->committed($this->f->student, $this->f->assignment, $r["review_token"]),
+        );
+        self::assertSame($events, $this->f->f->digest("sis_history_events"));
+        self::assertSame($audit, $this->f->f->sis->sql->rows("sis_audit"));
+    }
     public function testMinimumExceptionUsesExplicitNewValueAndRetainsPublicationUnchanged(): void
     {
         $before = $this->f->f->degrees->version($this->f->f->degree, $this->f->version);

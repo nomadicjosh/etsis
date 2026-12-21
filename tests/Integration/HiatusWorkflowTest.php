@@ -52,7 +52,22 @@ final class HiatusWorkflowTest extends TestCase
             $dates,
         );
         $impact = new HiatusImpact(true, $review["revision"], [], $a->id, $b->id);
+        try {
+            $workflow->started($hiatus, "Fictional private withdrawal comment", $impact);
+            self::fail("An unstarted hiatus was read back.");
+        } catch (\Domain\Shared\Exception\RecordNotFoundException) {
+        }
         $result = $workflow->commit($hiatus, "Fictional private withdrawal comment", $impact, $review["review_token"]);
+        $audit = $f->sql->rows("sis_audit");
+        $actions = $f->sql->rows("sis_student_hiatus_actions");
+        self::assertSame($result, $workflow->started($hiatus, "Fictional private withdrawal comment", $impact));
+        self::assertSame($audit, $f->sql->rows("sis_audit"));
+        self::assertSame($actions, $f->sql->rows("sis_student_hiatus_actions"));
+        try {
+            $workflow->started($hiatus, "Fictional different comment", $impact);
+            self::fail("A different request was read back.");
+        } catch (\Domain\Shared\Exception\ConcurrentModificationException) {
+        }
         self::assertCount(2, $result["impact"]["course_changes"]);
         self::assertFalse($f->admissions->student($student->id)->active);
         foreach ([$a, $b] as $section) {

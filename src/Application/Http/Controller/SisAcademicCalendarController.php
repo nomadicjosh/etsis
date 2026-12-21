@@ -5,7 +5,20 @@ declare(strict_types=1);
 namespace Application\Http\Controller;
 
 use Application\Http\FormInput;
-use Domain\AcademicCalendar\Service\AcademicCalendarService;
+use Codefy\CommandBus\CommandBus;
+use Codefy\QueryBus\QueryBus;
+use Domain\AcademicCalendar\Command\CreateAcademicYearCommand;
+use Domain\AcademicCalendar\Command\SaveAcademicTermCommand;
+use Domain\AcademicCalendar\Command\SaveTermTypeCommand;
+use Domain\AcademicCalendar\Query\AcademicTermQuery;
+use Domain\AcademicCalendar\Query\AcademicYearReceiptQuery;
+use Domain\AcademicCalendar\Query\AcademicYearsQuery;
+use Domain\AcademicCalendar\Query\CreatedAcademicYearQuery;
+use Domain\AcademicCalendar\Query\PreviewTermTypeQuery;
+use Domain\AcademicCalendar\Query\ReviewAcademicYearQuery;
+use Domain\AcademicCalendar\Query\SavedAcademicTermQuery;
+use Domain\AcademicCalendar\Query\SavedTermTypeQuery;
+use Domain\AcademicCalendar\Query\TermTypesQuery;
 use Domain\AcademicCalendar\ValueObject\AcademicTerm;
 use Domain\AcademicCalendar\ValueObject\TermType;
 use Domain\Shared\Exception\ValidationException;
@@ -16,26 +29,33 @@ use Qubus\Http\ServerRequest;
 
 final readonly class SisAcademicCalendarController
 {
-    public function __construct(private AcademicCalendarService $service)
+    public function __construct(private CommandBus $commands, private QueryBus $queries)
     {
     }
 
     public function types(ServerRequest $request): ResponseInterface
     {
-        return new JsonResponse($this->service->types(FormInput::from($request)->optionalId("after")));
+        return new JsonResponse(
+            $this->queries->execute(new TermTypesQuery(FormInput::from($request)->optionalId("after"))),
+        );
     }
 
     public function saveType(ServerRequest $request, string $id): ResponseInterface
     {
         $f = FormInput::from($request);
-        return new JsonResponse($this->service->saveType($this->typeInput($f, $id), $f->integer("version", -1)));
+        $type = $this->typeInput($f, $id);
+        $version = $f->integer("version", -1);
+        $this->commands->execute(new SaveTermTypeCommand($type, $version));
+        return new JsonResponse($this->queries->execute(new SavedTermTypeQuery($type, $version)));
     }
 
     public function previewType(ServerRequest $request, string $id): ResponseInterface
     {
         $f = FormInput::from($request);
         return new JsonResponse(
-            $this->service->previewType($this->typeInput($f, $id), $f->integer("start_year", 1000, 2998)),
+            $this->queries->execute(
+                new PreviewTermTypeQuery($this->typeInput($f, $id), $f->integer("start_year", 1000, 2998)),
+            ),
         );
     }
 
@@ -63,12 +83,16 @@ final readonly class SisAcademicCalendarController
     public function years(ServerRequest $request): ResponseInterface
     {
         $f = FormInput::from($request);
-        return new JsonResponse($this->service->years($f->optionalId("after"), $f->search("search", 80)));
+        return new JsonResponse($this->queries->execute(
+            new AcademicYearsQuery($f->optionalId("after"), $f->search("search", 80)),
+        ));
     }
 
     public function review(ServerRequest $request): ResponseInterface
     {
-        return new JsonResponse($this->service->review(FormInput::from($request)->integer("start_year", 1000, 2998)));
+        return new JsonResponse($this->queries->execute(
+            new ReviewAcademicYearQuery(FormInput::from($request)->integer("start_year", 1000, 2998)),
+        ));
     }
 
     public function create(ServerRequest $request): ResponseInterface
@@ -91,26 +115,27 @@ final readonly class SisAcademicCalendarController
             }
             $references[$type] = $item->id("id")->value;
         }
-        return new JsonResponse(
-            $this->service->create(
-                $f->id("id"),
-                $f->id("operation_id"),
-                $f->integer("start_year", 1000, 2998),
-                $references,
-                $f->text("revision", 64),
-            ),
-            201,
-        );
+        $year = [
+            $f->id("id"),
+            $f->id("operation_id"),
+            $f->integer("start_year", 1000, 2998),
+            $references,
+            $f->text("revision", 64),
+        ];
+        $this->commands->execute(new CreateAcademicYearCommand(...$year));
+        return new JsonResponse($this->queries->execute(new CreatedAcademicYearQuery(...$year)), 201);
     }
 
     public function receipt(string $id, string $operation): ResponseInterface
     {
-        return new JsonResponse($this->service->receipt(new EntityId($id), new EntityId($operation)));
+        return new JsonResponse($this->queries->execute(
+            new AcademicYearReceiptQuery(new EntityId($id), new EntityId($operation)),
+        ));
     }
 
     public function term(string $id): ResponseInterface
     {
-        return new JsonResponse($this->service->term(new EntityId($id)));
+        return new JsonResponse($this->queries->execute(new AcademicTermQuery(new EntityId($id))));
     }
 
     public function saveTerm(ServerRequest $request, ?string $id = null): ResponseInterface
@@ -126,20 +151,22 @@ final readonly class SisAcademicCalendarController
             throw new ValidationException($errors);
         }
         $f = FormInput::from($request);
-        return new JsonResponse(
-            $this->service->saveTerm(
-                $id === null ? $f->id("operation_id") : new EntityId($id),
-                $f->optionalId("academic_year_id"),
-                new AcademicTerm(
-                    $f->text("code", 22),
-                    $f->text("name", 120),
-                    $f->text("kind", 24),
-                    $f->text("starts_on", 10),
-                    $f->text("ends_on", 10),
-                    $f->text("add_drop_ends_on", 10),
-                ),
-                $id === null ? null : $f->text("revision", 64),
+        $term = [
+            $id === null ? $f->id("operation_id") : new EntityId($id),
+            $f->optionalId("academic_year_id"),
+            new AcademicTerm(
+                $f->text("code", 22),
+                $f->text("name", 120),
+                $f->text("kind", 24),
+                $f->text("starts_on", 10),
+                $f->text("ends_on", 10),
+                $f->text("add_drop_ends_on", 10),
             ),
+            $id === null ? null : $f->text("revision", 64),
+        ];
+        $this->commands->execute(new SaveAcademicTermCommand(...$term));
+        return new JsonResponse(
+            $this->queries->execute(new SavedAcademicTermQuery(...$term)),
             $id === null ? 201 : 200,
         );
     }

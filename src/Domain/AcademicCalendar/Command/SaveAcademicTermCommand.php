@@ -15,7 +15,7 @@ final readonly class SaveAcademicTermCommand implements Command
         public EntityId $id,
         public ?EntityId $academicYear,
         public AcademicTerm $term,
-        public string $revision,
+        public ?string $revision,
     ) {
     }
 }

@@ -10,6 +10,7 @@ use Domain\Admissions\Repository\AdmissionsRepository;
 use Domain\Audit\Repository\AuditTrail;
 use Domain\Registration\Repository\RegistrationRepository;
 use Domain\Shared\Exception\ConcurrentModificationException;
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\Exception\ValidationException;
 use Domain\Shared\Persistence\UnitOfWork;
 use Domain\Shared\Security\StudentAccess;
@@ -422,6 +423,23 @@ final readonly class HiatusWorkflowService
             );
             return ["id" => $hiatus->id->value, "impact" => $result];
         });
+    }
+
+    /**
+     * The hiatus a commit started, as the commit answered it. Records nothing.
+     *
+     * @return array<string, mixed>
+     */
+    public function started(
+        StudentHiatus $hiatus,
+        #[\SensitiveParameter] string $note,
+        HiatusImpact $impact,
+    ): array {
+        $this->access->requirePermission("sis:registration:manage");
+        if ($this->history->find($hiatus->id) === null) {
+            throw new RecordNotFoundException("Hiatus record not found.");
+        }
+        return ["id" => $hiatus->id->value, "impact" => $this->hiatuses->recordedImpact($hiatus, $note, $impact)];
     }
 
     /** @return array<string, mixed> */

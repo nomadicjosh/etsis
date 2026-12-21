@@ -604,6 +604,18 @@ final readonly class RestrictionService
         return $this->resolveHandoff($id, $token, $actor, true);
     }
 
+    /**
+     * The handoff a confirmation accepted, as the confirmation answered it. Records nothing.
+     *
+     * @return array<string, string>
+     */
+    public function handedOff(EntityId $id, #[\SensitiveParameter] string $token): array
+    {
+        $actor = $this->handoffActor();
+        $this->scope->owner($id);
+        return $this->resolveHandoff($id, $token, $actor, true, false);
+    }
+
     public function findHandoff(EntityId $id, EntityId $operation, bool $compare = false): array
     {
         $actor = $this->handoffActor();
@@ -643,10 +655,11 @@ final readonly class RestrictionService
         #[\SensitiveParameter] string $token,
         EntityId $actor,
         bool $readOnly,
+        bool $audited = true,
     ): array {
         $ticket = $this->handoffTicket($token, $actor, $id);
         $initial = $this->get($id);
-        return $this->transactions->run(function () use ($actor, $ticket, $initial, $readOnly): array {
+        return $this->transactions->run(function () use ($actor, $ticket, $initial, $readOnly, $audited): array {
             $id = $initial->id;
             $operation = new EntityId($ticket['operation_id']);
             $from = new EntityId($ticket['context']['from']['office_id']);
@@ -674,7 +687,7 @@ final readonly class RestrictionService
                 throw new RecordNotFoundException();
             }
             if ($opened['repeat']) {
-                if ($readOnly) {
+                if ($readOnly && $audited) {
                     $this->audit->record($actor, 'restriction.handoff_receipt_read', $id);
                 }
                 $this->handoffActor($actor);

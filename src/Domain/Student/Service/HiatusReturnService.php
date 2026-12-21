@@ -273,6 +273,26 @@ final readonly class HiatusReturnService
         });
     }
 
+    /**
+     * The return a commit recorded under the operation, as the commit answered it. Takes the read's
+     * permission and locks and records nothing.
+     *
+     * @return array<string, mixed>
+     */
+    public function committed(
+        EntityId $student,
+        EntityId $hiatus,
+        EntityId $operation,
+    ): array {
+        $actor = $this->access->requirePermission("sis:registration:manage");
+        return $this->transactions->run(function () use ($student, $hiatus, $operation, $actor): array {
+            $person = $this->admissions->student($student)->personId;
+            $this->lock($student, $hiatus, $person);
+            $this->authorize($actor);
+            return $this->verifiedReturn($student, $hiatus, $person, $operation);
+        });
+    }
+
     /** @return array<string, mixed> */
     public function saved(
         EntityId $student,

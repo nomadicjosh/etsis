@@ -5,12 +5,14 @@ declare(strict_types=1);
 namespace Application\Http\Controller;
 
 use Application\Http\FormInput;
-use Domain\DegreeAudit\Service\AcademicWorkService;
-use Domain\DegreeAudit\Service\AcademicInputService;
-use Domain\DegreeAudit\Service\AcademicCalculationService;
-use Domain\DegreeAudit\Service\AcademicWorkMatchService;
-use Domain\DegreeAudit\Service\StudentGroupAllocationService;
-use Domain\DegreeAudit\Service\DegreeProgressService;
+use Codefy\QueryBus\QueryBus;
+use Domain\DegreeAudit\Query\AcademicCalculationsQuery;
+use Domain\DegreeAudit\Query\AcademicInputVerificationQuery;
+use Domain\DegreeAudit\Query\AcademicWorkPageQuery;
+use Domain\DegreeAudit\Query\CombinedDegreeProgressQuery;
+use Domain\DegreeAudit\Query\CourseGroupPlacementQuery;
+use Domain\DegreeAudit\Query\DegreeProgressPreviewQuery;
+use Domain\DegreeAudit\Query\RequirementMatchesQuery;
 use Domain\DegreeAudit\ValueObject\AcademicInputStatus;
 use Domain\Shared\ValueObject\EntityId;
 use Laminas\Diactoros\Response\JsonResponse;
@@ -19,39 +21,35 @@ use Qubus\Http\ServerRequest;
 
 final readonly class SisAcademicWorkController
 {
-    public function __construct(
-        private AcademicWorkService $service,
-        private AcademicWorkMatchService $matches,
-        private AcademicInputService $inputs,
-        private AcademicCalculationService $calculations,
-        private StudentGroupAllocationService $allocations,
-        private DegreeProgressService $progress,
-    ) {
+    public function __construct(private QueryBus $queries)
+    {
     }
 
     public function page(ServerRequest $request, string $student, string $assignment): ResponseInterface
     {
         return new JsonResponse(
-            $this->service->page(
+            $this->queries->execute(new AcademicWorkPageQuery(
                 new EntityId($student),
                 new EntityId($assignment),
                 FormInput::from($request)->optionalId("after"),
-            ) + ['read_mode' => 'academic_work'],
+            )) + ['read_mode' => 'academic_work'],
         );
     }
     public function matches(ServerRequest $request, string $student, string $assignment): ResponseInterface
     {
         return new JsonResponse(
-            $this->matches->page(
+            $this->queries->execute(new RequirementMatchesQuery(
                 new EntityId($student),
                 new EntityId($assignment),
                 FormInput::from($request)->optionalId("after"),
-            ) + ['read_mode' => 'requirement_matches'],
+            )) + ['read_mode' => 'requirement_matches'],
         );
     }
     public function progress(ServerRequest $request, string $student, string $assignment): ResponseInterface
     {
-        $result = $this->progress->preview(new EntityId($student), new EntityId($assignment));
+        $result = $this->queries->execute(
+            new DegreeProgressPreviewQuery(new EntityId($student), new EntityId($assignment)),
+        );
         if ($result["status"] === "inconsistent") {
             return new JsonResponse(
                 [
@@ -66,7 +64,9 @@ final readonly class SisAcademicWorkController
     }
     public function combined(string $student, string $assignment): ResponseInterface
     {
-        $result = $this->progress->combined(new EntityId($student), new EntityId($assignment));
+        $result = $this->queries->execute(
+            new CombinedDegreeProgressQuery(new EntityId($student), new EntityId($assignment)),
+        );
         if ($result['status'] === 'inconsistent') {
             return new JsonResponse([
                 'error' => 'Combined progress could not be verified. Ask a registrar to review this record.',
@@ -79,7 +79,9 @@ final readonly class SisAcademicWorkController
     }
     public function allocation(ServerRequest $request, string $student, string $assignment): ResponseInterface
     {
-        $result = $this->allocations->preview(new EntityId($student), new EntityId($assignment));
+        $result = $this->queries->execute(
+            new CourseGroupPlacementQuery(new EntityId($student), new EntityId($assignment)),
+        );
         if ($result["status"] === "inconsistent") {
             return new JsonResponse(
                 [
@@ -101,7 +103,9 @@ final readonly class SisAcademicWorkController
         string $student,
         string $assignment,
     ): ResponseInterface {
-        $result = $this->calculations->preview(new EntityId($student), new EntityId($assignment));
+        $result = $this->queries->execute(
+            new AcademicCalculationsQuery(new EntityId($student), new EntityId($assignment)),
+        );
         if ($result["status"] === "inconsistent") {
             return new JsonResponse(
                 [
@@ -117,7 +121,9 @@ final readonly class SisAcademicWorkController
     }
     public function verify(ServerRequest $request, string $student, string $assignment): ResponseInterface
     {
-        $result = $this->inputs->collect(new EntityId($student), new EntityId($assignment));
+        $result = $this->queries->execute(
+            new AcademicInputVerificationQuery(new EntityId($student), new EntityId($assignment)),
+        );
         if ($result->status === AcademicInputStatus::Inconsistent) {
             return new JsonResponse(
                 [

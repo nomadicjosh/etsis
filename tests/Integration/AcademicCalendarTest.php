@@ -84,7 +84,15 @@ final class AcademicCalendarTest extends TestCase
         $dates = $type->dates;
         $dates['ends_on']['month_day'] = '12-20';
         $changed = new TermType($type->id, 'FA', 'Autumn {{START_YEAR}}', '{{START_YEAR_SHORT}}/FA', 'standard', $dates, true, 1);
-        $a->sis->calendar()->saveType($changed, 0);
+        try {
+            $a->sis->calendar()->savedType($changed, 0);
+            self::fail('An unsaved term type was read back.');
+        } catch (\Domain\Shared\Exception\RecordNotFoundException) {
+        }
+        $saved = $a->sis->calendar()->saveType($changed, 0);
+        $audit = $a->sis->sql->rows('sis_audit');
+        self::assertSame($saved, $a->sis->calendar()->savedType($changed, 0));
+        self::assertSame($audit, $a->sis->sql->rows('sis_audit'));
         self::assertSame('2027-12-15', $a->sis->calendar()->term($id)['ends_on']);
         self::assertSame(0, $a->sis->calendar()->term($id)['term_type_version']);
         $next = $a->year(2028);
@@ -108,7 +116,15 @@ final class AcademicCalendarTest extends TestCase
         $yearId = new EntityId($review['id']);
         $op = new EntityId($review['operation_id']);
         $refs = array_column($review['terms'], 'id', 'term_type_id');
+        try {
+            $f->calendar()->created($yearId, $op, 2027, $refs, $review['revision']);
+            self::fail('An uncreated year was read back.');
+        } catch (\Domain\Shared\Exception\RecordNotFoundException) {
+        }
         $receipt = $f->calendar()->create($yearId, $op, 2027, $refs, $review['revision']);
+        $audit = $f->sql->rows('sis_audit');
+        self::assertSame($receipt, $f->calendar()->created($yearId, $op, 2027, $refs, $review['revision']));
+        self::assertSame($audit, $f->sql->rows('sis_audit'));
         $termId = new EntityId($receipt['terms'][0]['id']);
         $term = $f->calendar()->term($termId);
         $f->calendar()->saveTerm($termId, $yearId, new AcademicTerm($term['code'], 'Revised individual term', 'standard', $term['starts_on'], $term['ends_on'], '2027-08-30'), $term['revision']);
@@ -202,8 +218,23 @@ final class AcademicCalendarTest extends TestCase
         $f = $a->sis;
         $id = EntityId::generate();
         $term = new AcademicTerm('MINI', 'Exceptional session', 'non_standard', '2027-09-01', '2027-09-30', '2027-09-07');
+        try {
+            $f->calendar()->savedTerm($id, new EntityId($year['id']), $term, null);
+            self::fail('An unsaved term was read back.');
+        } catch (\Domain\Shared\Exception\RecordNotFoundException) {
+        }
         $saved = $f->calendar()->saveTerm($id, new EntityId($year['id']), $term, null);
+        $audit = $f->sql->rows('sis_audit');
+        self::assertSame($saved, $f->calendar()->savedTerm($id, new EntityId($year['id']), $term, null));
+        self::assertSame($audit, $f->sql->rows('sis_audit'));
         self::assertSame($saved, $f->calendar()->saveTerm($id, new EntityId($year['id']), $term, null));
+        $current = $f->calendar()->term($id);
+        $edited = new AcademicTerm('MINI', 'Renamed session', 'non_standard', '2027-09-01', '2027-09-30', '2027-09-07');
+        $updated = $f->calendar()->saveTerm($id, new EntityId($year['id']), $edited, $current['revision']);
+        self::assertSame(
+            $updated,
+            $f->calendar()->savedTerm($id, new EntityId($year['id']), $edited, $current['revision']),
+        );
         $current = $f->calendar()->term($id);
         $this->expectException(ValidationException::class);
         $f->calendar()->saveTerm($id, new EntityId($next['id']), $term, $current['revision']);
@@ -445,7 +476,11 @@ final class AcademicCalendarTest extends TestCase
     {
         $a = new AcademicCalendarFixture();
         $f = $a->sis;
-        $controller = new \Application\Http\Controller\SisAcademicCalendarController($f->calendar());
+        $controller = (static function ($service) {
+            require_once dirname(__DIR__) . '/Support/ServiceBuses.php';
+            $buses = new \ServiceBuses($service);
+            return new \Application\Http\Controller\SisAcademicCalendarController($buses->commands(), $buses->queries());
+        })($f->calendar());
         $input = ['version' => -1, 'code' => 'SP', 'name_pattern' => 'Spring {{END_YEAR}}', 'code_pattern' => '{{END_YEAR_SHORT}}/SP',
             'kind' => 'standard', 'active' => true, 'start_year' => 2028,
             'starts_on_year' => 'END_YEAR', 'starts_on_month_day' => '01-04', 'ends_on_year' => 'END_YEAR', 'ends_on_month_day' => '05-31',

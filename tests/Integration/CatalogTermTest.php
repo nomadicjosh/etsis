@@ -32,7 +32,11 @@ final class CatalogTermTest extends TestCase
         }
         $fixture->access->staff = $wasStaff;
         $data += ['operation_id' => \Domain\Shared\ValueObject\EntityId::generate()->value, 'academic_year_id' => $year['id'], 'name' => 'Fictional term', 'kind' => 'non_standard'];
-        $controller = new \Application\Http\Controller\SisAcademicCalendarController($fixture->calendar());
+        $controller = (static function ($service) {
+            require_once dirname(__DIR__) . '/Support/ServiceBuses.php';
+            $buses = new \ServiceBuses($service);
+            return new \Application\Http\Controller\SisAcademicCalendarController($buses->commands(), $buses->queries());
+        })($fixture->calendar());
         $request = new ServerRequest([], [], '/sis/terms/', 'POST')
             ->withHeader('Content-Type', 'application/json')->withBody(new Stream('php://temp', 'w+'));
         $request->getBody()->write(json_encode($data, JSON_THROW_ON_ERROR));

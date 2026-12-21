@@ -182,7 +182,10 @@ final class DegreeAssistanceTest extends TestCase
             $this->f->sis->access,
             $this->f->sis->audit,
         );
-        $controller = new \Application\Http\Controller\SisDegreeAssistanceController($service);
+        require_once dirname(__DIR__) . '/Support/ServiceBuses.php';
+        $controller = new \Application\Http\Controller\SisDegreeAssistanceController(
+            new \ServiceBuses($service)->queries(),
+        );
         $response = $controller->preview($this->f->degree->value);
         self::assertSame(503, $response->getStatusCode());
         self::assertStringContainsString("review limit", (string) $response->getBody());

@@ -59,8 +59,25 @@ final readonly class AcademicCalendarService
     /** @return array<string, mixed> */
     public function saveType(TermType $type, int $version): array
     {
+        return $this->storeType($type, $version, false);
+    }
+
+    /**
+     * The term type a save accepted, as the save answered it: the save's own permission, lock and retry
+     * check, stopping before any write. Records nothing.
+     *
+     * @return array<string, mixed>
+     */
+    public function savedType(TermType $type, int $version): array
+    {
+        return $this->storeType($type, $version, true);
+    }
+
+    /** @return array<string, mixed> */
+    private function storeType(TermType $type, int $version, bool $replay): array
+    {
         $actor = $this->grant();
-        return $this->transactions->run(function () use ($type, $version, $actor): array {
+        return $this->transactions->run(function () use ($type, $version, $actor, $replay): array {
             $this->calendar->lockCalendar();
             try {
                 $old = $this->calendar->type($type->id);
@@ -69,6 +86,9 @@ final readonly class AcademicCalendarService
             }
             if ($old !== null && $old->version === $version + 1 && $old->describe() === $type->describe()) {
                 return $old->describe();
+            }
+            if ($replay) {
+                throw new RecordNotFoundException("Term type not found.");
             }
             if (($old->version ?? -1) !== $version) {
                 throw new ConcurrentModificationException("Reload the term type before saving.");
@@ -285,16 +305,7 @@ final readonly class AcademicCalendarService
     public function create(EntityId $id, EntityId $operation, int $start, array $references, string $revision): array
     {
         $actor = $this->grant();
-        if ($references === []) {
-            throw new ValidationException([["field" => "terms", "message" => "Confirm all reviewed term references."]]);
-        }
-        ksort($references);
-        $hash = $this->hash([
-            "id" => $id->value,
-            "start_year" => $start,
-            "terms" => $references,
-            "revision" => $revision,
-        ]);
+        $hash = $this->creationHash($id, $start, $references, $revision);
         if (($old = $this->calendar->operation($operation)) !== null) {
             return $this->replay($old, $id, $actor, $hash);
         }
@@ -346,6 +357,41 @@ final readonly class AcademicCalendarService
         });
     }
 
+    /**
+     * The academic year a creation accepted under the operation, as the creation answered it, with the
+     * creation's own request check. Records nothing.
+     *
+     * @param array<string, string> $references
+     * @return array<string, mixed>
+     */
+    public function created(EntityId $id, EntityId $operation, int $start, array $references, string $revision): array
+    {
+        $actor = $this->grant();
+        $hash = $this->creationHash($id, $start, $references, $revision);
+        return $this->replay(
+            $this->calendar->operation($operation) ??
+                throw new RecordNotFoundException("Academic-year receipt not found."),
+            $id,
+            $actor,
+            $hash,
+        );
+    }
+
+    /** @param array<string, string> $references */
+    private function creationHash(EntityId $id, int $start, array $references, string $revision): string
+    {
+        if ($references === []) {
+            throw new ValidationException([["field" => "terms", "message" => "Confirm all reviewed term references."]]);
+        }
+        ksort($references);
+        return $this->hash([
+            "id" => $id->value,
+            "start_year" => $start,
+            "terms" => $references,
+            "revision" => $revision,
+        ]);
+    }
+
     /** @return array<string, mixed> */
     public function receipt(EntityId $id, EntityId $operation): array
     {
@@ -384,8 +430,30 @@ final readonly class AcademicCalendarService
     /** @return array<string, mixed> */
     public function saveTerm(EntityId $id, ?EntityId $year, AcademicTerm $term, ?string $revision): array
     {
+        return $this->storeTerm($id, $year, $term, $revision, false);
+    }
+
+    /**
+     * The term a save accepted, as the save answered it: the save's own permission, lock and checks,
+     * stopping before any write. Records nothing.
+     *
+     * @return array<string, mixed>
+     */
+    public function savedTerm(EntityId $id, ?EntityId $year, AcademicTerm $term, ?string $revision): array
+    {
+        return $this->storeTerm($id, $year, $term, $revision, true);
+    }
+
+    /** @return array<string, mixed> */
+    private function storeTerm(
+        EntityId $id,
+        ?EntityId $year,
+        AcademicTerm $term,
+        ?string $revision,
+        bool $replay,
+    ): array {
         $actor = $this->grant();
-        return $this->transactions->run(function () use ($id, $year, $term, $revision, $actor): array {
+        return $this->transactions->run(function () use ($id, $year, $term, $revision, $actor, $replay): array {
             $this->calendar->lockCalendar();
             if ($year === null && $revision === null) {
                 throw new ValidationException([
@@ -404,6 +472,16 @@ final readonly class AcademicCalendarService
                         "message" => "Term dates must use the academic year’s start or end calendar year.",
                     ],
                 ]);
+            }
+            if ($replay) {
+                $saved = $this->calendar->term($id);
+                if (
+                    $saved["academic_year_id"] === $year?->value &&
+                    array_intersect_key($saved, $term->describe()) == $term->describe()
+                ) {
+                    return $saved;
+                }
+                throw new RecordNotFoundException("Term not found.");
             }
             if ($revision !== null) {
                 $current = $this->calendar->term($id);
