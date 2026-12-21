@@ -32,10 +32,10 @@ final readonly class BookingCategoryService
         return $result;
     }
 
-    public function create(string $code, string $name, string $tone): EntityId
+    public function create(string $code, string $name, string $tone, ?EntityId $id = null): EntityId
     {
         $actor = $this->access->requirePermission('sis:scheduling:manage');
-        $category = new BookingCategory(EntityId::generate(), trim($code), trim($name), $tone);
+        $category = new BookingCategory($id ?? EntityId::generate(), trim($code), trim($name), $tone);
         $this->transactions->run(function () use ($actor, $category): void {
             $this->authorize($actor);
             $this->categories->add($category);

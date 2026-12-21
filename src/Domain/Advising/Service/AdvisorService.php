@@ -138,6 +138,32 @@ final readonly class AdvisorService implements AdvisorProgressAccess
         #[\SensitiveParameter] string $reason,
         #[\SensitiveParameter] string $token,
     ): array {
+        return $this->committing($student, $pursuit, $operation, $rows, $revision, $reason, $token, false);
+    }
+
+    /** The result accepted advisor assignments returned, read under the commit's own checks; records nothing. */
+    public function committed(
+        EntityId $student,
+        EntityId $pursuit,
+        EntityId $operation,
+        array $rows,
+        string $revision,
+        #[\SensitiveParameter] string $reason,
+        #[\SensitiveParameter] string $token,
+    ): array {
+        return $this->committing($student, $pursuit, $operation, $rows, $revision, $reason, $token, true);
+    }
+
+    private function committing(
+        EntityId $student,
+        EntityId $pursuit,
+        EntityId $operation,
+        array $rows,
+        string $revision,
+        #[\SensitiveParameter] string $reason,
+        #[\SensitiveParameter] string $token,
+        bool $replay,
+    ): array {
         $actor = $this->staff();
         $next = $this->validateRows($rows);
         $this->reason($reason);
@@ -152,11 +178,15 @@ final readonly class AdvisorService implements AdvisorProgressAccess
             $token,
             $actor,
             $intent,
+            $replay,
         ): array {
             $this->students->lock($student);
             [$s, $p] = $this->scope($student, $pursuit);
             $root = $this->load($student, $pursuit);
             $receipt = $root->receipt($operation, $actor, $intent);
+            if ($replay && $receipt === null) {
+                throw new RecordNotFoundException(trans('Saved advisor assignment decision not found.'));
+            }
             $this->proofs->validate(
                 $token,
                 "advisors",

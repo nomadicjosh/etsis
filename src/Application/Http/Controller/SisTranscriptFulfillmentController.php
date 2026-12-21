@@ -5,8 +5,23 @@ declare(strict_types=1);
 namespace Application\Http\Controller;
 
 use Application\Http\FormInput;
+use Codefy\CommandBus\CommandBus;
+use Codefy\QueryBus\QueryBus;
 use Domain\Shared\ValueObject\EntityId;
-use Domain\Transcript\Service\TranscriptFulfillmentService;
+use Domain\Transcript\Command\PrepareTranscriptDocumentCommand;
+use Domain\Transcript\Command\RecordTranscriptDeliveryCommand;
+use Domain\Transcript\Query\PreparedTranscriptQuery;
+use Domain\Transcript\Query\PreviewTranscriptQuery;
+use Domain\Transcript\Query\RecordedTranscriptDeliveryQuery;
+use Domain\Transcript\Query\ReviewTranscriptDeliveryQuery;
+use Domain\Transcript\Query\ReviewTranscriptPreparationQuery;
+use Domain\Transcript\Query\TranscriptDeliveryReceiptQuery;
+use Domain\Transcript\Query\TranscriptDocumentHtmlQuery;
+use Domain\Transcript\Query\TranscriptDocumentPdfQuery;
+use Domain\Transcript\Query\TranscriptDocumentQuery;
+use Domain\Transcript\Query\TranscriptFulfillmentQuery;
+use Domain\Transcript\Query\UnofficialTranscriptChoicesQuery;
+use Domain\Transcript\Query\UnofficialTranscriptQuery;
 use Domain\Transcript\ValueObject\TranscriptReleaseConfirmation;
 use Laminas\Diactoros\Response;
 use Laminas\Diactoros\Response\HtmlResponse;
@@ -17,7 +32,8 @@ use Qubus\Http\ServerRequest;
 final readonly class SisTranscriptFulfillmentController
 {
     public function __construct(
-        private TranscriptFulfillmentService $service,
+        private CommandBus $commands,
+        private QueryBus $queries,
     ) {
     }
 
@@ -33,17 +49,17 @@ final readonly class SisTranscriptFulfillmentController
 
     private function readUnofficialChoices(ServerRequest $request, string $id, bool $staff): ResponseInterface
     {
-        return new JsonResponse($this->service->unofficialChoices(
+        return new JsonResponse($this->queries->execute(new UnofficialTranscriptChoicesQuery(
             new EntityId($id),
             $staff,
             $this->ceu($request),
             $this->assignments($request, true)
-        ));
+        )));
     }
 
     private function ceu(ServerRequest $request): bool
     {
-        $purpose = (new FormInput($request->getQueryParams()))->optionalText('purpose', 30) ?? 'academic';
+        $purpose = new FormInput($request->getQueryParams())->optionalText('purpose', 30) ?? 'academic';
         if (!in_array($purpose, ['academic', 'continuing_education'], true)) {
             throw new \InvalidArgumentException(
                 \Codefy\Framework\Helpers\trans('Choose an academic or CEU transcript.'),
@@ -69,15 +85,15 @@ final readonly class SisTranscriptFulfillmentController
         if (!in_array($format, ['html', 'pdf'], true)) {
             throw new \InvalidArgumentException(\Codefy\Framework\Helpers\trans('Choose HTML or PDF.'));
         }
-        $bytes = $this->service->unofficial(
+        $bytes = $this->queries->execute(new UnofficialTranscriptQuery(
             new EntityId($id),
             $staff,
             $this->ceu($request),
-            $f->optionalText('layout_code', 40),
             $format === 'pdf',
+            $f->optionalText('layout_code', 40),
             $f->optionalId('calculation_profile_id'),
             $this->assignments($request, true)
-        );
+        ));
         if ($format === 'html') {
             return new HtmlResponse($bytes, 200, ['Content-Security-Policy' =>
                 "sandbox; default-src 'none'; style-src 'unsafe-inline'; "
@@ -92,24 +108,24 @@ final readonly class SisTranscriptFulfillmentController
 
     public function current(string $id): ResponseInterface
     {
-        return new JsonResponse($this->service->current(new EntityId($id)));
+        return new JsonResponse($this->queries->execute(new TranscriptFulfillmentQuery(new EntityId($id))));
     }
 
     public function review(#[\SensitiveParameter] ServerRequest $request, string $id): ResponseInterface
     {
         $f = FormInput::from($request);
-        return new JsonResponse($this->service->review(
+        return new JsonResponse($this->queries->execute(new ReviewTranscriptPreparationQuery(
             new EntityId($id),
             $f->optionalText('layout_code', 40),
             $f->optionalId('calculation_profile_id'),
             $this->assignments($request)
-        ));
+        )));
     }
 
     public function preview(#[\SensitiveParameter] ServerRequest $request, string $id): ResponseInterface
     {
         $f = FormInput::from($request);
-        return new HtmlResponse($this->service->preview(
+        return new HtmlResponse($this->queries->execute(new PreviewTranscriptQuery(
             new EntityId($id),
             $f->id('operation_id'),
             $f->text('revision', 64),
@@ -117,7 +133,7 @@ final readonly class SisTranscriptFulfillmentController
             $f->optionalText('layout_code', 40),
             $f->optionalId('calculation_profile_id'),
             $this->assignments($request)
-        ), 200, [
+        )), 200, [
                 'Cache-Control' => 'private, no-store',
                 'Content-Security-Policy' => "sandbox; default-src 'none'; style-src 'unsafe-inline'; "
                     . "base-uri 'none'; form-action 'none'",
@@ -130,18 +146,36 @@ final readonly class SisTranscriptFulfillmentController
         string $id,
     ): ResponseInterface {
         $f = FormInput::from($request);
+        $requestId = new EntityId($id);
+        $operation = $f->id("operation_id");
+        $revision = $f->text("revision", 64);
+        $reviewed = $f->requiredBoolean("release_reviewed");
+        $token = $f->optionalText("review_token", 8192) ?? "";
+        $layout = $f->optionalText('layout_code', 40);
+        $release = $this->confirmation($request);
+        $profile = $f->optionalId('calculation_profile_id');
+        $assignments = $this->assignments($request);
+        $this->commands->execute(new PrepareTranscriptDocumentCommand(
+            $requestId,
+            $operation,
+            $revision,
+            $reviewed,
+            $token,
+            $layout,
+            $release,
+            $profile,
+            $assignments,
+        ));
         return new JsonResponse(
-            $this->service->prepare(
-                new EntityId($id),
-                $f->id("operation_id"),
-                $f->text("revision", 64),
-                $f->requiredBoolean("release_reviewed"),
-                $f->optionalText("review_token", 8192) ?? "",
-                $f->optionalText('layout_code', 40),
-                $this->confirmation($request),
-                $f->optionalId('calculation_profile_id'),
-                $this->assignments($request),
-            ),
+            $this->queries->execute(new PreparedTranscriptQuery(
+                $requestId,
+                $operation,
+                $revision,
+                $layout,
+                $release,
+                $profile,
+                $assignments,
+            )),
             201,
         );
     }
@@ -149,14 +183,14 @@ final readonly class SisTranscriptFulfillmentController
     public function show(string $id, string $document): ResponseInterface
     {
         return new JsonResponse(
-            $this->service->view(new EntityId($id), new EntityId($document)),
+            $this->queries->execute(new TranscriptDocumentQuery(new EntityId($id), new EntityId($document))),
         );
     }
 
     public function html(string $id, string $document): ResponseInterface
     {
         return new HtmlResponse(
-            $this->service->html(new EntityId($id), new EntityId($document)),
+            $this->queries->execute(new TranscriptDocumentHtmlQuery(new EntityId($id), new EntityId($document))),
             200,
             [
                 "Content-Security-Policy" =>
@@ -169,10 +203,7 @@ final readonly class SisTranscriptFulfillmentController
 
     public function pdf(string $id, string $document): ResponseInterface
     {
-        $bytes = $this->service->pdf(
-            new EntityId($id),
-            new EntityId($document),
-        );
+        $bytes = $this->queries->execute(new TranscriptDocumentPdfQuery(new EntityId($id), new EntityId($document)));
         $response = new Response("php://memory", 200, [
             "Content-Type" => "application/pdf",
             "Content-Disposition" =>
@@ -193,14 +224,14 @@ final readonly class SisTranscriptFulfillmentController
     ): ResponseInterface {
         $f = FormInput::from($request);
         return new JsonResponse(
-            $this->service->reviewDelivery(
+            $this->queries->execute(new ReviewTranscriptDeliveryQuery(
                 new EntityId($id),
                 new EntityId($document),
                 $f->integer("version"),
                 $f->instant("delivered_at"),
                 $f->bodyText("evidence"),
                 $this->confirmation($request),
-            ),
+            )),
         );
     }
 
@@ -210,19 +241,35 @@ final readonly class SisTranscriptFulfillmentController
         string $document,
     ): ResponseInterface {
         $f = FormInput::from($request);
-        return new JsonResponse(
-            $this->service->deliver(
-                new EntityId($id),
-                new EntityId($document),
-                $f->id("operation_id"),
-                $f->integer("version"),
-                $f->instant("delivered_at"),
-                $f->bodyText("evidence"),
-                $f->optionalText("review_token", 8192) ?? "",
-                $this->confirmation($request),
-            ),
-        );
+        $requestId = new EntityId($id);
+        $documentId = new EntityId($document);
+        $operation = $f->id("operation_id");
+        $version = $f->integer("version");
+        $deliveredAt = $f->instant("delivered_at");
+        $evidence = $f->bodyText("evidence");
+        $token = $f->optionalText("review_token", 8192) ?? "";
+        $release = $this->confirmation($request);
+        $this->commands->execute(new RecordTranscriptDeliveryCommand(
+            $requestId,
+            $documentId,
+            $operation,
+            $version,
+            $deliveredAt,
+            $evidence,
+            $token,
+            $release,
+        ));
+        return new JsonResponse($this->queries->execute(new RecordedTranscriptDeliveryQuery(
+            $requestId,
+            $documentId,
+            $operation,
+            $version,
+            $deliveredAt,
+            $evidence,
+            $release,
+        )));
     }
+
     public function deliveryReceipt(
         ServerRequest $request,
         string $id,
@@ -230,7 +277,13 @@ final readonly class SisTranscriptFulfillmentController
         string $operation,
     ): ResponseInterface {
         return new JsonResponse(
-            $this->service->deliveryReceipt(new EntityId($id), new EntityId($document), new EntityId($operation)),
+            $this->queries->execute(
+                new TranscriptDeliveryReceiptQuery(
+                    new EntityId($id),
+                    new EntityId($document),
+                    new EntityId($operation),
+                ),
+            ),
         );
     }
 

@@ -24,6 +24,8 @@ use Domain\Student\Repository\StudentRecordRepository;
 use Domain\Student\Service\StudentPrimaryProgramLedger;
 use Domain\Student\Service\StudentProgramStatusLedger;
 
+use function Codefy\Framework\Helpers\trans;
+
 /** Private operational follow-up with disposable owner notices; no academic or appointment decisions. */
 final readonly class AdvisingCheckInService
 {
@@ -188,6 +190,34 @@ final readonly class AdvisingCheckInService
         #[\SensitiveParameter] string $nextStep,
         #[\SensitiveParameter] string $privateNote,
     ): array {
+        return $this->recording($student, $pursuit, $channel, $id, $heldOn, $dueOn, $nextStep, $privateNote, false);
+    }
+
+    /** The result an accepted check-in returned, read under the recording's own checks; records nothing. */
+    public function recorded(
+        EntityId $student,
+        EntityId $pursuit,
+        string $channel,
+        EntityId $id,
+        string $heldOn,
+        ?string $dueOn,
+        #[\SensitiveParameter] string $nextStep,
+        #[\SensitiveParameter] string $privateNote,
+    ): array {
+        return $this->recording($student, $pursuit, $channel, $id, $heldOn, $dueOn, $nextStep, $privateNote, true);
+    }
+
+    private function recording(
+        EntityId $student,
+        EntityId $pursuit,
+        string $channel,
+        EntityId $id,
+        string $heldOn,
+        ?string $dueOn,
+        #[\SensitiveParameter] string $nextStep,
+        #[\SensitiveParameter] string $privateNote,
+        bool $replay,
+    ): array {
         if (!in_array($channel, ["staff", "advisor"], true)) {
             throw new AccessDeniedException();
         }
@@ -202,6 +232,7 @@ final readonly class AdvisingCheckInService
             $dueOn,
             $nextStep,
             $privateNote,
+            $replay,
         ): array {
             $this->lock($student);
             $this->authorize($student, $pursuit, $channel, $actor);
@@ -223,6 +254,8 @@ final readonly class AdvisingCheckInService
             $old = $this->records->find($student, $pursuit, $id);
             if ($old !== null) {
                 $result = $old->retry("record", $actor, $intent);
+            } elseif ($replay) {
+                throw new RecordNotFoundException(trans('Saved check-in action not found.'));
             } else {
                 if (!$current || $heldOn > $this->clock->now()->format("Y-m-d")) {
                     throw new ValidationException([
@@ -267,6 +300,32 @@ final readonly class AdvisingCheckInService
         int $version,
         #[\SensitiveParameter] string $message,
     ): array {
+        return $this->acting($student, $pursuit, $channel, $id, $action, $version, $message, false);
+    }
+
+    /** The result an accepted check-in action returned, read under the action's own checks; records nothing. */
+    public function acted(
+        EntityId $student,
+        EntityId $pursuit,
+        string $channel,
+        EntityId $id,
+        string $action,
+        int $version,
+        #[\SensitiveParameter] string $message,
+    ): array {
+        return $this->acting($student, $pursuit, $channel, $id, $action, $version, $message, true);
+    }
+
+    private function acting(
+        EntityId $student,
+        EntityId $pursuit,
+        string $channel,
+        EntityId $id,
+        string $action,
+        int $version,
+        #[\SensitiveParameter] string $message,
+        bool $replay,
+    ): array {
         $actor = $this->authorize($student, $pursuit, $channel);
         if (
             ($channel === "owner" && $action !== "respond") ||
@@ -283,6 +342,7 @@ final readonly class AdvisingCheckInService
             $action,
             $version,
             $message,
+            $replay,
         ): array {
             $this->lock($student);
             $this->authorize($student, $pursuit, $channel, $actor);
@@ -301,6 +361,9 @@ final readonly class AdvisingCheckInService
             }
             $intent = $item->intent($action, $version, $message);
             if (($result = $item->retry($action, $actor, $intent)) === null) {
+                if ($replay) {
+                    throw new RecordNotFoundException(trans('Saved check-in action not found.'));
+                }
                 $result = $item->change($action, $actor, $version, $message, $this->now());
                 $this->records->save($item, $version);
                 $notification = $this->notifications->record($item, $actor, $action);

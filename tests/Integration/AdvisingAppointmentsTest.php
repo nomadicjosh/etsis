@@ -131,6 +131,55 @@ final class AdvisingAppointmentsTest extends TestCase
             null,
             'Fictional private cancellation wording.'
         );
+        $audits = $f->sis->sql->rows('sis_audit');
+        self::assertSame($cancelled, $f->service()->acted(
+            $f->student,
+            $f->pursuit,
+            'owner',
+            $id,
+            $cancel,
+            'cancel',
+            1,
+            null,
+            'Fictional private cancellation wording.'
+        ));
+        $f->sis->access->actor = $f->staff;
+        self::assertSame($moved, $f->service()->acted(
+            $f->student,
+            $f->pursuit,
+            'staff',
+            $id,
+            $reschedule,
+            'reschedule',
+            0,
+            $time,
+            'Fictional private rescheduling wording.'
+        ));
+        $t = $f->time();
+        self::assertSame($creation, $f->service()->scheduled(
+            $f->student,
+            $f->pursuit,
+            'staff',
+            $id,
+            $f->host,
+            $t->start,
+            $t->end,
+            $t->timezone,
+            'Fictional meeting instructions.'
+        ));
+        $this->rejects(fn() => $f->service()->scheduled(
+            $f->student,
+            $f->pursuit,
+            'staff',
+            EntityId::generate(),
+            $f->host,
+            $t->start,
+            $t->end,
+            $t->timezone,
+            'Fictional meeting instructions.'
+        ), RecordNotFoundException::class);
+        self::assertSame($audits, $f->sis->sql->rows('sis_audit'));
+        $f->sis->access->actor = $f->owner;
         $read = fn(string $channel, EntityId $op) => $f->service()
             ->actionReceipt($f->student, $f->pursuit, $channel, $id, $op);
         $before = $f->sis->sql->rows('sis_advising_appointments');

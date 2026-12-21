@@ -7,7 +7,12 @@ namespace Application\Http\Controller;
 use Application\Http\FormInput;
 use Domain\Shared\Exception\ValidationException;
 use Domain\Shared\ValueObject\EntityId;
-use Domain\Transcript\Service\TranscriptWorklistService;
+use Codefy\CommandBus\CommandBus;
+use Codefy\QueryBus\QueryBus;
+use Domain\Transcript\Command\AssignTranscriptWorkCommand;
+use Domain\Transcript\Query\TranscriptWorkAssigneesQuery;
+use Domain\Transcript\Query\TranscriptWorkAssignmentQuery;
+use Domain\Transcript\Query\TranscriptWorklistQuery;
 use Laminas\Diactoros\Response\JsonResponse;
 use Psr\Http\Message\ResponseInterface;
 use Qubus\Http\ServerRequest;
@@ -16,7 +21,7 @@ use function Codefy\Framework\Helpers\trans_html;
 
 final readonly class TranscriptWorklistController
 {
-    public function __construct(private TranscriptWorklistService $service)
+    public function __construct(private CommandBus $commands, private QueryBus $queries)
     {
     }
     public function page(ServerRequest $request): ResponseInterface
@@ -25,22 +30,24 @@ final readonly class TranscriptWorklistController
         $scope = $f->search("scope", 16);
         $status = $f->search("status", 16);
         return new JsonResponse(
-            $this->service->page(
+            $this->queries->execute(new TranscriptWorklistQuery(
                 $scope === "" ? "all" : $scope,
                 $status === "" ? "active" : $status,
                 $f->search("search", 80),
                 $f->optionalId("after"),
-            ),
+            )),
         );
     }
     public function assignees(ServerRequest $request): ResponseInterface
     {
         $f = new FormInput($request->getQueryParams());
-        return new JsonResponse($this->service->assignees($f->search("search", 80), $f->optionalId("after")));
+        return new JsonResponse($this->queries->execute(
+            new TranscriptWorkAssigneesQuery($f->search("search", 80), $f->optionalId("after")),
+        ));
     }
     public function view(string $id): ResponseInterface
     {
-        return new JsonResponse($this->service->view(new EntityId($id)));
+        return new JsonResponse($this->queries->execute(new TranscriptWorkAssignmentQuery(new EntityId($id))));
     }
     public function save(ServerRequest $request, string $id): ResponseInterface
     {
@@ -58,14 +65,13 @@ final readonly class TranscriptWorklistController
             ]);
         }
         $f = FormInput::from($request);
-        return new JsonResponse(
-            $this->service->save(
-                new EntityId($id),
-                $f->integer("version", 0, 2147483646),
-                $f->integer("request_version", 0, 2147483647),
-                $f->optionalId("assignee_id"),
-                $f->optionalId("assignee_person_id"),
-            ),
-        );
+        $this->commands->execute(new AssignTranscriptWorkCommand(
+            new EntityId($id),
+            $f->integer("version", 0, 2147483646),
+            $f->integer("request_version", 0, 2147483647),
+            $f->optionalId("assignee_id"),
+            $f->optionalId("assignee_person_id"),
+        ));
+        return new JsonResponse($this->queries->execute(new TranscriptWorkAssignmentQuery(new EntityId($id))));
     }
 }

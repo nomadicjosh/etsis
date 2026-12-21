@@ -653,18 +653,7 @@ final readonly class TranscriptFulfillmentService
             $this->ownedDocument($request, $document);
             $previous = $this->records->delivery($operation);
             if ($previous !== null) {
-                $data = $this->deliveryPayload($previous);
-                if (
-                    $previous["document_id"] !== $document->value ||
-                    $previous["actor_id"] !== $actor->value ||
-                    ($data["request"] + ["release_confirmation" => null]) !== $input
-                ) {
-                    throw new ConcurrentModificationException(
-                        "The delivery operation belongs to another request.",
-                    );
-                }
-                $this->authorize($actor);
-                return $data["result"];
+                return $this->recordedDelivery($previous, $document, $actor, $input);
             }
             $context = $this->deliveryContext($request, $document, $input);
             $revision = $this->revision($context);
@@ -738,6 +727,112 @@ final readonly class TranscriptFulfillmentService
                 throw new ConcurrentModificationException(trans('The transcript delivery changed. Check it again.'));
             }
             return $result;
+        });
+    }
+
+    /**
+     * The result of a delivery this actor recorded under the operation, checked against the same input. It takes the
+     * delivery's locks and permission and records nothing.
+     *
+     * @return array<string,mixed>
+     */
+    public function delivered(
+        EntityId $request,
+        EntityId $document,
+        EntityId $operation,
+        int $version,
+        DateTimeImmutable $on,
+        #[\SensitiveParameter] string $evidence,
+        ?TranscriptReleaseConfirmation $release = null,
+    ): array {
+        $actor = $this->authorize();
+        $input = $this->deliveryInput($request, $document, $version, $on, $evidence, $release);
+        $routing = $this->routing($request);
+        return $this->transactions->run(function () use (
+            $request,
+            $document,
+            $operation,
+            $actor,
+            $input,
+            $routing,
+        ): array {
+            $this->lock($request, $routing);
+            $this->authorize($actor);
+            $this->ownedDocument($request, $document);
+            $previous = $this->records->delivery($operation);
+            if ($previous === null) {
+                throw new RecordNotFoundException('Transcript delivery not found.');
+            }
+            return $this->recordedDelivery($previous, $document, $actor, $input);
+        });
+    }
+
+    /** @return array<string,mixed> */
+    private function recordedDelivery(
+        #[\SensitiveParameter] array $previous,
+        EntityId $document,
+        EntityId $actor,
+        #[\SensitiveParameter] array $input,
+    ): array {
+        $data = $this->deliveryPayload($previous);
+        if (
+            $previous["document_id"] !== $document->value ||
+            $previous["actor_id"] !== $actor->value ||
+            ($data["request"] + ["release_confirmation" => null]) !== $input
+        ) {
+            throw new ConcurrentModificationException(
+                "The delivery operation belongs to another request.",
+            );
+        }
+        $this->authorize($actor);
+        return $data["result"];
+    }
+
+    /**
+     * The document this actor prepared under the operation, checked against the same preparation choices. It takes
+     * the preparation's locks and permission and records nothing.
+     *
+     * @return array<string, mixed>
+     */
+    public function prepared(
+        EntityId $request,
+        EntityId $operation,
+        string $revision,
+        ?string $layoutCode = null,
+        ?TranscriptReleaseConfirmation $release = null,
+        ?EntityId $calculationProfile = null,
+        array $assignments = [],
+    ): array {
+        $actor = $this->authorize();
+        $assignments = TranscriptPursuitSelection::ids($assignments);
+        $routing = $this->routing($request);
+        return $this->transactions->run(function () use (
+            $request,
+            $routing,
+            $actor,
+            $operation,
+            $revision,
+            $layoutCode,
+            $release,
+            $calculationProfile,
+            $assignments,
+        ): array {
+            $this->lock($request, $routing);
+            $this->authorize($actor);
+            $existing = $this->records->document($operation);
+            if ($existing === null) {
+                throw new RecordNotFoundException('Prepared transcript not found.');
+            }
+            return $this->replay(
+                $existing,
+                $request,
+                $actor,
+                $revision,
+                $layoutCode,
+                $release,
+                $calculationProfile,
+                $assignments
+            );
         });
     }
 

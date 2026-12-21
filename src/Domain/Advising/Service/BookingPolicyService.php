@@ -110,11 +110,44 @@ final readonly class BookingPolicyService
         #[\SensitiveParameter] string $reason,
         #[\SensitiveParameter] string $token
     ): array {
+        return $this->saving($id, $rules, $version, $reason, $token, false);
+    }
+
+    /** The result an accepted policy change returned, read under the save's own checks; records nothing. */
+    public function saved(
+        EntityId $id,
+        array $rules,
+        int $version,
+        #[\SensitiveParameter] string $reason,
+        #[\SensitiveParameter] string $token
+    ): array {
+        return $this->saving($id, $rules, $version, $reason, $token, true);
+    }
+
+    private function saving(
+        EntityId $id,
+        array $rules,
+        int $version,
+        #[\SensitiveParameter] string $reason,
+        #[\SensitiveParameter] string $token,
+        bool $replay,
+    ): array {
         $actor = $this->authorize();
-        return $this->transactions->run(function () use ($id, $rules, $version, $reason, $token, $actor): array {
+        return $this->transactions->run(function () use (
+            $id,
+            $rules,
+            $version,
+            $reason,
+            $token,
+            $actor,
+            $replay,
+        ): array {
             $this->roles->lock();
             $this->authorize($actor);
             $old = $this->records->find($id);
+            if ($replay && $old === null) {
+                throw new RecordNotFoundException(trans('Saved booking policy change not found.'));
+            }
             $intent = BookingPolicyRevision::intent($id, $version, $rules, $reason);
             $this->proofs->validate(
                 $token,

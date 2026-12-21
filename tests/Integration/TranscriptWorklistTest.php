@@ -62,6 +62,7 @@ final class TranscriptWorklistTest extends TestCase
         self::assertSame(0, $service->view($t->request)["version"]);
         self::assertCount(1, $service->page("unassigned")["items"]);
         $saved = $service->save($t->request, 0, 0, $colleague, $person);
+        self::assertSame($saved, $service->view($t->request));
         self::assertSame($t->request->value, $saved["request_id"]);
         self::assertSame(1, $saved["version"]);
         self::assertSame("Fictional Registrar", $saved["assignee_name"]);

@@ -47,6 +47,25 @@ final readonly class TranscriptReleasePolicyService
         return $policy->describe() + ($policy->standingDefinitions === null ? [] : ['standing_choices' => $labels]);
     }
 
+    /**
+     * The saved release-check setup as the save answers it, under the save's permission. It records nothing.
+     *
+     * @return array<string,mixed>
+     */
+    public function saved(): array
+    {
+        $actor = $this->authorize(write: true);
+        return $this->transactions->run(function () use ($actor): array {
+            $this->permissions->lock();
+            $this->records->lock();
+            $this->authorize($actor, true);
+            $policy = $this->records->current();
+            $this->records->assertCurrent($policy);
+            $this->authorize($actor, true);
+            return $policy->describe();
+        });
+    }
+
     /** @param array<mixed> $checks
      * @return array<string,mixed> */
     public function save(

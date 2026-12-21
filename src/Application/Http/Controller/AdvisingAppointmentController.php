@@ -5,8 +5,20 @@ declare(strict_types=1);
 namespace Application\Http\Controller;
 
 use Application\Http\FormInput;
-use Domain\Advising\AppointmentTime;
-use Domain\Advising\Service\AdvisingAppointmentService;
+use Application\Service\AdvisingAppointmentExport;
+use Codefy\CommandBus\CommandBus;
+use Codefy\QueryBus\QueryBus;
+use Domain\Advising\Command\ActOnAdvisingAppointmentCommand;
+use Domain\Advising\Command\BookAdvisingAppointmentCommand;
+use Domain\Advising\Command\ScheduleAdvisingAppointmentCommand;
+use Domain\Advising\Query\ActedOnAdvisingAppointmentQuery;
+use Domain\Advising\Query\AdvisingAppointmentCalendarQuery;
+use Domain\Advising\Query\AdvisingAppointmentReceiptQuery;
+use Domain\Advising\Query\AdvisingAppointmentsQuery;
+use Domain\Advising\Query\AdvisingBookingChoicesQuery;
+use Domain\Advising\Query\AdvisingBookingReceiptQuery;
+use Domain\Advising\Query\BookedAdvisingAppointmentQuery;
+use Domain\Advising\Query\ScheduledAdvisingAppointmentQuery;
 use Domain\Shared\ValueObject\EntityId;
 use Laminas\Diactoros\Response\JsonResponse;
 use Psr\Http\Message\ResponseInterface;
@@ -15,8 +27,9 @@ use Qubus\Http\ServerRequest;
 final readonly class AdvisingAppointmentController
 {
     public function __construct(
-        private AdvisingAppointmentService $service,
-        private \Application\Service\AdvisingAppointmentExport $export,
+        private CommandBus $commands,
+        private QueryBus $queries,
+        private AdvisingAppointmentExport $export,
     ) {
     }
 
@@ -71,14 +84,14 @@ final readonly class AdvisingAppointmentController
     public function myCalendar(#[\SensitiveParameter] ServerRequest $r): ResponseInterface
     {
         $f = FormInput::from($r);
-        return new JsonResponse($this->service->calendar(
+        return new JsonResponse($this->queries->execute(new AdvisingAppointmentCalendarQuery(
             'owner',
             null,
             null,
             $f->optionalText('date', 10),
             $f->optionalText('view', 5) ?? 'week',
             $f->boolean('include_cancelled')
-        ));
+        )));
     }
 
     public function export(#[\SensitiveParameter] ServerRequest $request): ResponseInterface
@@ -99,35 +112,37 @@ final readonly class AdvisingAppointmentController
         string $pursuit,
     ): ResponseInterface {
         $f = FormInput::from($r);
-        return new JsonResponse($this->service->bookingChoices(
-            new \Domain\Shared\ValueObject\EntityId($student),
-            new \Domain\Shared\ValueObject\EntityId($pursuit),
+        return new JsonResponse($this->queries->execute(new AdvisingBookingChoicesQuery(
+            new EntityId($student),
+            new EntityId($pursuit),
             $f->optionalId('host_person_id'),
             $f->optionalText('date', 10),
             $f->optionalId('window_id')
-        ));
+        )));
     }
 
     public function book(#[\SensitiveParameter] ServerRequest $r, string $student, string $pursuit): ResponseInterface
     {
         $f = FormInput::from($r);
-        return new JsonResponse($this->service->book(
-            new \Domain\Shared\ValueObject\EntityId($student),
-            new \Domain\Shared\ValueObject\EntityId($pursuit),
+        $arguments = [
+            new EntityId($student),
+            new EntityId($pursuit),
             $f->id('appointment_id'),
             $f->id('window_id'),
             $f->integer('window_version'),
-            $f->text('start', 16)
-        ));
+            $f->text('start', 16),
+        ];
+        $this->commands->execute(new BookAdvisingAppointmentCommand(...$arguments));
+        return new JsonResponse($this->queries->execute(new BookedAdvisingAppointmentQuery(...$arguments)));
     }
 
     public function bookingReceipt(string $student, string $pursuit, string $reference): ResponseInterface
     {
-        return new JsonResponse($this->service->bookingReceipt(
-            new \Domain\Shared\ValueObject\EntityId($student),
-            new \Domain\Shared\ValueObject\EntityId($pursuit),
-            new \Domain\Shared\ValueObject\EntityId($reference),
-        ));
+        return new JsonResponse($this->queries->execute(new AdvisingBookingReceiptQuery(
+            new EntityId($student),
+            new EntityId($pursuit),
+            new EntityId($reference),
+        )));
     }
 
     public function ownerReceipt(
@@ -187,15 +202,15 @@ final readonly class AdvisingAppointmentController
                 ] : null,
             ];
         }
-        return new JsonResponse($this->service->actionReceipt(
+        return new JsonResponse($this->queries->execute(new AdvisingAppointmentReceiptQuery(
             new EntityId($student),
             new EntityId($pursuit),
             $channel,
             new EntityId($appointment),
             new EntityId($reference),
             $submission,
-            compare: $submission === null && ($request->getQueryParams()['compare'] ?? null) === '1',
-        ));
+            $submission === null && ($request->getQueryParams()['compare'] ?? null) === '1',
+        )));
     }
 
     public function staffSchedule(
@@ -246,30 +261,30 @@ final readonly class AdvisingAppointmentController
         string $method,
     ): ResponseInterface {
         $f = FormInput::from($request);
-        $s = new \Domain\Shared\ValueObject\EntityId($student);
-        $p = new \Domain\Shared\ValueObject\EntityId($pursuit);
+        $s = new EntityId($student);
+        $p = new EntityId($pursuit);
         if ($method === 'list') {
-            return new JsonResponse($this->service->listing(
+            return new JsonResponse($this->queries->execute(new AdvisingAppointmentsQuery(
                 $s,
                 $p,
                 $channel,
                 $f->boolean('finished'),
                 $f->optionalId('after'),
                 $f->optionalId('appointment_id'),
-            ));
+            )));
         }
         if ($method === 'calendar') {
-            return new JsonResponse($this->service->calendar(
+            return new JsonResponse($this->queries->execute(new AdvisingAppointmentCalendarQuery(
                 $channel,
                 $s,
                 $p,
                 $f->optionalText('date', 10),
                 $f->optionalText('view', 5) ?? 'week',
                 $f->boolean('include_cancelled')
-            ));
+            )));
         }
         if ($method === 'schedule') {
-            return new JsonResponse($this->service->schedule(
+            $arguments = [
                 $s,
                 $p,
                 $channel,
@@ -278,16 +293,18 @@ final readonly class AdvisingAppointmentController
                 $f->text('start', 16),
                 $f->text('end', 16),
                 $f->text('timezone', 80),
-                $f->bodyText('message')
-            ));
+                $f->bodyText('message'),
+            ];
+            $this->commands->execute(new ScheduleAdvisingAppointmentCommand(...$arguments));
+            return new JsonResponse($this->queries->execute(new ScheduledAdvisingAppointmentQuery(...$arguments)));
         }
         $action = $f->text('action', 16);
-        $time = $action === 'reschedule' ? new AppointmentTime(
-            $f->text('start', 16),
-            $f->text('end', 16),
-            $f->text('timezone', 80)
-        ) : null;
-        return new JsonResponse($this->service->act(
+        $time = $action === 'reschedule' ? [
+            'start' => $f->text('start', 16),
+            'end' => $f->text('end', 16),
+            'timezone' => $f->text('timezone', 80),
+        ] : null;
+        $arguments = [
             $s,
             $p,
             $channel,
@@ -296,7 +313,9 @@ final readonly class AdvisingAppointmentController
             $action,
             $f->integer('version'),
             $time,
-            $f->bodyText('message')
-        ));
+            $f->bodyText('message'),
+        ];
+        $this->commands->execute(new ActOnAdvisingAppointmentCommand(...$arguments));
+        return new JsonResponse($this->queries->execute(new ActedOnAdvisingAppointmentQuery(...$arguments)));
     }
 }

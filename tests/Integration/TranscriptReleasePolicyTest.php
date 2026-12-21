@@ -276,6 +276,9 @@ final class TranscriptReleasePolicyTest extends TestCase
         $row = $t->sis->sql->one('sis_transcript_policy', ['id' => TranscriptReleasePolicyRepository::POLICY_ID]);
         self::assertStringNotContainsString($check['label'], $row['encrypted_definition']);
         self::assertSame($policy, $setup->current());
+        $audit = $t->sis->sql->rows('sis_audit');
+        self::assertSame($policy, $setup->saved());
+        self::assertSame($audit, $t->sis->sql->rows('sis_audit'));
         self::assertSame($history, $t->sis->sql->rows('sis_history_events'));
         self::assertSame($policy, $setup->save(
             1,
@@ -297,6 +300,11 @@ final class TranscriptReleasePolicyTest extends TestCase
             );
             self::fail('Document operators changed institutional policy without its independent permission.');
         } catch (AccessDeniedException) {
+            try {
+                $setup->saved();
+                self::fail('The save read-back needs the same independent permission.');
+            } catch (AccessDeniedException) {
+            }
             self::assertSame($policy, $setup->current());
         }
         $t->sis->access->grants[] = 'sis:transcript:policy';

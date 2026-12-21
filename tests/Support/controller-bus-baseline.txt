@@ -2,13 +2,9 @@
 # Retrofit removes names from this list; BusConventionTest refuses additions.
 AccountSetupController
 AdminController
-AdvisingAppointmentController
-AdvisingAvailabilityController
-AdvisingCheckInController
 AidController
 AttendanceBudgetController
 AuthController
-BookingPolicyController
 CampusAnnouncementController
 CampusEventController
 CampusEventFeedController
@@ -48,11 +44,7 @@ SapOutcomeController
 SisAcademicCalendarController
 SisAcademicWorkController
 SisAccessController
-SisAdvisingController
 SisAuditController
-SisBookingCalendarController
-SisBookingCategoryController
-SisBookingController
 SisCampaignController
 SisDegreeAssistanceController
 SisDegreeAuditController
@@ -83,14 +75,11 @@ SisRestrictionController
 SisRoomController
 SisTimePolicyController
 SisTimesheetController
-SisTranscriptFulfillmentController
-SisTranscriptReleasePolicyController
 SisWorkspaceController
 SmsController
 StandingProposalPolicyController
 TranscriptCalculationPolicyController
 TranscriptDesignController
-TranscriptWorklistController
 WebsiteFormAccessController
 WebsiteFormController
 WebsitePublicationController

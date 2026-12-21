@@ -75,7 +75,13 @@ final class BookingPolicyTest extends TestCase
         $s->clock->time = $s->clock->time->modify('+1 day');
         $count = count($s->sql->rows('sis_audit'));
         self::assertSame($receipt, $this->save($f, $r));
+        $saved = [new EntityId($r['id']), $r['rules'], $r['version'], $r['reason'], $r['review_token']];
+        self::assertSame($receipt, $p->saved(...$saved));
         self::assertSame($count, count($s->sql->rows('sis_audit')));
+        $this->rejects(
+            fn() => $p->saved(EntityId::generate(), ...array_slice($saved, 1)),
+            \Domain\Shared\Exception\RecordNotFoundException::class,
+        );
         self::assertSame(1, $p->snapshot()->rules['maximum_active']);
         self::assertCount(2, $p->history()['items']);
         self::assertStringNotContainsString('actor_id', json_encode($p->history()));

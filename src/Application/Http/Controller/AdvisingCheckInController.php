@@ -5,7 +5,14 @@ declare(strict_types=1);
 namespace Application\Http\Controller;
 
 use Application\Http\FormInput;
-use Domain\Advising\Service\AdvisingCheckInService;
+use Codefy\CommandBus\CommandBus;
+use Codefy\QueryBus\QueryBus;
+use Domain\Advising\Command\ActOnAdvisingCheckInCommand;
+use Domain\Advising\Command\RecordAdvisingCheckInCommand;
+use Domain\Advising\Query\ActedOnAdvisingCheckInQuery;
+use Domain\Advising\Query\AdvisingCheckInReceiptQuery;
+use Domain\Advising\Query\AdvisingCheckInsQuery;
+use Domain\Advising\Query\RecordedAdvisingCheckInQuery;
 use Domain\Shared\ValueObject\EntityId;
 use Laminas\Diactoros\Response\JsonResponse;
 use Psr\Http\Message\ResponseInterface;
@@ -13,7 +20,7 @@ use Qubus\Http\ServerRequest;
 
 final readonly class AdvisingCheckInController
 {
-    public function __construct(private AdvisingCheckInService $service)
+    public function __construct(private CommandBus $commands, private QueryBus $queries)
     {
     }
     public function staffList(
@@ -120,15 +127,15 @@ final readonly class AdvisingCheckInController
                 'next_step' => $form->bodyText('next_step'),
             ] : ['version' => $form->integer('version'), 'message' => $form->bodyText('message')];
         }
-        return new JsonResponse($this->service->receipt(
+        return new JsonResponse($this->queries->execute(new AdvisingCheckInReceiptQuery(
             new EntityId($student),
             new EntityId($pursuit),
             $channel,
             new EntityId($checkin),
             $action,
             $submission,
-            compare: $submission === null && ($request->getQueryParams()['compare'] ?? null) === '1',
-        ));
+            $submission === null && ($request->getQueryParams()['compare'] ?? null) === '1',
+        )));
     }
 
     private function dueOn(#[\SensitiveParameter] ServerRequest $request): ?string
@@ -164,36 +171,40 @@ final readonly class AdvisingCheckInController
         $f = FormInput::from($request);
         $s = new EntityId($student);
         $p = new EntityId($pursuit);
-        return new JsonResponse(
-            match ($action) {
-                "list" => $this->service->listing(
-                    $s,
-                    $p,
-                    $channel,
-                    $f->boolean("finished"),
-                    $f->optionalId("after"),
-                    $f->optionalId('checkin_id'),
-                ),
-                "record" => $this->service->record(
-                    $s,
-                    $p,
-                    $channel,
-                    $f->id("checkin_id"),
-                    $f->text("held_on", 10),
-                    $this->dueOn($request),
-                    $f->bodyText("next_step"),
-                    $this->privateNote($request),
-                ),
-                "act" => $this->service->act(
-                    $s,
-                    $p,
-                    $channel,
-                    $f->id("checkin_id"),
-                    $f->text("action", 12),
-                    $f->integer("version"),
-                    $f->bodyText("message"),
-                ),
-            },
-        );
+        if ($action === "list") {
+            return new JsonResponse($this->queries->execute(new AdvisingCheckInsQuery(
+                $s,
+                $p,
+                $channel,
+                $f->boolean("finished"),
+                $f->optionalId("after"),
+                $f->optionalId('checkin_id'),
+            )));
+        }
+        if ($action === "record") {
+            $arguments = [
+                $s,
+                $p,
+                $channel,
+                $f->id("checkin_id"),
+                $f->text("held_on", 10),
+                $this->dueOn($request),
+                $f->bodyText("next_step"),
+                $this->privateNote($request),
+            ];
+            $this->commands->execute(new RecordAdvisingCheckInCommand(...$arguments));
+            return new JsonResponse($this->queries->execute(new RecordedAdvisingCheckInQuery(...$arguments)));
+        }
+        $arguments = [
+            $s,
+            $p,
+            $channel,
+            $f->id("checkin_id"),
+            $f->text("action", 12),
+            $f->integer("version"),
+            $f->bodyText("message"),
+        ];
+        $this->commands->execute(new ActOnAdvisingCheckInCommand(...$arguments));
+        return new JsonResponse($this->queries->execute(new ActedOnAdvisingCheckInQuery(...$arguments)));
     }
 }

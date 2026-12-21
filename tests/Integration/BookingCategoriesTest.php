@@ -96,7 +96,13 @@ final class BookingCategoriesTest extends TestCase
         $room = $f->room('Fictional.101', 30);
         $service = $this->bookings($f);
         $booked = $service->request($room, 'Fictional class', [$this->time()], $course);
-        $service->request($room, 'Fictional office meeting', [$this->time('2026-08-11')], $meeting);
+        $chosen = EntityId::generate();
+        $slot = [$this->time('2026-08-11')];
+        $office = $service->request($room, 'Fictional office meeting', $slot, $meeting, null, $chosen);
+        self::assertSame($chosen->value, $office->id->value);
+        self::assertSame(['id' => $chosen->value, 'status' => 'requested', 'version' => 0], $service->state($chosen));
+        $named = EntityId::generate();
+        self::assertSame($named->value, $categories->create('NAMED', 'Named category', 'blue', $named)->value);
         $before = $f->sql->rows('sis_history_events');
         $categories->edit($course, 'COURSE', 'Classes', 'purple', false, 0);
         $result = $this->calendar($f)->timetable('2026-08-10', category: $course);

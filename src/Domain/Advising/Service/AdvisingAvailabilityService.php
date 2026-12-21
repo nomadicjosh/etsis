@@ -194,6 +194,34 @@ final readonly class AdvisingAvailabilityService
         int $minutes,
         #[\SensitiveParameter] string $message
     ): array {
+        return $this->creation($host, $channel, $id, $start, $end, $timezone, $minutes, $message, false);
+    }
+
+    /** The result an accepted window creation returned, read under the creation's own checks; records nothing. */
+    public function created(
+        EntityId $host,
+        string $channel,
+        EntityId $id,
+        string $start,
+        string $end,
+        string $timezone,
+        int $minutes,
+        #[\SensitiveParameter] string $message
+    ): array {
+        return $this->creation($host, $channel, $id, $start, $end, $timezone, $minutes, $message, true);
+    }
+
+    private function creation(
+        EntityId $host,
+        string $channel,
+        EntityId $id,
+        string $start,
+        string $end,
+        string $timezone,
+        int $minutes,
+        #[\SensitiveParameter] string $message,
+        bool $replay,
+    ): array {
         $actor = $this->authorize($host, $channel);
         return $this->transactions->run(function () use (
             $host,
@@ -204,7 +232,8 @@ final readonly class AdvisingAvailabilityService
             $timezone,
             $minutes,
             $message,
-            $actor
+            $actor,
+            $replay
 ): array {
             $this->roles->lock();
             $this->admissions->lockPerson($host);
@@ -217,6 +246,8 @@ final readonly class AdvisingAvailabilityService
                     throw new AccessDeniedException();
                 }
                 $result = $old->retry('create', $actor, $old->creationIntent($time, $minutes, $message));
+            } elseif ($replay) {
+                throw new RecordNotFoundException(trans('Availability not found.'));
             } else {
                 if (
                     !$subject['eligible'] || $subject['account'] === null
@@ -269,8 +300,38 @@ final readonly class AdvisingAvailabilityService
         int $version,
         #[\SensitiveParameter] string $reason,
     ): array {
+        return $this->closure($host, $channel, $id, $version, $reason, false);
+    }
+
+    /** The result an accepted window closure returned, read under the closure's own checks; records nothing. */
+    public function closed(
+        EntityId $host,
+        string $channel,
+        EntityId $id,
+        int $version,
+        #[\SensitiveParameter] string $reason,
+    ): array {
+        return $this->closure($host, $channel, $id, $version, $reason, true);
+    }
+
+    private function closure(
+        EntityId $host,
+        string $channel,
+        EntityId $id,
+        int $version,
+        #[\SensitiveParameter] string $reason,
+        bool $replay,
+    ): array {
         $actor = $this->authorize($host, $channel);
-        return $this->transactions->run(function () use ($host, $channel, $id, $version, $reason, $actor): array {
+        return $this->transactions->run(function () use (
+            $host,
+            $channel,
+            $id,
+            $version,
+            $reason,
+            $actor,
+            $replay,
+        ): array {
             $this->roles->lock();
             $this->admissions->lockPerson($host);
             $this->authorize($host, $channel, $actor);
@@ -281,6 +342,9 @@ final readonly class AdvisingAvailabilityService
                 || ($channel === 'advisor' && $item->facts()['host_user_id'] !== $actor->value)
             ) {
                 throw new AccessDeniedException();
+            }
+            if ($replay && $item->closeReceipt($actor, $version, $reason) === null) {
+                throw new RecordNotFoundException(trans('Availability not found.'));
             }
             $before = $item->facts();
             $result = $item->close($actor, $version, $reason, $this->now());
@@ -482,6 +546,58 @@ final readonly class AdvisingAvailabilityService
         string $revision,
         #[\SensitiveParameter] string $token
     ): array {
+        return $this->seriesCreation(
+            $host,
+            $channel,
+            $id,
+            $pattern,
+            $minutes,
+            $message,
+            $ids,
+            $revision,
+            $token,
+            false,
+        );
+    }
+
+    /** The result an accepted recurring offer returned, read under the creation's own checks; records nothing. */
+    public function seriesCreated(
+        EntityId $host,
+        string $channel,
+        EntityId $id,
+        AvailabilityPattern $pattern,
+        int $minutes,
+        #[\SensitiveParameter] string $message,
+        array $ids,
+        string $revision,
+        #[\SensitiveParameter] string $token
+    ): array {
+        return $this->seriesCreation(
+            $host,
+            $channel,
+            $id,
+            $pattern,
+            $minutes,
+            $message,
+            $ids,
+            $revision,
+            $token,
+            true,
+        );
+    }
+
+    private function seriesCreation(
+        EntityId $host,
+        string $channel,
+        EntityId $id,
+        AvailabilityPattern $pattern,
+        int $minutes,
+        #[\SensitiveParameter] string $message,
+        array $ids,
+        string $revision,
+        #[\SensitiveParameter] string $token,
+        bool $replay,
+    ): array {
         $actor = $this->authorize($host, $channel);
         return $this->transactions->run(function () use (
             $host,
@@ -493,7 +609,8 @@ final readonly class AdvisingAvailabilityService
             $ids,
             $revision,
             $token,
-            $actor
+            $actor,
+            $replay
 ): array {
             $this->roles->lock();
             $this->admissions->lockPerson($host);
@@ -502,6 +619,8 @@ final readonly class AdvisingAvailabilityService
             $old = $this->seriesRecords->find($id);
             if ($old !== null) {
                 $this->seriesScope($host, $channel, $id, $actor);
+            } elseif ($replay) {
+                throw new RecordNotFoundException(trans('Recurring availability not found.'));
             }
             $account = $old?->facts()['host_user_id'] ?? $subject['account'];
             if ($account === null) {
@@ -624,6 +743,34 @@ final readonly class AdvisingAvailabilityService
         string $revision,
         #[\SensitiveParameter] string $token
     ): array {
+        return $this->seriesClosure($host, $channel, $id, $version, $ids, $reason, $revision, $token, false);
+    }
+
+    /** The result an accepted recurring closure returned, read under the closure's own checks; records nothing. */
+    public function seriesClosed(
+        EntityId $host,
+        string $channel,
+        EntityId $id,
+        int $version,
+        array $ids,
+        #[\SensitiveParameter] string $reason,
+        string $revision,
+        #[\SensitiveParameter] string $token
+    ): array {
+        return $this->seriesClosure($host, $channel, $id, $version, $ids, $reason, $revision, $token, true);
+    }
+
+    private function seriesClosure(
+        EntityId $host,
+        string $channel,
+        EntityId $id,
+        int $version,
+        array $ids,
+        #[\SensitiveParameter] string $reason,
+        string $revision,
+        #[\SensitiveParameter] string $token,
+        bool $replay,
+    ): array {
         $actor = $this->authorize($host, $channel);
         return $this->transactions->run(function () use (
             $host,
@@ -634,7 +781,8 @@ final readonly class AdvisingAvailabilityService
             $reason,
             $revision,
             $token,
-            $actor
+            $actor,
+            $replay
 ): array {
             $this->roles->lock();
             $this->admissions->lockPerson($host);
@@ -643,6 +791,9 @@ final readonly class AdvisingAvailabilityService
             $members = $this->members($series);
             $result = $series->retry('close', $actor, $series->closureIntent($version, $ids, $reason));
             $accepted = $result !== null;
+            if ($replay && !$accepted) {
+                throw new RecordNotFoundException(trans('Recurring availability not found.'));
+            }
             $this->proofs->validate(
                 $token,
                 'advising.availability_series',

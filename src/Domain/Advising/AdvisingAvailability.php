@@ -74,7 +74,7 @@ final class AdvisingAvailability implements JsonSerializable
     public function close(EntityId $actor, int $version, #[\SensitiveParameter] string $reason, string $at): array
     {
         $reason = AdvisingAppointment::message($reason);
-        $intent = hash('sha256', json_encode([$this->data['id'], $version, $reason], JSON_THROW_ON_ERROR));
+        $intent = $this->closeIntent($version, $reason);
         if (($result = $this->retry('close', $actor, $intent)) !== null) {
             return $result;
         }
@@ -87,6 +87,17 @@ final class AdvisingAvailability implements JsonSerializable
         $this->data['close_reason'] = $reason;
         return $this->receipt('close', $actor, $intent);
     }
+    /** The result an accepted closure with these details returned, or null when none was accepted. */
+    public function closeReceipt(EntityId $actor, int $version, #[\SensitiveParameter] string $reason): ?array
+    {
+        return $this->retry('close', $actor, $this->closeIntent($version, AdvisingAppointment::message($reason)));
+    }
+
+    private function closeIntent(int $version, #[\SensitiveParameter] string $reason): string
+    {
+        return hash('sha256', json_encode([$this->data['id'], $version, $reason], JSON_THROW_ON_ERROR));
+    }
+
     private function receipt(string $action, EntityId $actor, string $intent): array
     {
         $result = ['id' => $this->data['id'], 'version' => $this->data['version'], 'status' => $this->data['status']];

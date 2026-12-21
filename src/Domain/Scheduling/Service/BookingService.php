@@ -48,16 +48,26 @@ final readonly class BookingService
         string $title,
         array $slots,
         ?EntityId $category = null,
-        ?EntityId $section = null
+        ?EntityId $section = null,
+        ?EntityId $id = null,
     ): Booking {
         $actor = $this->access->authenticatedUserId();
-        return $this->transactions->run(function () use ($room, $title, $slots, $category, $section, $actor): Booking {
+        $id ??= EntityId::generate();
+        return $this->transactions->run(function () use (
+            $room,
+            $title,
+            $slots,
+            $category,
+            $section,
+            $actor,
+            $id,
+        ): Booking {
             $this->lockRequest($room, $section, $actor);
             $this->category($category, true);
             $selected = $this->section($section, $slots, true);
             $this->location($room, $selected);
             $booking = Booking::request(
-                EntityId::generate(),
+                $id,
                 $room,
                 $actor,
                 $title,
@@ -486,6 +496,17 @@ final readonly class BookingService
             $this->access->requireOwnerOrPermission($latest->ownerUserId, 'sis:scheduling:manage');
             return $changed;
         });
+    }
+
+    /**
+     * A booking's identity, status and version, for its owner or a scheduler; records nothing.
+     *
+     * @return array{id: string, status: string, version: int}
+     */
+    public function state(EntityId $id): array
+    {
+        $booking = $this->get($id);
+        return ['id' => $booking->id->value, 'status' => $booking->status, 'version' => $booking->version];
     }
 
     /** @return array<string,mixed> */

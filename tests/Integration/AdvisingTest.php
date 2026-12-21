@@ -137,6 +137,9 @@ final class AdvisingTest extends TestCase
         }
         $accepted = $service->commit(...$arguments);
         self::assertSame($accepted, $service->commit(...$arguments));
+        $audits = count($s->sql->rows('sis_audit'));
+        self::assertSame($accepted, $service->committed(...$arguments));
+        self::assertSame($audits, count($s->sql->rows('sis_audit')));
         $damageReceipt();
         $this->expectException(\Domain\Shared\EventSourcing\CorruptHistoryException::class);
         $service->commit(...$arguments);

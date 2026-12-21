@@ -179,6 +179,26 @@ final class AdvisingCheckInTest extends TestCase
         $retained = $s->sql->rows("sis_advising_checkins");
         $audits = $s->sql->rows("sis_audit");
         self::assertSame($created, $this->record($service, $student, $pursuit, $id));
+        self::assertSame($created, $service->recorded(
+            $student,
+            $pursuit,
+            "staff",
+            $id,
+            "2026-08-10",
+            "2026-08-20",
+            "Review your course plan.",
+            "Fictional private note.",
+        ));
+        self::assertSame(
+            $closed,
+            $service->acted($student, $pursuit, "staff", $id, "close", 1, "Plan discussed; follow-up complete."),
+        );
+        try {
+            $service->acted($student, $pursuit, "staff", $id, "cancel", 2, "Not accepted.");
+            self::fail("An action that was never accepted read back a result.");
+        } catch (\Domain\Shared\Exception\RecordNotFoundException) {
+        }
+        self::assertSame($audits, $s->sql->rows("sis_audit"));
         self::assertSame(
             $closed,
             $service->act(

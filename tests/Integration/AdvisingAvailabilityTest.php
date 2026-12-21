@@ -11,6 +11,7 @@ use Domain\Advising\Service\AdvisingAppointmentService;
 use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\Exception\ValidationException;
 use Domain\Shared\ValueObject\EntityId;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -87,6 +88,41 @@ final class AdvisingAvailabilityTest extends TestCase
         self::assertSame($history, \EventStoreFixture::historyDigest($s->sql));
         self::assertSame([], $s->sql->rows('sis_advising_checkins'));
         self::assertSame([], $s->sql->rows('sis_advising_updates'));
+    }
+
+    public function testAcceptedAvailabilityAndBookingResultsReadBackWithoutRecording(): void
+    {
+        $f = $this->fixture();
+        $a = $f->appointments;
+        $s = $a->sis;
+        $windowId = EntityId::generate();
+        $zone = $s->clock->now()->getTimezone()->getName();
+        $window = [$a->host, 'staff', $windowId, '2026-08-11T10:00', '2026-08-11T12:00', $zone, 30,
+            'Fictional office meeting instructions.'];
+        $this->rejects(fn() => $f->service()->created(...$window), RecordNotFoundException::class);
+        $created = $f->offer($windowId);
+        $closure = [$a->host, 'staff', $windowId, 0, 'Fictional office closure.'];
+        $this->rejects(fn() => $f->service()->closed(...$closure), RecordNotFoundException::class);
+        $s->access->actor = $a->owner;
+        $s->access->staff = false;
+        $id = EntityId::generate();
+        $booking = [$a->student, $a->pursuit, $id, $windowId, 0, '2026-08-11T10:00'];
+        $this->rejects(fn() => $a->service()->booked(...$booking), RecordNotFoundException::class);
+        $receipt = $a->service()->book(...$booking);
+        $facts = $a->records->find($a->student, $a->pursuit, $id)->facts();
+        self::assertSame($receipt, $a->service()->booked(...$booking));
+        $s->access->actor = $a->staff;
+        $s->access->staff = true;
+        self::assertSame($created, $f->service()->created(...$window));
+        $closed = $f->service()->close(...$closure);
+        $audit = count($s->sql->rows('sis_audit'));
+        self::assertSame($closed, $f->service()->closed(...$closure));
+        self::assertSame($audit, count($s->sql->rows('sis_audit')));
+        self::assertSame($facts, $a->records->find($a->student, $a->pursuit, $id)->facts());
+        $this->rejects(
+            fn() => $f->service()->closed($a->host, 'staff', $windowId, 0, 'A different closure reason.'),
+            ConcurrentModificationException::class,
+        );
     }
 
     public function testDatedAndOwnerAvailabilityReadsRefuseOffersThatExpireDuringTheAudit(): void

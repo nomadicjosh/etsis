@@ -99,9 +99,29 @@ final class AdvisingAvailabilitySeriesTest extends TestCase
         $s->clock->time = new DateTimeImmutable('2026-08-19T10:00:00', new \DateTimeZone('America/Los_Angeles'));
         $closure = $f->service()->reviewSeriesClose($a->host, 'staff', $id, 'Fictional remaining closure.');
         self::assertSame([$r['window_ids'][2]], $closure['window_ids']);
+        $closureArguments = [$a->host, 'staff', $id, $closure['version'], $closure['window_ids'], $closure['reason'],
+            $closure['revision'], $closure['review_token']];
+        $this->rejects(
+            fn() => $f->service()->seriesClosed(...$closureArguments),
+            \Domain\Shared\Exception\RecordNotFoundException::class,
+        );
         $closed = $this->close($f, $closure);
         self::assertSame($closed, $this->close($f, $closure));
         self::assertSame($created, $this->offer($f, $r));
+        $audits = $s->sql->rows('sis_audit');
+        self::assertSame($closed, $f->service()->seriesClosed(...$closureArguments));
+        self::assertSame($created, $f->service()->seriesCreated(
+            $a->host,
+            'staff',
+            $id,
+            new AvailabilityPattern($r['pattern']),
+            $r['slot_minutes'],
+            $r['message'],
+            $r['window_ids'],
+            $r['revision'],
+            $r['review_token']
+        ));
+        self::assertSame($audits, $s->sql->rows('sis_audit'));
         $view = $f->service()->seriesView($a->host, 'staff', $id);
         self::assertSame(['closed', 'open', 'closed'], array_column($view['windows'], 'status'));
         self::assertTrue($view['windows'][1]['expired']);

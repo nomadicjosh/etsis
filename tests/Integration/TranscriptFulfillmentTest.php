@@ -116,6 +116,80 @@ final class TranscriptFulfillmentTest extends TestCase
         }
     }
 
+    public function testPreparedAndDeliveredReadBackTheConfirmedWritesThroughTheBusesWithoutRecording(): void
+    {
+        require_once dirname(__DIR__) . '/Support/ServiceBuses.php';
+        $t = new TranscriptFixture();
+        $f = $t->sis;
+        $request = $t->request();
+        $service = $t->service();
+        $buses = new \ServiceBuses($service);
+        $review = $service->review($request);
+        $id = new EntityId($review['operation_id']);
+        try {
+            $service->prepared($request, $id, $review['revision']);
+            self::fail('Nothing was prepared under the operation yet.');
+        } catch (RecordNotFoundException) {
+        }
+        $buses->commands()->execute(new \Domain\Transcript\Command\PrepareTranscriptDocumentCommand(
+            $request,
+            $id,
+            $review['revision'],
+            true,
+            $review['review_token'],
+        ));
+        $audit = $f->sql->rows('sis_audit');
+        $prepared = $buses->queries()->execute(
+            new \Domain\Transcript\Query\PreparedTranscriptQuery($request, $id, $review['revision']),
+        );
+        self::assertSame($id->value, $prepared['id']);
+        self::assertSame(
+            $prepared,
+            $service->prepare($request, $id, $review['revision'], true, $review['review_token']),
+        );
+        self::assertSame($audit, $f->sql->rows('sis_audit'));
+        try {
+            $service->prepared($request, $id, 'fictional other revision');
+            self::fail('The read-back must match the preparation it confirms.');
+        } catch (ConcurrentModificationException) {
+        }
+        $at = $f->clock->now()->modify('-1 minute');
+        $evidence = 'Fictional pickup receipt 456';
+        $delivery = $service->reviewDelivery($request, $id, 1, $at, $evidence);
+        $operation = new EntityId($delivery['operation_id']);
+        try {
+            $service->delivered($request, $id, $operation, 1, $at, $evidence);
+            self::fail('Nothing was delivered under the operation yet.');
+        } catch (RecordNotFoundException) {
+        }
+        $buses->commands()->execute(new \Domain\Transcript\Command\RecordTranscriptDeliveryCommand(
+            $request,
+            $id,
+            $operation,
+            1,
+            $at,
+            $evidence,
+            $delivery['review_token'],
+        ));
+        $audit = $f->sql->rows('sis_audit');
+        $delivered = $buses->queries()->execute(new \Domain\Transcript\Query\RecordedTranscriptDeliveryQuery(
+            $request,
+            $id,
+            $operation,
+            1,
+            $at,
+            $evidence,
+        ));
+        self::assertSame('fulfilled', $delivered['status']);
+        self::assertSame($operation->value, $delivered['operation_id']);
+        self::assertSame($audit, $f->sql->rows('sis_audit'));
+        try {
+            $service->delivered($request, $id, $operation, 1, $at, 'Fictional other receipt');
+            self::fail('The read-back must match the delivery it confirms.');
+        } catch (ConcurrentModificationException) {
+        }
+    }
+
     public function testAcademicChangeInvalidatesPreparationAndDeliveryUntilAnUpdatedRevisionIsPrepared(): void
     {
         $t = new TranscriptFixture();

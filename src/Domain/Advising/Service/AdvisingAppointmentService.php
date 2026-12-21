@@ -434,6 +434,30 @@ final readonly class AdvisingAppointmentService
         int $windowVersion,
         string $start
     ): array {
+        return $this->booking($student, $pursuit, $id, $windowId, $windowVersion, $start, false);
+    }
+
+    /** The result an accepted self-booking returned, read under the booking's own checks; records nothing. */
+    public function booked(
+        EntityId $student,
+        EntityId $pursuit,
+        EntityId $id,
+        EntityId $windowId,
+        int $windowVersion,
+        string $start
+    ): array {
+        return $this->booking($student, $pursuit, $id, $windowId, $windowVersion, $start, true);
+    }
+
+    private function booking(
+        EntityId $student,
+        EntityId $pursuit,
+        EntityId $id,
+        EntityId $windowId,
+        int $windowVersion,
+        string $start,
+        bool $replay,
+    ): array {
         $actor = $this->authorize($student, $pursuit, 'owner');
         return $this->transactions->run(function () use (
             $student,
@@ -442,10 +466,14 @@ final readonly class AdvisingAppointmentService
             $windowId,
             $windowVersion,
             $start,
-            $actor
+            $actor,
+            $replay
 ): array {
             $this->lockStudent($student, true);
             $old = $this->records->find($student, $pursuit, $id);
+            if ($replay && $old === null) {
+                throw new RecordNotFoundException(trans('Saved advising booking not found.'));
+            }
             $window = $old === null ? ($this->availability->find($windowId)
                 ?? throw new RecordNotFoundException(trans('Availability not found.'))) : null;
             $host = new EntityId($old?->facts()['host_person_id'] ?? $window->facts()['host_person_id']);
@@ -817,6 +845,36 @@ final readonly class AdvisingAppointmentService
         string $timezone,
         #[\SensitiveParameter] string $message,
     ): array {
+        return $this->scheduling($student, $pursuit, $channel, $id, $host, $start, $end, $timezone, $message, false);
+    }
+
+    /** The result an accepted staff or advisor scheduling returned, read under its own checks; records nothing. */
+    public function scheduled(
+        EntityId $student,
+        EntityId $pursuit,
+        string $channel,
+        EntityId $id,
+        EntityId $host,
+        string $start,
+        string $end,
+        string $timezone,
+        #[\SensitiveParameter] string $message,
+    ): array {
+        return $this->scheduling($student, $pursuit, $channel, $id, $host, $start, $end, $timezone, $message, true);
+    }
+
+    private function scheduling(
+        EntityId $student,
+        EntityId $pursuit,
+        string $channel,
+        EntityId $id,
+        EntityId $host,
+        string $start,
+        string $end,
+        string $timezone,
+        #[\SensitiveParameter] string $message,
+        bool $replay,
+    ): array {
         if ($channel === 'owner') {
             throw new AccessDeniedException();
         }
@@ -831,7 +889,8 @@ final readonly class AdvisingAppointmentService
             $end,
             $timezone,
             $message,
-            $actor
+            $actor,
+            $replay,
         ): array {
             $this->lock($student, $host);
             $this->authorize($student, $pursuit, $channel, $actor);
@@ -846,6 +905,8 @@ final readonly class AdvisingAppointmentService
                     throw new AccessDeniedException();
                 }
                 $result = $old->retry($id, $actor, $old->intent('schedule', -1, $time, $message, $old->policyFor($id)));
+            } elseif ($replay) {
+                throw new RecordNotFoundException(trans('Saved appointment action not found.'));
             } else {
                 $hosts = $this->eligible($student, $pursuit, $channel, $context, $host, $time);
                 $policy = $this->policies->snapshot();
@@ -909,6 +970,36 @@ final readonly class AdvisingAppointmentService
         ?AppointmentTime $time,
         #[\SensitiveParameter] string $message,
     ): array {
+        return $this->acting($student, $pursuit, $channel, $id, $operation, $action, $version, $time, $message, false);
+    }
+
+    /** The result an accepted appointment action returned, read under the action's own checks; records nothing. */
+    public function acted(
+        EntityId $student,
+        EntityId $pursuit,
+        string $channel,
+        EntityId $id,
+        EntityId $operation,
+        string $action,
+        int $version,
+        ?AppointmentTime $time,
+        #[\SensitiveParameter] string $message,
+    ): array {
+        return $this->acting($student, $pursuit, $channel, $id, $operation, $action, $version, $time, $message, true);
+    }
+
+    private function acting(
+        EntityId $student,
+        EntityId $pursuit,
+        string $channel,
+        EntityId $id,
+        EntityId $operation,
+        string $action,
+        int $version,
+        ?AppointmentTime $time,
+        #[\SensitiveParameter] string $message,
+        bool $replay,
+    ): array {
         $actor = $this->authorize($student, $pursuit, $channel);
         $correction = in_array($action, ['correct_held', 'correct_no_show'], true);
         if ($correction && !$this->canCorrect($channel, $actor)) {
@@ -929,6 +1020,7 @@ final readonly class AdvisingAppointmentService
             $message,
             $actor,
             $correction,
+            $replay,
         ): array {
             $this->lockStudent($student, $time !== null);
             $old = $this->records->find($student, $pursuit, $id)
@@ -956,6 +1048,9 @@ final readonly class AdvisingAppointmentService
             $policy = $time === null ? null : ($accepted ? $item->policyFor($operation) : $this->policies->snapshot());
             $intent = $item->intent($action, $version, $time, $message, $policy);
             if (($result = $item->retry($operation, $actor, $intent)) === null) {
+                if ($replay) {
+                    throw new RecordNotFoundException(trans('Saved appointment action not found.'));
+                }
                 if ($channel === 'owner' && $this->now() >= $facts['time']['starts_at']) {
                     throw new AccessDeniedException(trans('Contact the advising office to change a past appointment.'));
                 }
