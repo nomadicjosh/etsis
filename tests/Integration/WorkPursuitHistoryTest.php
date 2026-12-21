@@ -282,7 +282,12 @@ final class WorkPursuitHistoryTest extends TestCase
                     \Qubus\Routing\Route\InjectorMiddlewareResolver::class,
             ],
         ]));
-        $container->share(new \Application\Http\Controller\SisWorkPursuitController($s->workPursuits()));
+        require_once dirname(__DIR__) . '/Support/ServiceBuses.php';
+        $buses = new \ServiceBuses($s->workPursuits());
+        $container->share(new \Application\Http\Controller\SisWorkPursuitController(
+            $buses->commands(),
+            $buses->queries(),
+        ));
         $router = new \Qubus\Routing\Router(new \Qubus\Routing\Route\RouteCollector(), $container);
         (require dirname(__DIR__, 2) . '/routes/web/sis-workflows.php')($router);
         $handler = new \Qubus\Routing\Handlers\CallableRequestHandler($router->match(...));

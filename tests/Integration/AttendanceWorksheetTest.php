@@ -8,6 +8,7 @@ use DateTimeImmutable;
 use Domain\Audit\Repository\AuditTrail;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\Exception\ValidationException;
 use Domain\Shared\ValueObject\EntityId;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -97,6 +98,39 @@ final class AttendanceWorksheetTest extends TestCase
             52,
             array_unique(array_column([...$first["items"], ...$second["items"]], "student_id")),
         );
+    }
+
+    public function testRecordedMarkReadReturnsTheSavedRevisionAndRecordsNothing(): void
+    {
+        [$f, $g, $student, $section, $day] = $this->fixture();
+        $enrollment = $f->registration->enrollment($student->id, $section->id)->id;
+        $tables = ["sis_attendance", "sis_audit", "sis_history_events", "sis_history_operations", "sis_scores"];
+        $snapshot = static fn(): array => array_map($f->sql->rows(...), $tables);
+        $before = $snapshot();
+        try {
+            $g->recordedAttendance($student->id, $section->id, $day, "present", $enrollment);
+            self::fail("An unrecorded attendance mark was read back.");
+        } catch (RecordNotFoundException) {
+            self::assertSame($before, $snapshot());
+        }
+        $saved = $g->attendance($student->id, $section->id, $day, "present", enrollmentId: $enrollment);
+        $after = $snapshot();
+        self::assertSame($saved, $g->recordedAttendance($student->id, $section->id, $day, "present", $enrollment));
+        self::assertSame($after, $snapshot());
+        try {
+            $g->recordedAttendance($student->id, $section->id, $day, "late", $enrollment);
+            self::fail("A different status was confirmed as recorded.");
+        } catch (ConcurrentModificationException) {
+            self::assertSame($after, $snapshot());
+        }
+        $f->access->staff = false;
+        $f->access->actor = $f->user();
+        try {
+            $g->recordedAttendance($student->id, $section->id, $day, "present", $enrollment);
+            self::fail("An instructor of another section read the mark.");
+        } catch (AccessDeniedException) {
+            self::assertSame($after, $snapshot());
+        }
     }
 
     public function testCorrectionsReturnFreshVersionsAndAnOldRevisionCannotSurviveAChangedBackMark(): void

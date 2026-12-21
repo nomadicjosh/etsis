@@ -133,7 +133,26 @@ final class ArchivedCeuAwardTest extends TestCase
         } catch (CorruptHistoryException) {
             self::assertSame($beforeFailure, array_map($sis->sql->rows(...), $tables));
         }
+        try {
+            $service->confirmed(...$confirmation);
+            self::fail('An unconfirmed archived CEU correction returned a result.');
+        } catch (RecordNotFoundException) {
+            self::assertSame($beforeFailure, array_map($sis->sql->rows(...), $tables));
+        }
         $receipt = $service->confirm(...$confirmation);
+        $afterConfirm = array_map($sis->sql->rows(...), $tables);
+        self::assertSame($receipt, $service->confirmed(...$confirmation));
+        self::assertSame($afterConfirm, array_map($sis->sql->rows(...), $tables));
+        $registrar = $sis->access->actor;
+        $sis->access->actor = $sis->user();
+        try {
+            $service->confirmed(...$confirmation);
+            self::fail('Another staff member read the confirmed archived CEU correction.');
+        } catch (AccessDeniedException | RecordNotFoundException) {
+            self::assertSame($afterConfirm, array_map($sis->sql->rows(...), $tables));
+        } finally {
+            $sis->access->actor = $registrar;
+        }
         self::assertSame($f->student->value, $receipt['student_id']);
         self::assertSame($section->value, $receipt['section_id']);
         self::assertSame($f->enrollment->value, $receipt['enrollment_id']);
@@ -182,7 +201,6 @@ final class ArchivedCeuAwardTest extends TestCase
                 self::assertSame($receipt, $service->receipt(...[...$record, $operation]));
             }
         }
-        $registrar = $sis->access->actor;
         $sis->access->actor = $sis->user();
         try {
             self::assertSame($chronology, $service->history(...$record));

@@ -294,47 +294,7 @@ final readonly class AcademicDetailsService
         string $field,
     ): array {
         $actor = $this->authorize();
-        try {
-            if (strlen($token) > 16384) {
-                throw new \InvalidArgumentException();
-            }
-            $d = json_decode($this->cipher->open($token), true, 8, JSON_THROW_ON_ERROR);
-            if (
-                !is_array($d) ||
-                ($d["kind"] ?? null) !== $tokenKind ||
-                ($d["student_id"] ?? null) !== $student->value ||
-                ($d["section_id"] ?? null) !== $section->value ||
-                !is_int($d["expires_at"] ?? null) ||
-                !is_int($d["expected_version"] ?? null) ||
-                !is_int($d["credit_version"] ?? null)
-            ) {
-                throw new \InvalidArgumentException();
-            }
-            // Existing single-date confirmations retain their original payload and retry fingerprint.
-            $changes = $d["changes"] ?? [$field];
-            if (
-                !is_array($changes) ||
-                !array_is_list($changes) ||
-                count($changes) < 1 ||
-                count($changes) > ($tokenKind === "academic-details-review" ? 3 : 2) ||
-                count(array_unique($changes)) !== count($changes)
-            ) {
-                throw new \InvalidArgumentException();
-            }
-            foreach ($changes as $name) {
-                if (
-                    !is_string($name) ||
-                    (AcademicDateKind::tryFrom($name) === null &&
-                        !($name === "posting_term_id" && $tokenKind === "academic-details-review")) ||
-                    !array_key_exists($name, $d) ||
-                    !array_key_exists("previous_" . $name, $d)
-                ) {
-                    throw new \InvalidArgumentException();
-                }
-            }
-        } catch (Throwable) {
-            self::invalid("review_token", "Review the academic dates again.");
-        }
+        [$d, $changes] = $this->reviewed($student, $section, $token, $tokenKind, $field);
         if ($d["actor_id"] !== $actor->value) {
             throw new AccessDeniedException("This academic-date review belongs to another staff member.");
         }
@@ -455,6 +415,153 @@ final readonly class AcademicDetailsService
                 );
             }
             return $receipt;
+        });
+    }
+
+    /**
+     * Opens an academic-date or academic-details review proof issued for this student and section.
+     *
+     * @return array{0: array<string,mixed>, 1: list<string>}
+     */
+    private function reviewed(
+        EntityId $student,
+        EntityId $section,
+        #[\SensitiveParameter] string $token,
+        string $tokenKind,
+        string $field,
+    ): array {
+        try {
+            if (strlen($token) > 16384) {
+                throw new \InvalidArgumentException();
+            }
+            $d = json_decode($this->cipher->open($token), true, 8, JSON_THROW_ON_ERROR);
+            if (
+                !is_array($d) ||
+                ($d["kind"] ?? null) !== $tokenKind ||
+                ($d["student_id"] ?? null) !== $student->value ||
+                ($d["section_id"] ?? null) !== $section->value ||
+                !is_int($d["expires_at"] ?? null) ||
+                !is_int($d["expected_version"] ?? null) ||
+                !is_int($d["credit_version"] ?? null)
+            ) {
+                throw new \InvalidArgumentException();
+            }
+            // Existing single-date confirmations retain their original payload and retry fingerprint.
+            $changes = $d["changes"] ?? [$field];
+            if (
+                !is_array($changes) ||
+                !array_is_list($changes) ||
+                count($changes) < 1 ||
+                count($changes) > ($tokenKind === "academic-details-review" ? 3 : 2) ||
+                count(array_unique($changes)) !== count($changes)
+            ) {
+                throw new \InvalidArgumentException();
+            }
+            foreach ($changes as $name) {
+                if (
+                    !is_string($name) ||
+                    (AcademicDateKind::tryFrom($name) === null &&
+                        !($name === "posting_term_id" && $tokenKind === "academic-details-review")) ||
+                    !array_key_exists($name, $d) ||
+                    !array_key_exists("previous_" . $name, $d)
+                ) {
+                    throw new \InvalidArgumentException();
+                }
+            }
+        } catch (Throwable) {
+            self::invalid("review_token", "Review the academic dates again.");
+        }
+        return [$d, $changes];
+    }
+
+    /** @return array{operation_id:string,first_version:int,last_version:int,event_ids:list<string>} */
+    public function committed(
+        EntityId $student,
+        EntityId $section,
+        #[\SensitiveParameter] string $token,
+        AcademicDateKind $kind = AcademicDateKind::Completion,
+    ): array {
+        return $this->committedChanges($student, $section, $token, $kind->tokenKind(), $kind->value);
+    }
+
+    /** @return array{operation_id:string,first_version:int,last_version:int,event_ids:list<string>} */
+    public function committedChronology(
+        EntityId $student,
+        EntityId $section,
+        #[\SensitiveParameter] string $token,
+    ): array {
+        return $this->committedChanges($student, $section, $token, "academic-chronology-review", "dates");
+    }
+
+    /** @return array{operation_id:string,first_version:int,last_version:int,event_ids:list<string>} */
+    public function committedDetails(
+        EntityId $student,
+        EntityId $section,
+        #[\SensitiveParameter] string $token,
+    ): array {
+        return $this->committedChanges($student, $section, $token, "academic-details-review", "details");
+    }
+
+    /**
+     * The decision a commit recorded under this review, as the store receipt the commit returned.
+     * It repeats the commit's proof, actor and lock checks and records nothing.
+     *
+     * @return array{operation_id:string,first_version:int,last_version:int,event_ids:list<string>}
+     */
+    private function committedChanges(
+        EntityId $student,
+        EntityId $section,
+        #[\SensitiveParameter] string $token,
+        string $tokenKind,
+        string $field,
+    ): array {
+        $actor = $this->authorize();
+        [$d, $changes] = $this->reviewed($student, $section, $token, $tokenKind, $field);
+        if ($d["actor_id"] !== $actor->value) {
+            throw new AccessDeniedException("This academic-date review belongs to another staff member.");
+        }
+        $placement = in_array("posting_term_id", $changes, true);
+        $this->sameActor($actor, placement: $placement);
+        return $this->transactions->run(function () use ($student, $section, $actor, $d, $changes, $placement): array {
+            $this->lock($student, $section, $actor);
+            $operation = new EntityId($d["operation_id"]);
+            [$credit, $facts, $events] = $this->credits->operationDecisionRecord(
+                $student,
+                $section,
+                new EntityId($d["enrollment_id"]),
+                $operation,
+                new HistoryReadBudget(maximumBytes: 4_194_304, maximumMilliseconds: 5000),
+                static fn (\Domain\Shared\EventSourcing\StoredEvent $stored): bool =>
+                    $stored->operation?->value === $operation->value,
+            );
+            if ($events === [] || $credit->value !== $d["credit_id"]) {
+                throw new RecordNotFoundException(trans('Saved academic date or posting decision not found.'));
+            }
+            $ids = [];
+            foreach ($events as $index => [$stored]) {
+                if (
+                    $stored->context->actor?->value !== $actor->value ||
+                    $stored->context->origin !== 'command' ||
+                    $stored->event->playhead() !== $d["expected_version"] + $index + 1
+                ) {
+                    throw new CorruptHistoryException();
+                }
+                $ids[] = (string) $stored->event->eventId();
+            }
+            if (
+                count($events) !== count($changes) ||
+                $events[0][0]->event->payload()['decision_id'] !== $operation->value ||
+                $this->history->verifyOperation($operation) !== count($events)
+            ) {
+                throw new CorruptHistoryException();
+            }
+            $this->sameActor($actor, $facts["status"] === "W", $placement);
+            return [
+                'operation_id' => $operation->value,
+                'first_version' => $events[0][0]->event->playhead(),
+                'last_version' => $events[count($events) - 1][0]->event->playhead(),
+                'event_ids' => $ids,
+            ];
         });
     }
 

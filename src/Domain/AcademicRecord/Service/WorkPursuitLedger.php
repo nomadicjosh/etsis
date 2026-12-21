@@ -273,6 +273,52 @@ final readonly class WorkPursuitLedger
         return $found + ['applies_now' => $root->appliesTo($found['assignment_id'])];
     }
 
+    /**
+     * The store receipt of one recorded decision, as its original append returned it. Reads only.
+     * Caller authorizes and holds the student lock.
+     *
+     * @return array{operation_id: string, first_version: int, last_version: int, event_ids: list<string>}
+     */
+    public function decisionReceipt(
+        EntityId $credit,
+        EntityId $operation,
+        EntityId $actor,
+        EntityId $correlation,
+        #[\SensitiveParameter] string $reason,
+        HistoryReadBudget $budget,
+    ): array {
+        $found = null;
+        $observe = static function (StoredEvent $stored) use ($operation, &$found): void {
+            if ($stored->operation?->value !== $operation->value) {
+                return;
+            }
+            if ($found !== null) {
+                throw new CorruptHistoryException();
+            }
+            $found = $stored;
+        };
+        $this->load($credit, $budget, $observe);
+        if (
+            $found === null || !$found->event instanceof AcademicWorkPursuitWasRecorded ||
+            $found->event->payload()['decision_id'] !== $operation->value ||
+            $found->context->actor?->value !== $actor->value ||
+            $found->context->correlation?->value !== $correlation->value ||
+            $found->context->reason !== $reason
+        ) {
+            throw new \Domain\Shared\Exception\RecordNotFoundException(
+                \Codefy\Framework\Helpers\trans('This academic-work decision was not found.'),
+            );
+        }
+        $this->verifyDecisionOperation($operation);
+        $version = $found->event->playhead();
+        return [
+            'operation_id' => $operation->value,
+            'first_version' => $version,
+            'last_version' => $version,
+            'event_ids' => [(string) $found->event->eventId()],
+        ];
+    }
+
     public function stream(EntityId $credit): StreamReference
     {
         return new StreamReference(new WorkPursuitId($credit->value), 'work_pursuit');

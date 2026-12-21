@@ -185,22 +185,7 @@ final readonly class GradeCertificationService
                 $accepted !== null,
             );
             if ($accepted !== null) {
-                if (
-                    $accepted["actor_id"] !== $actor->value ||
-                    $accepted["intent"] !== $intent ||
-                    $accepted["version"] !== $expectedVersion + 1
-                ) {
-                    throw new AccessDeniedException();
-                }
-                $this->authorize($section, $actor);
-                if ($this->history->verifyOperation($operation) !== 1) {
-                    throw new CorruptHistoryException();
-                }
-                return [
-                    "status" => "recorded",
-                    "operation_id" => $operation->value,
-                    "version" => $accepted["version"],
-                ];
+                return $this->accepted($section, $operation, $expectedVersion, $actor, $intent, $accepted);
             }
             if ($known) {
                 throw new CorruptHistoryException();
@@ -273,6 +258,97 @@ final readonly class GradeCertificationService
             ];
         });
     }
+    /**
+     * The result a confirmed certification returned, read under the confirm's own checks; records nothing.
+     *
+     * @return array{status: string, operation_id: string, version: int}
+     */
+    public function confirmed(
+        EntityId $section,
+        EntityId $operation,
+        string $revision,
+        int $expectedVersion,
+        #[\SensitiveParameter] string $reason,
+        bool $acknowledged,
+        #[\SensitiveParameter] string $token,
+    ): array {
+        $actor = $this->authorize($section);
+        $this->reason($reason);
+        if (!preg_match('/^[a-f0-9]{64}$/D', $revision) || $expectedVersion < 0) {
+            throw new ValidationException([
+                ["field" => "revision", "message" => "Review the class grades again."],
+            ]);
+        }
+        $intent = GradeCertificationSnapshot::hash([
+            $section->value,
+            $revision,
+            $acknowledged,
+            trim($reason),
+        ]);
+        return $this->transactions->run(function () use (
+            $section,
+            $operation,
+            $expectedVersion,
+            $token,
+            $actor,
+            $intent,
+        ): array {
+            $this->roles->lock();
+            $this->registration->lockSection($section);
+            $root = $this->restore($section, $this->budget());
+            $accepted = array_find(
+                $root->records(),
+                static fn(array $r): bool => $r["operation_id"] === $operation->value,
+            );
+            if ($accepted === null) {
+                throw new RecordNotFoundException(trans('This class certification was not recorded. Review it again.'));
+            }
+            $this->proofs->validate(
+                $token,
+                "grade-certification",
+                "faculty",
+                $section,
+                $actor,
+                $operation,
+                $this->proofRevision($intent, $expectedVersion, $accepted["snapshot"]["as_of_date"]),
+                true,
+            );
+            return $this->accepted($section, $operation, $expectedVersion, $actor, $intent, $accepted);
+        });
+    }
+
+    /**
+     * An accepted certification may only be replayed by its own faculty member with the same intent.
+     *
+     * @param array<string,mixed> $accepted
+     * @return array{status: string, operation_id: string, version: int}
+     */
+    private function accepted(
+        EntityId $section,
+        EntityId $operation,
+        int $expectedVersion,
+        EntityId $actor,
+        string $intent,
+        array $accepted,
+    ): array {
+        if (
+            $accepted["actor_id"] !== $actor->value ||
+            $accepted["intent"] !== $intent ||
+            $accepted["version"] !== $expectedVersion + 1
+        ) {
+            throw new AccessDeniedException();
+        }
+        $this->authorize($section, $actor);
+        if ($this->history->verifyOperation($operation) !== 1) {
+            throw new CorruptHistoryException();
+        }
+        return [
+            "status" => "recorded",
+            "operation_id" => $operation->value,
+            "version" => $accepted["version"],
+        ];
+    }
+
     public function decisionReceipt(EntityId $section, EntityId $operation): array
     {
         $actor = $this->authorize($section);

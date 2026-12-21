@@ -9,6 +9,7 @@ use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\EventSourcing\HistoryReadBudget;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\ValueObject\EntityId;
 use PHPUnit\Framework\TestCase;
 use SisFixture;
@@ -93,6 +94,42 @@ final class AcademicPostingTermTest extends TestCase
             $out[$table] = $f->sql->rows($table);
         }
         return $out;
+    }
+
+    public function testConfirmedDetailsReadReturnsTheRecordedReceiptAndRecordsNothing(): void
+    {
+        $fixture = $this->fixture();
+        [$f, $student, $section] = $fixture;
+        $service = $f->academicDates();
+        $review = $this->review($fixture, "2026-01-12", "2026-06-12");
+        $before = $this->snapshot($f);
+        try {
+            $service->committedDetails($student, $section, $review["review_token"]);
+            self::fail("An unconfirmed details review was read back as recorded.");
+        } catch (RecordNotFoundException) {
+            self::assertSame($before, $this->snapshot($f));
+        }
+        $receipt = $service->commitDetails($student, $section, $review["review_token"]);
+        $after = $this->snapshot($f);
+        self::assertSame($receipt, $service->committedDetails($student, $section, $review["review_token"]));
+        self::assertSame($after, $this->snapshot($f));
+        $owner = $f->access->actor;
+        $f->access->actor = $f->user();
+        try {
+            $service->committedDetails($student, $section, $review["review_token"]);
+            self::fail("Another staff member read the details confirmation.");
+        } catch (AccessDeniedException) {
+            self::assertSame($after, $this->snapshot($f));
+        }
+        $f->access->actor = $owner;
+        $f->access->staff = false;
+        $f->access->grants = ["sis:gradebook:manage", "sis:student:read"];
+        try {
+            $service->committedDetails($student, $section, $review["review_token"]);
+            self::fail("Ordinary faculty read the details confirmation.");
+        } catch (AccessDeniedException) {
+            self::assertSame($after, $this->snapshot($f));
+        }
     }
 
     public function testSavedCorrectionReadsExactAtomicChangesAfterLaterDatesWithoutReapplyingThem(): void

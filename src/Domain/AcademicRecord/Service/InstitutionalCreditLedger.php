@@ -624,9 +624,90 @@ final readonly class InstitutionalCreditLedger
         });
     }
 
-    /** @return array{operation_id:string,first_version:int,last_version:int,event_ids:list<string>} */
-    public function commit(EntityId $student, EntityId $section, #[\SensitiveParameter] string $token): array
+    /**
+     * The final-grade decision commit() recorded under this review, as the store's one-event receipt it
+     * returned. It repeats commit's proof, authority and student/section locks and records nothing.
+     *
+     * @return array{operation_id:string,first_version:int,last_version:int,event_ids:list<string>}
+     */
+    public function committed(EntityId $student, EntityId $section, #[\SensitiveParameter] string $token): array
     {
+        $d = $this->finalGradeReview($student, $section, $token);
+        $actor = $this->authority(
+            $section,
+            $d["amendment"],
+            $d["withdrawal_grade_correction"] ?? false,
+            isset($d["credit_unit_correction"]),
+        );
+        if ($actor->value !== $d["actor_id"]) {
+            throw new AccessDeniedException("This grade review belongs to another staff member.");
+        }
+        return $this->transactions->run(function () use ($student, $section, $d, $actor): array {
+            $this->records->lockStudent($student);
+            $this->records->lockSection($section);
+            $this->actor($actor);
+            $this->authority(
+                $section,
+                $d["amendment"],
+                $d["withdrawal_grade_correction"] ?? false,
+                isset($d["credit_unit_correction"]),
+            );
+            $operation = new EntityId($d["operation_id"]);
+            [$credit, , $events] = $this->operationDecisionRecord(
+                $student,
+                $section,
+                new EntityId($d["enrollment_id"]),
+                $operation,
+                new HistoryReadBudget(maximumPages: 800, maximumEvents: 4000),
+                // A baseline observation shares the correlation but owns its own operation.
+                static fn (StoredEvent $stored): bool => $stored->operation?->value === $operation->value,
+            );
+            $stored = $events[0][0] ?? null;
+            if (
+                $stored === null || $credit->value !== $d["credit_id"]
+                || $stored->context->actor?->value !== $actor->value
+                || (!$stored->event instanceof FinalGradeWasDecided
+                    && !$stored->event instanceof GradeChangeWasRequested)
+            ) {
+                throw new RecordNotFoundException(trans('This final grade decision was not recorded.'));
+            }
+            if (
+                count($events) !== 1 || $stored->context->origin !== 'command'
+                || $stored->event->payload()['decision_id'] !== $operation->value
+                || $stored->event->payload()['previous_decision_id'] !== $d["previous_decision_id"]
+                || $stored->event->playhead() !== $d["expected_version"] + ($d["baseline"] ? 2 : 1)
+            ) {
+                throw new CorruptHistoryException();
+            }
+            if ($this->history->verifyOperation($operation) !== 1) {
+                throw new CorruptHistoryException();
+            }
+            $this->actor($actor);
+            $this->authority(
+                $section,
+                $d["amendment"],
+                $d["withdrawal_grade_correction"] ?? false,
+                isset($d["credit_unit_correction"]),
+            );
+            return [
+                'operation_id' => $operation->value,
+                'first_version' => $stored->event->playhead(),
+                'last_version' => $stored->event->playhead(),
+                'event_ids' => [(string) $stored->event->eventId()],
+            ];
+        });
+    }
+
+    /**
+     * Opens a final-grade review proof issued for this student and section.
+     *
+     * @return array<string,mixed>
+     */
+    private function finalGradeReview(
+        EntityId $student,
+        EntityId $section,
+        #[\SensitiveParameter] string $token,
+    ): array {
         try {
             if (strlen($token) > self::REVIEW_TOKEN_LIMIT) {
                 throw new InvalidArgumentException();
@@ -643,6 +724,13 @@ final readonly class InstitutionalCreditLedger
         } catch (Throwable) {
             self::invalid("review_token", "Review the final grade again.");
         }
+        return $d;
+    }
+
+    /** @return array{operation_id:string,first_version:int,last_version:int,event_ids:list<string>} */
+    public function commit(EntityId $student, EntityId $section, #[\SensitiveParameter] string $token): array
+    {
+        $d = $this->finalGradeReview($student, $section, $token);
         $actor = $this->authority(
             $section,
             $d["amendment"],
@@ -1141,44 +1229,13 @@ final readonly class InstitutionalCreditLedger
     public function resolveGradeChange(EntityId $id, #[\SensitiveParameter] string $token): array
     {
         $this->gradeChangeAuthority();
-        try {
-            if (strlen($token) > 65536) {
-                throw new InvalidArgumentException();
-            }
-            $d = json_decode($this->cipher->open($token), true, 16, JSON_THROW_ON_ERROR);
-            if (
-                !is_array($d) ||
-                ($d["kind"] ?? null) !== "academic-grade-change-resolution" ||
-                ($d["request_id"] ?? null) !== $id->value
-            ) {
-                throw new InvalidArgumentException();
-            }
-        } catch (Throwable) {
-            self::invalid("review_token", "Review this grade correction again.");
-        }
+        $d = $this->gradeChangeResolution($id, $token);
         return $this->transactions->run(function () use ($id, $d): array {
             $student = new EntityId($d["student_id"]);
             $section = new EntityId($d["section_id"]);
             $this->records->lockStudent($student);
             $this->records->lockSection($section);
-            [$root, $row] = $this->gradeChangeRecord($id);
-            $actor = $this->resolutionAuthority(
-                $row,
-                $d["outcome"],
-                $root->gradeChange($id->value)["withdrawn"],
-                $root->gradeChange($id->value)["credit_unit_correction"] !== null,
-            );
-            if (
-                $actor->value !== $d["actor_id"] ||
-                $row["credit_id"] !== $d["credit_id"] ||
-                $row["student_id"] !== $d["student_id"] ||
-                $row["section_id"] !== $d["section_id"] ||
-                $row["enrollment_id"] !== $d["enrollment_id"]
-            ) {
-                throw new AccessDeniedException(
-                    "This review belongs to another academic records officer or record.",
-                );
-            }
+            [$root, $row, $actor] = $this->gradeChangeResolver($id, $d);
             $event = \Domain\AcademicRecord\Event\GradeChangeWasResolved::occur(
                 new AcademicCreditId($d["credit_id"]),
                 [
@@ -1265,6 +1322,112 @@ final readonly class InstitutionalCreditLedger
             return $receipt;
         });
     }
+    /**
+     * The store receipt of a grade-change decision confirmed under this review, read under the
+     * decision's own locks and authority. It records nothing.
+     *
+     * @return array{operation_id: string, first_version: int, last_version: int, event_ids: list<string>}
+     */
+    public function resolvedGradeChange(EntityId $id, #[\SensitiveParameter] string $token): array
+    {
+        $this->gradeChangeAuthority();
+        $d = $this->gradeChangeResolution($id, $token);
+        return $this->transactions->run(function () use ($id, $d): array {
+            $student = new EntityId($d["student_id"]);
+            $section = new EntityId($d["section_id"]);
+            $this->records->lockStudent($student);
+            $this->records->lockSection($section);
+            [, $row, $actor] = $this->gradeChangeResolver($id, $d);
+            $operation = new EntityId($d["operation_id"]);
+            [, , $events] = $this->operationDecisionRecord(
+                $student,
+                $section,
+                new EntityId($row["enrollment_id"]),
+                $operation,
+                new HistoryReadBudget(maximumBytes: 4_194_304, maximumMilliseconds: 5000),
+                static fn (\Domain\Shared\EventSourcing\StoredEvent $stored): bool =>
+                    $stored->event instanceof \Domain\AcademicRecord\Event\GradeChangeWasResolved,
+            );
+            $stored = $events[0][0] ?? null;
+            if ($stored === null) {
+                throw new RecordNotFoundException(
+                    trans('This grade correction decision was not recorded. Review it again.'),
+                );
+            }
+            $payload = $stored->event->payload();
+            if (
+                count($events) !== 1 || $stored->operation?->value !== $operation->value ||
+                ($payload['request_id'] ?? null) !== $id->value || $payload['outcome'] !== $d['outcome'] ||
+                $payload['actor_id'] !== $actor->value || $stored->context->actor?->value !== $actor->value ||
+                $stored->context->reason !== $d['reason'] ||
+                $stored->event->playhead() !== $d['expected_version'] + 1
+            ) {
+                throw new ConcurrentModificationException(trans('This operation reference has already been used.'));
+            }
+            $this->actor($actor);
+            return [
+                'operation_id' => $operation->value,
+                'first_version' => $stored->event->playhead(),
+                'last_version' => $stored->event->playhead(),
+                'event_ids' => [(string) $stored->event->eventId()],
+            ];
+        });
+    }
+
+    /**
+     * Opens a grade-change resolution proof issued for this request.
+     *
+     * @return array<string,mixed>
+     */
+    private function gradeChangeResolution(EntityId $id, #[\SensitiveParameter] string $token): array
+    {
+        try {
+            if (strlen($token) > 65536) {
+                throw new InvalidArgumentException();
+            }
+            $d = json_decode($this->cipher->open($token), true, 16, JSON_THROW_ON_ERROR);
+            if (
+                !is_array($d) ||
+                ($d["kind"] ?? null) !== "academic-grade-change-resolution" ||
+                ($d["request_id"] ?? null) !== $id->value
+            ) {
+                throw new InvalidArgumentException();
+            }
+        } catch (Throwable) {
+            self::invalid("review_token", "Review this grade correction again.");
+        }
+        return $d;
+    }
+
+    /**
+     * The request, its credit and the officer who may resolve it under this review.
+     *
+     * @param array<string,mixed> $d
+     * @return array{0: AcademicCredit, 1: array<string,mixed>, 2: EntityId}
+     */
+    private function gradeChangeResolver(EntityId $id, array $d): array
+    {
+        [$root, $row] = $this->gradeChangeRecord($id);
+        $actor = $this->resolutionAuthority(
+            $row,
+            $d["outcome"],
+            $root->gradeChange($id->value)["withdrawn"],
+            $root->gradeChange($id->value)["credit_unit_correction"] !== null,
+        );
+        if (
+            $actor->value !== $d["actor_id"] ||
+            $row["credit_id"] !== $d["credit_id"] ||
+            $row["student_id"] !== $d["student_id"] ||
+            $row["section_id"] !== $d["section_id"] ||
+            $row["enrollment_id"] !== $d["enrollment_id"]
+        ) {
+            throw new AccessDeniedException(
+                "This review belongs to another academic records officer or record.",
+            );
+        }
+        return [$root, $row, $actor];
+    }
+
     public function gradeResolutionReceipt(EntityId $id, EntityId $reference): array
     {
         $actor = $this->gradeChangeAuthority();
@@ -2199,6 +2362,7 @@ final readonly class InstitutionalCreditLedger
         EntityId $operation,
         HistoryReadBudget $budget,
         ?\Closure $matches = null,
+        bool $allowRemoved = false,
     ): array {
         $events = [];
         [$id, $root, $facts] = $this->source(
@@ -2206,6 +2370,7 @@ final readonly class InstitutionalCreditLedger
             $student,
             $section,
             $budget,
+            $allowRemoved,
             observe: static function (
                 \Domain\Shared\EventSourcing\StoredEvent $event,
                 AcademicCredit $root,

@@ -321,6 +321,36 @@ final class GradeComparisonPolicyTest extends TestCase
         self::assertSame($before, $this->facts($f));
         self::assertSame(2, $service->view()["version"]);
     }
+    public function testPublishedReadReturnsThePublishResultAndRecordsNothing(): void
+    {
+        [$f] = $this->fixture();
+        $service = $f->comparisonPolicies();
+        $r = $service->review($this->rounded(), 0, "Fictional confirmed publication.");
+        $args = [
+            new EntityId($r["publication_id"]),
+            $r["rules"],
+            $r["version"],
+            $r["reason"],
+            $r["review_token"],
+        ];
+        try {
+            $service->published(...$args);
+            self::fail('An unpublished comparison review was read as published.');
+        } catch (RecordNotFoundException) {
+        }
+        $receipt = $service->publish(...$args);
+        $before = $this->facts($f);
+        self::assertSame($receipt, $service->published(...$args));
+        self::assertSame($before, $this->facts($f));
+        $f->access->actor = $f->user();
+        try {
+            $service->published(...$args);
+            self::fail('Another publisher read this comparison publication.');
+        } catch (AccessDeniedException) {
+        }
+        self::assertSame($before, $this->facts($f));
+    }
+
     public function testGlobalPublicationRequiresBothDutiesAndAuditFailuresRollBackTheWholeDecision(): void
     {
         [$f] = $this->fixture();

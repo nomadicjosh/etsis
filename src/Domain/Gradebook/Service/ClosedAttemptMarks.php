@@ -408,6 +408,80 @@ final readonly class ClosedAttemptMarks
         int $expectedAttribution = 0,
         ?EntityId $target = null,
     ): array {
+        return $this->attribution(
+            $student,
+            $section,
+            $enrollment,
+            $kind,
+            $mark,
+            $version,
+            $operation,
+            $sourceHash,
+            $evidence,
+            $reason,
+            $verified,
+            $expectedAttribution,
+            $target,
+            true,
+        );
+    }
+
+    /**
+     * The attribution attribute() recorded under this operation, in the shape it returned. It repeats
+     * attribute's checks under the same locks, including the unchanged archived source, and records nothing.
+     *
+     * @return array<string,mixed>
+     */
+    public function attributed(
+        EntityId $student,
+        EntityId $section,
+        EntityId $enrollment,
+        string $kind,
+        EntityId $mark,
+        int $version,
+        EntityId $operation,
+        string $sourceHash,
+        #[\SensitiveParameter] string $evidence,
+        #[\SensitiveParameter] string $reason,
+        bool $verified,
+        int $expectedAttribution = 0,
+        ?EntityId $target = null,
+    ): array {
+        return $this->attribution(
+            $student,
+            $section,
+            $enrollment,
+            $kind,
+            $mark,
+            $version,
+            $operation,
+            $sourceHash,
+            $evidence,
+            $reason,
+            $verified,
+            $expectedAttribution,
+            $target,
+            false,
+        );
+    }
+
+    /** @return array<string,mixed> */
+    private function attribution(
+        EntityId $student,
+        EntityId $section,
+        EntityId $enrollment,
+        string $kind,
+        EntityId $mark,
+        int $version,
+        EntityId $operation,
+        string $sourceHash,
+        #[\SensitiveParameter] string $evidence,
+        #[\SensitiveParameter] string $reason,
+        bool $verified,
+        int $expectedAttribution,
+        ?EntityId $target,
+        bool $record,
+    ): array {
         $actor = $this->authorize();
         if (!in_array($kind, ['unassigned_scores', 'unassigned_attendance'], true)) {
             throw new RecordNotFoundException();
@@ -434,6 +508,7 @@ final readonly class ClosedAttemptMarks
             $actor,
             $expectedAttribution,
             $target,
+            $record,
         ): array {
             $this->lockForReview($student, $section, $actor);
             $budget = $this->verifyArchiveScope($student, $section, $enrollment);
@@ -455,6 +530,9 @@ final readonly class ClosedAttemptMarks
             $operationEvents = $this->evidence->operationEvents($operation);
             $saved = $operationEvents[0] ?? null;
             $eventClass = $target === null ? ArchivedMarkWasAttributed::class : ArchivedMarkAttributionWasVoided::class;
+            if ($operationEvents === null && !$record) {
+                throw new RecordNotFoundException(trans('This attribution was not recorded.'));
+            }
             if ($operationEvents === null) {
                 $currentVersion = $current?->event->playhead() ?? 0;
                 $latestFacts = $current?->event->payload();

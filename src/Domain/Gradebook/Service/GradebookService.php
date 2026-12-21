@@ -23,6 +23,8 @@ use Domain\Shared\Exception\ValidationException;
 use Domain\Shared\Security\StudentAccess;
 use Domain\Shared\ValueObject\EntityId;
 
+use function Codefy\Framework\Helpers\trans;
+
 final readonly class GradebookService
 {
     public function __construct(
@@ -669,13 +671,7 @@ final readonly class GradebookService
         ?string $revision = null,
         ?EntityId $enrollmentId = null,
     ): array {
-        $this->access->authenticatedUserId();
-        if (!in_array($status, ["present", "absent", "late", "excused"], true)) {
-            throw new ValidationException([
-                ["field" => "status", "message" => "Choose a valid attendance mark."],
-            ]);
-        }
-        $this->faculty($section);
+        $this->attendanceRequest($section, $status);
         return $this->transactions->run(function () use (
             $student,
             $section,
@@ -684,12 +680,7 @@ final readonly class GradebookService
             $revision,
             $enrollmentId,
         ): array {
-            $enrollment = $this->enrolled($student, $section);
-            if ($enrollmentId !== null && $enrollmentId->value !== $enrollment->id->value) {
-                throw new ConcurrentModificationException("The registration changed. Refresh the register.");
-            }
-            $this->assertAttendanceDate($on, $this->registration->term($enrollment->termId));
-            $actor = $this->faculty($section);
+            [$enrollment, $actor] = $this->attendanceScope($student, $section, $on, $enrollmentId);
             $current = $this->repository->attendanceRecord($section, $student, $enrollment->id, $on->format("Y-m-d"));
             if ($current !== null && $revision === null && $current["status"] === $status) {
                 $this->sameFaculty($section, $actor);
@@ -721,6 +712,73 @@ final readonly class GradebookService
                 ),
             ];
         });
+    }
+
+    /**
+     * The mark attendance() recorded, in the shape it returned. It repeats the write's request,
+     * enrollment, date and teaching-staff checks under the same locks and records nothing.
+     *
+     * @return array{status: string, revision: string}
+     */
+    public function recordedAttendance(
+        EntityId $student,
+        EntityId $section,
+        DateTimeImmutable $on,
+        string $status,
+        ?EntityId $enrollmentId = null,
+    ): array {
+        $this->attendanceRequest($section, $status);
+        return $this->transactions->run(function () use ($student, $section, $on, $status, $enrollmentId): array {
+            [$enrollment, $actor] = $this->attendanceScope($student, $section, $on, $enrollmentId);
+            $current = $this->repository->attendanceRecord($section, $student, $enrollment->id, $on->format("Y-m-d"));
+            if ($current === null) {
+                throw new RecordNotFoundException(trans("This attendance mark was not recorded."));
+            }
+            if ($current["status"] !== $status) {
+                throw new ConcurrentModificationException(
+                    "Reload attendance before changing an existing mark.",
+                );
+            }
+            $this->sameFaculty($section, $actor);
+            return ["status" => "recorded", "revision" => $this->attendanceRevision($current)];
+        });
+    }
+
+    private function attendanceRequest(EntityId $section, string $status): void
+    {
+        $this->access->authenticatedUserId();
+        if (!in_array($status, ["present", "absent", "late", "excused"], true)) {
+            throw new ValidationException([
+                ["field" => "status", "message" => "Choose a valid attendance mark."],
+            ]);
+        }
+        $this->faculty($section);
+    }
+
+    /** @return array{Enrollment, EntityId} */
+    private function attendanceScope(
+        EntityId $student,
+        EntityId $section,
+        DateTimeImmutable $on,
+        ?EntityId $enrollmentId,
+    ): array {
+        $enrollment = $this->enrolled($student, $section);
+        if ($enrollmentId !== null && $enrollmentId->value !== $enrollment->id->value) {
+            throw new ConcurrentModificationException("The registration changed. Refresh the register.");
+        }
+        $this->assertAttendanceDate($on, $this->registration->term($enrollment->termId));
+        return [$enrollment, $this->faculty($section)];
+    }
+
+    /** The final-grade decision commitFinalGrade() recorded, as its store receipt; records nothing.
+     * @return array{operation_id:string,first_version:int,last_version:int,event_ids:list<string>}
+     */
+    public function committedFinalGrade(
+        EntityId $student,
+        EntityId $section,
+        #[\SensitiveParameter] string $token,
+    ): array {
+        return $this->credits->committed($student, $section, $token);
     }
 
     /** One dated, paged class register. No marks or roster are inferred when the date is absent.

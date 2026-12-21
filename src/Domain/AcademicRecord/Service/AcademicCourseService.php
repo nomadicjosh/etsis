@@ -253,26 +253,7 @@ final readonly class AcademicCourseService
     public function commit(EntityId $student, EntityId $section, #[\SensitiveParameter] string $token): array
     {
         $actor = $this->authorize();
-        try {
-            if (strlen($token) > 16384) {
-                throw new \InvalidArgumentException();
-            }
-            $d = json_decode($this->cipher->open($token), true, 10, JSON_THROW_ON_ERROR);
-            if (
-                !is_array($d) ||
-                ($d["kind"] ?? null) !== "academic-course-review" ||
-                ($d["student_id"] ?? null) !== $student->value ||
-                ($d["section_id"] ?? null) !== $section->value ||
-                !is_int($d["expires_at"] ?? null) ||
-                !is_int($d["credit_version"] ?? null) ||
-                !is_int($d["expected_version"] ?? null) ||
-                !is_bool($d["baseline"] ?? null)
-            ) {
-                throw new \InvalidArgumentException();
-            }
-        } catch (Throwable) {
-            self::invalid("review_token", "Review the course publication again.");
-        }
+        $d = $this->reviewed($student, $section, $token);
         if ($d["actor_id"] !== $actor->value) {
             throw new AccessDeniedException(
                 "This course-publication review belongs to another staff member.",
@@ -416,6 +397,94 @@ final readonly class AcademicCourseService
             }
             return $receipt;
         });
+    }
+
+    /**
+     * The course decision commit() recorded under this review, as the store's one-event receipt it returned.
+     * It repeats commit's proof, actor and lock checks and records nothing.
+     *
+     * @return array{operation_id:string,first_version:int,last_version:int,event_ids:list<string>}
+     */
+    public function committed(EntityId $student, EntityId $section, #[\SensitiveParameter] string $token): array
+    {
+        $actor = $this->authorize();
+        $d = $this->reviewed($student, $section, $token);
+        if ($d["actor_id"] !== $actor->value) {
+            throw new AccessDeniedException(
+                "This course-publication review belongs to another staff member.",
+            );
+        }
+        $correction = ($d["course_correction"] ?? false) === true;
+        $this->sameActor($actor, correction: $correction);
+        return $this->transactions->run(function () use ($student, $section, $actor, $d, $correction): array {
+            $this->lock($student, $section, $actor);
+            $operation = new EntityId($d["operation_id"]);
+            [$credit, $facts, $events] = $this->credits->operationDecisionRecord(
+                $student,
+                $section,
+                new EntityId($d["enrollment_id"]),
+                $operation,
+                new HistoryReadBudget(maximumBytes: 4_194_304, maximumMilliseconds: 5000),
+                // A baseline observation shares the correlation but owns its own operation.
+                static fn (StoredEvent $stored): bool => $stored->operation?->value === $operation->value,
+                allowRemoved: true,
+            );
+            $stored = $events[0][0] ?? null;
+            if (
+                $stored === null || $credit->value !== $d["credit_id"]
+                || $stored->context->actor?->value !== $actor->value
+                || !($correction
+                    ? $stored->event instanceof InstitutionalCourseWasCorrected
+                    : $stored->event instanceof InstitutionalCourseWasAccepted)
+            ) {
+                throw new RecordNotFoundException(trans('Saved course publication decision not found.'));
+            }
+            if (
+                count($events) !== 1 || $stored->context->origin !== 'command'
+                || $stored->event->payload()['decision_id'] !== $operation->value
+                || $stored->event->playhead() !== $d["expected_version"] + ($d["baseline"] ? 2 : 1)
+                || $this->history->verifyOperation($operation) !== 1
+            ) {
+                throw new CorruptHistoryException();
+            }
+            $this->sameActor($actor, $facts["status"] === "W" || $d["before"]["status"] === "W", $correction);
+            return [
+                'operation_id' => $operation->value,
+                'first_version' => $stored->event->playhead(),
+                'last_version' => $stored->event->playhead(),
+                'event_ids' => [(string) $stored->event->eventId()],
+            ];
+        });
+    }
+
+    /**
+     * Opens a course-publication review proof issued for this student and section.
+     *
+     * @return array<string,mixed>
+     */
+    private function reviewed(EntityId $student, EntityId $section, #[\SensitiveParameter] string $token): array
+    {
+        try {
+            if (strlen($token) > 16384) {
+                throw new \InvalidArgumentException();
+            }
+            $d = json_decode($this->cipher->open($token), true, 10, JSON_THROW_ON_ERROR);
+            if (
+                !is_array($d) ||
+                ($d["kind"] ?? null) !== "academic-course-review" ||
+                ($d["student_id"] ?? null) !== $student->value ||
+                ($d["section_id"] ?? null) !== $section->value ||
+                !is_int($d["expires_at"] ?? null) ||
+                !is_int($d["credit_version"] ?? null) ||
+                !is_int($d["expected_version"] ?? null) ||
+                !is_bool($d["baseline"] ?? null)
+            ) {
+                throw new \InvalidArgumentException();
+            }
+        } catch (Throwable) {
+            self::invalid("review_token", "Review the course publication again.");
+        }
+        return $d;
     }
 
     public function decisionReceipt(

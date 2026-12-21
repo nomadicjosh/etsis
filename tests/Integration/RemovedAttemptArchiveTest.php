@@ -360,6 +360,52 @@ final class RemovedAttemptArchiveTest extends TestCase
         self::assertSame($before, $sis->sql->rows('sis_history_events'));
     }
 
+    public function testConfirmedReadReturnsTheConfirmReceiptAndRecordsNothing(): void
+    {
+        $sis = $this->fixture();
+        $student = $sis->student()->id;
+        $section = $sis->section()->id;
+        $enrollment = $sis->service->register($student, $section)->id;
+        $sis->service->drop($student, $section);
+        $corrections = $this->corrections($sis);
+        $reason = 'Fictional archived registration evidence.';
+        $review = $corrections->review($student, $section, $enrollment, 0, 4500, $reason);
+        $args = [
+            $student,
+            $section,
+            $enrollment,
+            new EntityId($review['operation_id']),
+            $review['expected_version'],
+            $review['registered_milli'],
+            $reason,
+            $review['review_token'],
+        ];
+        try {
+            $corrections->confirmed(...$args);
+            self::fail('An unconfirmed correction review was read as recorded.');
+        } catch (RecordNotFoundException) {
+        }
+        $saved = $corrections->confirm(...$args);
+        $tables = [
+            'sis_history_events',
+            'sis_history_streams',
+            'sis_history_operations',
+            'sis_audit',
+            'sis_academic_credits',
+            'sis_enrollments',
+        ];
+        $before = array_map($sis->sql->rows(...), $tables);
+        self::assertSame($saved, $corrections->confirmed(...$args));
+        self::assertSame($before, array_map($sis->sql->rows(...), $tables));
+        $sis->access->actor = $sis->user();
+        try {
+            $corrections->confirmed(...$args);
+            self::fail('Another staff member read this registered-credit correction.');
+        } catch (AccessDeniedException) {
+        }
+        self::assertSame($before, array_map($sis->sql->rows(...), $tables));
+    }
+
     public function testFailedAuditLeavesNoArchiveAndACompetingReviewBecomesStale(): void
     {
         $sis = $this->fixture();

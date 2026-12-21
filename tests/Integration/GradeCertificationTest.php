@@ -139,6 +139,40 @@ final class GradeCertificationTest extends TestCase
         $s->clock->time = $s->clock->time->modify("+21 minutes");
         self::assertSame($result, $this->confirm($s, $section->id, $review));
     }
+    public function testConfirmedReadReturnsTheConfirmResultAndRecordsNothing(): void
+    {
+        [$s, $student, $section] = $this->fixture();
+        $this->grade($s, $student->id, $section->id);
+        $service = $s->gradeCertifications();
+        $review = $service->review($section->id, 'Fictional confirmed class review.', true);
+        $read = fn (array $r): array => $service->confirmed(
+            $section->id,
+            new EntityId($r['operation_id']),
+            $r['revision'],
+            $r['expected_version'],
+            $r['reason'],
+            $r['acknowledged_history_gaps'],
+            $r['review_token'],
+        );
+        try {
+            $read($review);
+            self::fail('An unconfirmed certification review was read as recorded.');
+        } catch (\Domain\Shared\Exception\RecordNotFoundException) {
+        }
+        $result = $this->confirm($s, $section->id, $review);
+        $tables = ['sis_history_events', 'sis_history_operations', 'sis_audit', 'sis_grade_certification_views'];
+        $before = array_map(fn (string $t): array => $s->sql->rows($t), $tables);
+        self::assertSame($result, $read($review));
+        self::assertSame($before, array_map(fn (string $t): array => $s->sql->rows($t), $tables));
+        $s->access->actor = $s->user();
+        try {
+            $read($review);
+            self::fail('Another faculty member read this class certification.');
+        } catch (AccessDeniedException) {
+        }
+        self::assertSame($before, array_map(fn (string $t): array => $s->sql->rows($t), $tables));
+    }
+
     public function testSavedCertificationRequiresTheSubmittingActorButDoesNotGrantArchiveAccess(): void
     {
         [$s, $student, $section] = $this->fixture();

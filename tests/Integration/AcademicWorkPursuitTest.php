@@ -260,6 +260,38 @@ final class AcademicWorkPursuitTest extends TestCase
         self::assertFalse($s->workPursuitLedger()->load($credit)->appliesTo($next->value));
     }
 
+    public function testCommittedReadReturnsTheCommitReceiptAndRecordsNothing(): void
+    {
+        $s = new SisFixture();
+        $student = $s->student()->id;
+        [, , $credit] = $this->work($s, $student);
+        $next = $this->another($s, $student);
+        $review = $this->decision($s, $student, $credit, $next, 'approve_reuse');
+        $tables = ['sis_history_events', 'sis_history_operations', 'sis_audit', 'sis_work_pursuit_scopes'];
+        $snapshot = static fn (): array => array_map(static fn (string $t): array => $s->sql->rows($t), $tables);
+        $before = $snapshot();
+        try {
+            $s->workPursuits()->committed($student, $credit, $review['review_token']);
+            self::fail('An uncommitted pursuit review returned a receipt.');
+        } catch (\Domain\Shared\Exception\RecordNotFoundException) {
+            self::assertSame($before, $snapshot());
+        }
+        $receipt = $s->workPursuits()->commit($student, $credit, $review['review_token']);
+        $after = $snapshot();
+        self::assertSame($receipt, $s->workPursuits()->committed($student, $credit, $review['review_token']));
+        self::assertSame($after, $snapshot());
+        $actor = $s->access->actor;
+        $s->access->actor = $s->user();
+        try {
+            $s->workPursuits()->committed($student, $credit, $review['review_token']);
+            self::fail('Another staff member read the committed pursuit decision.');
+        } catch (\Domain\Shared\Exception\AccessDeniedException) {
+            self::assertSame($after, $snapshot());
+        } finally {
+            $s->access->actor = $actor;
+        }
+    }
+
     public function testExpiredFirstConfirmationRollsBackAllScopeEffects(): void
     {
         $s = new SisFixture();
@@ -519,7 +551,12 @@ final class AcademicWorkPursuitTest extends TestCase
                 \Qubus\Routing\Interfaces\MiddlewareResolver::class => \Qubus\Routing\Route\InjectorMiddlewareResolver::class,
             ],
         ]));
-        $container->share(new \Application\Http\Controller\SisWorkPursuitController($s->workPursuits()));
+        require_once dirname(__DIR__) . '/Support/ServiceBuses.php';
+        $buses = new \ServiceBuses($s->workPursuits());
+        $container->share(new \Application\Http\Controller\SisWorkPursuitController(
+            $buses->commands(),
+            $buses->queries(),
+        ));
         $router = new \Qubus\Routing\Router(new \Qubus\Routing\Route\RouteCollector(), $container);
         (require dirname(__DIR__, 2) . '/routes/web/sis-workflows.php')($router);
         $request = new \Qubus\Http\ServerRequest([], [], "/sis/students/{$student->value}/academic-work-pursuits/", 'POST');

@@ -414,35 +414,7 @@ final readonly class WorkPursuitService
     public function commit(EntityId $student, EntityId $credit, #[\SensitiveParameter] string $token): array
     {
         $actor = $this->authorize();
-        try {
-            if (strlen($token) > 16384) {
-                throw new \InvalidArgumentException();
-            }
-            $d = json_decode($this->cipher->open($token), true, 12, JSON_THROW_ON_ERROR);
-            if (
-                !is_array($d) || count($d) !== 9 || ($d['kind'] ?? null) !== 'academic-work-pursuit-review' ||
-                ($d['student_id'] ?? null) !== $student->value || ($d['credit_id'] ?? null) !== $credit->value ||
-                !is_int($d['expires_at'] ?? null) || !is_int($d['expected_version'] ?? null) ||
-                $d['expected_version'] < 0 || !is_string($d['reason'] ?? null) ||
-                trim($d['reason']) === '' || mb_strlen($d['reason']) > 1000 ||
-                !is_array($d['payload'] ?? null) || !is_string($d['effective_at'] ?? null)
-            ) {
-                throw new \InvalidArgumentException();
-            }
-            new EntityId($d['actor_id']);
-            \Domain\AcademicRecord\ValueObject\WorkPursuitSchema::validate($d['payload']);
-            if (
-                $d['payload']['source']['student_id'] !== $student->value ||
-                $d['payload']['source']['credit_id'] !== $credit->value
-            ) {
-                throw new \InvalidArgumentException();
-            }
-        } catch (\Throwable) {
-            self::invalid('Review this academic-work pursuit decision again.');
-        }
-        if ($d['actor_id'] !== $actor->value) {
-            throw new AccessDeniedException('This review belongs to another staff member.');
-        }
+        $d = $this->pursuitReview($student, $credit, $token, $actor);
         $receipts = $this->confirmSelection(
             $student,
             [['credit_id' => $credit->value,
@@ -511,6 +483,138 @@ final readonly class WorkPursuitService
     public function commitReuse(EntityId $student, #[\SensitiveParameter] string $token): array
     {
         $actor = $this->authorize();
+        [$d, $assignment, $operation] = $this->reuseReview($student, $token, $actor);
+        $receipts = $this->confirmSelection(
+            $student,
+            $d['decisions'],
+            $actor,
+            $d['reason'],
+            $d['effective_at'],
+            $d['expires_at'],
+            $operation,
+            grouped: true,
+        );
+        return ['operation_id' => $operation->value, 'assignment_id' => $assignment->value,
+            'approved' => count($receipts), 'decisions' => $receipts];
+    }
+
+    /**
+     * The receipt of a decision this reviewer already committed, read under the commit's own checks and lock.
+     * Records nothing; a review that was never committed is not found.
+     *
+     * @return array<string,mixed>
+     */
+    public function committed(EntityId $student, EntityId $credit, #[\SensitiveParameter] string $token): array
+    {
+        $actor = $this->authorize();
+        $d = $this->pursuitReview($student, $credit, $token, $actor);
+        return $this->transactions->run(function () use ($student, $credit, $d, $actor): array {
+            $this->students->lock($student);
+            $this->authorize($actor);
+            $operation = new EntityId($d['payload']['decision_id']);
+            $receipt = $this->ledger->decisionReceipt(
+                $credit,
+                $operation,
+                $actor,
+                $operation,
+                $d['reason'],
+                new HistoryReadBudget(),
+            );
+            $this->authorize($actor);
+            return $receipt;
+        });
+    }
+
+    /**
+     * The result of a grouped reuse this reviewer already committed, read under the commit's own checks and lock.
+     * Records nothing; a review that was never committed is not found.
+     *
+     * @return array<string,mixed>
+     */
+    public function committedReuse(EntityId $student, #[\SensitiveParameter] string $token): array
+    {
+        $actor = $this->authorize();
+        [$d, $assignment, $operation] = $this->reuseReview($student, $token, $actor);
+        return $this->transactions->run(function () use ($student, $d, $assignment, $operation, $actor): array {
+            $this->students->lock($student);
+            $this->authorize($actor);
+            $group = $this->ledger->group($operation, $student, $actor);
+            $ids = array_column($d['decisions'], 'credit_id');
+            if ($group === null || $group['assignment_id'] !== $assignment->value || $group['credit_ids'] !== $ids) {
+                throw new RecordNotFoundException(
+                    \Codefy\Framework\Helpers\trans('This reuse decision was not found.'),
+                );
+            }
+            $budget = new HistoryReadBudget();
+            $receipts = [];
+            foreach ($d['decisions'] as $entry) {
+                $credit = new EntityId($entry['credit_id']);
+                $receipts[] = ['credit_id' => $credit->value, 'receipt' => $this->ledger->decisionReceipt(
+                    $credit,
+                    new EntityId($entry['payload']['decision_id']),
+                    $actor,
+                    $operation,
+                    $d['reason'],
+                    $budget,
+                )];
+            }
+            $this->ledger->verifyDecisionOperation($operation);
+            $this->authorize($actor);
+            return ['operation_id' => $operation->value, 'assignment_id' => $assignment->value,
+                'approved' => count($receipts), 'decisions' => $receipts];
+        });
+    }
+
+    /**
+     * The single-record review a commit and its read both accept.
+     *
+     * @return array<string,mixed>
+     */
+    private function pursuitReview(
+        EntityId $student,
+        EntityId $credit,
+        #[\SensitiveParameter] string $token,
+        EntityId $actor,
+    ): array {
+        try {
+            if (strlen($token) > 16384) {
+                throw new \InvalidArgumentException();
+            }
+            $d = json_decode($this->cipher->open($token), true, 12, JSON_THROW_ON_ERROR);
+            if (
+                !is_array($d) || count($d) !== 9 || ($d['kind'] ?? null) !== 'academic-work-pursuit-review' ||
+                ($d['student_id'] ?? null) !== $student->value || ($d['credit_id'] ?? null) !== $credit->value ||
+                !is_int($d['expires_at'] ?? null) || !is_int($d['expected_version'] ?? null) ||
+                $d['expected_version'] < 0 || !is_string($d['reason'] ?? null) ||
+                trim($d['reason']) === '' || mb_strlen($d['reason']) > 1000 ||
+                !is_array($d['payload'] ?? null) || !is_string($d['effective_at'] ?? null)
+            ) {
+                throw new \InvalidArgumentException();
+            }
+            new EntityId($d['actor_id']);
+            \Domain\AcademicRecord\ValueObject\WorkPursuitSchema::validate($d['payload']);
+            if (
+                $d['payload']['source']['student_id'] !== $student->value ||
+                $d['payload']['source']['credit_id'] !== $credit->value
+            ) {
+                throw new \InvalidArgumentException();
+            }
+        } catch (\Throwable) {
+            self::invalid('Review this academic-work pursuit decision again.');
+        }
+        if ($d['actor_id'] !== $actor->value) {
+            throw new AccessDeniedException('This review belongs to another staff member.');
+        }
+        return $d;
+    }
+
+    /**
+     * The grouped reuse review a commit and its read both accept.
+     *
+     * @return array{array<string,mixed>,EntityId,EntityId}
+     */
+    private function reuseReview(EntityId $student, #[\SensitiveParameter] string $token, EntityId $actor): array
+    {
         try {
             if (strlen($token) > 65536) {
                 throw new \InvalidArgumentException();
@@ -559,18 +663,7 @@ final readonly class WorkPursuitService
         if ($d['actor_id'] !== $actor->value) {
             throw new AccessDeniedException('This review belongs to another staff member.');
         }
-        $receipts = $this->confirmSelection(
-            $student,
-            $d['decisions'],
-            $actor,
-            $d['reason'],
-            $d['effective_at'],
-            $d['expires_at'],
-            $operation,
-            grouped: true,
-        );
-        return ['operation_id' => $operation->value, 'assignment_id' => $assignment->value,
-            'approved' => count($receipts), 'decisions' => $receipts];
+        return [$d, $assignment, $operation];
     }
 
     /** @param array<mixed> $values

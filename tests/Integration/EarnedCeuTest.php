@@ -87,6 +87,43 @@ final class EarnedCeuTest extends TestCase
         $read();
     }
 
+    public function testConfirmedReadReturnsTheConfirmReceiptAndRecordsNothing(): void
+    {
+        $f = new EarnedCeuFixture();
+        $review = $f->review();
+        $read = fn () => $f->service->confirmed(
+            $f->student,
+            $f->offering->section->id,
+            $f->enrollment,
+            $review['command'],
+            $review['review_token'],
+        );
+        $tables = ['sis_history_events', 'sis_history_operations', 'sis_audit', 'sis_academic_credits'];
+        $snapshot = static fn (): array => array_map(static fn (string $t): array => $f->sis->sql->rows($t), $tables);
+        $before = $snapshot();
+        try {
+            $read();
+            self::fail('An unconfirmed earned CEU review returned a receipt.');
+        } catch (\Domain\Shared\Exception\RecordNotFoundException) {
+            self::assertSame($before, $snapshot());
+        }
+        $receipt = $f->confirm($review);
+        $after = $snapshot();
+        self::assertSame($receipt, $read());
+        self::assertSame($after, $snapshot());
+        $f->sis->access->actor = $f->sis->user();
+        try {
+            $read();
+            self::fail('Another staff member read this earned CEU decision.');
+        } catch (
+            \Domain\Shared\Exception\AccessDeniedException |
+            \Domain\Shared\Exception\RecordNotFoundException |
+            \Domain\Shared\Exception\ValidationException
+        ) {
+            self::assertSame($after, $snapshot());
+        }
+    }
+
     public function testExactCeuDiscoveryIsScopedAndDoesNotMixWithPageNavigation(): void
     {
         $f = new EarnedCeuFixture(false);

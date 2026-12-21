@@ -129,19 +129,7 @@ final readonly class ArchivedCeuCorrectionService
                 $accepted !== null,
             );
             if ($accepted !== null) {
-                if (
-                    $intent !== $this->intent(
-                        $basis,
-                        $accepted->event->playhead() - 1,
-                        $accepted->event->payload()['after'],
-                        $accepted->context->reason ?? '',
-                    )
-                ) {
-                    throw new ConcurrentModificationException(
-                        trans('This correction reference belongs to another review.'),
-                    );
-                }
-                return $this->accepted($accepted, $operation, $actor);
+                return $this->replayed($basis, $accepted, $intent, $operation, $actor);
             }
 
             $comparison = $this->comparison($basis, $archive);
@@ -179,6 +167,71 @@ final readonly class ArchivedCeuCorrectionService
             $this->proofs->validate($proof, self::REVIEW, 'staff', $award, $actor, $operation, $intent);
             return $this->accepted($saved, $operation, $actor);
         });
+    }
+
+    /**
+     * The result of a correction this actor already confirmed, read under the confirm's own checks and locks.
+     * Records nothing; a review that was never confirmed is not found.
+     *
+     * @return array<string,mixed>
+     */
+    public function confirmed(
+        EntityId $student,
+        EntityId $section,
+        EntityId $enrollment,
+        EntityId $award,
+        EntityId $operation,
+        int $version,
+        int $amount,
+        string $completion,
+        #[\SensitiveParameter] string $reason,
+        #[\SensitiveParameter] string $proof,
+    ): array {
+        $reason = $this->reason($reason);
+        return $this->transactions->run(function () use (
+            $student,
+            $section,
+            $enrollment,
+            $award,
+            $operation,
+            $version,
+            $amount,
+            $completion,
+            $reason,
+            $proof,
+        ): array {
+            [$basis, , $accepted] = $this->state($student, $section, $enrollment, $award, $this->budget(), $operation);
+            $actor = $basis['actor'];
+            if ($accepted === null) {
+                throw new RecordNotFoundException(trans('This archived CEU correction was not confirmed.'));
+            }
+            $intent = $this->intent($basis, $version, $this->proposed($basis, $amount, $completion), $reason);
+            $this->proofs->validate($proof, self::REVIEW, 'staff', $award, $actor, $operation, $intent, true);
+            return $this->replayed($basis, $accepted, $intent, $operation, $actor);
+        });
+    }
+
+    /** @return array<string,mixed> */
+    private function replayed(
+        array $basis,
+        StoredEvent $accepted,
+        string $intent,
+        EntityId $operation,
+        EntityId $actor,
+    ): array {
+        if (
+            $intent !== $this->intent(
+                $basis,
+                $accepted->event->playhead() - 1,
+                $accepted->event->payload()['after'],
+                $accepted->context->reason ?? '',
+            )
+        ) {
+            throw new ConcurrentModificationException(
+                trans('This correction reference belongs to another review.'),
+            );
+        }
+        return $this->accepted($accepted, $operation, $actor);
     }
 
     public function findReceipt(EntityId $student, EntityId $operation): array

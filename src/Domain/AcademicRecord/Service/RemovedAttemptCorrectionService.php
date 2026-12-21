@@ -304,19 +304,7 @@ final readonly class RemovedAttemptCorrectionService
                 $accepted !== null,
             );
             if ($accepted !== null) {
-                if (
-                    $this->intent(
-                        $source,
-                        $accepted->event->playhead() - 1,
-                        $accepted->event->payload()['registered_milli'],
-                        $accepted->context->reason ?? '',
-                    ) !== $intent
-                ) {
-                    throw new ConcurrentModificationException(
-                        trans('This correction reference belongs to another review.'),
-                    );
-                }
-                return $this->receiptFor($accepted, $actor, $operation);
+                return $this->accepted($source, $intent, $accepted, $actor, $operation);
             }
 
             $before = $this->before($source, $archive, $version, $milli);
@@ -354,6 +342,76 @@ final readonly class RemovedAttemptCorrectionService
             $this->proofs->validate($proof, self::REVIEW, 'staff', $enrollment, $actor, $operation, $intent);
             return $this->receiptFor($saved, $actor, $operation);
         });
+    }
+
+    /**
+     * The receipt a confirmed correction returned, read under the confirm's own locks and checks;
+     * it records nothing.
+     *
+     * @return array<string,mixed>
+     */
+    public function confirmed(
+        EntityId $student,
+        EntityId $section,
+        EntityId $enrollment,
+        EntityId $operation,
+        int $version,
+        int $milli,
+        #[\SensitiveParameter] string $reason,
+        #[\SensitiveParameter] string $proof,
+    ): array {
+        $actor = $this->authorize();
+        $reason = $this->reason($reason);
+        return $this->transactions->run(function () use (
+            $student,
+            $section,
+            $enrollment,
+            $operation,
+            $version,
+            $milli,
+            $reason,
+            $proof,
+            $actor,
+        ): array {
+            $this->lock($student, $section, $actor);
+            [$source, , , $accepted] = $this->state($student, $section, $enrollment, $this->budget(), $operation);
+            if ($accepted === null) {
+                throw new RecordNotFoundException(
+                    trans('This registered-credit correction was not recorded. Review it again.'),
+                );
+            }
+            $intent = $this->intent($source, $version, $milli, $reason);
+            $this->proofs->validate($proof, self::REVIEW, 'staff', $enrollment, $actor, $operation, $intent, true);
+            return $this->accepted($source, $intent, $accepted, $actor, $operation);
+        });
+    }
+
+    /**
+     * An accepted correction may only be replayed under the review that recorded it.
+     *
+     * @param array<string,mixed> $source
+     * @return array<string,mixed>
+     */
+    private function accepted(
+        array $source,
+        string $intent,
+        StoredEvent $accepted,
+        EntityId $actor,
+        EntityId $operation,
+    ): array {
+        if (
+            $this->intent(
+                $source,
+                $accepted->event->playhead() - 1,
+                $accepted->event->payload()['registered_milli'],
+                $accepted->context->reason ?? '',
+            ) !== $intent
+        ) {
+            throw new ConcurrentModificationException(
+                trans('This correction reference belongs to another review.'),
+            );
+        }
+        return $this->receiptFor($accepted, $actor, $operation);
     }
 
     public function findReceipt(EntityId $student, EntityId $operation): array

@@ -257,23 +257,7 @@ final readonly class EarnedCeuService
         #[\SensitiveParameter] string $token,
     ): array {
         $actor = $this->authorize(true);
-        $keys = ['operation_id', 'expected_version', 'expected_position', 'previous_award', 'award',
-            'effective_on', 'reason', 'acknowledged'];
-        if (
-            count($command) !== count($keys) || array_diff(array_keys($command), $keys) !== [] ||
-            !is_string($command['operation_id'] ?? null) || !is_int($command['expected_version'] ?? null) ||
-            !is_int($command['expected_position'] ?? null) || !is_array($command['award'] ?? null) ||
-            !is_string($command['effective_on'] ?? null) || !is_string($command['reason'] ?? null) ||
-            ($command['acknowledged'] ?? null) !== true
-        ) {
-            throw new ValidationException([['field' => 'command', 'message' => trans(
-                'Review the earned CEUs again.',
-            )]]);
-        }
-        $operation = new EntityId($command['operation_id']);
-        $award = new EarnedCeus($command['award'])->facts;
-        $this->reason($command['reason'], true);
-        $intent = $this->intent($student, $section, $enrollment, $command);
+        [$operation, $award, $intent] = $this->confirmation($student, $section, $enrollment, $command);
         return $this->transactions->run(function () use (
             $student,
             $section,
@@ -303,11 +287,7 @@ final readonly class EarnedCeuService
                 $accepted !== null
             );
             if ($accepted !== null) {
-                if (!hash_equals($accepted['intent'], $intent) || $this->history->verifyOperation($operation) !== 1) {
-                    throw new ConcurrentModificationException(trans('This operation belongs to another CEU decision.'));
-                }
-                $this->sameActor($actor, true, $closed);
-                return $accepted['receipt'];
+                return $this->replayed($accepted, $intent, $operation, $actor, $closed);
             }
             $current = $this->fresh(
                 $root,
@@ -366,6 +346,90 @@ final readonly class EarnedCeuService
             }
             return $receipt;
         });
+    }
+
+    /**
+     * The receipt of a decision this actor already confirmed, read under the confirm's own checks and locks.
+     * Records nothing; a review that was never confirmed is not found.
+     *
+     * @param array<string,mixed> $command
+     * @return array<string,mixed>
+     */
+    public function confirmed(
+        EntityId $student,
+        EntityId $section,
+        EntityId $enrollment,
+        #[\SensitiveParameter] array $command,
+        #[\SensitiveParameter] string $token,
+    ): array {
+        $actor = $this->authorize(true);
+        [$operation, , $intent] = $this->confirmation($student, $section, $enrollment, $command);
+        return $this->transactions->run(function () use (
+            $student,
+            $section,
+            $enrollment,
+            $token,
+            $actor,
+            $operation,
+            $intent,
+        ): array {
+            $this->lock($student, $section, $actor, true);
+            [, $root, $facts] = $this->source($student, $section, $enrollment, new HistoryReadBudget(), true);
+            $closed = in_array($facts['status'], ['W', 'D'], true);
+            $this->sameActor($actor, true, $closed);
+            $accepted = $root->ceuDecision($operation) ?? throw new RecordNotFoundException(
+                trans('This earned CEU decision was not confirmed.'),
+            );
+            $this->proofs->validate($token, 'earned-ceus', 'staff', $enrollment, $actor, $operation, $intent, true);
+            return $this->replayed($accepted, $intent, $operation, $actor, $closed);
+        });
+    }
+
+    /**
+     * @param array<string,mixed> $command
+     * @return array{EntityId,array<string,mixed>,string}
+     */
+    private function confirmation(
+        EntityId $student,
+        EntityId $section,
+        EntityId $enrollment,
+        #[\SensitiveParameter] array $command,
+    ): array {
+        $keys = ['operation_id', 'expected_version', 'expected_position', 'previous_award', 'award',
+            'effective_on', 'reason', 'acknowledged'];
+        if (
+            count($command) !== count($keys) || array_diff(array_keys($command), $keys) !== [] ||
+            !is_string($command['operation_id'] ?? null) || !is_int($command['expected_version'] ?? null) ||
+            !is_int($command['expected_position'] ?? null) || !is_array($command['award'] ?? null) ||
+            !is_string($command['effective_on'] ?? null) || !is_string($command['reason'] ?? null) ||
+            ($command['acknowledged'] ?? null) !== true
+        ) {
+            throw new ValidationException([['field' => 'command', 'message' => trans(
+                'Review the earned CEUs again.',
+            )]]);
+        }
+        $operation = new EntityId($command['operation_id']);
+        $award = new EarnedCeus($command['award'])->facts;
+        $this->reason($command['reason'], true);
+        return [$operation, $award, $this->intent($student, $section, $enrollment, $command)];
+    }
+
+    /**
+     * @param array<string,mixed> $accepted
+     * @return array<string,mixed>
+     */
+    private function replayed(
+        array $accepted,
+        string $intent,
+        EntityId $operation,
+        EntityId $actor,
+        bool $closed,
+    ): array {
+        if (!hash_equals($accepted['intent'], $intent) || $this->history->verifyOperation($operation) !== 1) {
+            throw new ConcurrentModificationException(trans('This operation belongs to another CEU decision.'));
+        }
+        $this->sameActor($actor, true, $closed);
+        return $accepted['receipt'];
     }
 
     /** @return array<string,mixed> */

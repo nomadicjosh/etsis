@@ -147,6 +147,34 @@ final class AcademicWorkReuseSelectionTest extends TestCase
         self::assertSame($before, $this->digest($s));
     }
 
+    public function testCommittedReuseReadReturnsTheCommitResultAndRecordsNothing(): void
+    {
+        [$s, $student, , $assignment, $credits] = $this->fixture(2);
+        $service = $this->service($s);
+        $review = $this->review($service, $student, $assignment, $credits);
+        $before = $this->digest($s);
+        try {
+            $service->committedReuse($student, $review['review_token']);
+            self::fail('An uncommitted reuse review returned a result.');
+        } catch (\Domain\Shared\Exception\RecordNotFoundException) {
+            self::assertSame($before, $this->digest($s));
+        }
+        $receipt = $service->commitReuse($student, $review['review_token']);
+        $after = $this->digest($s);
+        self::assertSame($receipt, $service->committedReuse($student, $review['review_token']));
+        self::assertSame($after, $this->digest($s));
+        $actor = $s->access->actor;
+        $s->access->actor = $s->user();
+        try {
+            $service->committedReuse($student, $review['review_token']);
+            self::fail('Another staff member read the committed reuse.');
+        } catch (\Domain\Shared\Exception\AccessDeniedException) {
+            self::assertSame($after, $this->digest($s));
+        } finally {
+            $s->access->actor = $actor;
+        }
+    }
+
     public function testOriginalRetryAfterRevocationExpiryAndPursuitClosureCannotRestoreReuse(): void
     {
         [$s, $student, , $assignment, $credits] = $this->fixture();
@@ -389,7 +417,12 @@ final class AcademicWorkReuseSelectionTest extends TestCase
                     \Qubus\Routing\Route\InjectorMiddlewareResolver::class,
             ],
         ]));
-        $container->share(new \Application\Http\Controller\SisWorkPursuitController($s->workPursuits()));
+        require_once dirname(__DIR__) . '/Support/ServiceBuses.php';
+        $buses = new \ServiceBuses($s->workPursuits());
+        $container->share(new \Application\Http\Controller\SisWorkPursuitController(
+            $buses->commands(),
+            $buses->queries(),
+        ));
         $router = new \Qubus\Routing\Router(new \Qubus\Routing\Route\RouteCollector(), $container);
         (require dirname(__DIR__, 2) . '/routes/web/sis-workflows.php')($router);
         $handler = new \Qubus\Routing\Handlers\CallableRequestHandler($router->match(...));

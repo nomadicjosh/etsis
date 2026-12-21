@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace Tests\Integration;
 
 use Domain\Shared\Exception\AccessDeniedException;
+use Domain\AcademicRecord\ValueObject\AcademicDateKind;
 use Domain\Shared\Exception\ConcurrentModificationException;
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\Exception\ValidationException;
 use Domain\Shared\EventSourcing\HistoryReadBudget;
 use Domain\Shared\ValueObject\EntityId;
@@ -777,5 +779,76 @@ final class AcademicCompletionTest extends TestCase
         self::assertCount(1, $receipt["event_ids"]);
         self::assertSame($receipt, $service->commit($student, $section, $review["review_token"]));
         self::assertSame("2026-08-01", $f->academicCredits()->auditFacts($credit, $student)["completed_on"]);
+    }
+
+    /** @return list<array<int,array<string,mixed>>> */
+    private function recordTables(SisFixture $f): array
+    {
+        return array_map(
+            static fn(string $table): array => $f->sql->rows($table),
+            ["sis_history_events", "sis_history_operations", "sis_audit", "sis_academic_credits", "sis_enrollments"],
+        );
+    }
+
+    public function testConfirmedDateReadsReturnTheRecordedReceiptAndRecordNothing(): void
+    {
+        foreach (["completion", "period", "chronology"] as $scope) {
+            [$f, $student, $section, $enrollment] = $this->fixture();
+            $s = $f->academicDates();
+            $reason = "Fictional institutional source records.";
+            [$review, $commit, $read] = match ($scope) {
+                "completion" => [
+                    $s->review($student, $section, $enrollment, "2026-07-15", 1, $reason),
+                    fn(string $token): array => $s->commit($student, $section, $token),
+                    fn(string $token): array => $s->committed($student, $section, $token),
+                ],
+                "period" => [
+                    $s->review($student, $section, $enrollment, "2026-01-12", 1, $reason, AcademicDateKind::Period),
+                    fn(string $token): array => $s->commit($student, $section, $token, AcademicDateKind::Period),
+                    fn(string $token): array => $s->committed($student, $section, $token, AcademicDateKind::Period),
+                ],
+                "chronology" => [
+                    $s->reviewChronology($student, $section, $enrollment, "2026-01-12", "2026-06-12", 1, $reason),
+                    fn(string $token): array => $s->commitChronology($student, $section, $token),
+                    fn(string $token): array => $s->committedChronology($student, $section, $token),
+                ],
+            };
+            $before = $this->recordTables($f);
+            try {
+                $read($review["review_token"]);
+                self::fail("An unconfirmed {$scope} review was read back as recorded.");
+            } catch (RecordNotFoundException) {
+                self::assertSame($before, $this->recordTables($f));
+            }
+            $receipt = $commit($review["review_token"]);
+            $after = $this->recordTables($f);
+            self::assertSame($receipt, $read($review["review_token"]), $scope);
+            self::assertSame($after, $this->recordTables($f));
+            if ($scope === "completion") {
+                try {
+                    $s->committedChronology($student, $section, $review["review_token"]);
+                    self::fail("A completion proof was read as a chronology decision.");
+                } catch (ConcurrentModificationException | ValidationException | AccessDeniedException) {
+                    self::assertSame($after, $this->recordTables($f));
+                }
+            }
+            $owner = $f->access->actor;
+            $f->access->actor = $f->user();
+            try {
+                $read($review["review_token"]);
+                self::fail("Another staff member read the {$scope} confirmation.");
+            } catch (AccessDeniedException) {
+                self::assertSame($after, $this->recordTables($f));
+            }
+            $f->access->actor = $owner;
+            $f->access->staff = false;
+            $f->access->grants = ["sis:gradebook:manage", "sis:student:read"];
+            try {
+                $read($review["review_token"]);
+                self::fail("Ordinary faculty read the {$scope} confirmation.");
+            } catch (AccessDeniedException) {
+                self::assertSame($after, $this->recordTables($f));
+            }
+        }
     }
 }

@@ -164,20 +164,7 @@ final readonly class GradeComparisonPolicyService
                 $known !== null,
             );
             if ($known !== null) {
-                if (
-                    $known["actor_id"] !== $actor->value ||
-                    $known["intent"] !== $intent ||
-                    $known["version"] !== $version + 1
-                ) {
-                    throw new AccessDeniedException();
-                }
-                $this->assertOperation($operation);
-                $this->authorize($actor);
-                return [
-                    "status" => "published",
-                    "publication_id" => $operation->value,
-                    "version" => $known["version"],
-                ];
+                return $this->accepted($operation, $version, $actor, $intent, $known);
             }
             if ($version >= 2000) {
                 throw new \Domain\Shared\Exception\ValidationException([
@@ -240,6 +227,80 @@ final readonly class GradeComparisonPolicyService
                 "version" => $version + 1,
             ];
         });
+    }
+
+    /**
+     * The result a confirmed publication returned, read under the publish's own checks; records nothing.
+     *
+     * @return array{status: string, publication_id: string, version: int}
+     */
+    public function published(
+        EntityId $operation,
+        array $rules,
+        int $version,
+        #[\SensitiveParameter] string $reason,
+        #[\SensitiveParameter] string $token,
+    ): array {
+        $actor = $this->authorize();
+        $rules = new CourseworkGradePolicy($rules);
+        $reason = CourseworkGradePolicy::reason($reason);
+        $intent = CourseworkGradePolicy::hash([$rules->facts, $reason]);
+        return $this->transactions->run(function () use ($operation, $version, $token, $actor, $intent): array {
+            $this->roles->lock();
+            $counter = $this->state->current();
+            $root = $this->restore($this->budget());
+            if ($root->playhead() !== $counter) {
+                throw new ConcurrentModificationException(
+                    \Codefy\Framework\Helpers\trans(
+                        "The grade-comparison policy source changed. Refresh it.",
+                    ),
+                );
+            }
+            $known = array_find(
+                $root->records(),
+                static fn(array $r): bool => $r["publication_id"] === $operation->value,
+            );
+            if ($known === null) {
+                throw new RecordNotFoundException(
+                    \Codefy\Framework\Helpers\trans('This grade-comparison policy was not published. Review it again.'),
+                );
+            }
+            $this->proofs->validate(
+                $token,
+                "grade-comparison-policy",
+                "publish",
+                new EntityId(GradeComparisonPolicy::ID),
+                $actor,
+                $operation,
+                CourseworkGradePolicy::hash([$intent, $version]),
+                true,
+            );
+            return $this->accepted($operation, $version, $actor, $intent, $known);
+        });
+    }
+
+    /**
+     * An accepted publication may only be replayed by the same manager with the same rules and reason.
+     *
+     * @param array<string,mixed> $known
+     * @return array{status: string, publication_id: string, version: int}
+     */
+    private function accepted(EntityId $operation, int $version, EntityId $actor, string $intent, array $known): array
+    {
+        if (
+            $known["actor_id"] !== $actor->value ||
+            $known["intent"] !== $intent ||
+            $known["version"] !== $version + 1
+        ) {
+            throw new AccessDeniedException();
+        }
+        $this->assertOperation($operation);
+        $this->authorize($actor);
+        return [
+            "status" => "published",
+            "publication_id" => $operation->value,
+            "version" => $known["version"],
+        ];
     }
 
     /** @return array<string,mixed> */

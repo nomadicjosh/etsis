@@ -9,6 +9,7 @@ use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\EventSourcing\HistoryReadBudget;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\Exception\ValidationException;
 use Domain\Shared\ValueObject\EntityId;
 use PHPUnit\Framework\TestCase;
@@ -302,6 +303,44 @@ final class AwardedCourseCorrectionTest extends TestCase
                 $f->access->grants[] = "sis:gradebook:closed";
             }
             $f->academicCourses()->commit($student, $section->id, $review["review_token"]);
+        }
+    }
+
+    public function testConfirmedCourseReadReturnsTheRecordedReceiptAndRecordsNothing(): void
+    {
+        foreach ([false, true] as $withdrawn) {
+            $fixture = $this->fixture($withdrawn);
+            [$f, $student, $section] = $fixture;
+            $service = $f->academicCourses();
+            $review = $this->review($fixture);
+            $before = $this->snapshot($f);
+            try {
+                $service->committed($student, $section->id, $review["review_token"]);
+                self::fail("An unconfirmed course review was read back as recorded.");
+            } catch (RecordNotFoundException) {
+                self::assertSame($before, $this->snapshot($f));
+            }
+            $receipt = $service->commit($student, $section->id, $review["review_token"]);
+            $after = $this->snapshot($f);
+            self::assertSame($receipt, $service->committed($student, $section->id, $review["review_token"]));
+            self::assertSame($after, $this->snapshot($f));
+            $owner = $f->access->actor;
+            $f->access->actor = $f->user();
+            try {
+                $service->committed($student, $section->id, $review["review_token"]);
+                self::fail("Another staff member read the course confirmation.");
+            } catch (AccessDeniedException) {
+                self::assertSame($after, $this->snapshot($f));
+            }
+            $f->access->actor = $owner;
+            $f->access->staff = false;
+            $f->access->grants = ["sis:student:read", "sis:gradebook:amend", "sis:gradebook:closed"];
+            try {
+                $service->committed($student, $section->id, $review["review_token"]);
+                self::fail("Grade authority read a course correction confirmation.");
+            } catch (AccessDeniedException) {
+                self::assertSame($after, $this->snapshot($f));
+            }
         }
     }
 

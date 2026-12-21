@@ -6,6 +6,7 @@ namespace Tests\Integration;
 
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\ValueObject\EntityId;
 use PHPUnit\Framework\TestCase;
 use SisFixture;
@@ -154,6 +155,64 @@ final class ClassFinalGradeTest extends TestCase
                 expectedEnrollment: $rows[0]["enrollment"],
             );
         self::assertTrue($correction["amendment"]);
+    }
+
+    /** @return list<array<int,array<string,mixed>>> */
+    private function recordTables(SisFixture $f): array
+    {
+        return array_map(
+            static fn(string $table): array => $f->sql->rows($table),
+            [
+                "sis_history_events",
+                "sis_history_operations",
+                "sis_audit",
+                "sis_academic_credits",
+                "sis_scores",
+                "sis_enrollments",
+            ],
+        );
+    }
+
+    public function testConfirmedGradeReadReturnsTheRecordedReceiptAndRecordsNothing(): void
+    {
+        [$f, $section, $rows] = $this->fixture();
+        $first = $this->review($f, $section->id, $rows[0]);
+        $second = $this->review($f, $section->id, $rows[1]);
+        $book = $f->gradebook();
+        $before = $this->recordTables($f);
+        try {
+            $book->committedFinalGrade($rows[0]["student"], $section->id, $first["review_token"]);
+            self::fail("An unconfirmed review was read back as recorded.");
+        } catch (RecordNotFoundException) {
+            self::assertSame($before, $this->recordTables($f));
+        }
+        $saved = $book->commitFinalGrade($rows[0]["student"], $section->id, $first["review_token"]);
+        $after = $this->recordTables($f);
+        self::assertSame(
+            $saved,
+            $book->committedFinalGrade($rows[0]["student"], $section->id, $first["review_token"]),
+        );
+        self::assertSame($after, $this->recordTables($f));
+        try {
+            $book->committedFinalGrade($rows[1]["student"], $section->id, $second["review_token"]);
+            self::fail("The other student's unconfirmed review was read back.");
+        } catch (RecordNotFoundException) {
+            self::assertSame($after, $this->recordTables($f));
+        }
+        $f->access->actor = $f->user();
+        try {
+            $book->committedFinalGrade($rows[0]["student"], $section->id, $first["review_token"]);
+            self::fail("Another staff member read the confirmation.");
+        } catch (AccessDeniedException) {
+            self::assertSame($after, $this->recordTables($f));
+        }
+        $f->access->staff = false;
+        try {
+            $book->committedFinalGrade($rows[0]["student"], $section->id, $first["review_token"]);
+            self::fail("An unassigned instructor read the confirmation.");
+        } catch (AccessDeniedException) {
+            self::assertSame($after, $this->recordTables($f));
+        }
     }
 
     public function testConfirmationRechecksCurrentAuthorityForEveryStudent(): void

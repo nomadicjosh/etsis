@@ -649,8 +649,44 @@ final class CourseworkGradeTest extends TestCase
         }
         $source = $f->sql->rows('sis_scores_unassigned');
         $working = $f->sql->rows('sis_scores');
+        $attributed = fn(EntityId $reference): array => $archive->attributed(
+            $student->id,
+            $section->id,
+            $id,
+            'unassigned_scores',
+            new EntityId($score['id']),
+            2,
+            $reference,
+            $pair['source_hash'],
+            'Fictional registrar register 42',
+            'Fictional register verifies the exact removed enrollment.',
+            true,
+        );
+        $unchanged = fn(): array => array_map(
+            static fn(string $table): array => $f->sql->rows($table),
+            ['sis_history_events', 'sis_history_operations', 'sis_audit', 'sis_scores', 'sis_scores_unassigned'],
+        );
+        $quiet = $unchanged();
+        try {
+            $attributed($operation);
+            self::fail('An attribution that was never recorded was read back.');
+        } catch (RecordNotFoundException) {
+            self::assertSame($quiet, $unchanged());
+        }
         $attribution = $attribute($operation, true, $pair['source_hash']);
         self::assertSame($id->value, $attribution['enrollment_id']);
+        $recorded = $unchanged();
+        self::assertSame($attribution, $attributed($operation));
+        self::assertSame($recorded, $unchanged());
+        $owner = [$f->access->actor, $f->access->staff, $f->access->grants];
+        $f->access->actor = $f->user();
+        try {
+            $attributed($operation);
+            self::fail('Another staff member read the attribution confirmation.');
+        } catch (ConcurrentModificationException) {
+            self::assertSame($recorded, $unchanged());
+        }
+        [$f->access->actor, $f->access->staff, $f->access->grants] = $owner;
         self::assertSame($attribution, $attribute($operation, true, $pair['source_hash']));
         self::assertSame($id->value, $compare('unassigned_scores', $score['id'])['attribution']['enrollment_id']);
         self::assertSame($source, $f->sql->rows('sis_scores_unassigned'));

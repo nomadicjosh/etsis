@@ -151,6 +151,42 @@ final class GradeChangeApprovalTest extends TestCase
         $ledger->gradeResolutionReceipt($request, $reference);
     }
 
+    public function testResolvedReadReturnsTheDecisionReceiptAndRecordsNothing(): void
+    {
+        $fixture = $this->fixture();
+        [$f, $ledger] = $fixture;
+        [$request] = $this->request($fixture);
+        $resolver = $f->access->actor = $f->user();
+        foreach (['approved', 'rejected'] as $outcome) {
+            $review = $ledger->reviewGradeChange($request, $outcome, 'Fictional independent decision.');
+            try {
+                $ledger->resolvedGradeChange($request, $review['review_token']);
+                self::fail('An unconfirmed grade-change review was read as recorded.');
+            } catch (\Domain\Shared\Exception\RecordNotFoundException) {
+            }
+        }
+        $review = $ledger->reviewGradeChange($request, 'approved', 'Fictional independent approval.');
+        $receipt = $ledger->resolveGradeChange($request, $review['review_token']);
+        $tables = [
+            'sis_history_events',
+            'sis_history_operations',
+            'sis_audit',
+            'sis_academic_credits',
+            'sis_grade_change_requests',
+        ];
+        $before = array_map($f->sql->rows(...), $tables);
+        self::assertSame($receipt, $ledger->resolvedGradeChange($request, $review['review_token']));
+        self::assertSame($before, array_map($f->sql->rows(...), $tables));
+        $f->access->actor = $f->user();
+        try {
+            $ledger->resolvedGradeChange($request, $review['review_token']);
+            self::fail('Another registrar read this grade-change decision.');
+        } catch (AccessDeniedException) {
+            self::assertNotSame($resolver->value, $f->access->actor->value);
+        }
+        self::assertSame($before, array_map($f->sql->rows(...), $tables));
+    }
+
     public function testEvenSuperCannotApproveTheirOwnRequest(): void
     {
         $fixture = $this->fixture();
