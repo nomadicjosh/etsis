@@ -214,7 +214,7 @@ final readonly class HistoryCheckService
         }
     }
 
-    public function run(HistoryCheckSubject $kind, EntityId $id): array
+    public function run(HistoryCheckSubject $kind, EntityId $id, ?EntityId $receiptId = null): array
     {
         $actor = $this->access->authenticatedUserId();
         $scope = $this->scope($kind, $id, $actor);
@@ -230,11 +230,12 @@ final readonly class HistoryCheckService
             $actor,
             $result,
             $checkedAt,
+            $receiptId,
         ): array {
             $this->lock($scope);
             $this->recheck($scope, $actor);
             $receipt = new HistoryCheckReceipt(
-                EntityId::generate(),
+                $receiptId ?? EntityId::generate(),
                 $scope,
                 $actor,
                 $result["status"],
@@ -243,6 +244,38 @@ final readonly class HistoryCheckService
             );
             $this->receipts->save($receipt);
             $this->audit->record($actor, "support.history_checked", $receipt->id);
+            $this->recheck($scope, $actor);
+            return [
+                "result" => $result,
+                "receipt" => $receipt->view(),
+                "event_limit" => HistoryCheckReceipt::EVENT_LIMIT,
+            ];
+        });
+    }
+
+    /**
+     * Reads back the signed-in checker's receipt with the check's own routing, locks and permission; records
+     * nothing. The selected history is verified again and must still match the receipt.
+     */
+    public function recorded(HistoryCheckSubject $kind, EntityId $id, EntityId $receiptId): array
+    {
+        $actor = $this->access->authenticatedUserId();
+        $scope = $this->scope($kind, $id, $actor);
+        // The selected verifiers detect concurrent changes. Never enclose them in a transaction.
+        $result = $this->verify($scope);
+        $this->recheck($scope, $actor);
+        return $this->transactions->run(function () use ($scope, $actor, $result, $receiptId): array {
+            $this->lock($scope);
+            $this->recheck($scope, $actor);
+            $receipt = $this->receipts->find($scope, $receiptId);
+            if ($receipt === null || $receipt->actor->value !== $actor->value) {
+                throw new RecordNotFoundException(trans("History check not found."));
+            }
+            if ($receipt->status !== $result["status"] || $receipt->events !== $result["events_checked"]) {
+                throw new ConcurrentModificationException(
+                    trans("The record's history changed after it was checked. Check it again."),
+                );
+            }
             $this->recheck($scope, $actor);
             return [
                 "result" => $result,

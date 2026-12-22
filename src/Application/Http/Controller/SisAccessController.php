@@ -4,12 +4,20 @@ declare(strict_types=1);
 
 namespace Application\Http\Controller;
 
+use Codefy\CommandBus\CommandBus;
 use Codefy\Framework\Http\BaseController;
+use Codefy\QueryBus\QueryBus;
 use Application\Http\FormInput;
-use Domain\Access\AccessDefinition;
+use Domain\Access\Command\ChangeAccessGrantCommand;
+use Domain\Access\Command\CreateAccessDefinitionCommand;
+use Domain\Access\Command\DeleteAccessDefinitionCommand;
+use Domain\Access\Command\UpdateAccessDefinitionCommand;
 use Domain\Access\Enum\DefinitionKind;
 use Domain\Access\Enum\GrantKind;
-use Domain\Access\Service\AccessService;
+use Domain\Access\Query\AccessAssignmentsQuery;
+use Domain\Access\Query\AccessDefinitionsQuery;
+use Domain\Access\Query\AccessDirectoryQuery;
+use Domain\Access\Query\CreatedAccessDefinitionQuery;
 use Domain\Shared\ValueObject\EntityId;
 use InvalidArgumentException;
 use Laminas\Diactoros\Response\EmptyResponse;
@@ -19,8 +27,10 @@ use Qubus\Http\ServerRequest;
 
 final class SisAccessController extends BaseController
 {
-    public function __construct(private readonly AccessService $service)
-    {
+    public function __construct(
+        private readonly CommandBus $commands,
+        private readonly QueryBus $queries,
+    ) {
     }
 
     public function directory(ServerRequest $request, string $kind): ResponseInterface
@@ -37,7 +47,7 @@ final class SisAccessController extends BaseController
         $grant = ($body['grant'] ?? '') === '' ? null : (GrantKind::tryFrom($body['grant'])
             ?? throw new InvalidArgumentException('Unknown grant kind.'));
 
-        return new JsonResponse($this->service->directory(
+        return new JsonResponse($this->queries->execute(new AccessDirectoryQuery(
             $definition,
             $body['search'] ?? '',
             $f->optionalId('after'),
@@ -45,7 +55,7 @@ final class SisAccessController extends BaseController
             $grant,
             $f->optionalId('subject'),
             $f->boolean('assigned_only')
-        ));
+        )));
     }
 
     public function roles(ServerRequest $request): ResponseInterface
@@ -102,12 +112,18 @@ final class SisAccessController extends BaseController
     {
         if ($request->getMethod() === 'POST') {
             $data = $request->getParsedBody();
-            $definition = $this->service->create($kind, $this->text($data, 'name'), $this->description($data));
+            $id = EntityId::generate();
+            $this->commands->execute(new CreateAccessDefinitionCommand(
+                $kind,
+                $id,
+                $this->text($data, 'name'),
+                $this->description($data),
+            ));
 
-            return new JsonResponse($this->serialize($definition), 201);
+            return new JsonResponse($this->queries->execute(new CreatedAccessDefinitionQuery($kind, $id)), 201);
         }
         [$after, $limit] = $this->page($request);
-        $items = array_map($this->serialize(...), $this->service->definitions($kind, $after, $limit));
+        $items = $this->queries->execute(new AccessDefinitionsQuery($kind, $after, $limit));
 
         return new JsonResponse(['items' => $items,
             'next_after' => $items !== [] && count($items) === $limit ? $items[array_key_last($items)]['id'] : null]);
@@ -116,9 +132,13 @@ final class SisAccessController extends BaseController
     private function definition(ServerRequest $request, DefinitionKind $kind, EntityId $id): ResponseInterface
     {
         if ($request->getMethod() === 'DELETE') {
-            $this->service->delete($kind, $id);
+            $this->commands->execute(new DeleteAccessDefinitionCommand($kind, $id));
         } else {
-            $this->service->updateDescription($kind, $id, $this->description($request->getParsedBody()));
+            $this->commands->execute(new UpdateAccessDefinitionCommand(
+                $kind,
+                $id,
+                $this->description($request->getParsedBody()),
+            ));
         }
 
         return new EmptyResponse();
@@ -127,7 +147,7 @@ final class SisAccessController extends BaseController
     private function assignments(ServerRequest $request, GrantKind $kind, EntityId $id): ResponseInterface
     {
         [$after, $limit] = $this->page($request);
-        $items = $this->service->assignments($kind, $id, $after, $limit);
+        $items = $this->queries->execute(new AccessAssignmentsQuery($kind, $id, $after, $limit));
 
         return new JsonResponse(['target_ids' => $items,
             'next_after' => $items !== [] && count($items) === $limit ? $items[array_key_last($items)] : null]);
@@ -135,7 +155,12 @@ final class SisAccessController extends BaseController
 
     private function assign(ServerRequest $request, GrantKind $kind, string $id, string $target): ResponseInterface
     {
-        $this->service->assign($kind, new EntityId($id), new EntityId($target), $request->getMethod() === 'PUT');
+        $this->commands->execute(new ChangeAccessGrantCommand(
+            $kind,
+            new EntityId($id),
+            new EntityId($target),
+            $request->getMethod() === 'PUT',
+        ));
 
         return new EmptyResponse();
     }
@@ -172,12 +197,5 @@ final class SisAccessController extends BaseController
         }
 
         return $data['description'] ?? '';
-    }
-
-    /** @return array{id: string, name: string, description: string, is_system: bool} */
-    private function serialize(AccessDefinition $definition): array
-    {
-        return ['id' => $definition->id->value, 'name' => $definition->name,
-            'description' => $definition->description, 'is_system' => $definition->isSystem];
     }
 }

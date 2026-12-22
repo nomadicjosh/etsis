@@ -18,6 +18,8 @@ interface HistoryCheckRepository
     /** Indexed current authorization routing; no encrypted HR details or event replay. */
     public function employmentSubject(HistoryCheckSubject $kind, EntityId $id): EntityId;
     public function save(HistoryCheckReceipt $receipt): void;
+    /** The receipt with this id inside the selected scope, or null. */
+    public function find(HistoryCheckScope $scope, EntityId $id): ?HistoryCheckReceipt;
     /** @return list<HistoryCheckReceipt> At most eleven rows. */
     public function page(HistoryCheckScope $scope, ?EntityId $after): array;
 }

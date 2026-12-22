@@ -327,4 +327,73 @@ final class BackgroundImportTest extends TestCase
         $this->expectException(\InvalidArgumentException::class);
         $this->review($people, $queue, 5001);
     }
+
+    public function testStagedAndSubmittedReadBacksMatchTheirWritesAndRecordNothing(): void
+    {
+        require_once dirname(__DIR__) . '/Support/ServiceBuses.php';
+        [$f, $people, $queue] = $this->context();
+        $buses = new \ServiceBuses($queue);
+        $request = [
+            "csv" => "Given,Family,Email\nFictional,Bus,bus@example.invalid\n",
+            "mapping" => ["given_name" => 0, "family_name" => 1, "email" => 2],
+            "delimiter" => ",",
+            "reason" => "Fictional bus staging",
+        ];
+        $preview = $people->analyze(...$request);
+        $id = EntityId::generate();
+        $secret = \Domain\Import\ValueObject\ImportReviewSecret::generate();
+        $staged = new \Domain\Import\Query\StagedImportReviewQuery($id, $secret, "people", $preview);
+        try {
+            $buses->queries()->execute($staged);
+            self::fail("An unstaged import review was read back.");
+        } catch (\Domain\Shared\Exception\RecordNotFoundException) {
+            self::assertSame([], $f->sql->rows("sis_import_jobs"));
+        }
+        $buses->commands()->execute(
+            new \Domain\Import\Command\StageImportReviewCommand($id, $secret, "people", $request, $preview),
+        );
+        $jobs = $f->sql->rows("sis_import_jobs");
+        $audit = $f->sql->rows("sis_audit");
+        $review = $buses->queries()->execute($staged);
+        self::assertSame($id->value, $review["job_id"]);
+        self::assertSame($preview["rows"], $review["rows"]);
+        self::assertStringNotContainsString($secret->value, json_encode($review, JSON_THROW_ON_ERROR));
+        self::assertSame($jobs, $f->sql->rows("sis_import_jobs"));
+        self::assertSame($audit, $f->sql->rows("sis_audit"));
+        $this->rejects(
+            fn() => $buses->queries()->execute(new \Domain\Import\Query\StagedImportReviewQuery(
+                $id,
+                \Domain\Import\ValueObject\ImportReviewSecret::generate(),
+                "people",
+                $preview,
+            )),
+            AccessDeniedException::class,
+        );
+        $submitted = new \Domain\Import\Query\SubmittedImportReviewQuery($review["review_token"]);
+        $this->rejects(
+            fn() => $buses->queries()->execute($submitted),
+            \Domain\Shared\Exception\RecordNotFoundException::class,
+        );
+        $buses->commands()->execute(
+            new \Domain\Import\Command\SubmitImportReviewCommand($review["review_token"]),
+        );
+        $jobs = $f->sql->rows("sis_import_jobs");
+        $audit = $f->sql->rows("sis_audit");
+        $result = $buses->queries()->execute($submitted);
+        self::assertSame("queued", $result["state"]);
+        self::assertSame($result, $queue->submit($review["review_token"]));
+        self::assertSame($result, $queue->status($id));
+        self::assertSame($jobs, $f->sql->rows("sis_import_jobs"));
+        self::assertSame($audit, $f->sql->rows("sis_audit"));
+    }
+
+    private function rejects(callable $work, string $exception): void
+    {
+        try {
+            $work();
+            self::fail("Expected " . $exception);
+        } catch (\Throwable $e) {
+            self::assertInstanceOf($exception, $e);
+        }
+    }
 }

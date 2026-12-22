@@ -9,6 +9,7 @@ use Domain\Audit\Repository\AuditTrail;
 use Domain\Communications\Service\MessageCipher;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\Persistence\UnitOfWork;
 use Domain\Shared\Security\StudentAccess;
 use Domain\Shared\Service\Clock;
@@ -190,6 +191,22 @@ final readonly class ConsoleOperationService
                     $this->receipts->save($r);
                 }
             });
+        }
+        return $this->show($id);
+    }
+
+    /** Reads back an executed review's receipt for the same operator and token; records nothing. */
+    public function executed(#[\SensitiveParameter] string $token): array
+    {
+        $actor = $this->authorize();
+        $plan = $this->plan($token, $actor);
+        $id = new EntityId($plan['id']);
+        $r = $this->receipts->find($id);
+        if ($r === null) {
+            throw new RecordNotFoundException();
+        }
+        if ($r['actor'] !== $actor->value || !hash_equals($r['token_hash'], hash('sha256', $token))) {
+            throw new AccessDeniedException();
         }
         return $this->show($id);
     }

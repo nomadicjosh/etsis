@@ -262,4 +262,40 @@ final class OperationsConsoleTest extends TestCase
         self::assertSame(140, $events);
         self::assertSame($before, \EventStoreFixture::historyDigest($f->sis->sql));
     }
+
+    public function testExecutedReadBackMatchesTheExecutionForItsOwnerAndLaunchesNothing(): void
+    {
+        require_once dirname(__DIR__) . '/Support/ServiceBuses.php';
+        $f = $this->fixture();
+        $buses = new \ServiceBuses($f->service);
+        $review = $buses->queries()->execute(new \Domain\Workspace\Query\ReviewConsoleOperationQuery(
+            'documents_verify',
+            'Fictional bus read-back.',
+            300,
+        ));
+        $read = new \Domain\Workspace\Query\ExecutedConsoleOperationQuery($review['review_token']);
+        try {
+            $buses->queries()->execute($read);
+            self::fail('An unexecuted review was read back.');
+        } catch (\Domain\Shared\Exception\RecordNotFoundException) {
+            self::assertSame(0, $f->launcher->calls);
+        }
+        $buses->commands()->execute(
+            new \Domain\Workspace\Command\ExecuteConsoleOperationCommand($review['review_token']),
+        );
+        $files = glob($f->root . '/receipts/*') ?: [];
+        $audit = $f->sis->sql->fetch('SELECT COUNT(*) AS c FROM sis_audit')[0]['c'];
+        $r = $buses->queries()->execute($read);
+        self::assertSame($r, $f->service->execute($review['review_token']));
+        self::assertSame(1, $f->launcher->calls);
+        self::assertStringNotContainsString($review['review_token'], json_encode($r, JSON_THROW_ON_ERROR));
+        $buses->queries()->execute($read);
+        self::assertSame($files, glob($f->root . '/receipts/*') ?: []);
+        self::assertSame($audit, $f->sis->sql->fetch('SELECT COUNT(*) AS c FROM sis_audit')[0]['c']);
+        $other = $f->sis->user();
+        $f->grant($other);
+        $f->sis->access->actor = $other;
+        $this->expectException(AccessDeniedException::class);
+        $buses->queries()->execute($read);
+    }
 }

@@ -4,10 +4,17 @@ declare(strict_types=1);
 
 namespace Application\Http\Controller;
 
-use Domain\Import\Service\MappedImportService;
-use Domain\Import\Service\ImportQueueService;
 use Application\Http\FormInput;
+use Codefy\CommandBus\CommandBus;
+use Codefy\QueryBus\QueryBus;
+use Domain\Import\Command\StageImportReviewCommand;
+use Domain\Import\Command\SubmitImportReviewCommand;
 use Domain\Import\Enum\CatalogImportTarget;
+use Domain\Import\Query\PreviewMappedImportQuery;
+use Domain\Import\Query\StagedImportReviewQuery;
+use Domain\Import\Query\SubmittedImportReviewQuery;
+use Domain\Import\ValueObject\ImportReviewSecret;
+use Domain\Shared\ValueObject\EntityId;
 use InvalidArgumentException;
 use Laminas\Diactoros\Response\JsonResponse;
 use Psr\Http\Message\ResponseInterface;
@@ -15,29 +22,38 @@ use Qubus\Http\ServerRequest;
 
 final readonly class SisMappedImportController
 {
-    public function __construct(private MappedImportService $service, private ImportQueueService $queue)
-    {
+    public function __construct(
+        private CommandBus $commands,
+        private QueryBus $queries,
+    ) {
     }
 
     public function preview(#[\SensitiveParameter] ServerRequest $request): ResponseInterface
     {
         $data = $this->data($request);
+        $target = $data['target'] ?? 'course';
+        $preview = $this->queries->execute(new PreviewMappedImportQuery(
+            $data["source"],
+            $data["csv"],
+            $data["mapping"],
+            $data["delimiter"] ?? ",",
+            $data["choices"] ?? [],
+            CatalogImportTarget::from($data["target"] ?? "course"),
+        ));
+        $id = EntityId::generate();
+        $secret = ImportReviewSecret::generate();
+        $this->commands->execute(new StageImportReviewCommand($id, $secret, $target, $data, $preview));
 
         return new JsonResponse(
-            $this->queue->stage($data['target'] ?? 'course', $data, $this->service->preview(
-                $data["source"],
-                $data["csv"],
-                $data["mapping"],
-                $data["delimiter"] ?? ",",
-                $data["choices"] ?? [],
-                CatalogImportTarget::from($data["target"] ?? "course"),
-            )),
+            $this->queries->execute(new StagedImportReviewQuery($id, $secret, $target, $preview)),
         );
     }
 
     public function commit(#[\SensitiveParameter] ServerRequest $request): ResponseInterface
     {
-        return new JsonResponse($this->queue->submit(FormInput::from($request)->text('review_token', 4096)));
+        $token = FormInput::from($request)->text('review_token', 4096);
+        $this->commands->execute(new SubmitImportReviewCommand($token));
+        return new JsonResponse($this->queries->execute(new SubmittedImportReviewQuery($token)));
     }
 
     /** @return array<string, mixed> */

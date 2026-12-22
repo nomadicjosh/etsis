@@ -301,6 +301,39 @@ final class HistoryCheckServiceTest extends TestCase
         self::assertSame($before, $f->facts());
     }
 
+    public function testRecordedReadBackMatchesTheCheckForTheSameCheckerAndRecordsNothing(): void
+    {
+        require_once dirname(__DIR__) . '/Support/WaitlistVerificationFixture.php';
+        require_once dirname(__DIR__) . '/Support/ServiceBuses.php';
+        $f = new \Tests\Support\WaitlistVerificationFixture();
+        $f->close('removed');
+        $s = $f->sis;
+        $buses = new \ServiceBuses($this->service($s));
+        $receipt = EntityId::generate();
+        $read = new \Domain\Support\Query\RecordedHistoryCheckQuery(HistoryCheckSubject::Waitlist, $f->entry, $receipt);
+        try {
+            $buses->queries()->execute($read);
+            self::fail('An unrecorded history check was read back.');
+        } catch (\Domain\Shared\Exception\RecordNotFoundException) {
+            self::assertSame([], $s->sql->rows('sis_history_checks'));
+        }
+        $buses->commands()->execute(
+            new \Domain\Support\Command\RunHistoryCheckCommand(HistoryCheckSubject::Waitlist, $f->entry, $receipt),
+        );
+        $checks = $s->sql->rows('sis_history_checks');
+        $audit = $s->sql->rows('sis_audit');
+        $result = $buses->queries()->execute($read);
+        self::assertSame($receipt->value, $result['receipt']['reference']);
+        self::assertSame('verified', $result['result']['status']);
+        self::assertSame(200, $result['event_limit']);
+        $history = $this->service($s)->history(HistoryCheckSubject::Waitlist, $f->entry)['items'];
+        self::assertSame([$result['receipt']], $history);
+        $buses->queries()->execute($read);
+        self::assertSame($checks, $s->sql->rows('sis_history_checks'));
+        self::assertCount(count($audit) + 1, $s->sql->rows('sis_audit'));
+        self::assertSame($audit, array_slice($s->sql->rows('sis_audit'), 0, count($audit)));
+    }
+
     public function testWaitlistSupportRequiresEverySourceDutyAndProtectsSuperOwners(): void
     {
         require_once dirname(__DIR__) . '/Support/WaitlistVerificationFixture.php';

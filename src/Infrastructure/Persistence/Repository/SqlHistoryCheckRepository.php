@@ -79,6 +79,25 @@ final readonly class SqlHistoryCheckRepository implements HistoryCheckRepository
         return new EntityId($row['employee_id']);
     }
 
+    public function find(HistoryCheckScope $scope, EntityId $id): ?HistoryCheckReceipt
+    {
+        $q = $this->sql->quote(...);
+        $row = $this->sql->fetch(
+            "SELECT * FROM " . $q("sis_history_checks") . " WHERE " . $q("id") . " = ?",
+            [$id->value],
+            1,
+        )[0] ?? null;
+        if ($row === null) {
+            return null;
+        }
+        foreach ($scope->criteria() as $key => $value) {
+            if (!array_key_exists($key, $row) || $row[$key] !== $value) {
+                return null;
+            }
+        }
+        return $this->open($row, $scope);
+    }
+
     public function page(HistoryCheckScope $scope, ?EntityId $after): array
     {
         $q = $this->sql->quote(...);

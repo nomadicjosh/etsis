@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Tests\Integration;
 
+require_once dirname(__DIR__) . '/Support/ServiceBuses.php';
+
 use Application\Http\Controller\SisOperationsController;
 use Domain\Access\Repository\AccessRepository;
 use Domain\Audit\Repository\AuditTrail;
@@ -158,7 +160,10 @@ final class RosterSearchTest extends TestCase
                 "student_id",
             ),
         );
-        $response = new SisOperationsController($service, $this->actorNames())->rosterCsv(
+        $response = new SisOperationsController(
+            new \ServiceBuses($service)->queries(),
+            $this->actorNames(),
+        )->rosterCsv(
             new ServerRequest([], [], "/fixture/", "POST")->withParsedBody([
                 "grade_status" => "graded",
                 "export_revision" => $service->page("roster", $section->id, gradeStatus: "graded")["export_revision"],
@@ -197,7 +202,10 @@ final class RosterSearchTest extends TestCase
             }
         }
         $this->expectException(AccessDeniedException::class);
-        new SisOperationsController($service, $this->actorNames())->rosterCsv(
+        new SisOperationsController(
+            new \ServiceBuses($service)->queries(),
+            $this->actorNames(),
+        )->rosterCsv(
             new ServerRequest([], [], "/fixture/", "POST")->withParsedBody(["grade_status" => "graded"]),
             $section->id->value,
         );

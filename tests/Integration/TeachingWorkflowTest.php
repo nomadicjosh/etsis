@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 require_once dirname(__DIR__) . "/Support/SisFixture.php";
+require_once dirname(__DIR__) . "/Support/ServiceBuses.php";
 
 use Application\Http\Controller\SisOperationsController;
 use Domain\Access\Repository\AccessRepository;
@@ -74,7 +75,7 @@ final class TeachingWorkflowTest extends TestCase
         $f = new SisFixture();
         $section = $f->section(20, 0, $f->access->actor);
         $controller = new SisOperationsController(
-            $this->operations($f),
+            new \ServiceBuses($this->operations($f))->queries(),
             new \Application\View\ActorNames($this->createStub(\Domain\Audit\Repository\ActorDirectory::class)),
         );
         $request = new ServerRequest([], [], '/sis/ui/context/roster/' . $section->id->value . '/', 'POST')
@@ -237,7 +238,7 @@ final class TeachingWorkflowTest extends TestCase
             ["person_id" => $student->personId->value],
         );
         $controller = new SisOperationsController(
-            $this->operations($f),
+            new \ServiceBuses($this->operations($f))->queries(),
             new \Application\View\ActorNames($this->createStub(\Domain\Audit\Repository\ActorDirectory::class)),
         );
         $request = new ServerRequest(

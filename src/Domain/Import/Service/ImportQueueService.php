@@ -4,14 +4,17 @@ declare(strict_types=1);
 
 namespace Domain\Import\Service;
 
+use DateTimeImmutable;
 use DateTimeZone;
 use Domain\Audit\Repository\AuditTrail;
 use Domain\Communications\Service\MessageCipher;
 use Domain\Import\Enum\CatalogImportTarget;
 use Domain\Import\Repository\ImportQueueRepository;
 use Domain\Import\ValueObject\ImportPlanFingerprint;
+use Domain\Import\ValueObject\ImportReviewSecret;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\Persistence\UnitOfWork;
 use Domain\Shared\Security\StudentAccess;
 use Domain\Shared\Service\Clock;
@@ -47,13 +50,28 @@ final readonly class ImportQueueService
         #[\SensitiveParameter] array $request,
         #[\SensitiveParameter] array $preview,
     ): array {
+        $id = EntityId::generate();
+        $secret = ImportReviewSecret::generate();
+        $this->stageReview($id, $secret, $target, $request, $preview);
+        return $this->staged($id, $secret, $target, $preview);
+    }
+
+    /**
+     * Stores a server-produced, ready preview for review under a caller-supplied job id. The caller's secret is
+     * kept only as a hash; an unready preview stores nothing.
+     * @param array<string,mixed> $request
+     * @param array<string,mixed> $preview
+     */
+    public function stageReview(
+        EntityId $id,
+        #[\SensitiveParameter] ImportReviewSecret $secret,
+        string $target,
+        #[\SensitiveParameter] array $request,
+        #[\SensitiveParameter] array $preview,
+    ): void {
         $actor = $this->actor($target);
-        if (
-            !($preview["ready"] ?? false) ||
-            ($target !== "people" &&
-                !is_string($preview["review_token"] ?? null))
-        ) {
-            return $preview;
+        if (!self::stageable($target, $preview)) {
+            return;
         }
         $plan = $target === "people" ? $preview["rows"] : $preview["plan"];
         if (count($plan) < 1 || count($plan) > 5000) {
@@ -61,7 +79,6 @@ final readonly class ImportQueueService
                 trans("Use between one and 5,000 records per import."),
             );
         }
-        $id = EntityId::generate();
         $payload = $this->cipher->seal(
             json_encode(
                 [
@@ -88,17 +105,6 @@ final readonly class ImportQueueService
         }
         $digest = hash("sha256", $payload);
         $expires = $this->clock->now()->modify("+20 minutes");
-        $token = $this->cipher->seal(
-            json_encode(
-                [
-                    "kind" => "import-submission",
-                    "job_id" => $id->value,
-                    "actor" => $actor->value,
-                    "artifact_hash" => $digest,
-                ],
-                JSON_THROW_ON_ERROR,
-            ),
-        );
         $this->transactions->run(function () use (
             $id,
             $actor,
@@ -106,7 +112,7 @@ final readonly class ImportQueueService
             $plan,
             $payload,
             $digest,
-            $token,
+            $secret,
             $expires,
         ): void {
             $this->queue->stage(
@@ -115,7 +121,7 @@ final readonly class ImportQueueService
                     "owner_user_id" => $actor->value,
                     "target" => $target,
                     "state" => "review",
-                    "review_hash" => hash("sha256", $token),
+                    "review_hash" => $secret->hash(),
                     "total" => count($plan),
                     "processed" => 0,
                     "imported" => 0,
@@ -137,7 +143,7 @@ final readonly class ImportQueueService
             $artifact = $this->queue->artifact($id);
             if (
                 $saved["state"] !== "review" ||
-                $saved["review_hash"] !== hash("sha256", $token) ||
+                $saved["review_hash"] !== $secret->hash() ||
                 $artifact === null ||
                 $artifact["encrypted_payload"] !== $payload ||
                 $artifact["payload_hash"] !== $digest
@@ -147,18 +153,71 @@ final readonly class ImportQueueService
                 );
             }
         });
+    }
+
+    /**
+     * Reads back a staged review for its owner and seals its submission proof; records nothing. An unready
+     * preview is returned unchanged, as staging stored nothing for it.
+     * @param array<string,mixed> $preview
+     * @return array<string,mixed>
+     */
+    public function staged(
+        EntityId $id,
+        #[\SensitiveParameter] ImportReviewSecret $secret,
+        string $target,
+        #[\SensitiveParameter] array $preview,
+    ): array {
+        $actor = $this->actor($target);
+        if (!self::stageable($target, $preview)) {
+            return $preview;
+        }
+        if ($this->queue->job($id) === null) {
+            throw new RecordNotFoundException(trans("Import review not found."));
+        }
+        $job = $this->owned($id, $actor);
+        $artifact = $this->queue->artifact($id);
+        if (
+            $job["target"] !== $target ||
+            !hash_equals($job["review_hash"], $secret->hash())
+        ) {
+            throw new AccessDeniedException(
+                trans("This import review belongs to another request."),
+            );
+        }
+        if ($job["state"] !== "review" || $artifact === null) {
+            throw new RecordNotFoundException(trans("Import review not found."));
+        }
+        $token = $this->cipher->seal(
+            json_encode(
+                [
+                    "kind" => "import-submission",
+                    "job_id" => $id->value,
+                    "actor" => $actor->value,
+                    "artifact_hash" => $artifact["payload_hash"],
+                    "secret" => $secret->value,
+                ],
+                JSON_THROW_ON_ERROR,
+            ),
+        );
+        $this->actor($target, $actor);
         return array_replace($preview, [
             "job_id" => $id->value,
             "target" => $target,
             "review_token" => $token,
-            "expires_at" => $expires->getTimestamp(),
+            "expires_at" => new DateTimeImmutable($job["expires_at"], new DateTimeZone("UTC"))->getTimestamp(),
         ]);
     }
 
-    /** Confirmation queues work; it never creates catalog or person records. */
-    public function submit(#[\SensitiveParameter] string $token): array
+    /** @param array<string,mixed> $preview */
+    private static function stageable(string $target, #[\SensitiveParameter] array $preview): bool
     {
-        $owner = $this->access->authenticatedUserId();
+        return ($preview["ready"] ?? false) &&
+        ($target === "people" || is_string($preview["review_token"] ?? null));
+    }
+
+    /** @return array{0:EntityId,1:array<string,mixed>} */
+    private function proof(#[\SensitiveParameter] string $token, EntityId $owner): array
+    {
         try {
             if (strlen($token) > 4096) {
                 throw new InvalidArgumentException();
@@ -171,28 +230,36 @@ final readonly class ImportQueueService
             );
             if (
                 !is_array($proof) ||
-                count($proof) !== 4 ||
+                count($proof) !== 5 ||
                 ($proof["kind"] ?? null) !== "import-submission" ||
                 ($proof["actor"] ?? null) !== $owner->value ||
-                !is_string($proof["artifact_hash"] ?? null)
+                !is_string($proof["artifact_hash"] ?? null) ||
+                !is_string($proof["secret"] ?? null)
             ) {
                 throw new InvalidArgumentException();
             }
-            $id = new EntityId($proof["job_id"]);
+            $proof["secret"] = new ImportReviewSecret($proof["secret"]);
+            return [new EntityId($proof["job_id"]), $proof];
         } catch (Throwable) {
             throw new InvalidArgumentException(
                 trans("Review the import again before queuing it."),
             );
         }
+    }
+
+    /** Confirmation queues work; it never creates catalog or person records. */
+    public function submit(#[\SensitiveParameter] string $token): array
+    {
+        $owner = $this->access->authenticatedUserId();
+        [$id, $proof] = $this->proof($token, $owner);
         return $this->transactions->run(function () use (
             $id,
             $owner,
-            $token,
             $proof,
         ): array {
             $job = $this->owned($id, $owner);
             $this->actor($job["target"], $owner);
-            if (!hash_equals($job["review_hash"], hash("sha256", $token))) {
+            if (!hash_equals($job["review_hash"], $proof["secret"]->hash())) {
                 throw new AccessDeniedException(
                     trans("This import review belongs to another request."),
                 );
@@ -248,6 +315,29 @@ final readonly class ImportQueueService
                 );
             }
             return self::describe($saved);
+        });
+    }
+
+    /** Reads back a submitted review for its owner, with submission's checks; records nothing. */
+    public function submitted(#[\SensitiveParameter] string $token): array
+    {
+        $owner = $this->access->authenticatedUserId();
+        [$id, $proof] = $this->proof($token, $owner);
+        return $this->transactions->run(function () use ($id, $owner, $proof): array {
+            if ($this->queue->job($id) === null) {
+                throw new RecordNotFoundException(trans("Import review not found."));
+            }
+            $job = $this->owned($id, $owner);
+            $this->actor($job["target"], $owner);
+            if (!hash_equals($job["review_hash"], $proof["secret"]->hash())) {
+                throw new AccessDeniedException(
+                    trans("This import review belongs to another request."),
+                );
+            }
+            if ($job["state"] === "review") {
+                throw new RecordNotFoundException(trans("Import submission not found."));
+            }
+            return self::describe($job);
         });
     }
 

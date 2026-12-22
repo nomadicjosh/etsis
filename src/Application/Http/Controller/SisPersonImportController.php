@@ -5,8 +5,15 @@ declare(strict_types=1);
 namespace Application\Http\Controller;
 
 use Application\Http\FormInput;
-use Domain\Import\Service\PersonImportService;
-use Domain\Import\Service\ImportQueueService;
+use Codefy\CommandBus\CommandBus;
+use Codefy\QueryBus\QueryBus;
+use Domain\Import\Command\StageImportReviewCommand;
+use Domain\Import\Command\SubmitImportReviewCommand;
+use Domain\Import\Query\PreviewPersonImportQuery;
+use Domain\Import\Query\StagedImportReviewQuery;
+use Domain\Import\Query\SubmittedImportReviewQuery;
+use Domain\Import\ValueObject\ImportReviewSecret;
+use Domain\Shared\ValueObject\EntityId;
 use InvalidArgumentException;
 use Laminas\Diactoros\Response\JsonResponse;
 use Psr\Http\Message\ResponseInterface;
@@ -17,8 +24,8 @@ use function Codefy\Framework\Helpers\trans;
 final readonly class SisPersonImportController
 {
     public function __construct(
-        private PersonImportService $service,
-        private ImportQueueService $queue,
+        private CommandBus $commands,
+        private QueryBus $queries,
     ) {
     }
 
@@ -58,22 +65,26 @@ final readonly class SisPersonImportController
                 trans("Choose a UTF-8 people CSV up to 2 MB."),
             );
         }
+        $preview = $this->queries->execute(new PreviewPersonImportQuery($csv, $mapping, $delimiter, $reason));
+        $id = EntityId::generate();
+        $secret = ImportReviewSecret::generate();
+        $this->commands->execute(new StageImportReviewCommand(
+            $id,
+            $secret,
+            "people",
+            ["csv" => $csv, "mapping" => $mapping, "delimiter" => $delimiter, "reason" => $reason],
+            $preview,
+        ));
         return new JsonResponse(
-            $this->queue->stage(
-                "people",
-                ["csv" => $csv, "mapping" => $mapping, "delimiter" => $delimiter, "reason" => $reason],
-                $this->service->analyze($csv, $mapping, $delimiter, $reason),
-            ),
+            $this->queries->execute(new StagedImportReviewQuery($id, $secret, "people", $preview)),
         );
     }
 
     public function commit(
         #[\SensitiveParameter] ServerRequest $request,
     ): ResponseInterface {
-        return new JsonResponse(
-            $this->queue->submit(
-                FormInput::from($request)->text("review_token", 4096),
-            ),
-        );
+        $token = FormInput::from($request)->text("review_token", 4096);
+        $this->commands->execute(new SubmitImportReviewCommand($token));
+        return new JsonResponse($this->queries->execute(new SubmittedImportReviewQuery($token)));
     }
 }

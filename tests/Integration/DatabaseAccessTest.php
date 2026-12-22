@@ -8,11 +8,14 @@ use Codefy\Framework\Auth\Repository\AuthUserRepository;
 use Codefy\Framework\Http\Middleware\Auth\UserCookieDecryptMiddleware;
 use Codefy\Framework\Http\RequestContext;
 use Domain\Access\AccessDefinition;
+use Domain\Access\Command\CreateAccessDefinitionCommand;
+use Domain\Access\Query\CreatedAccessDefinitionQuery;
 use Domain\Access\Enum\DefinitionKind;
 use Domain\Access\Enum\GrantKind;
 use Domain\Access\Service\AccessService;
 use Domain\Access\Service\BootstrapAccess;
 use Domain\Shared\Exception\AccessDeniedException;
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\ValueObject\EntityId;
 use Infrastructure\Persistence\Repository\SqlAccessRepository;
 use Infrastructure\Persistence\UserAuth;
@@ -23,6 +26,7 @@ use Qubus\Http\ServerRequest;
 use Qubus\Routing\Handlers\CallableRequestHandler;
 
 require_once dirname(__DIR__) . '/Support/SisFixture.php';
+require_once dirname(__DIR__) . '/Support/ServiceBuses.php';
 
 final class DatabaseAccessTest extends TestCase
 {
@@ -504,6 +508,35 @@ final class DatabaseAccessTest extends TestCase
         $this->service->directory(DefinitionKind::Role, '', null, 50, GrantKind::UserPermission, $manager);
     }
 
+    public function testCreatedDefinitionReadsBackWithoutRecordingAndRefusesUnknownIds(): void
+    {
+        $buses = new ServiceBuses($this->service);
+        $sql = $this->fixture->sql;
+        $missing = EntityId::generate();
+        $audit = $sql->rows('sis_audit');
+        try {
+            $buses->queries()->execute(new CreatedAccessDefinitionQuery(DefinitionKind::Role, $missing));
+            self::fail('An uncreated definition must not be found.');
+        } catch (RecordNotFoundException) {
+        }
+        self::assertSame($audit, $sql->rows('sis_audit'));
+        $id = EntityId::generate();
+        $buses->commands()->execute(
+            new CreateAccessDefinitionCommand(DefinitionKind::Role, $id, 'bursar-office', 'Bursar')
+        );
+        $audit = $sql->rows('sis_audit');
+        $roles = $sql->rows('sis_access_roles');
+        self::assertSame(
+            ['id' => $id->value, 'name' => 'bursar-office', 'description' => 'Bursar', 'is_system' => false],
+            $buses->queries()->execute(new CreatedAccessDefinitionQuery(DefinitionKind::Role, $id)),
+        );
+        self::assertSame($audit, $sql->rows('sis_audit'));
+        self::assertSame($roles, $sql->rows('sis_access_roles'));
+        $this->fixture->access->actor = $this->fixture->user();
+        $this->expectException(AccessDeniedException::class);
+        $buses->queries()->execute(new CreatedAccessDefinitionQuery(DefinitionKind::Role, $id));
+    }
+
     public function testRealRouterAcceptsAssignmentsAndProtectsPrivateResponses(): void
     {
         $container = new \Qubus\Injector\Psr11\Container(\Qubus\Injector\Config\InjectorFactory::create([
@@ -512,7 +545,8 @@ final class DatabaseAccessTest extends TestCase
                 \Qubus\Routing\Interfaces\MiddlewareResolver::class => \Qubus\Routing\Route\InjectorMiddlewareResolver::class,
             ],
         ]));
-        $container->share(new SisAccessController($this->service));
+        $buses = new ServiceBuses($this->service);
+        $container->share(new SisAccessController($buses->commands(), $buses->queries()));
         $router = new \Qubus\Routing\Router(new \Qubus\Routing\Route\RouteCollector(), $container);
         (require dirname(__DIR__, 2) . '/routes/web/sis-access.php')($router);
         $response = $router->match((new ServerRequest([], [], '/sis/access/roles/', 'POST'))

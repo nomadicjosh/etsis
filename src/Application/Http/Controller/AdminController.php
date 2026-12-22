@@ -4,12 +4,14 @@ declare(strict_types=1);
 
 namespace Application\Http\Controller;
 
+use Codefy\CommandBus\CommandBus;
 use Codefy\Framework\Http\BaseController;
-use Codefy\QueryBus\UnresolvableQueryHandlerException;
+use Domain\User\Command\DestroyAdminUserCommand;
+use Domain\User\Command\EditAdminUserCommand;
+use Domain\User\Command\StoreAdminUserCommand;
 use Domain\User\Validator\DestroyUserValidator;
 use Domain\User\Validator\StoreUserValidator;
 use Domain\User\Validator\UpdateUserValidator;
-use Domain\User\Service\UserService;
 use Psr\Http\Message\ResponseInterface;
 use Qubus\Http\ServerRequest;
 use Qubus\Routing\Exceptions\NamedRouteNotFoundException;
@@ -25,7 +27,7 @@ final class AdminController extends BaseController
 {
     private string $dashboardTemplate = 'framework::backend/index';
 
-    public function __construct(protected Psr7Router $router)
+    public function __construct(protected Psr7Router $router, private readonly CommandBus $commands)
     {
     }
 
@@ -45,11 +47,9 @@ final class AdminController extends BaseController
     }
 
     /**
-     * @throws UnresolvableQueryHandlerException
-     * @throws \ReflectionException
      * @throws \Exception
      */
-    public function users(UserService $service): ResponseInterface
+    public function users(): ResponseInterface
     {
         return $this->redirect(url: '/admin/workspace/people/');
     }
@@ -60,11 +60,11 @@ final class AdminController extends BaseController
      * @throws \Exception
      * @throws \ReflectionException
      */
-    public function store(ServerRequest $request, UserService $service): ResponseInterface
+    public function store(ServerRequest $request): ResponseInterface
     {
-        $service->createUser(
+        $this->commands->execute(new StoreAdminUserCommand(
             StoreUserValidator::make($request)
-        );
+        ));
 
         return $this->redirect(
             url: $this->router->url(
@@ -79,11 +79,11 @@ final class AdminController extends BaseController
      * @throws \ReflectionException
      * @throws \Exception
      */
-    public function edit(ServerRequest $request, UserService $service): ResponseInterface
+    public function edit(ServerRequest $request): ResponseInterface
     {
-        $service->updateUser(
+        $this->commands->execute(new EditAdminUserCommand(
             UpdateUserValidator::make($request)
-        );
+        ));
 
         return $this->redirect(
             url: $this->router->url(
@@ -97,11 +97,11 @@ final class AdminController extends BaseController
      * @throws \ReflectionException
      * @throws NamedRouteNotFoundException
      */
-    public function destroy(ServerRequest $request, UserService $service): ResponseInterface
+    public function destroy(ServerRequest $request): ResponseInterface
     {
-        $service->deleteUser(
+        $this->commands->execute(new DestroyAdminUserCommand(
             DestroyUserValidator::make($request)
-        );
+        ));
 
         return $this->redirect(
             url: $this->router->url(

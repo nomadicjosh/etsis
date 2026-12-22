@@ -80,16 +80,34 @@ final readonly class AccessService
         return ['items' => $rows, 'next_after' => $more ? (string) $rows[$limit - 1]['id'] : null];
     }
 
-    public function create(DefinitionKind $kind, string $name, string $description = ''): AccessDefinition
-    {
-        return $this->transactions->run(function () use ($kind, $name, $description): AccessDefinition {
+    public function create(
+        DefinitionKind $kind,
+        string $name,
+        string $description = '',
+        ?EntityId $id = null,
+    ): AccessDefinition {
+        return $this->transactions->run(function () use ($kind, $name, $description, $id): AccessDefinition {
             $this->repository->lock();
             $actor = $this->access->requirePermission(self::MANAGE);
-            $definition = new AccessDefinition(EntityId::generate(), $name, $description);
+            $definition = new AccessDefinition($id ?? EntityId::generate(), $name, $description);
             $this->repository->add($kind, $definition);
             $this->audit->record($actor, 'access.' . $kind->value . '.created', $definition->id);
 
             return $definition;
+        });
+    }
+
+    /**
+     * Reads back a definition created under a caller-supplied id, under the same lock and permission as the
+     * creation. Records nothing; a definition that was never created is not found.
+     */
+    public function created(DefinitionKind $kind, EntityId $id): AccessDefinition
+    {
+        return $this->transactions->run(function () use ($kind, $id): AccessDefinition {
+            $this->repository->lock();
+            $this->access->requirePermission(self::MANAGE);
+
+            return $this->repository->definition($kind, $id);
         });
     }
 
