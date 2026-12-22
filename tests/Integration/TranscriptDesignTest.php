@@ -80,6 +80,40 @@ final class TranscriptDesignTest extends TestCase
         );
     }
 
+    public function testBusPublicationReadsBackWithoutRecording(): void
+    {
+        [$t, $service, , , , $d] = $this->fixture();
+        $r = $service->review(null, 0, $d, "Fictional reviewed publication.");
+        $args = [
+            new EntityId($r["proposal"]["id"]),
+            0,
+            $d,
+            $r["proposal"]["reason"],
+            new EntityId($r["operation_id"]),
+            $r["review_token"],
+        ];
+        require_once dirname(__DIR__) . '/Support/ServiceBuses.php';
+        $buses = new \ServiceBuses($service);
+        $tables = ['sis_audit', 'sis_history_events'];
+        $before = array_map($t->sis->sql->rows(...), $tables);
+        try {
+            $buses->queries()->execute(new \Domain\Transcript\Query\PublishedTranscriptLayoutQuery(...$args));
+            self::fail('An unpublished layout must not read back.');
+        } catch (\Domain\Shared\Exception\RecordNotFoundException) {
+        }
+        self::assertSame($before, array_map($t->sis->sql->rows(...), $tables));
+        $buses->commands()->execute(new \Domain\Transcript\Command\PublishTranscriptLayoutCommand(...$args));
+        $after = array_map($t->sis->sql->rows(...), $tables);
+        $read = $buses->queries()->execute(new \Domain\Transcript\Query\PublishedTranscriptLayoutQuery(...$args));
+        self::assertSame($service->confirm(...$args), $read);
+        self::assertSame(1, $read['version']);
+        self::assertSame($after, array_map($t->sis->sql->rows(...), $tables));
+        $changed = $args;
+        $changed[3] = 'Fictional different reason.';
+        $this->expectException(\Domain\Shared\Exception\AccessDeniedException::class);
+        $service->confirmed(...$changed);
+    }
+
     public function testPublicationRetryRetirementAndProtectedHistory(): void
     {
         [$t, $service, $ledger, $catalog, , $d] = $this->fixture();

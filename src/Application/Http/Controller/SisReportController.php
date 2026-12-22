@@ -5,7 +5,15 @@ declare(strict_types=1);
 namespace Application\Http\Controller;
 
 use Application\Http\FormInput;
-use Domain\Reporting\Service\ReportService;
+use Codefy\CommandBus\CommandBus;
+use Codefy\QueryBus\QueryBus;
+use Domain\Reporting\Command\CreateStudentReportCommand;
+use Domain\Reporting\Command\ShareStudentReportCommand;
+use Domain\Reporting\Command\UnshareStudentReportCommand;
+use Domain\Reporting\Query\RunStudentReportQuery;
+use Domain\Reporting\Query\StudentReportExportPageQuery;
+use Domain\Reporting\Query\StudentReportQuery;
+use Domain\Reporting\Query\StudentReportSharesQuery;
 use Domain\Shared\ValueObject\EntityId;
 use Laminas\Diactoros\Response\JsonResponse;
 use Laminas\Diactoros\Response\TextResponse;
@@ -16,63 +24,69 @@ use Qubus\Http\ServerRequest;
 
 final readonly class SisReportController
 {
-    public function __construct(private ReportService $service)
+    public function __construct(private CommandBus $commands, private QueryBus $queries)
     {
     }
 
     public function create(ServerRequest $request): ResponseInterface
     {
         $f = FormInput::from($request);
-        $report = $this->service->create(
+        $id = EntityId::generate();
+        $this->commands->execute(new CreateStudentReportCommand(
+            $id,
             $f->text('name'),
             $f->optionalId('program_id'),
             $f->optionalId('term_id'),
             $f->optionalBoolean('active')
-        );
+        ));
 
-        return new JsonResponse(['id' => $report->id->value], 201);
+        return new JsonResponse(['id' => $id->value], 201);
     }
 
     public function share(ServerRequest $request, string $id): ResponseInterface
     {
-        $this->service->share(new EntityId($id), FormInput::from($request)->id('user_id'));
+        $this->commands->execute(
+            new ShareStudentReportCommand(new EntityId($id), FormInput::from($request)->id('user_id'))
+        );
 
         return new JsonResponse(['status' => 'shared']);
     }
 
     public function shares(ServerRequest $request, string $id): ResponseInterface
     {
-        return new JsonResponse($this->service->shares(
+        return new JsonResponse($this->queries->execute(new StudentReportSharesQuery(
             new EntityId($id),
             FormInput::from($request)->optionalId('after')
-        ));
+        )));
     }
 
     public function unshare(string $id, string $user): ResponseInterface
     {
-        $this->service->unshare(new EntityId($id), new EntityId($user));
+        $this->commands->execute(new UnshareStudentReportCommand(new EntityId($id), new EntityId($user)));
 
         return new JsonResponse(['status' => 'revoked']);
     }
 
     public function show(string $id): ResponseInterface
     {
-        return new JsonResponse($this->service->view(new EntityId($id)));
+        return new JsonResponse($this->queries->execute(new StudentReportQuery(new EntityId($id))));
     }
 
     public function run(ServerRequest $request, string $id): ResponseInterface
     {
-        return new JsonResponse($this->service->run(new EntityId($id), FormInput::from($request)->optionalId('after')));
+        return new JsonResponse($this->queries->execute(
+            new RunStudentReportQuery(new EntityId($id), FormInput::from($request)->optionalId('after'))
+        ));
     }
 
     public function export(ServerRequest $request, string $id): ResponseInterface
     {
         $input = FormInput::from($request);
-        $page = $this->service->export(
+        $page = $this->queries->execute(new StudentReportExportPageQuery(
             new EntityId($id),
             $input->optionalText('export_revision', 64) ?? '',
             $input->optionalId('after'),
-        );
+        ));
         $csv = Writer::fromString();
         $csv->setEscape('');
         $escape = new EscapeFormula("'", [' ', "\n"]);

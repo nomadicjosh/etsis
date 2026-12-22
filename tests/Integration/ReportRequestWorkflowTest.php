@@ -3,11 +3,17 @@
 declare(strict_types=1);
 
 require_once dirname(__DIR__) . '/Support/ReportRequestFixture.php';
+require_once dirname(__DIR__) . '/Support/ServiceBuses.php';
 
+use Domain\Reporting\Command\ChangeReportRequestCommand;
+use Domain\Reporting\Command\CreateReportRequestCommand;
+use Domain\Reporting\Query\ChangedReportRequestQuery;
+use Domain\Reporting\Query\CreatedReportRequestQuery;
 use Domain\Reporting\ValueObject\ReportRequestBrief;
 use Domain\Reporting\ValueObject\ReportRequestChange;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\Exception\ValidationException;
 use Domain\Shared\ValueObject\EntityId;
 use PHPUnit\Framework\TestCase;
@@ -66,6 +72,50 @@ final class ReportRequestWorkflowTest extends TestCase
         }
         $this->expectException(ConcurrentModificationException::class);
         $service->create($id, new ReportRequestBrief('Different', 'Changed question', 'Changed purpose'));
+    }
+    public function testBusReadBacksReturnTheAcceptedResultsAndRecordNothing(): void
+    {
+        $r = new ReportRequestFixture();
+        $r->asRequester();
+        $buses = new ServiceBuses($r->service());
+        $id = EntityId::generate();
+        $rows = fn(): array => [
+            $r->sis->sql->rows('sis_report_requests'),
+            $r->sis->sql->rows('sis_report_request_actions'),
+            $r->sis->sql->rows('sis_audit'),
+        ];
+        try {
+            $buses->queries()->execute(new CreatedReportRequestQuery($id, $this->brief()));
+            self::fail('An unsubmitted request was read back.');
+        } catch (RecordNotFoundException) {
+            self::assertSame([], $r->sis->sql->rows('sis_report_requests'));
+            self::assertSame([], $r->sis->sql->rows('sis_report_request_actions'));
+        }
+        $buses->commands()->execute(new CreateReportRequestCommand($id, $this->brief()));
+        $before = $rows();
+        $created = $buses->queries()->execute(new CreatedReportRequestQuery($id, $this->brief()));
+        self::assertSame($r->service()->receipt($id, $id), $created);
+        self::assertSame($before, $rows());
+
+        $operation = EntityId::generate();
+        $version = $r->repository->find($id)->version;
+        $change = new ReportRequestChange('cancel', 'Fictional change of plans');
+        try {
+            $buses->queries()->execute(new ChangedReportRequestQuery($id, $operation, $version, $change));
+            self::fail('An unrecorded action was read back.');
+        } catch (RecordNotFoundException) {
+            self::assertSame($before, $rows());
+        }
+        $buses->commands()->execute(new ChangeReportRequestCommand($id, $operation, $version, $change));
+        $after = $rows();
+        $changed = $buses->queries()->execute(new ChangedReportRequestQuery($id, $operation, $version, $change));
+        self::assertSame('cancelled', $changed['status']);
+        self::assertSame($r->service()->receipt($id, $operation), $changed);
+        self::assertSame($after, $rows());
+        $this->expectException(ConcurrentModificationException::class);
+        $buses->queries()->execute(
+            new ChangedReportRequestQuery($id, $operation, $version, new ReportRequestChange('cancel', 'Different'))
+        );
     }
     public function testSpecialistClaimsClarifiesAndRequesterRepliesBeforeReviewedAtomicSharing(): void
     {

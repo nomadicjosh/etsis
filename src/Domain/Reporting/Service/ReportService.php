@@ -24,10 +24,15 @@ final readonly class ReportService
     ) {
     }
 
-    public function create(string $name, ?EntityId $program, ?EntityId $term, ?bool $active): StudentReport
-    {
+    public function create(
+        string $name,
+        ?EntityId $program,
+        ?EntityId $term,
+        ?bool $active,
+        ?EntityId $id = null,
+    ): StudentReport {
         $actor = $this->access->requirePermission('sis:reporting:manage');
-        $report = new StudentReport(EntityId::generate(), $actor, $name, $program, $term, $active);
+        $report = new StudentReport($id ?? EntityId::generate(), $actor, $name, $program, $term, $active);
         $this->transactions->run(function () use ($report, $actor): void {
             $this->repository->add($report);
             $this->audit->record($actor, 'report.created', $report->id);

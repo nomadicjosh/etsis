@@ -79,6 +79,21 @@ final readonly class ReportRequestService
     /** @return array<string, mixed> */
     public function create(EntityId $id, ReportRequestBrief $brief): array
     {
+        return $this->creating($id, $brief, false);
+    }
+
+    /**
+     * The request a create accepted, under its own checks; records nothing.
+     * @return array<string, mixed>
+     */
+    public function created(EntityId $id, ReportRequestBrief $brief): array
+    {
+        return $this->creating($id, $brief, true);
+    }
+
+    /** @return array<string, mixed> */
+    private function creating(EntityId $id, ReportRequestBrief $brief, bool $replay): array
+    {
         $actor = $this->access->authenticatedUserId();
         if (!$this->manager()) {
             $this->access->requirePermission("sis:reporting:run");
@@ -87,6 +102,9 @@ final readonly class ReportRequestService
         if (($old = $this->requests->operation($id)) !== null) {
             $this->request($id);
             return $this->replay($old, $id, $actor, $hash);
+        }
+        if ($replay) {
+            throw new RecordNotFoundException("Report request not found.");
         }
         return $this->transactions->run(function () use ($id, $brief, $actor, $hash): array {
             $this->requests->lockRequester($actor);
@@ -242,12 +260,35 @@ final readonly class ReportRequestService
     /** @return array<string, mixed> */
     public function change(EntityId $id, EntityId $operation, int $version, ReportRequestChange $change): array
     {
+        return $this->changing($id, $operation, $version, $change, false);
+    }
+
+    /**
+     * The result a change accepted, under its own checks; records nothing.
+     * @return array<string, mixed>
+     */
+    public function changed(EntityId $id, EntityId $operation, int $version, ReportRequestChange $change): array
+    {
+        return $this->changing($id, $operation, $version, $change, true);
+    }
+
+    /** @return array<string, mixed> */
+    private function changing(
+        EntityId $id,
+        EntityId $operation,
+        int $version,
+        ReportRequestChange $change,
+        bool $replay,
+    ): array {
         $request = $this->request($id);
         $actor = $this->member($request);
         $this->actionPermission($change->action);
         $hash = $this->hash(["request_id" => $id->value, "version" => $version, "change" => $change->values()]);
         if (($old = $this->requests->operation($operation)) !== null) {
             return $this->replay($old, $id, $actor, $hash);
+        }
+        if ($replay) {
+            throw new RecordNotFoundException("Request receipt not found.");
         }
         return $this->transactions->run(function () use ($id, $operation, $version, $change, $actor, $hash): array {
             $this->requests->lock($id);

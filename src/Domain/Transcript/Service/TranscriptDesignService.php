@@ -316,6 +316,32 @@ final readonly class TranscriptDesignService
         EntityId $op,
         #[\SensitiveParameter] string $token,
     ): array {
+        return $this->confirming($id, $version, $d, $reason, $op, $token, false);
+    }
+
+    /**
+     * Reads back a confirmed publication with the confirmation's own checks. Records nothing.
+     */
+    public function confirmed(
+        EntityId $id,
+        int $version,
+        #[\SensitiveParameter] array $d,
+        #[\SensitiveParameter] string $reason,
+        EntityId $op,
+        #[\SensitiveParameter] string $token,
+    ): array {
+        return $this->confirming($id, $version, $d, $reason, $op, $token, true);
+    }
+
+    private function confirming(
+        EntityId $id,
+        int $version,
+        #[\SensitiveParameter] array $d,
+        #[\SensitiveParameter] string $reason,
+        EntityId $op,
+        #[\SensitiveParameter] string $token,
+        bool $replay,
+    ): array {
         $actor = $this->actor();
         TranscriptDesign::validate($d);
         return $this->transactions->run(function () use (
@@ -326,6 +352,7 @@ final readonly class TranscriptDesignService
             $op,
             $token,
             $actor,
+            $replay,
         ): array {
             $this->roles->lock();
             $this->actor($actor);
@@ -366,6 +393,9 @@ final readonly class TranscriptDesignService
                     "version" => $old["version"],
                     "event_id" => $old["event_id"],
                 ];
+            }
+            if ($replay) {
+                throw new RecordNotFoundException(trans('Saved transcript layout publication not found.'));
             }
             $ids = $d['active'] ? array_column($d["levels"], "id") : [];
             sort($ids);

@@ -461,6 +461,12 @@ final readonly class RelationalReportService
         return $this->lifecycles->configure($id, $operation, $version, $mode, $days);
     }
 
+    /** @return array<string,mixed> */
+    public function configuredReport(EntityId $id, EntityId $operation, int $version, string $mode, ?int $days): array
+    {
+        return $this->lifecycles->configured($id, $operation, $version, $mode, $days);
+    }
+
     /** @param array<string, mixed> $data */
     private function query(array $data): ReportQuery
     {

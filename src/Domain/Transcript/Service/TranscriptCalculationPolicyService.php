@@ -253,6 +253,32 @@ final readonly class TranscriptCalculationPolicyService
         string $revision,
         #[\SensitiveParameter] string $token,
     ): array {
+        return $this->confirming($operation, $version, $definition, $reason, $revision, $token, false);
+    }
+
+    /**
+     * Reads back a confirmed publication with the confirmation's own checks. Records nothing.
+     */
+    public function confirmed(
+        EntityId $operation,
+        int $version,
+        array $definition,
+        #[\SensitiveParameter] string $reason,
+        string $revision,
+        #[\SensitiveParameter] string $token,
+    ): array {
+        return $this->confirming($operation, $version, $definition, $reason, $revision, $token, true);
+    }
+
+    private function confirming(
+        EntityId $operation,
+        int $version,
+        array $definition,
+        #[\SensitiveParameter] string $reason,
+        string $revision,
+        #[\SensitiveParameter] string $token,
+        bool $replay,
+    ): array {
         $actor = $this->authorize(true);
         TranscriptCalculationDefinition::validate($definition);
         return $this->transactions->run(function () use (
@@ -263,6 +289,7 @@ final readonly class TranscriptCalculationPolicyService
             $revision,
             $token,
             $actor,
+            $replay,
         ): array {
             $this->roles->lock();
             $this->authorize(true, $actor);
@@ -290,6 +317,9 @@ final readonly class TranscriptCalculationPolicyService
                 $this->ledger->assertOperation($operation, $budget);
                 $this->authorize(true, $actor);
                 return ['publication_id' => $operation->value, 'version' => $accepted['version']];
+            }
+            if ($replay) {
+                throw new RecordNotFoundException(trans('Saved calculation publication not found.'));
             }
             $reason = $this->validate($definition, $reason, $state, $budget);
             if (

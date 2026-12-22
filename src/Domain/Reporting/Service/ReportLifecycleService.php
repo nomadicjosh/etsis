@@ -87,6 +87,31 @@ final readonly class ReportLifecycleService
      */
     public function configure(EntityId $id, EntityId $operation, int $version, string $mode, ?int $days): array
     {
+        return $this->configuring($id, $operation, $version, $mode, $days, false);
+    }
+
+    /**
+     * The settings result a configuration accepted, under its own checks; records nothing.
+     * @return array<string,mixed>
+     * @throws JsonException
+     */
+    public function configured(EntityId $id, EntityId $operation, int $version, string $mode, ?int $days): array
+    {
+        return $this->configuring($id, $operation, $version, $mode, $days, true);
+    }
+
+    /**
+     * @return array<string,mixed>
+     * @throws JsonException
+     */
+    private function configuring(
+        EntityId $id,
+        EntityId $operation,
+        int $version,
+        string $mode,
+        ?int $days,
+        bool $replay,
+    ): array {
         if (!in_array($mode, ['dynamic', 'static'], true) || ($days !== null && ($days < 1 || $days > 3650))) {
             self::invalid('Choose dynamic or static results and an optional expiry of 1–3,650 days.');
         }
@@ -94,6 +119,9 @@ final readonly class ReportLifecycleService
         $request = ['kind' => 'report-settings', 'version' => $version, 'mode' => $mode, 'days' => $days];
         if (($previous = $this->receipt($id, $operation, $actor, $request)) !== null) {
             return $previous;
+        }
+        if ($replay) {
+            throw new RecordNotFoundException('Report settings change not found.');
         }
         $report = $this->reports->get($id);
         $initial = $this->definitions->get($id);

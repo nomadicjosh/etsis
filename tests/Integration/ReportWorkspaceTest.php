@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 require_once dirname(__DIR__) . '/Support/SisFixture.php';
+require_once dirname(__DIR__) . '/Support/ServiceBuses.php';
 
 use Application\Http\Controller\SisReportController;
 use Domain\Audit\Repository\AuditTrail;
@@ -234,6 +235,17 @@ final class ReportWorkspaceTest extends TestCase
         self::assertCount(2, $service->export($report->id, $current['export_revision'])['items']);
     }
 
+    public function testBusCreatesTheGuidedReportUnderTheControllersId(): void
+    {
+        $f = new SisFixture();
+        $buses = new ServiceBuses($this->service($f));
+        $request = (new ServerRequest([], [], '/sis/reports/', 'POST'))->withParsedBody(['name' => 'Fictional bus report']);
+        $response = new SisReportController($buses->commands(), $buses->queries())->create($request);
+        self::assertSame(201, $response->getStatusCode());
+        $id = json_decode((string) $response->getBody(), true, 4, JSON_THROW_ON_ERROR)['id'];
+        self::assertSame('Fictional bus report', $this->service($f)->view(new EntityId($id))['name']);
+    }
+
     public function testCsvIsBoundedUsesCodesAndNeutralizesSpreadsheetFormulas(): void
     {
         $f = new SisFixture();
@@ -246,7 +258,9 @@ final class ReportWorkspaceTest extends TestCase
         $report = $service->create('Fictional export', null, null, null);
         $request = (new ServerRequest([], [], '/sis/reports/' . $report->id->value . '/export/', 'POST'))
             ->withParsedBody(['after' => '', 'export_revision' => $service->run($report->id)['export_revision']]);
-        $response = new SisReportController($service)->export($request, $report->id->value);
+        $buses = new ServiceBuses($service);
+        $response = new SisReportController($buses->commands(), $buses->queries())
+            ->export($request, $report->id->value);
         self::assertSame(200, $response->getStatusCode());
         self::assertStringContainsString('private, no-store', $response->getHeaderLine('Cache-Control'));
         self::assertStringContainsString('student-report-page.csv', $response->getHeaderLine('Content-Disposition'));

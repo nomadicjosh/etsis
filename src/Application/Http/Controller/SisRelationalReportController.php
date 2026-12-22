@@ -6,7 +6,20 @@ namespace Application\Http\Controller;
 
 use Application\Http\FormInput;
 use Domain\Reporting\Enum\StudentPopulationAction;
-use Domain\Reporting\Service\RelationalReportService;
+use Codefy\CommandBus\CommandBus;
+use Codefy\QueryBus\QueryBus;
+use Domain\Reporting\Command\ConfigureReportSettingsCommand;
+use Domain\Reporting\Command\SaveRelationalReportCommand;
+use Domain\Reporting\Query\ConfiguredReportSettingsQuery;
+use Domain\Reporting\Query\PreviewRelationalReportQuery;
+use Domain\Reporting\Query\RelationalReportCatalogQuery;
+use Domain\Reporting\Query\RelationalReportExportPageQuery;
+use Domain\Reporting\Query\RelationalReportGraphQuery;
+use Domain\Reporting\Query\RelationalReportQuery;
+use Domain\Reporting\Query\ReportSettingsQuery;
+use Domain\Reporting\Query\ReportStudentPopulationQuery;
+use Domain\Reporting\Query\RunRelationalReportQuery;
+use Domain\Reporting\Query\SelectReportStudentsQuery;
 use Domain\Shared\Exception\ValidationException;
 use Domain\Shared\ValueObject\EntityId;
 use Laminas\Diactoros\Response\JsonResponse;
@@ -21,12 +34,12 @@ use Qubus\Http\ServerRequest;
 
 final readonly class SisRelationalReportController
 {
-    public function __construct(private RelationalReportService $service)
+    public function __construct(private CommandBus $commands, private QueryBus $queries)
     {
     }
     public function catalog(): ResponseInterface
     {
-        return new JsonResponse($this->service->catalog());
+        return new JsonResponse($this->queries->execute(new RelationalReportCatalogQuery()));
     }
     public function graph(ServerRequest $request): ResponseInterface
     {
@@ -34,48 +47,50 @@ final readonly class SisRelationalReportController
         if (!is_array($body) || !is_array($body['aliases'] ?? null)) {
             throw new ValidationException([['field' => 'aliases', 'message' => 'Choose named record copies.']]);
         }
-        return new JsonResponse($this->service->graph(
+        return new JsonResponse($this->queries->execute(new RelationalReportGraphQuery(
             FormInput::from($request)->text('dataset', 80),
             $body['aliases']
-        ));
+        )));
     }
     public function preview(ServerRequest $request): ResponseInterface
     {
-        return new JsonResponse(
-            $this->service->preview($this->definition($request), FormInput::from($request)->integer("offset")),
-        );
+        return new JsonResponse($this->queries->execute(
+            new PreviewRelationalReportQuery($this->definition($request), FormInput::from($request)->integer("offset")),
+        ));
     }
     public function save(ServerRequest $request): ResponseInterface
     {
         $f = FormInput::from($request);
-        $this->service->save(
+        $this->commands->execute(new SaveRelationalReportCommand(
             $f->id("report_id"),
             $f->id("operation_id"),
             $f->integer("version", -1),
             $f->text("name"),
             $this->definition($request),
-        );
+        ));
         return new JsonResponse(["id" => $f->id("report_id")->value], 201);
     }
     public function show(string $id): ResponseInterface
     {
-        return new JsonResponse($this->service->view(new EntityId($id)));
+        return new JsonResponse($this->queries->execute(new RelationalReportQuery(new EntityId($id))));
     }
     public function run(ServerRequest $request, string $id): ResponseInterface
     {
-        return new JsonResponse($this->service->run(new EntityId($id), FormInput::from($request)->integer("offset")));
+        return new JsonResponse($this->queries->execute(
+            new RunRelationalReportQuery(new EntityId($id), FormInput::from($request)->integer("offset")),
+        ));
     }
     public function population(ServerRequest $request, string $id): ResponseInterface
     {
-        return new JsonResponse($this->service->population(
+        return new JsonResponse($this->queries->execute(new ReportStudentPopulationQuery(
             new EntityId($id),
             FormInput::from($request)->integer('offset'),
             $this->populationAction($request)
-        ));
+        )));
     }
     public function settings(string $id): ResponseInterface
     {
-        return new JsonResponse($this->service->reportSettings(new EntityId($id)));
+        return new JsonResponse($this->queries->execute(new ReportSettingsQuery(new EntityId($id))));
     }
     public function configure(ServerRequest $request, string $id): ResponseInterface
     {
@@ -85,12 +100,14 @@ final readonly class SisRelationalReportController
             throw new ValidationException([['field' => 'expires_after_days',
                 'message' => 'Enter whole days or leave blank.']]);
         }
-        return new JsonResponse($this->service->configureReport(
-            new EntityId($id),
-            $form->id('operation_id'),
-            $form->integer('version', -1),
-            $form->text('mode', 12),
-            $days === null ? null : (int) $days
+        $report = new EntityId($id);
+        $operation = $form->id('operation_id');
+        $version = $form->integer('version', -1);
+        $mode = $form->text('mode', 12);
+        $expiry = $days === null ? null : (int) $days;
+        $this->commands->execute(new ConfigureReportSettingsCommand($report, $operation, $version, $mode, $expiry));
+        return new JsonResponse($this->queries->execute(
+            new ConfiguredReportSettingsQuery($report, $operation, $version, $mode, $expiry)
         ));
     }
     public function selectStudents(ServerRequest $request, string $id): ResponseInterface
@@ -99,12 +116,12 @@ final readonly class SisRelationalReportController
         if (!is_array($body) || !is_array($body['student_ids'] ?? null)) {
             throw new ValidationException([['field' => 'students', 'message' => 'Choose students from this report.']]);
         }
-        return new JsonResponse($this->service->selectStudents(
+        return new JsonResponse($this->queries->execute(new SelectReportStudentsQuery(
             new EntityId($id),
             $body['student_ids'],
             FormInput::from($request)->integer('report_version'),
             $this->populationAction($request)
-        ));
+        )));
     }
 
     private function populationAction(ServerRequest $request): StudentPopulationAction
@@ -121,11 +138,11 @@ final readonly class SisRelationalReportController
     public function export(ServerRequest $request, string $id): ResponseInterface
     {
         $input = FormInput::from($request);
-        $page = $this->service->exportPage(
+        $page = $this->queries->execute(new RelationalReportExportPageQuery(
             new EntityId($id),
             $input->integer("offset"),
             $input->optionalText("export_revision", 64) ?? '',
-        );
+        ));
         $csv = Writer::fromString();
         $csv->setEscape("");
         $formatter = new EscapeFormula("'", [" ", "\n"]);

@@ -13,6 +13,10 @@ use Domain\Finance\ValueObject\AccountId;
 use Domain\Finance\ValueObject\Money;
 use Domain\Person\ValueObject\DirectoryPrivacyChoice;
 use Domain\Person\ValueObject\ReceivedDirectoryPrivacyRequest;
+use Domain\Reporting\Command\CancelReportExportCommand;
+use Domain\Reporting\Command\RequestReportExportCommand;
+use Domain\Reporting\Query\CancelledReportExportQuery;
+use Domain\Reporting\Query\RequestedReportExportQuery;
 use Domain\Reporting\Repository\ReportExportCapture;
 use Domain\Reporting\Service\RelationalReportService;
 use Domain\Reporting\Service\ReportExportRetention;
@@ -114,6 +118,42 @@ final class ReportExportTest extends TestCase
             $s->reportLifecycles()
         )->save($id, EntityId::generate(), -1, 'Fictional export', $definition ?? $this->query());
         return $id;
+    }
+
+    public function testBusReadBacksReturnTheRequestedAndCancelledExportAndRecordNothing(): void
+    {
+        require_once dirname(__DIR__) . '/Support/ServiceBuses.php';
+        $s = new SisFixture();
+        $report = $this->report($s);
+        $buses = new \ServiceBuses($this->service($s));
+        $job = EntityId::generate();
+        $rows = fn(): array => [$s->sql->rows('sis_report_exports'), $s->sql->rows('sis_audit')];
+        $before = $rows();
+        try {
+            $buses->queries()->execute(new RequestedReportExportQuery($report, $job, 0));
+            self::fail('An unrequested export was read back.');
+        } catch (RecordNotFoundException) {
+            self::assertSame($before, $rows());
+        }
+        $buses->commands()->execute(new RequestReportExportCommand($report, $job, 0));
+        $queued = $rows();
+        $requested = $buses->queries()->execute(new RequestedReportExportQuery($report, $job, 0));
+        self::assertSame('queued', $requested['status']);
+        self::assertSame($this->service($s)->request($report, $job, 0), $requested);
+        self::assertSame($queued, $rows());
+        try {
+            $buses->queries()->execute(new CancelledReportExportQuery($report, $job));
+            self::fail('An uncancelled export was read back as cancelled.');
+        } catch (RecordNotFoundException) {
+            self::assertSame($queued, $rows());
+        }
+        $buses->commands()->execute(new CancelReportExportCommand($report, $job));
+        $cancelled = $rows();
+        $read = $buses->queries()->execute(new CancelledReportExportQuery($report, $job));
+        self::assertSame('cancelled', $read['status']);
+        self::assertSame($cancelled, $rows());
+        $this->expectException(ConcurrentModificationException::class);
+        $buses->queries()->execute(new RequestedReportExportQuery($report, $job, 1));
     }
 
     public function testRecordedCredentialsUseProtectedBackgroundExportAndCurrentGraduationAuthority(): void

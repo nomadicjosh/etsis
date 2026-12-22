@@ -53,8 +53,23 @@ final readonly class ReportExportService
     /** @return array<string,mixed> */
     public function request(EntityId $report, EntityId $operation, int $version): array
     {
+        return $this->requesting($report, $operation, $version, false);
+    }
+
+    /**
+     * The export a request accepted, under the request's own locks and checks; records nothing.
+     * @return array<string,mixed>
+     */
+    public function requested(EntityId $report, EntityId $operation, int $version): array
+    {
+        return $this->requesting($report, $operation, $version, true);
+    }
+
+    /** @return array<string,mixed> */
+    private function requesting(EntityId $report, EntityId $operation, int $version, bool $replay): array
+    {
         $actor = $this->access->authenticatedUserId();
-        return $this->transactions->run(function () use ($report, $operation, $version, $actor): array {
+        return $this->transactions->run(function () use ($report, $operation, $version, $actor, $replay): array {
             $this->reports->lock($report);
             $context = $this->authorize($report, $actor);
             $previous = $this->jobs->get($operation);
@@ -74,6 +89,9 @@ final readonly class ReportExportService
                 && in_array($latest['status'], ['queued', 'running'], true)
             ) {
                 return $this->describe($latest);
+            }
+            if ($replay) {
+                throw new RecordNotFoundException('Export not found.');
             }
             if ($latest !== null && $latest['status'] === 'ready') {
                 $old = new EntityId($latest['id']);
@@ -108,13 +126,31 @@ final readonly class ReportExportService
     /** @return array<string,mixed> */
     public function cancel(EntityId $report, EntityId $id): array
     {
+        return $this->cancelling($report, $id, false);
+    }
+
+    /**
+     * A cancelled export, under the cancellation's own locks and checks; records nothing.
+     * @return array<string,mixed>
+     */
+    public function cancelled(EntityId $report, EntityId $id): array
+    {
+        return $this->cancelling($report, $id, true);
+    }
+
+    /** @return array<string,mixed> */
+    private function cancelling(EntityId $report, EntityId $id, bool $replay): array
+    {
         $actor = $this->access->authenticatedUserId();
-        return $this->transactions->run(function () use ($report, $id, $actor): array {
+        return $this->transactions->run(function () use ($report, $id, $actor, $replay): array {
             $this->reports->lock($report);
             $this->authorize($report, $actor);
             $this->jobs->lock($id);
             $job = $this->jobs->get($id) ?? throw new RecordNotFoundException('Export not found.');
             $this->owned($job, $report, $actor);
+            if ($replay && $job['status'] !== 'cancelled') {
+                throw new RecordNotFoundException('Export not found.');
+            }
             if ($job['status'] !== 'cancelled') {
                 $this->jobs->clear($id);
                 $this->jobs->update($id, ['status' => 'cancelled', 'lease_id' => null, 'lease_until' => null,

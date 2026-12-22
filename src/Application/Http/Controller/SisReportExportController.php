@@ -5,7 +5,14 @@ declare(strict_types=1);
 namespace Application\Http\Controller;
 
 use Application\Http\FormInput;
-use Domain\Reporting\Service\ReportExportService;
+use Codefy\CommandBus\CommandBus;
+use Codefy\QueryBus\QueryBus;
+use Domain\Reporting\Command\CancelReportExportCommand;
+use Domain\Reporting\Command\RequestReportExportCommand;
+use Domain\Reporting\Query\CancelledReportExportQuery;
+use Domain\Reporting\Query\LatestReportExportQuery;
+use Domain\Reporting\Query\ReportExportDownloadQuery;
+use Domain\Reporting\Query\RequestedReportExportQuery;
 use Domain\Shared\ValueObject\EntityId;
 use Laminas\Diactoros\Response;
 use Laminas\Diactoros\Response\JsonResponse;
@@ -14,33 +21,38 @@ use Qubus\Http\ServerRequest;
 
 final readonly class SisReportExportController
 {
-    public function __construct(private ReportExportService $exports)
+    public function __construct(private CommandBus $commands, private QueryBus $queries)
     {
     }
 
     public function latest(string $id): ResponseInterface
     {
-        return new JsonResponse(['export' => $this->exports->latest(new EntityId($id))]);
+        return new JsonResponse(['export' => $this->queries->execute(new LatestReportExportQuery(new EntityId($id)))]);
     }
 
     public function request(ServerRequest $request, string $id): ResponseInterface
     {
         $f = FormInput::from($request);
-        return new JsonResponse(['export' => $this->exports->request(
-            new EntityId($id),
-            $f->id('operation_id'),
-            $f->integer('version')
+        $report = new EntityId($id);
+        $operation = $f->id('operation_id');
+        $version = $f->integer('version');
+        $this->commands->execute(new RequestReportExportCommand($report, $operation, $version));
+        return new JsonResponse(['export' => $this->queries->execute(
+            new RequestedReportExportQuery($report, $operation, $version)
         )], 202);
     }
 
     public function cancel(string $id, string $export): ResponseInterface
     {
-        return new JsonResponse(['export' => $this->exports->cancel(new EntityId($id), new EntityId($export))]);
+        $report = new EntityId($id);
+        $job = new EntityId($export);
+        $this->commands->execute(new CancelReportExportCommand($report, $job));
+        return new JsonResponse(['export' => $this->queries->execute(new CancelledReportExportQuery($report, $job))]);
     }
 
     public function download(string $id, string $export): ResponseInterface
     {
-        $download = $this->exports->download(new EntityId($id), new EntityId($export));
+        $download = $this->queries->execute(new ReportExportDownloadQuery(new EntityId($id), new EntityId($export)));
         // This deliberately stays in bounded process memory, never an unencrypted temporary file.
         $stream = fopen('php://memory', 'w+b');
         if ($stream === false) {

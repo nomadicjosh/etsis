@@ -80,6 +80,45 @@ final class TranscriptCalculationPolicyTest extends TestCase
         return array_map($f->sql->rows(...), $tables);
     }
 
+    public function testBusPublicationReadsBackWithoutRecording(): void
+    {
+        $f = new SisFixture();
+        $service = $this->service($f);
+        $review = $service->review(0, [$this->profile()], 'Fictional institution-approved calculation choices.');
+        $args = [
+            new EntityId($review['operation_id']),
+            $review['version'],
+            $review['definition'],
+            $review['reason'],
+            $review['revision'],
+            $review['review_token'],
+        ];
+        require_once dirname(__DIR__) . '/Support/ServiceBuses.php';
+        $buses = new \ServiceBuses($service);
+        $before = $this->facts($f);
+        try {
+            $buses->queries()->execute(
+                new \Domain\Transcript\Query\PublishedTranscriptCalculationPolicyQuery(...$args),
+            );
+            self::fail('An unpublished policy must not read back.');
+        } catch (\Domain\Shared\Exception\RecordNotFoundException) {
+        }
+        self::assertSame($before, $this->facts($f));
+        $buses->commands()->execute(
+            new \Domain\Transcript\Command\PublishTranscriptCalculationPolicyCommand(...$args),
+        );
+        $after = $this->facts($f);
+        $read = $buses->queries()->execute(
+            new \Domain\Transcript\Query\PublishedTranscriptCalculationPolicyQuery(...$args),
+        );
+        self::assertSame(['publication_id' => $review['operation_id'], 'version' => 1], $read);
+        self::assertSame($after, $this->facts($f));
+        $changed = $args;
+        $changed[3] = 'Fictional different reason.';
+        $this->expectException(\Domain\Shared\Exception\ConcurrentModificationException::class);
+        $service->confirmed(...$changed);
+    }
+
     public function testPublicationUsesTheSoleJournalWithoutCreatingStudentFactsOrAnotherTable(): void
     {
         $f = new SisFixture();

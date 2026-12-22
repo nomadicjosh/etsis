@@ -4,7 +4,10 @@ declare(strict_types=1);
 
 namespace Tests\Integration;
 
+use Domain\Reporting\Command\ConfigureReportSettingsCommand;
 use Domain\Reporting\Enum\StudentPopulationAction;
+use Domain\Reporting\Query\ConfiguredReportSettingsQuery;
+use Domain\Reporting\Service\RelationalReportService;
 use Domain\Reporting\StudentReport;
 use Domain\Reporting\Service\ReportRetention;
 use Domain\Shared\Exception\AccessDeniedException;
@@ -12,7 +15,9 @@ use Domain\Shared\Exception\ConcurrentModificationException;
 use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\Exception\ValidationException;
 use Domain\Shared\ValueObject\EntityId;
+use Infrastructure\Persistence\Repository\SqlRelationalReportRepository;
 use Infrastructure\Persistence\Repository\SqlReportRepository;
+use Infrastructure\Reporting\SqlRelationalReportSource;
 use Infrastructure\Persistence\Repository\SqlReportLifecycleRepository;
 use PHPUnit\Framework\TestCase;
 use SisFixture;
@@ -46,6 +51,45 @@ final class ReportLifecycleTest extends TestCase
         return [$s->sql->rows('sis_history_events'), $s->sql->rows('sis_history_operations'),
             $s->sql->rows('sis_academic_credits'), $s->sql->rows('sis_enrollments'),
             $s->sql->rows('sis_student_accounts')];
+    }
+    public function testBusReadBackReturnsTheAcceptedSettingsAndRecordsNothing(): void
+    {
+        require_once dirname(__DIR__) . '/Support/ServiceBuses.php';
+        $s = new SisFixture();
+        $s->student();
+        $id = $this->report($s);
+        $buses = new \ServiceBuses(new RelationalReportService(
+            new SqlReportRepository($s->sql, $s->clock),
+            new SqlRelationalReportRepository($s->sql),
+            new SqlRelationalReportSource($s->sql),
+            $s->access,
+            $s->transactions,
+            $s->audit,
+            $s->dropCipher,
+            $s->clock,
+            $s->reportLifecycles()
+        ));
+        $operation = EntityId::generate();
+        $rows = fn(): array => [
+            $s->sql->rows('sis_audit'),
+            $s->sql->rows('sis_report_snapshot_pages'),
+            $this->facts($s),
+        ];
+        $before = $rows();
+        try {
+            $buses->queries()->execute(new ConfiguredReportSettingsQuery($id, $operation, -1, 'static', null));
+            self::fail('An unrecorded settings change was read back.');
+        } catch (RecordNotFoundException) {
+            self::assertSame($before, $rows());
+        }
+        $buses->commands()->execute(new ConfigureReportSettingsCommand($id, $operation, -1, 'static', null));
+        $after = $rows();
+        $read = $buses->queries()->execute(new ConfiguredReportSettingsQuery($id, $operation, -1, 'static', null));
+        self::assertSame('static', $read['lifecycle']['mode']);
+        self::assertSame($s->reportLifecycles()->configure($id, $operation, -1, 'static', null), $read);
+        self::assertSame($after, $rows());
+        $this->expectException(ConcurrentModificationException::class);
+        $buses->queries()->execute(new ConfiguredReportSettingsQuery($id, $operation, -1, 'static', 5));
     }
     public function testStaticResultsAreFrozenEncryptedAndSeparateFromAcademicFacts(): void
     {
@@ -393,7 +437,11 @@ final class ReportLifecycleTest extends TestCase
             $s->clock,
             $s->reportLifecycles()
         );
-        $controller = new \Application\Http\Controller\SisRelationalReportController($service);
+        $controller = (static function (object $service): \Application\Http\Controller\SisRelationalReportController {
+            require_once dirname(__DIR__) . '/Support/ServiceBuses.php';
+            $buses = new \ServiceBuses($service);
+            return new \Application\Http\Controller\SisRelationalReportController($buses->commands(), $buses->queries());
+        })($service);
         $container = new \Qubus\Injector\Psr11\Container(\Qubus\Injector\Config\InjectorFactory::create([
             \Qubus\Injector\Injector::STANDARD_ALIASES => [
                 \Psr\Http\Message\ResponseFactoryInterface::class => \Qubus\Routing\Factories\ResponseFactory::class,
