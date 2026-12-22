@@ -5,7 +5,22 @@ declare(strict_types=1);
 namespace Application\Http\Controller;
 
 use Application\Http\FormInput;
-use Domain\Aid\Service\FederalExchangeService;
+use Codefy\CommandBus\CommandBus;
+use Codefy\QueryBus\QueryBus;
+use Domain\Aid\Command\ConfirmFederalFileActionCommand;
+use Domain\Aid\Command\PrepareFederalFileCommand;
+use Domain\Aid\Command\StageFederalRequestCommand;
+use Domain\Aid\Command\StageFederalResponseCommand;
+use Domain\Aid\Query\ConfirmedFederalFileActionQuery;
+use Domain\Aid\Query\FederalExchangeForAwardQuery;
+use Domain\Aid\Query\FederalExchangeWorklistQuery;
+use Domain\Aid\Query\FederalFileDownloadQuery;
+use Domain\Aid\Query\FederalFileQuery;
+use Domain\Aid\Query\FederalReportingWorklistQuery;
+use Domain\Aid\Query\PreparedFederalFileQuery;
+use Domain\Aid\Query\ReviewFederalFileActionQuery;
+use Domain\Aid\Query\ReviewFederalPreparationQuery;
+use Domain\Aid\Query\ReviewFederalResponseQuery;
 use Domain\Aid\ValueObject\FederalFile;
 use Domain\Shared\Exception\ValidationException;
 use Domain\Shared\ValueObject\EntityId;
@@ -20,7 +35,7 @@ use function Codefy\Framework\Helpers\trans;
 
 final readonly class FederalExchangeController
 {
-    public function __construct(private FederalExchangeService $service)
+    public function __construct(private CommandBus $commands, private QueryBus $queries)
     {
     }
 
@@ -35,41 +50,41 @@ final readonly class FederalExchangeController
     {
         $f = new FormInput($request->getQueryParams());
         return $this->json(
-            $this->service->forAward(
+            $this->queries->execute(new FederalExchangeForAwardQuery(
                 $f->id("student_id"),
                 $f->integer("year", 2000, 2200),
-            ),
+            )),
         );
     }
 
     public function worklist(ServerRequest $request): ResponseInterface
     {
         $f = new FormInput($request->getQueryParams());
-        return $this->json($this->service->worklist(
+        return $this->json($this->queries->execute(new FederalExchangeWorklistQuery(
             $f->optionalInteger('year'),
             $f->text('filter', 12),
             $f->optionalId('after')
-        ));
+        )));
     }
 
     public function reportingWorklist(ServerRequest $request): ResponseInterface
     {
         $f = new FormInput($request->getQueryParams());
-        return $this->json($this->service->reportingWorklist(
+        return $this->json($this->queries->execute(new FederalReportingWorklistQuery(
             $f->optionalInteger('year'),
             $f->text('filter', 16),
             $f->optionalId('after')
-        ));
+        )));
     }
 
     public function show(ServerRequest $request, string $id): ResponseInterface
     {
         $f = new FormInput($request->getQueryParams());
         return $this->json(
-            $this->service->show(
+            $this->queries->execute(new FederalFileQuery(
                 new EntityId($id),
                 $f->optionalInteger("before") ?? 65,
-            ),
+            )),
         );
     }
 
@@ -115,33 +130,34 @@ final readonly class FederalExchangeController
     public function reviewPrepare(#[\SensitiveParameter] ServerRequest $request): ResponseInterface
     {
         $f = FormInput::from($request);
-        return $this->json(
-            $this->service->reviewPrepare(
-                $f->id("student_id"),
-                $f->integer("year", 2000, 2200),
-                $f->integer("award_version", 1, 63),
-                $this->facts($f),
-                $f->bodyText("reason"),
-            ),
-        );
+        $args = [
+            $f->id("student_id"),
+            $f->integer("year", 2000, 2200),
+            $f->integer("award_version", 1, 63),
+            $this->facts($f),
+            $f->bodyText("reason"),
+            EntityId::generate(),
+        ];
+        $this->commands->execute(new StageFederalRequestCommand(...$args));
+        return $this->json($this->queries->execute(new ReviewFederalPreparationQuery(...$args)));
     }
 
     public function confirmPrepare(#[\SensitiveParameter] ServerRequest $request): ResponseInterface
     {
         $f = FormInput::from($request);
-        return $this->json(
-            $this->service->confirmPrepare(
-                $f->id("student_id"),
-                $f->integer("year", 2000, 2200),
-                $f->integer("award_version", 1, 63),
-                $this->facts($f),
-                $f->bodyText("reason"),
-                $f->id("file_id"),
-                $f->text("document_id", 30),
-                $f->id("operation_id"),
-                $f->text("review_token", 8192),
-            ),
-        );
+        $args = [
+            $f->id("student_id"),
+            $f->integer("year", 2000, 2200),
+            $f->integer("award_version", 1, 63),
+            $this->facts($f),
+            $f->bodyText("reason"),
+            $f->id("file_id"),
+            $f->text("document_id", 30),
+            $f->id("operation_id"),
+            $f->text("review_token", 8192),
+        ];
+        $this->commands->execute(new PrepareFederalFileCommand(...$args));
+        return $this->json($this->queries->execute(new PreparedFederalFileQuery(...$args)));
     }
 
     private function responseFacts(FormInput $f): array
@@ -223,12 +239,12 @@ final readonly class FederalExchangeController
     ): ResponseInterface {
         $f = FormInput::from($request);
         return $this->json(
-            $this->service->review(
+            $this->queries->execute(new ReviewFederalFileActionQuery(
                 new EntityId($id),
                 $f->integer("version", 1, 63),
                 $this->input($f),
                 $f->bodyText("reason"),
-            ),
+            )),
         );
     }
 
@@ -237,16 +253,16 @@ final readonly class FederalExchangeController
         string $id,
     ): ResponseInterface {
         $f = FormInput::from($request);
-        return $this->json(
-            $this->service->confirm(
-                new EntityId($id),
-                $f->integer("version", 1, 63),
-                $this->input($f),
-                $f->bodyText("reason"),
-                $f->id("operation_id"),
-                $f->text("review_token", 8192),
-            ),
-        );
+        $args = [
+            new EntityId($id),
+            $f->integer("version", 1, 63),
+            $this->input($f),
+            $f->bodyText("reason"),
+            $f->id("operation_id"),
+            $f->text("review_token", 8192),
+        ];
+        $this->commands->execute(new ConfirmFederalFileActionCommand(...$args));
+        return $this->json($this->queries->execute(new ConfirmedFederalFileActionQuery(...$args)));
     }
 
     public function reviewWebResponse(
@@ -304,16 +320,15 @@ final readonly class FederalExchangeController
         ) {
             throw self::uploadError();
         }
-        return $this->json(
-            $this->service->reviewResponse(
-                new EntityId($id),
-                $f->integer("version", 1, 63),
-                $bytes,
-                $this->responseFacts($f),
-                $f->bodyText("reason"),
-                $web,
-            ),
-        );
+        $record = new EntityId($id);
+        $version = $f->integer("version", 1, 63);
+        $facts = $this->responseFacts($f);
+        $reason = $f->bodyText("reason");
+        $response = EntityId::generate();
+        $this->commands->execute(new StageFederalResponseCommand($record, $version, $bytes, $facts, $web, $response));
+        return $this->json($this->queries->execute(
+            new ReviewFederalResponseQuery($record, $version, $facts, $reason, $web, $response),
+        ));
     }
 
     private static function uploadError(): ValidationException
@@ -330,7 +345,7 @@ final readonly class FederalExchangeController
 
     public function download(string $id): ResponseInterface
     {
-        $file = $this->service->download(new EntityId($id));
+        $file = $this->queries->execute(new FederalFileDownloadQuery(new EntityId($id)));
         $body = new Stream("php://temp", "wb+");
         $body->write($file->bytes());
         $body->rewind();

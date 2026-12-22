@@ -495,6 +495,36 @@ final readonly class SapAssessmentService
         EntityId $op,
         #[\SensitiveParameter] string $token
     ): array {
+        return $this->confirming($id, $version, $student, $input, $reason, $op, $token, false);
+    }
+
+    /**
+     * The receipt of an accepted SAP record, read under the confirmation's own checks without recording anything.
+     *
+     * @throws RecordNotFoundException when nothing was accepted under the operation.
+     */
+    public function confirmed(
+        EntityId $id,
+        int $version,
+        ?EntityId $student,
+        #[\SensitiveParameter] array $input,
+        #[\SensitiveParameter] string $reason,
+        EntityId $op,
+        #[\SensitiveParameter] string $token
+    ): array {
+        return $this->confirming($id, $version, $student, $input, $reason, $op, $token, true);
+    }
+
+    private function confirming(
+        EntityId $id,
+        int $version,
+        ?EntityId $student,
+        #[\SensitiveParameter] array $input,
+        #[\SensitiveParameter] string $reason,
+        EntityId $op,
+        #[\SensitiveParameter] string $token,
+        bool $replay,
+    ): array {
         $actor = $this->actor('staff', $student === null ? self::MANAGE : self::EVALUATE);
         return $this->transactions->run(function () use (
             $id,
@@ -504,7 +534,8 @@ final readonly class SapAssessmentService
             $reason,
             $op,
             $token,
-            $actor
+            $actor,
+            $replay,
 ): array {
             $this->roles->lock();
             $scope = $student === null ? null : $this->scope($student, 'staff', $actor);
@@ -544,6 +575,9 @@ final readonly class SapAssessmentService
                 );
                 $this->ledger->verifyOperation($op);
                 return ['id' => $id->value, 'version' => $old['version'], 'event_id' => $old['event_id']];
+            }
+            if ($replay) {
+                throw new RecordNotFoundException();
             }
             if ($student !== null) {
                 $this->ledger->records->lockTerm(new EntityId($input['term_id']));

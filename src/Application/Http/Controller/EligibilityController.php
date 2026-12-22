@@ -5,7 +5,21 @@ declare(strict_types=1);
 namespace Application\Http\Controller;
 
 use Application\Http\FormInput;
-use Domain\Aid\Service\EligibilityService;
+use Codefy\CommandBus\CommandBus;
+use Codefy\QueryBus\QueryBus;
+use Domain\Aid\Command\ConfirmEligibilityCommand;
+use Domain\Aid\Command\ConfirmEligibilityYearCommand;
+use Domain\Aid\Query\ConfirmedEligibilityQuery;
+use Domain\Aid\Query\ConfirmedEligibilityYearQuery;
+use Domain\Aid\Query\EligibilityChoicesQuery;
+use Domain\Aid\Query\EligibilityContextQuery;
+use Domain\Aid\Query\EligibilityPaymentContextQuery;
+use Domain\Aid\Query\EligibilityReviewQuery;
+use Domain\Aid\Query\EligibilityReviewsQuery;
+use Domain\Aid\Query\EligibilitySchoolContextQuery;
+use Domain\Aid\Query\EligibilityYearWorklistQuery;
+use Domain\Aid\Query\ReviewEligibilityQuery;
+use Domain\Aid\Query\ReviewEligibilityYearQuery;
 use Domain\Aid\ValueObject\EligibilityRules;
 use Domain\Aid\ValueObject\PellReview;
 use Domain\Aid\ValueObject\PellPaymentLimits;
@@ -21,7 +35,7 @@ use Qubus\Http\ServerRequest;
 
 final readonly class EligibilityController
 {
-    public function __construct(private EligibilityService $service)
+    public function __construct(private CommandBus $commands, private QueryBus $queries)
     {
     }
 
@@ -33,7 +47,9 @@ final readonly class EligibilityController
     private function listing(ServerRequest $request, string $mode): ResponseInterface
     {
         $fields = new FormInput($request->getQueryParams());
-        return $this->json($this->service->index($fields->id('student_id'), $fields->optionalId('after'), $mode));
+        return $this->json($this->queries->execute(
+            new EligibilityReviewsQuery($fields->id('student_id'), $fields->optionalId('after'), $mode)
+        ));
     }
 
     public function index(ServerRequest $request): ResponseInterface
@@ -49,12 +65,12 @@ final readonly class EligibilityController
     private function record(ServerRequest $request, string $id, string $mode): ResponseInterface
     {
         $fields = new FormInput($request->getQueryParams());
-        return $this->json($this->service->show(
+        return $this->json($this->queries->execute(new EligibilityReviewQuery(
             new EntityId($id),
             $mode,
             $fields->optionalInteger('version'),
             $fields->has('before') ? $fields->integer('before', 1, 65) : 65
-        ));
+        )));
     }
 
     public function show(ServerRequest $request, string $id): ResponseInterface
@@ -69,35 +85,35 @@ final readonly class EligibilityController
 
     public function paymentContext(ServerRequest $request, string $id): ResponseInterface
     {
-        return $this->json($this->service->paymentContext(new EntityId($id)));
+        return $this->json($this->queries->execute(new EligibilityPaymentContextQuery(new EntityId($id))));
     }
 
     public function schoolContext(ServerRequest $request, string $id): ResponseInterface
     {
-        return $this->json($this->service->schoolContext(new EntityId($id)));
+        return $this->json($this->queries->execute(new EligibilitySchoolContextQuery(new EntityId($id))));
     }
 
     public function choices(ServerRequest $request): ResponseInterface
     {
         $fields = new FormInput($request->getQueryParams());
-        return $this->json($this->service->choices(
+        return $this->json($this->queries->execute(new EligibilityChoicesQuery(
             $fields->id('student_id'),
             $fields->text('kind', 20),
             $fields->integer('year', 2000, 2200),
             $fields->optionalId('after')
-        ));
+        )));
     }
 
     public function context(ServerRequest $request): ResponseInterface
     {
         $fields = new FormInput($request->getQueryParams());
-        return $this->json($this->service->context(
+        return $this->json($this->queries->execute(new EligibilityContextQuery(
             $fields->id('student_id'),
             $fields->integer('year', 2000, 2200),
             $fields->id('pursuit_id'),
             $fields->id('period_id'),
             $fields->id('source_id')
-        ));
+        )));
     }
 
     private function paymentValues(FormInput $fields): ?array
@@ -275,36 +291,38 @@ final readonly class EligibilityController
     public function review(ServerRequest $request): ResponseInterface
     {
         $fields = FormInput::from($request);
-        return $this->json($this->service->review(
+        return $this->json($this->queries->execute(new ReviewEligibilityQuery(
             $fields->requiredNullableId('id'),
             $fields->integer('version', 0, 64),
             $fields->id('student_id'),
             $this->values($fields),
             $fields->bodyText('reason')
-        ));
+        )));
     }
 
     public function confirm(ServerRequest $request): ResponseInterface
     {
         $fields = FormInput::from($request);
-        return $this->json($this->service->confirm(
+        $args = [
             $fields->id('id'),
             $fields->integer('version', 0, 64),
             $fields->id('student_id'),
             $this->values($fields),
             $fields->bodyText('reason'),
             $fields->id('operation_id'),
-            $fields->text('review_token', 50000)
-        ));
+            $fields->text('review_token', 50000),
+        ];
+        $this->commands->execute(new ConfirmEligibilityCommand(...$args));
+        return $this->json($this->queries->execute(new ConfirmedEligibilityQuery(...$args)));
     }
 
     public function yearWorklist(ServerRequest $request): ResponseInterface
     {
         $fields = new FormInput($request->getQueryParams());
-        return $this->json($this->service->yearWorklist(
+        return $this->json($this->queries->execute(new EligibilityYearWorklistQuery(
             $fields->id('student_id'),
             $fields->integer('year', 2000, 2200)
-        ));
+        )));
     }
 
     private function yearValues(FormInput $fields): array
@@ -319,22 +337,24 @@ final readonly class EligibilityController
     public function reviewYear(ServerRequest $request): ResponseInterface
     {
         $fields = FormInput::from($request);
-        return $this->json($this->service->reviewYear(
+        return $this->json($this->queries->execute(new ReviewEligibilityYearQuery(
             $fields->id('student_id'),
             $this->yearValues($fields),
             $fields->bodyText('reason')
-        ));
+        )));
     }
 
     public function confirmYear(ServerRequest $request): ResponseInterface
     {
         $fields = FormInput::from($request);
-        return $this->json($this->service->confirmYear(
+        $args = [
             $fields->id('student_id'),
             $this->yearValues($fields),
             $fields->bodyText('reason'),
             $fields->id('operation_id'),
-            $fields->text('review_token', 8192)
-        ));
+            $fields->text('review_token', 8192),
+        ];
+        $this->commands->execute(new ConfirmEligibilityYearCommand(...$args));
+        return $this->json($this->queries->execute(new ConfirmedEligibilityYearQuery(...$args)));
     }
 }

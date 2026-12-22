@@ -214,6 +214,47 @@ final class SapOutcomeTest extends TestCase
             }
         }
     }
+    public function testDecisionThroughTheBusesReadsBackItsReceiptWithoutRecording(): void
+    {
+        require_once dirname(__DIR__) . '/Support/ServiceBuses.php';
+        $f = $this->fixture();
+        $buses = new \ServiceBuses($f->service);
+        $sql = $f->sap->aid->g->sis->sql;
+        $input = $f->decision();
+        $r = $buses->queries()->execute(new \Domain\Aid\Query\ReviewSapOutcomeQuery(
+            null,
+            0,
+            $f->sap->aid->student,
+            $input,
+            'Fictional decision.',
+            'staff',
+        ));
+        $values = [new EntityId($r['proposal']['id']), 0, $f->sap->aid->student, $input, 'Fictional decision.',
+            new EntityId($r['operation_id']), $r['review_token'], 'staff'];
+        $audit = count($sql->rows('sis_audit'));
+        try {
+            $buses->queries()->execute(new \Domain\Aid\Query\RecordedSapOutcomeQuery(...$values));
+            self::fail('An unrecorded SAP outcome was read back.');
+        } catch (\Domain\Shared\Exception\RecordNotFoundException) {
+            self::assertCount($audit, $sql->rows('sis_audit'));
+        }
+        $buses->commands()->execute(new \Domain\Aid\Command\RecordSapOutcomeCommand(...$values));
+        $audit = count($sql->rows('sis_audit'));
+        $events = count($sql->rows('sis_history_events'));
+        $receipt = $buses->queries()->execute(new \Domain\Aid\Query\RecordedSapOutcomeQuery(...$values));
+        self::assertSame($r['operation_id'], $receipt['operation_id']);
+        self::assertCount($audit, $sql->rows('sis_audit'));
+        self::assertCount($events, $sql->rows('sis_history_events'));
+        self::assertSame(
+            $receipt,
+            $buses->queries()->execute(new \Domain\Aid\Query\SapOutcomeReceiptQuery(...$values)),
+        );
+        self::assertCount($audit + 1, $sql->rows('sis_audit'));
+        $this->expectException(AccessDeniedException::class);
+        $values[4] = 'A different fictional decision.';
+        $buses->queries()->execute(new \Domain\Aid\Query\RecordedSapOutcomeQuery(...$values));
+    }
+
     public function testAcceptedRetryAfterLaterNoticeActionsAndExpiryRetainsItsOriginalReceipt(): void
     {
         $f = $this->fixture();

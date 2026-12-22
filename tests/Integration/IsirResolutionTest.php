@@ -86,6 +86,39 @@ final class IsirResolutionTest extends TestCase
         self::assertSame('reopened', $r['history'][6]['data']['decision']);
     }
 
+    public function testCaseActionThroughTheBusesReadsBackItsReceiptWithoutRecording(): void
+    {
+        require_once dirname(__DIR__) . '/Support/ServiceBuses.php';
+        [$f, $id, $service] = $this->context();
+        $buses = new \ServiceBuses($service);
+        $v = $service->show($id)['version'];
+        $input = $this->input(['title' => 'Fictional bus-dispatched discrepancy']);
+        $reason = 'Fictional documented evidence review.';
+        $r = $buses->queries()->execute(
+            new \Domain\Aid\Query\ReviewIsirCaseActionQuery($id, $v, 'conflict_opened', $input, $reason, true),
+        );
+        $values = [$id, $v, 'conflict_opened', $input, $reason, true, new EntityId($r['operation_id']),
+            $r['review_token']];
+        $audit = count($f->sis->sql->rows('sis_audit'));
+        try {
+            $buses->queries()->execute(new \Domain\Aid\Query\RecordedIsirCaseActionQuery(...$values));
+            self::fail('An unrecorded case action was read back.');
+        } catch (\Domain\Shared\Exception\RecordNotFoundException) {
+            self::assertCount($audit, $f->sis->sql->rows('sis_audit'));
+        }
+        $buses->commands()->execute(new \Domain\Aid\Command\RecordIsirCaseActionCommand(...$values));
+        $audit = count($f->sis->sql->rows('sis_audit'));
+        $events = count($f->sis->sql->rows('sis_history_events'));
+        $receipt = $buses->queries()->execute(new \Domain\Aid\Query\RecordedIsirCaseActionQuery(...$values));
+        self::assertSame($v + 1, $receipt['version']);
+        self::assertSame($receipt, $service->confirm(...$values));
+        self::assertCount($audit, $f->sis->sql->rows('sis_audit'));
+        self::assertCount($events, $f->sis->sql->rows('sis_history_events'));
+        $this->expectException(AccessDeniedException::class);
+        $values[4] = 'A different fictional reason.';
+        $buses->queries()->execute(new \Domain\Aid\Query\RecordedIsirCaseActionQuery(...$values));
+    }
+
     public function testUnselectedCleanSourcesStillBlockOnKnownConflictsUntilFreshReview(): void
     {
         [$f, $id, $service] = $this->context(false);

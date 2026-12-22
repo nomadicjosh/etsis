@@ -332,6 +332,38 @@ final readonly class IsirCaseService
         EntityId $operation,
         string $token
     ): array {
+        return $this->confirming($id, $version, $action, $input, $reason, $confirmed, $operation, $token, false);
+    }
+
+    /**
+     * The receipt of an accepted case action, read under the confirmation's own checks without recording anything.
+     *
+     * @throws RecordNotFoundException when no action was accepted under the operation.
+     */
+    public function confirmed(
+        EntityId $id,
+        int $version,
+        string $action,
+        array $input,
+        string $reason,
+        bool $confirmed,
+        EntityId $operation,
+        string $token
+    ): array {
+        return $this->confirming($id, $version, $action, $input, $reason, $confirmed, $operation, $token, true);
+    }
+
+    private function confirming(
+        EntityId $id,
+        int $version,
+        string $action,
+        array $input,
+        string $reason,
+        bool $confirmed,
+        EntityId $operation,
+        string $token,
+        bool $replay,
+    ): array {
         $actor = $this->authority->actor($this->duty($action));
         if (!$confirmed) {
             throw new \InvalidArgumentException();
@@ -344,7 +376,8 @@ final readonly class IsirCaseService
             $reason,
             $actor,
             $operation,
-            $token
+            $token,
+            $replay,
 ): array {
             $this->authority->lock();
             $r = $this->ledger->load($id) ?? throw new RecordNotFoundException();
@@ -374,6 +407,9 @@ final readonly class IsirCaseService
                 $this->authority->actor($this->duty($action), $actor);
                 $this->ledger->verifyOperation($operation);
                 return ['id' => $id->value, 'version' => $old['version'], 'event_id' => $old['event_id']];
+            }
+            if ($replay) {
+                throw new RecordNotFoundException();
             }
             if ($r['version'] !== $version) {
                 throw new ConcurrentModificationException();

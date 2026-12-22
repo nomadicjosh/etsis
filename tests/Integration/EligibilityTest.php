@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Tests\Integration;
 
 use Domain\Shared\ValueObject\EntityId;
+use Domain\Shared\Exception\RecordNotFoundException;
+use Domain\Shared\Exception\AccessDeniedException;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\EligibilityFixture;
 
@@ -444,5 +446,26 @@ final class EligibilityTest extends TestCase
             self::assertSame($plan, $source['plan_active']);
             self::assertSame('clear', $f->service->show($id)['summary']['outcome']);
         }
+    }
+
+    public function testConfirmedReviewReadsBackWithoutRecording(): void
+    {
+        $f = $this->fixture();
+        $sql = $f->sap->sap->aid->g->sis->sql;
+        $input = $f->input();
+        $student = $f->sap->sap->aid->student;
+        $r = $f->service->review(null, 0, $student, $input, "Fictional qualified review.");
+        $args = [new EntityId($r["proposal"]["id"]), 0, $student, $input, "Fictional qualified review.",
+            new EntityId($r["operation_id"]), $r["review_token"]];
+        $before = [$sql->rows("sis_audit"), $sql->rows("sis_history_events")];
+        $this->reject(fn() => $f->service->confirmed(...$args), RecordNotFoundException::class);
+        self::assertSame($before, [$sql->rows("sis_audit"), $sql->rows("sis_history_events")]);
+        $saved = $f->service->confirm(...$args);
+        $after = [$sql->rows("sis_audit"), $sql->rows("sis_history_events")];
+        self::assertSame($saved, $f->service->confirmed(...$args));
+        self::assertSame($after, [$sql->rows("sis_audit"), $sql->rows("sis_history_events")]);
+        $changed = $args;
+        $changed[4] = "Fictional different reason.";
+        $this->reject(fn() => $f->service->confirmed(...$changed), AccessDeniedException::class);
     }
 }

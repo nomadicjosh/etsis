@@ -770,6 +770,26 @@ final readonly class AidService
         #[\SensitiveParameter] string $token,
         string $mode = "staff",
     ): array {
+        return $this->confirming($token, $mode, false);
+    }
+
+    /**
+     * Reads back a confirmed aid review under the confirmation's own checks; records nothing.
+     *
+     * @throws RecordNotFoundException When the reviewed operation was never confirmed.
+     */
+    public function confirmed(
+        #[\SensitiveParameter] string $token,
+        string $mode = "staff",
+    ): array {
+        return $this->confirming($token, $mode, true);
+    }
+
+    private function confirming(
+        #[\SensitiveParameter] string $token,
+        string $mode,
+        bool $replay,
+    ): array {
         try {
             if (strlen($token) > 131072) {
                 throw new \InvalidArgumentException();
@@ -808,6 +828,7 @@ final readonly class AidService
             $actor,
             $mode,
             $pre,
+            $replay,
         ): array {
             $this->roles->lock();
             if ($pre !== null) {
@@ -856,6 +877,9 @@ final readonly class AidService
                     "version" => $stored->event->playhead(),
                     "event_id" => (string) $stored->event->eventId(),
                 ];
+            }
+            if ($replay) {
+                throw new RecordNotFoundException(trans("Aid confirmation not found."));
             }
             $age = $this->clock->now()->getTimestamp() - $p["issued"];
             if ($age < 0 || $age >= 1200) {

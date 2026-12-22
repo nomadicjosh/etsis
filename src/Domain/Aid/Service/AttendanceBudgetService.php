@@ -247,6 +247,36 @@ final readonly class AttendanceBudgetService
         EntityId $op,
         string $token
     ): array {
+        return $this->confirming($id, $version, $account, $input, $reason, $op, $token, false);
+    }
+
+    /**
+     * Reads back a confirmed budget under the confirmation's own checks; records nothing.
+     *
+     * @throws RecordNotFoundException When the operation was never confirmed.
+     */
+    public function confirmed(
+        EntityId $id,
+        int $version,
+        ?EntityId $account,
+        array $input,
+        string $reason,
+        EntityId $op,
+        string $token
+    ): array {
+        return $this->confirming($id, $version, $account, $input, $reason, $op, $token, true);
+    }
+
+    private function confirming(
+        EntityId $id,
+        int $version,
+        ?EntityId $account,
+        array $input,
+        string $reason,
+        EntityId $op,
+        string $token,
+        bool $replay,
+    ): array {
         $actor = $this->actor('staff', $account === null ? self::MANAGE : self::ASSIGN);
         return $this->transactions->run(function () use (
             $id,
@@ -256,7 +286,8 @@ final readonly class AttendanceBudgetService
             $reason,
             $op,
             $token,
-            $actor
+            $actor,
+            $replay
 ): array {
             $this->roles->lock();
             $scope = $account === null ? null : $this->scope($account, 'staff', $actor);
@@ -298,6 +329,9 @@ final readonly class AttendanceBudgetService
                     true
                 );
                 return ['id' => $id->value, 'version' => $old['version'], 'event_id' => $old['event_id']];
+            }
+            if ($replay) {
+                throw new RecordNotFoundException(trans('Attendance budget confirmation not found.'));
             }
             if ($account === null) {
                 $this->ledger->records->lockTerm(new EntityId($input['term_id']));

@@ -5,7 +5,14 @@ declare(strict_types=1);
 namespace Application\Http\Controller;
 
 use Application\Http\FormInput;
-use Domain\Aid\Service\SapOutcomeService;
+use Codefy\CommandBus\CommandBus;
+use Codefy\QueryBus\QueryBus;
+use Domain\Aid\Command\RecordSapOutcomeCommand;
+use Domain\Aid\Query\RecordedSapOutcomeQuery;
+use Domain\Aid\Query\ReviewSapOutcomeQuery;
+use Domain\Aid\Query\SapOutcomeQuery;
+use Domain\Aid\Query\SapOutcomeReceiptQuery;
+use Domain\Aid\Query\SapOutcomesQuery;
 use Domain\Shared\ValueObject\EntityId;
 use Laminas\Diactoros\Response\JsonResponse;
 use Psr\Http\Message\ResponseInterface;
@@ -13,7 +20,7 @@ use Qubus\Http\ServerRequest;
 
 final readonly class SapOutcomeController
 {
-    public function __construct(private SapOutcomeService $service)
+    public function __construct(private CommandBus $commands, private QueryBus $queries)
     {
     }
 
@@ -25,7 +32,9 @@ final readonly class SapOutcomeController
     private function listing(ServerRequest $request, string $mode): ResponseInterface
     {
         $f = new FormInput($request->getQueryParams());
-        return $this->json($this->service->index($f->id('student_id'), $f->optionalId('after'), $mode));
+        return $this->json($this->queries->execute(
+            new SapOutcomesQuery($f->id('student_id'), $f->optionalId('after'), $mode),
+        ));
     }
 
     public function index(ServerRequest $request): ResponseInterface
@@ -40,12 +49,12 @@ final readonly class SapOutcomeController
 
     public function show(string $id): ResponseInterface
     {
-        return $this->json($this->service->show(new EntityId($id)));
+        return $this->json($this->queries->execute(new SapOutcomeQuery(new EntityId($id))));
     }
 
     public function ownerShow(string $id): ResponseInterface
     {
-        return $this->json($this->service->show(new EntityId($id), 'owner'));
+        return $this->json($this->queries->execute(new SapOutcomeQuery(new EntityId($id), 'owner')));
     }
 
     private function values(FormInput $f): array
@@ -141,14 +150,14 @@ final readonly class SapOutcomeController
     private function reviewed(ServerRequest $request, string $mode): ResponseInterface
     {
         $f = FormInput::from($request);
-        return $this->json($this->service->review(
+        return $this->json($this->queries->execute(new ReviewSapOutcomeQuery(
             $f->optionalId('id'),
             $f->integer('version'),
             $f->id('student_id'),
             $this->values($f),
             $f->bodyText('reason'),
             $mode
-        ));
+        )));
     }
 
     public function review(ServerRequest $request): ResponseInterface
@@ -164,7 +173,7 @@ final readonly class SapOutcomeController
     private function confirmed(ServerRequest $request, string $mode, bool $readOnly = false): ResponseInterface
     {
         $f = FormInput::from($request);
-        return $this->json($this->service->confirm(
+        $values = [
             $f->id('id'),
             $f->integer('version'),
             $f->id('student_id'),
@@ -173,8 +182,12 @@ final readonly class SapOutcomeController
             $f->id('operation_id'),
             $f->text('review_token', 8192),
             $mode,
-            $readOnly,
-        ));
+        ];
+        if ($readOnly) {
+            return $this->json($this->queries->execute(new SapOutcomeReceiptQuery(...$values)));
+        }
+        $this->commands->execute(new RecordSapOutcomeCommand(...$values));
+        return $this->json($this->queries->execute(new RecordedSapOutcomeQuery(...$values)));
     }
 
     public function confirm(ServerRequest $request): ResponseInterface

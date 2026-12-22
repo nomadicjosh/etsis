@@ -5,7 +5,16 @@ declare(strict_types=1);
 namespace Application\Http\Controller;
 
 use Application\Http\FormInput;
-use Domain\Aid\Service\AttendanceBudgetService;
+use Codefy\CommandBus\CommandBus;
+use Codefy\QueryBus\QueryBus;
+use Domain\Aid\Command\ConfirmAttendanceBudgetCommand;
+use Domain\Aid\Query\AttendanceBudgetNeedChoicesQuery;
+use Domain\Aid\Query\AttendanceBudgetQuery;
+use Domain\Aid\Query\AttendanceBudgetReceiptQuery;
+use Domain\Aid\Query\AttendanceBudgetsQuery;
+use Domain\Aid\Query\AttendanceBudgetTermsQuery;
+use Domain\Aid\Query\ConfirmedAttendanceBudgetQuery;
+use Domain\Aid\Query\ReviewAttendanceBudgetQuery;
 use Domain\Aid\ValueObject\AttendanceCosts;
 use Domain\Shared\ValueObject\EntityId;
 use Laminas\Diactoros\Response\JsonResponse;
@@ -14,7 +23,7 @@ use Qubus\Http\ServerRequest;
 
 final readonly class AttendanceBudgetController
 {
-    public function __construct(private AttendanceBudgetService $service)
+    public function __construct(private CommandBus $commands, private QueryBus $queries)
     {
     }
     private function json(array $data): ResponseInterface
@@ -24,48 +33,53 @@ final readonly class AttendanceBudgetController
     public function index(ServerRequest $request): ResponseInterface
     {
         $f = new FormInput($request->getQueryParams());
-        return $this->json($this->service->index(
+        return $this->json($this->queries->execute(new AttendanceBudgetsQuery(
             $f->optionalId('account_id'),
             $f->optionalId('after'),
-            choices: $f->boolean('choices')
-        ));
+            'staff',
+            $f->boolean('choices')
+        )));
     }
     public function ownerIndex(ServerRequest $request): ResponseInterface
     {
         $f = new FormInput($request->getQueryParams());
-        return $this->json($this->service->index($f->id('account_id'), $f->optionalId('after'), 'owner'));
+        return $this->json($this->queries->execute(
+            new AttendanceBudgetsQuery($f->id('account_id'), $f->optionalId('after'), 'owner', false)
+        ));
     }
     public function receipt(ServerRequest $request, string $id): ResponseInterface
     {
         $input = FormInput::from($request);
-        return $this->json(['receipt' => $this->service->receipt(
+        return $this->json(['receipt' => $this->queries->execute(new AttendanceBudgetReceiptQuery(
             new EntityId($id),
             $input->optionalId('account_id'),
             $input->id('operation_id')
-        )]);
+        ))]);
     }
 
     public function show(string $id): ResponseInterface
     {
-        return $this->json($this->service->show(new EntityId($id)));
+        return $this->json($this->queries->execute(new AttendanceBudgetQuery(new EntityId($id), 'staff')));
     }
     public function ownerShow(string $id): ResponseInterface
     {
-        return $this->json($this->service->show(new EntityId($id), 'owner'));
+        return $this->json($this->queries->execute(new AttendanceBudgetQuery(new EntityId($id), 'owner')));
     }
     public function terms(ServerRequest $request): ResponseInterface
     {
-        return $this->json($this->service->terms(new FormInput($request->getQueryParams())->optionalId('after')));
+        return $this->json($this->queries->execute(
+            new AttendanceBudgetTermsQuery(new FormInput($request->getQueryParams())->optionalId('after'))
+        ));
     }
     public function needChoices(ServerRequest $request): ResponseInterface
     {
         $f = new FormInput($request->getQueryParams());
-        return $this->json($this->service->needChoices(
+        return $this->json($this->queries->execute(new AttendanceBudgetNeedChoicesQuery(
             $f->id('account_id'),
             $f->text('kind', 12),
             $f->integer('year', 1900, 9998),
             $f->optionalId('after')
-        ));
+        )));
     }
     private function values(FormInput $f): array
     {
@@ -99,25 +113,27 @@ final readonly class AttendanceBudgetController
     public function review(ServerRequest $request): ResponseInterface
     {
         $f = FormInput::from($request);
-        return $this->json($this->service->review(
+        return $this->json($this->queries->execute(new ReviewAttendanceBudgetQuery(
             $f->optionalId('id'),
             $f->integer('version'),
             $f->optionalId('account_id'),
             $this->values($f),
             $f->bodyText('reason')
-        ));
+        )));
     }
     public function confirm(ServerRequest $request): ResponseInterface
     {
         $f = FormInput::from($request);
-        return $this->json($this->service->confirm(
+        $args = [
             $f->id('id'),
             $f->integer('version'),
             $f->optionalId('account_id'),
             $this->values($f),
             $f->bodyText('reason'),
             $f->id('operation_id'),
-            $f->text('review_token', 8192)
-        ));
+            $f->text('review_token', 8192),
+        ];
+        $this->commands->execute(new ConfirmAttendanceBudgetCommand(...$args));
+        return $this->json($this->queries->execute(new ConfirmedAttendanceBudgetQuery(...$args)));
     }
 }

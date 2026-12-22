@@ -5,7 +5,19 @@ declare(strict_types=1);
 namespace Application\Http\Controller;
 
 use Application\Http\FormInput;
-use Domain\Aid\Service\SapAssessmentService;
+use Codefy\CommandBus\CommandBus;
+use Codefy\QueryBus\QueryBus;
+use Domain\Aid\Command\RecordSapAssessmentCommand;
+use Domain\Aid\Query\RecordedSapAssessmentQuery;
+use Domain\Aid\Query\ReviewSapAssessmentQuery;
+use Domain\Aid\Query\SapAssessmentChoicesQuery;
+use Domain\Aid\Query\SapAssessmentQuery;
+use Domain\Aid\Query\SapAssessmentsQuery;
+use Domain\Aid\Query\SapCourseworkPreviewQuery;
+use Domain\Aid\Query\SapLoadChoicesQuery;
+use Domain\Aid\Query\SapPolicyMatchQuery;
+use Domain\Aid\Query\SapPublicationReceiptQuery;
+use Domain\Aid\Query\SapScheduleQuery;
 use Domain\Shared\ValueObject\EntityId;
 use Laminas\Diactoros\Response\JsonResponse;
 use Psr\Http\Message\ResponseInterface;
@@ -13,7 +25,7 @@ use Qubus\Http\ServerRequest;
 
 final readonly class SapAssessmentController
 {
-    public function __construct(private SapAssessmentService $service)
+    public function __construct(private CommandBus $commands, private QueryBus $queries)
     {
     }
 
@@ -25,32 +37,36 @@ final readonly class SapAssessmentController
     public function index(ServerRequest $request): ResponseInterface
     {
         $f = new FormInput($request->getQueryParams());
-        return $this->json($this->service->index($f->optionalId('student_id'), $f->optionalId('after')));
+        return $this->json($this->queries->execute(
+            new SapAssessmentsQuery($f->optionalId('student_id'), $f->optionalId('after')),
+        ));
     }
 
     public function ownerIndex(ServerRequest $request): ResponseInterface
     {
         $f = new FormInput($request->getQueryParams());
-        return $this->json($this->service->index($f->id('student_id'), $f->optionalId('after'), 'owner'));
+        return $this->json($this->queries->execute(
+            new SapAssessmentsQuery($f->id('student_id'), $f->optionalId('after'), 'owner'),
+        ));
     }
 
     public function show(string $id): ResponseInterface
     {
-        return $this->json($this->service->show(new EntityId($id)));
+        return $this->json($this->queries->execute(new SapAssessmentQuery(new EntityId($id))));
     }
 
     public function ownerShow(string $id): ResponseInterface
     {
-        return $this->json($this->service->show(new EntityId($id), 'owner'));
+        return $this->json($this->queries->execute(new SapAssessmentQuery(new EntityId($id), 'owner')));
     }
 
     public function choices(ServerRequest $request): ResponseInterface
     {
         $f = new FormInput($request->getQueryParams());
-        return $this->json($this->service->choices($f->text(
+        return $this->json($this->queries->execute(new SapAssessmentChoicesQuery($f->text(
             'kind',
             12
-        ), $f->optionalId('student_id'), $f->optionalId('after')));
+        ), $f->optionalId('student_id'), $f->optionalId('after'))));
     }
 
     private function assessmentScope(FormInput $input): array
@@ -65,13 +81,13 @@ final readonly class SapAssessmentController
     public function coursework(ServerRequest $request): ResponseInterface
     {
         $f = FormInput::from($request);
-        $result = $this->service->courseworkPreview($f->id('student_id'), [
+        $result = $this->queries->execute(new SapCourseworkPreviewQuery($f->id('student_id'), [
             ...$this->selection($f), ...$this->academicYearReview($f),
             'pursuit_id' => $f->id('pursuit_id')->value,
             'term_id' => $f->id('term_id')->value,
             'policy_id' => $f->id('policy_id')->value,
             'policy_version' => $f->integer('policy_version'),
-        ]);
+        ]));
         return $this->json(['scope' => $this->assessmentScope($f) + [
             'policy_id' => $f->id('policy_id')->value,
             'policy_version' => $f->integer('policy_version'),
@@ -81,25 +97,25 @@ final readonly class SapAssessmentController
     public function schedule(ServerRequest $request): ResponseInterface
     {
         $f = new FormInput($request->getQueryParams());
-        return $this->json($this->service->schedule($f->id('program_id')));
+        return $this->json($this->queries->execute(new SapScheduleQuery($f->id('program_id'))));
     }
 
     public function publicationReceipt(ServerRequest $request, string $id): ResponseInterface
     {
-        return $this->json(
-            $this->service->publicationReceipt(new EntityId($id), FormInput::from($request)->id('operation_id')),
-        );
+        return $this->json($this->queries->execute(
+            new SapPublicationReceiptQuery(new EntityId($id), FormInput::from($request)->id('operation_id')),
+        ));
     }
 
     public function policyMatch(ServerRequest $request): ResponseInterface
     {
         $f = FormInput::from($request);
-        $result = $this->service->policyMatch(
+        $result = $this->queries->execute(new SapPolicyMatchQuery(
             $f->id('student_id'),
             $f->id('pursuit_id'),
             $f->id('term_id'),
             $f->optionalId('load_id')
-        );
+        ));
         $scope = $this->assessmentScope($f) + ['load_id' => $f->optionalId('load_id')?->value];
         return $this->json(['scope' => $scope] + $result);
     }
@@ -107,12 +123,12 @@ final readonly class SapAssessmentController
     public function loadChoices(ServerRequest $request): ResponseInterface
     {
         $f = new FormInput($request->getQueryParams());
-        $result = $this->service->loadChoices(
+        $result = $this->queries->execute(new SapLoadChoicesQuery(
             $f->id('student_id'),
             $f->id('pursuit_id'),
             $f->id('term_id'),
             $f->optionalId('after')
-        );
+        ));
         $scope = $this->assessmentScope($f);
         return $this->json(['scope' => $scope] + $result);
     }
@@ -224,26 +240,28 @@ final readonly class SapAssessmentController
     public function review(ServerRequest $request): ResponseInterface
     {
         $f = FormInput::from($request);
-        return $this->json($this->service->review(
+        return $this->json($this->queries->execute(new ReviewSapAssessmentQuery(
             $f->optionalId('id'),
             $f->integer('version'),
             $f->optionalId('student_id'),
             $this->values($f),
             $f->bodyText('reason')
-        ));
+        )));
     }
 
     public function confirm(ServerRequest $request): ResponseInterface
     {
         $f = FormInput::from($request);
-        return $this->json($this->service->confirm(
+        $values = [
             $f->id('id'),
             $f->integer('version'),
             $f->optionalId('student_id'),
             $this->values($f),
             $f->bodyText('reason'),
             $f->id('operation_id'),
-            $f->text('review_token', 8192)
-        ));
+            $f->text('review_token', 8192),
+        ];
+        $this->commands->execute(new RecordSapAssessmentCommand(...$values));
+        return $this->json($this->queries->execute(new RecordedSapAssessmentQuery(...$values)));
     }
 }

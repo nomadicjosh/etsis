@@ -290,6 +290,7 @@ final readonly class FederalExchangeService
         int $awardVersion,
         #[\SensitiveParameter] array $facts,
         #[\SensitiveParameter] string $reason,
+        ?EntityId $file = null,
     ): array {
         return $this->transactions->run(function () use (
             $student,
@@ -297,22 +298,58 @@ final readonly class FederalExchangeService
             $awardVersion,
             $facts,
             $reason,
+            $file,
+        ): array {
+            $file ??= EntityId::generate();
+            [$p, $document, $scope] = $this->stageRequest($student, $year, $awardVersion, $facts, $reason, $file);
+            return $this->sealRequest($student, $year, $awardVersion, $facts, $reason, $file, $document, $scope, $p);
+        });
+    }
+
+    /** Stores the request file under the caller's id after the same checks as its review. */
+    public function stagePrepare(
+        EntityId $student,
+        int $year,
+        int $awardVersion,
+        #[\SensitiveParameter] array $facts,
+        #[\SensitiveParameter] string $reason,
+        EntityId $file,
+    ): void {
+        $this->transactions->run(function () use ($student, $year, $awardVersion, $facts, $reason, $file): void {
+            $this->stageRequest($student, $year, $awardVersion, $facts, $reason, $file);
+        });
+    }
+
+    /**
+     * Reviews a staged request file and seals the confirmation proof.
+     *
+     * @throws RecordNotFoundException When no request file was staged under the id.
+     */
+    public function stagedPrepare(
+        EntityId $student,
+        int $year,
+        int $awardVersion,
+        #[\SensitiveParameter] array $facts,
+        #[\SensitiveParameter] string $reason,
+        EntityId $file,
+    ): array {
+        return $this->transactions->run(function () use (
+            $student,
+            $year,
+            $awardVersion,
+            $facts,
+            $reason,
+            $file,
         ): array {
             $this->roles->lock();
             $scope = $this->authority($student, true, true);
             $this->locks($student, $scope);
-            $basisMethod = ($facts['purpose'] ?? null) === 'disbursement'
-                ? 'financialExchangeBasis' : 'originationBasis';
-            $record = $this->awardService->$basisMethod(
-                $student,
-                $year,
-                $awardVersion,
-            );
-            $file = EntityId::generate();
-            $document = $this->protocol->documentId(
-                $this->clock->now(),
-                $record["definition"]["institution"]["source_routing_id"],
-            );
+            try {
+                $retained = $this->files->read($file);
+            } catch (\RuntimeException) {
+                throw new RecordNotFoundException(trans('Federal request file not found.'));
+            }
+            $document = $retained->externalId;
             if ($this->ledger->records->documentExists($document)) {
                 throw new ConcurrentModificationException(
                     trans(
@@ -320,40 +357,14 @@ final readonly class FederalExchangeService
                     ),
                 );
             }
-            $p = $this->prepare(
-                $student,
-                $year,
-                $awardVersion,
-                $file,
-                $document,
-                $facts,
-                $reason,
-            );
-            $this->files->retain(
-                self::requestFile([
-                    "state" => ["request" => $p["action"]["request"]],
-                ]),
-            );
+            // Same audit, then the same single re-derivation the direct review performs after its audit.
             $actor = new EntityId($scope["actor_id"]);
-            $this->audit->record(
-                $actor,
-                "federal_exchange.prepare_reviewed",
-                $file,
-            );
+            $this->audit->record($actor, "federal_exchange.prepare_reviewed", $file);
+            $p = $this->prepare($student, $year, $awardVersion, $file, $document, $facts, $reason);
+            $expected = self::requestFile(["state" => ["request" => $p["action"]["request"]]]);
             if (
-                $scope !== $this->authority($student, true, true) ||
-                LedgerSchema::hash($p) !==
-                    LedgerSchema::hash(
-                        $this->prepare(
-                            $student,
-                            $year,
-                            $awardVersion,
-                            $file,
-                            $document,
-                            $facts,
-                            $reason,
-                        ),
-                    )
+                $scope !== $this->authority($student, true, true)
+                || LedgerSchema::hash($expected->metadata()) !== LedgerSchema::hash($retained->metadata())
             ) {
                 throw new ConcurrentModificationException();
             }
@@ -362,6 +373,93 @@ final readonly class FederalExchangeService
                 "document_id" => $document,
             ];
         });
+    }
+
+    /** @return array{0: array, 1: string, 2: array} */
+    private function stageRequest(
+        EntityId $student,
+        int $year,
+        int $awardVersion,
+        #[\SensitiveParameter] array $facts,
+        #[\SensitiveParameter] string $reason,
+        EntityId $file,
+    ): array {
+        $this->roles->lock();
+        $scope = $this->authority($student, true, true);
+        $this->locks($student, $scope);
+        $disbursement = ($facts['purpose'] ?? null) === 'disbursement';
+        $basisMethod = $disbursement ? 'financialExchangeBasis' : 'originationBasis';
+        $record = $this->awardService->$basisMethod(
+            $student,
+            $year,
+            $awardVersion,
+        );
+        $document = $this->protocol->documentId(
+            $this->clock->now(),
+            $record["definition"]["institution"]["source_routing_id"],
+        );
+        if ($this->ledger->records->documentExists($document)) {
+            throw new ConcurrentModificationException(
+                trans(
+                    "Refresh the file review to reserve a new actual COD document identity.",
+                ),
+            );
+        }
+        $p = $this->prepare(
+            $student,
+            $year,
+            $awardVersion,
+            $file,
+            $document,
+            $facts,
+            $reason,
+        );
+        $this->files->retain(
+            self::requestFile([
+                "state" => ["request" => $p["action"]["request"]],
+            ]),
+        );
+        return [$p, $document, $scope];
+    }
+
+    private function sealRequest(
+        EntityId $student,
+        int $year,
+        int $awardVersion,
+        #[\SensitiveParameter] array $facts,
+        #[\SensitiveParameter] string $reason,
+        EntityId $file,
+        string $document,
+        array $scope,
+        #[\SensitiveParameter] array $p,
+    ): array {
+        $actor = new EntityId($scope["actor_id"]);
+        $this->audit->record(
+            $actor,
+            "federal_exchange.prepare_reviewed",
+            $file,
+        );
+        if (
+            $scope !== $this->authority($student, true, true) ||
+            LedgerSchema::hash($p) !==
+                LedgerSchema::hash(
+                    $this->prepare(
+                        $student,
+                        $year,
+                        $awardVersion,
+                        $file,
+                        $document,
+                        $facts,
+                        $reason,
+                    ),
+                )
+        ) {
+            throw new ConcurrentModificationException();
+        }
+        return $this->issue($p, $actor, EntityId::generate()) + [
+            "file_id" => $file->value,
+            "document_id" => $document,
+        ];
     }
 
     public function confirmPrepare(
@@ -375,6 +473,62 @@ final readonly class FederalExchangeService
         EntityId $operation,
         #[\SensitiveParameter] string $token,
     ): array {
+        return $this->preparing(
+            $student,
+            $year,
+            $awardVersion,
+            $facts,
+            $reason,
+            $file,
+            $document,
+            $operation,
+            $token,
+            false,
+        );
+    }
+
+    /**
+     * Reads back a confirmed preparation under the confirmation's own checks; records nothing.
+     *
+     * @throws RecordNotFoundException When the file was never prepared.
+     */
+    public function prepared(
+        EntityId $student,
+        int $year,
+        int $awardVersion,
+        #[\SensitiveParameter] array $facts,
+        #[\SensitiveParameter] string $reason,
+        EntityId $file,
+        string $document,
+        EntityId $operation,
+        #[\SensitiveParameter] string $token,
+    ): array {
+        return $this->preparing(
+            $student,
+            $year,
+            $awardVersion,
+            $facts,
+            $reason,
+            $file,
+            $document,
+            $operation,
+            $token,
+            true,
+        );
+    }
+
+    private function preparing(
+        EntityId $student,
+        int $year,
+        int $awardVersion,
+        #[\SensitiveParameter] array $facts,
+        #[\SensitiveParameter] string $reason,
+        EntityId $file,
+        string $document,
+        EntityId $operation,
+        #[\SensitiveParameter] string $token,
+        bool $replay,
+    ): array {
         return $this->transactions->run(function () use (
             $student,
             $year,
@@ -385,6 +539,7 @@ final readonly class FederalExchangeService
             $document,
             $operation,
             $token,
+            $replay,
         ): array {
             $this->roles->lock();
             $scope = $this->authority($student, true, true);
@@ -425,6 +580,9 @@ final readonly class FederalExchangeService
                     throw new ConcurrentModificationException();
                 }
                 return $known;
+            }
+            if ($replay) {
+                throw new RecordNotFoundException(trans('Federal file preparation not found.'));
             }
             $p = $this->prepare(
                 $student,
@@ -915,6 +1073,34 @@ final readonly class FederalExchangeService
         EntityId $operation,
         #[\SensitiveParameter] string $token,
     ): array {
+        return $this->confirming($file, $version, $input, $reason, $operation, $token, false);
+    }
+
+    /**
+     * Reads back a confirmed federal file action under the confirmation's own checks; records nothing.
+     *
+     * @throws RecordNotFoundException When the action was never confirmed.
+     */
+    public function confirmed(
+        EntityId $file,
+        int $version,
+        #[\SensitiveParameter] array $input,
+        #[\SensitiveParameter] string $reason,
+        EntityId $operation,
+        #[\SensitiveParameter] string $token,
+    ): array {
+        return $this->confirming($file, $version, $input, $reason, $operation, $token, true);
+    }
+
+    private function confirming(
+        EntityId $file,
+        int $version,
+        #[\SensitiveParameter] array $input,
+        #[\SensitiveParameter] string $reason,
+        EntityId $operation,
+        #[\SensitiveParameter] string $token,
+        bool $replay,
+    ): array {
         return $this->transactions->run(function () use (
             $file,
             $version,
@@ -922,6 +1108,7 @@ final readonly class FederalExchangeService
             $reason,
             $operation,
             $token,
+            $replay,
         ): array {
             $this->roles->lock();
             $kind = $input["kind"] ?? null;
@@ -955,6 +1142,9 @@ final readonly class FederalExchangeService
                     throw new ConcurrentModificationException();
                 }
                 return $known;
+            }
+            if ($replay) {
+                throw new RecordNotFoundException(trans('Federal file action not found.'));
             }
             $p = $this->proposal($r, $version, $input, $reason, $scope);
             $this->proof->validate(
@@ -1026,6 +1216,7 @@ final readonly class FederalExchangeService
         #[\SensitiveParameter] array $facts,
         #[\SensitiveParameter] string $reason,
         bool $web = false,
+        ?EntityId $responseId = null,
     ): array {
         return $this->transactions->run(function () use (
             $file,
@@ -1034,52 +1225,103 @@ final readonly class FederalExchangeService
             $facts,
             $reason,
             $web,
+            $responseId,
         ): array {
-            $this->roles->lock();
-            LedgerSchema::keys($facts, [
-                "received_on",
-                "reference",
-                "source_qualified",
-                "qualified",
-            ]);
-            [$r] = $this->scoped($file, true, true);
-            $matched = $web ? $this->protocol->correlateWeb(self::requestFile($r), $bytes)
-                : $this->protocol->correlate(self::requestFile($r), $bytes);
-            $result = $matched->result();
-            $request = $r["state"]["request"]["file"];
-            $response = new FederalFile(
-                EntityId::generate(),
-                $matched->protocol,
-                "inbound",
-                "CRPG27OP",
-                $request["mailbox"],
-                $web ? $result['document_id'] : $request["external_id"],
-                $bytes,
-            );
-            // Validate the actual transition and qualifications before retaining an upload.
-            FederalExchangeRules::apply(
-                $r["state"],
-                [
-                    "kind" => $web ? "web_response" : "response",
-                    ...$facts,
-                    "file" => $response->metadata(),
-                    "result" => $result,
-                ],
-                ["on" => $this->clock->now()->format("Y-m-d")],
-            );
-            if ($r["version"] !== $version || $version >= 64) {
-                throw new ConcurrentModificationException();
-            }
-            $this->files->retain($response);
-            $input = [
-                "kind" => $web ? "web_response" : "response",
-                "file_id" => $response->id->value,
-                ...$facts,
-            ];
+            $input = $this->retainResponse($file, $version, $bytes, $facts, $web, $responseId ?? EntityId::generate());
             return $this->review($file, $version, $input, $reason) + [
                 "input" => $input,
             ];
         });
+    }
+
+    /** Retains an uploaded COD response under the caller's id after the same checks as its review. */
+    public function stageResponse(
+        EntityId $file,
+        int $version,
+        #[\SensitiveParameter] string $bytes,
+        #[\SensitiveParameter] array $facts,
+        bool $web,
+        EntityId $responseId,
+    ): void {
+        $this->transactions->run(function () use ($file, $version, $bytes, $facts, $web, $responseId): void {
+            $this->retainResponse($file, $version, $bytes, $facts, $web, $responseId);
+        });
+    }
+
+    /** Reviews a retained COD response; the review re-correlates the retained bytes with the request. */
+    public function stagedResponse(
+        EntityId $file,
+        int $version,
+        #[\SensitiveParameter] array $facts,
+        #[\SensitiveParameter] string $reason,
+        bool $web,
+        EntityId $responseId,
+    ): array {
+        LedgerSchema::keys($facts, [
+            "received_on",
+            "reference",
+            "source_qualified",
+            "qualified",
+        ]);
+        $input = [
+            "kind" => $web ? "web_response" : "response",
+            "file_id" => $responseId->value,
+            ...$facts,
+        ];
+        return $this->review($file, $version, $input, $reason) + [
+            "input" => $input,
+        ];
+    }
+
+    private function retainResponse(
+        EntityId $file,
+        int $version,
+        #[\SensitiveParameter] string $bytes,
+        #[\SensitiveParameter] array $facts,
+        bool $web,
+        EntityId $responseId,
+    ): array {
+        $this->roles->lock();
+        LedgerSchema::keys($facts, [
+            "received_on",
+            "reference",
+            "source_qualified",
+            "qualified",
+        ]);
+        [$r] = $this->scoped($file, true, true);
+        $sent = self::requestFile($r);
+        $matched = $web ? $this->protocol->correlateWeb($sent, $bytes) : $this->protocol->correlate($sent, $bytes);
+        $result = $matched->result();
+        $request = $r["state"]["request"]["file"];
+        $response = new FederalFile(
+            $responseId,
+            $matched->protocol,
+            "inbound",
+            "CRPG27OP",
+            $request["mailbox"],
+            $web ? $result['document_id'] : $request["external_id"],
+            $bytes,
+        );
+        // Validate the actual transition and qualifications before retaining an upload.
+        FederalExchangeRules::apply(
+            $r["state"],
+            [
+                "kind" => $web ? "web_response" : "response",
+                ...$facts,
+                "file" => $response->metadata(),
+                "result" => $result,
+            ],
+            ["on" => $this->clock->now()->format("Y-m-d")],
+        );
+        if ($r["version"] !== $version || $version >= 64) {
+            throw new ConcurrentModificationException();
+        }
+        $this->files->retain($response);
+        return [
+            "kind" => $web ? "web_response" : "response",
+            "file_id" => $response->id->value,
+            ...$facts,
+        ];
     }
 
     private function lease(#[\SensitiveParameter] array $r, #[\SensitiveParameter] array $scope): void

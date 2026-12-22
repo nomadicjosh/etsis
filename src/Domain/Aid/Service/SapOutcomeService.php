@@ -401,6 +401,40 @@ final readonly class SapOutcomeService
         string $mode = 'staff',
         bool $readOnly = false,
     ): array {
+        return $this->confirming($id, $version, $student, $input, $reason, $op, $token, $mode, $readOnly, false);
+    }
+
+    /**
+     * The receipt of an accepted outcome action, read under the confirmation's own checks without recording
+     * anything, not even the receipt-read audit entry.
+     *
+     * @throws RecordNotFoundException when no action was accepted under the operation.
+     */
+    public function confirmed(
+        EntityId $id,
+        int $version,
+        EntityId $student,
+        #[\SensitiveParameter] array $input,
+        #[\SensitiveParameter] string $reason,
+        EntityId $op,
+        #[\SensitiveParameter] string $token,
+        string $mode = 'staff',
+    ): array {
+        return $this->confirming($id, $version, $student, $input, $reason, $op, $token, $mode, false, true);
+    }
+
+    private function confirming(
+        EntityId $id,
+        int $version,
+        EntityId $student,
+        #[\SensitiveParameter] array $input,
+        #[\SensitiveParameter] string $reason,
+        EntityId $op,
+        #[\SensitiveParameter] string $token,
+        string $mode,
+        bool $readOnly,
+        bool $replay,
+    ): array {
         $actor = $this->actor($mode, $input['kind'] ?? '');
         return $this->transactions->run(function () use (
             $id,
@@ -413,6 +447,7 @@ final readonly class SapOutcomeService
             $mode,
             $actor,
             $readOnly,
+            $replay,
 ): array {
             $this->roles->lock();
             $scope = $this->scope($student, $mode, $actor);
@@ -457,6 +492,9 @@ final readonly class SapOutcomeService
                 $this->ledger->verifyOperation($op);
                 return ['id' => $id->value, 'version' => $h['version'], 'event_id' => $h['event_id'],
                     'operation_id' => $op->value];
+            }
+            if ($replay) {
+                throw new RecordNotFoundException();
             }
             if ($readOnly) {
                 throw new ConcurrentModificationException('The saved SAP action could not be verified.');

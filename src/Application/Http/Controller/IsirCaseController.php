@@ -5,7 +5,13 @@ declare(strict_types=1);
 namespace Application\Http\Controller;
 
 use Application\Http\FormInput;
-use Domain\Aid\Service\IsirCaseService;
+use Codefy\CommandBus\CommandBus;
+use Codefy\QueryBus\QueryBus;
+use Domain\Aid\Command\RecordIsirCaseActionCommand;
+use Domain\Aid\Query\IsirCaseQuery;
+use Domain\Aid\Query\IsirCaseReceiptQuery;
+use Domain\Aid\Query\RecordedIsirCaseActionQuery;
+use Domain\Aid\Query\ReviewIsirCaseActionQuery;
 use Domain\Shared\ValueObject\EntityId;
 use Laminas\Diactoros\Response\JsonResponse;
 use Psr\Http\Message\ResponseInterface;
@@ -13,7 +19,7 @@ use Qubus\Http\ServerRequest;
 
 final readonly class IsirCaseController
 {
-    public function __construct(private IsirCaseService $service)
+    public function __construct(private CommandBus $commands, private QueryBus $queries)
     {
     }
     private function json(array $data): ResponseInterface
@@ -22,15 +28,15 @@ final readonly class IsirCaseController
     }
     public function show(string $id): ResponseInterface
     {
-        return $this->json($this->service->show(new EntityId($id)));
+        return $this->json($this->queries->execute(new IsirCaseQuery(new EntityId($id))));
     }
 
     public function receipt(ServerRequest $request, string $id): ResponseInterface
     {
-        return $this->json(['receipt' => $this->service->receipt(
+        return $this->json(['receipt' => $this->queries->execute(new IsirCaseReceiptQuery(
             new EntityId($id),
             FormInput::from($request)->id('operation_id')
-        )]);
+        ))]);
     }
     private function values(FormInput $f, string $action): array
     {
@@ -74,20 +80,20 @@ final readonly class IsirCaseController
     {
         $f = FormInput::from($request);
         $action = $f->text('action', 32);
-        return $this->json($this->service->review(
+        return $this->json($this->queries->execute(new ReviewIsirCaseActionQuery(
             new EntityId($id),
             $f->integer('version'),
             $action,
             $this->values($f, $action),
             $f->bodyText('reason'),
             $f->boolean('confirmed')
-        ));
+        )));
     }
     public function confirm(ServerRequest $request, string $id): ResponseInterface
     {
         $f = FormInput::from($request);
         $action = $f->text('action', 32);
-        return $this->json($this->service->confirm(
+        $values = [
             new EntityId($id),
             $f->integer('version'),
             $action,
@@ -95,7 +101,9 @@ final readonly class IsirCaseController
             $f->bodyText('reason'),
             $f->boolean('confirmed'),
             $f->id('operation_id'),
-            $f->text('review_token', 8192)
-        ));
+            $f->text('review_token', 8192),
+        ];
+        $this->commands->execute(new RecordIsirCaseActionCommand(...$values));
+        return $this->json($this->queries->execute(new RecordedIsirCaseActionQuery(...$values)));
     }
 }

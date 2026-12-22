@@ -9,6 +9,7 @@ use Domain\Audit\Repository\AuditTrail;
 use Domain\Finance\ValueObject\AccountId;
 use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\ValueObject\EntityId;
+use Domain\Shared\Exception\RecordNotFoundException;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\AidFixture;
 
@@ -625,5 +626,27 @@ final class InstitutionalAidTest extends TestCase
             \Domain\Payments\Exception\CapturePendingException::class,
         );
         $f->disbursement($id);
+    }
+
+    public function testConfirmedReviewReadsBackWithoutRecording(): void
+    {
+        $f = new AidFixture();
+        $sql = $f->g->sis->sql;
+        $input = $f->fundInput;
+        $input["name"] = "Fictional read-back grant";
+        $review = $f->service->reviewFund($f->fund, 1, $input, "Fictional read-back publication.");
+        $before = [$sql->rows("sis_audit"), $sql->rows("sis_history_events")];
+        try {
+            $f->service->confirmed($review["review_token"]);
+            self::fail("An unconfirmed aid review read back.");
+        } catch (RecordNotFoundException) {
+        }
+        self::assertSame($before, [$sql->rows("sis_audit"), $sql->rows("sis_history_events")]);
+        $saved = $f->service->confirm($review["review_token"]);
+        $after = [$sql->rows("sis_audit"), $sql->rows("sis_history_events")];
+        self::assertSame($saved, $f->service->confirmed($review["review_token"]));
+        self::assertSame($after, [$sql->rows("sis_audit"), $sql->rows("sis_history_events")]);
+        $this->expectException(\Domain\Shared\Exception\AccessDeniedException::class);
+        $f->service->confirmed($review["review_token"], "owner");
     }
 }

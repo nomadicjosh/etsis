@@ -236,6 +236,41 @@ final class IsirIntakeTest extends TestCase
         );
     }
 
+    public function testDecisionThroughTheBusesReadsBackItsReceiptWithoutRecording(): void
+    {
+        require_once dirname(__DIR__) . '/Support/ServiceBuses.php';
+        $f = new IsirFixture();
+        $buses = new \ServiceBuses($f->service);
+        $id = IsirSchema::id($f::source());
+        $f->service->receive($f::source());
+        $choice = $f->person->institutionalId->value;
+        $reason = 'Fictional bus-dispatched person match.';
+        $r = $buses->queries()->execute(
+            new \Domain\Aid\Query\ReviewIsirDecisionQuery($id, 1, 'matched', $choice, $reason, true),
+        );
+        $values = [$id, 1, 'matched', $choice, $reason, new EntityId($r['operation_id']), $r['review_token'], true];
+        $audit = count($f->sis->sql->rows('sis_audit'));
+        $events = count($f->sis->sql->rows('sis_history_events'));
+        try {
+            $buses->queries()->execute(new \Domain\Aid\Query\RecordedIsirDecisionQuery(...$values));
+            self::fail('An unrecorded decision was read back.');
+        } catch (\Domain\Shared\Exception\RecordNotFoundException) {
+            self::assertCount($audit, $f->sis->sql->rows('sis_audit'));
+            self::assertCount($events, $f->sis->sql->rows('sis_history_events'));
+        }
+        $buses->commands()->execute(new \Domain\Aid\Command\RecordIsirDecisionCommand(...$values));
+        $audit = count($f->sis->sql->rows('sis_audit'));
+        $events = count($f->sis->sql->rows('sis_history_events'));
+        $receipt = $buses->queries()->execute(new \Domain\Aid\Query\RecordedIsirDecisionQuery(...$values));
+        self::assertSame(2, $receipt['version']);
+        self::assertSame($receipt, $f->service->confirm(...$values));
+        self::assertCount($audit, $f->sis->sql->rows('sis_audit'));
+        self::assertCount($events, $f->sis->sql->rows('sis_history_events'));
+        $this->expectException(AccessDeniedException::class);
+        $values[4] = 'A different fictional reason.';
+        $buses->queries()->execute(new \Domain\Aid\Query\RecordedIsirDecisionQuery(...$values));
+    }
+
     public function testSourceChangeInvalidatesReviewAndAcceptedRetrySurvivesExpiry(): void
     {
         $f = new IsirFixture();

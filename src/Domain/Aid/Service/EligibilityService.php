@@ -605,6 +605,36 @@ final readonly class EligibilityService
         EntityId $operation,
         #[\SensitiveParameter] string $token
     ): array {
+        return $this->confirming($id, $version, $student, $input, $reason, $operation, $token, false);
+    }
+
+    /**
+     * Reads back a confirmed eligibility review under the confirmation's own checks; records nothing.
+     *
+     * @throws RecordNotFoundException When the operation was never confirmed.
+     */
+    public function confirmed(
+        EntityId $id,
+        int $version,
+        EntityId $student,
+        #[\SensitiveParameter] array $input,
+        #[\SensitiveParameter] string $reason,
+        EntityId $operation,
+        #[\SensitiveParameter] string $token
+    ): array {
+        return $this->confirming($id, $version, $student, $input, $reason, $operation, $token, true);
+    }
+
+    private function confirming(
+        EntityId $id,
+        int $version,
+        EntityId $student,
+        #[\SensitiveParameter] array $input,
+        #[\SensitiveParameter] string $reason,
+        EntityId $operation,
+        #[\SensitiveParameter] string $token,
+        bool $replay,
+    ): array {
         $actor = $this->actor(write: true);
         return $this->transactions->run(function () use (
             $id,
@@ -614,7 +644,8 @@ final readonly class EligibilityService
             $reason,
             $operation,
             $token,
-            $actor
+            $actor,
+            $replay
         ): array {
             $this->roles->lock();
             $scope = $this->scope($student, 'staff', $actor);
@@ -656,6 +687,9 @@ final readonly class EligibilityService
                     $this->costAccess($actor, true);
                 }
                 return ['id' => $id->value, 'version' => $item['version'], 'event_id' => $item['event_id']];
+            }
+            if ($replay) {
+                throw new RecordNotFoundException(trans('Eligibility confirmation not found.'));
             }
             $period = ($input['kind'] ?? null) === 'review' ? ($input['period_id'] ?? null)
                 : ($current['definition']['period']['id'] ?? null);
@@ -1095,10 +1129,44 @@ final readonly class EligibilityService
         EntityId $operation,
         #[\SensitiveParameter] string $token
     ): array {
+        return $this->confirmingYear($student, $input, $reason, $operation, $token, false);
+    }
+
+    /**
+     * Reads back a confirmed year recalculation under the confirmation's own checks; records nothing.
+     *
+     * @throws RecordNotFoundException When the operation was never confirmed.
+     */
+    public function confirmedYear(
+        EntityId $student,
+        #[\SensitiveParameter] array $input,
+        #[\SensitiveParameter] string $reason,
+        EntityId $operation,
+        #[\SensitiveParameter] string $token
+    ): array {
+        return $this->confirmingYear($student, $input, $reason, $operation, $token, true);
+    }
+
+    private function confirmingYear(
+        EntityId $student,
+        #[\SensitiveParameter] array $input,
+        #[\SensitiveParameter] string $reason,
+        EntityId $operation,
+        #[\SensitiveParameter] string $token,
+        bool $replay,
+    ): array {
         $actor = $this->actor(write: true);
         $this->costAccess($actor, true);
         $this->validateYearInput($input, $reason);
-        return $this->transactions->run(function () use ($student, $input, $reason, $operation, $token, $actor): array {
+        return $this->transactions->run(function () use (
+            $student,
+            $input,
+            $reason,
+            $operation,
+            $token,
+            $actor,
+            $replay
+        ): array {
             $this->roles->lock();
             $scope = $this->scope($student, 'staff', $actor);
             $this->people->lockPerson(new EntityId($scope['person_id']));
@@ -1106,6 +1174,9 @@ final readonly class EligibilityService
             $accepted = $this->acceptedYear($student, $input, $reason, $actor, $operation, $token, $scope);
             if ($accepted !== null) {
                 return $accepted;
+            }
+            if ($replay) {
+                throw new RecordNotFoundException(trans('Year recalculation not found.'));
             }
             $proposal = $this->yearProposal($student, $input, $reason, $actor, $operation);
             $this->proof->validate(

@@ -315,6 +315,38 @@ final readonly class IsirService
         string $token,
         bool $verified
     ): array {
+        return $this->confirming($id, $version, $action, $choice, $reason, $operation, $token, $verified, false);
+    }
+
+    /**
+     * The receipt of an accepted decision, read under the confirmation's own checks without recording anything.
+     *
+     * @throws \Domain\Shared\Exception\RecordNotFoundException when no decision was accepted under the operation.
+     */
+    public function confirmed(
+        EntityId $id,
+        int $version,
+        string $action,
+        string $choice,
+        string $reason,
+        EntityId $operation,
+        string $token,
+        bool $verified
+    ): array {
+        return $this->confirming($id, $version, $action, $choice, $reason, $operation, $token, $verified, true);
+    }
+
+    private function confirming(
+        EntityId $id,
+        int $version,
+        string $action,
+        string $choice,
+        string $reason,
+        EntityId $operation,
+        string $token,
+        bool $verified,
+        bool $replay,
+    ): array {
         if ($action === 'matched' && !$verified) {
             throw new \InvalidArgumentException(
                 trans('Verify at least two independent identifiers before matching an ISIR.'),
@@ -331,6 +363,7 @@ final readonly class IsirService
             $token,
             $verified,
             $actor,
+            $replay,
         ): array {
             $this->authority->lock();
             $r = $this->ledger->load($id) ?? throw new \Domain\Shared\Exception\RecordNotFoundException();
@@ -352,6 +385,9 @@ final readonly class IsirService
                 $this->actor(self::REVIEW, $actor);
                 $this->ledger->verifyOperation($operation);
                 return ['id' => $id->value, 'version' => $old['version'], 'event_id' => $old['event_id']];
+            }
+            if ($replay) {
+                throw new \Domain\Shared\Exception\RecordNotFoundException();
             }
             $p = $this->proposal($id, $version, $action, $choice, $reason, $verified);
             if ($action === 'matched') {

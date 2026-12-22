@@ -11,6 +11,7 @@ use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
 use Domain\Shared\Exception\ValidationException;
 use Domain\Shared\ValueObject\EntityId;
+use Domain\Shared\Exception\RecordNotFoundException;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\AttendanceBudgetFixture;
 
@@ -394,5 +395,31 @@ final class AttendanceBudgetTest extends TestCase
                 self::assertSame([], $f->service->index($f->aid->account)['items']);
             }
         }
+    }
+
+    public function testConfirmedBudgetReadsBackWithoutRecording(): void
+    {
+        $f = $this->fixture();
+        $sql = $f->aid->g->sis->sql;
+        $input = $f->assignment();
+        $reason = 'Fictional read-back budget decision.';
+        $r = $f->service->review(null, 0, $f->aid->account, $input, $reason);
+        $args = [new EntityId($r['proposal']['id']), 0, $f->aid->account, $input, $reason,
+            new EntityId($r['operation_id']), $r['review_token']];
+        $before = [$sql->rows('sis_audit'), $sql->rows('sis_history_events')];
+        try {
+            $f->service->confirmed(...$args);
+            self::fail('An unconfirmed budget read back.');
+        } catch (RecordNotFoundException) {
+        }
+        self::assertSame($before, [$sql->rows('sis_audit'), $sql->rows('sis_history_events')]);
+        $saved = $f->service->confirm(...$args);
+        $after = [$sql->rows('sis_audit'), $sql->rows('sis_history_events')];
+        self::assertSame($saved, $f->service->confirmed(...$args));
+        self::assertSame($after, [$sql->rows('sis_audit'), $sql->rows('sis_history_events')]);
+        $changed = $args;
+        $changed[4] = 'Fictional different reason.';
+        $this->expectException(AccessDeniedException::class);
+        $f->service->confirmed(...$changed);
     }
 }

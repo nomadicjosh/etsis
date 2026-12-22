@@ -233,6 +233,42 @@ final class SapAssessmentTest extends TestCase
             }
         }
     }
+    public function testAssessmentThroughTheBusesReadsBackItsReceiptWithoutRecording(): void
+    {
+        require_once dirname(__DIR__) . '/Support/ServiceBuses.php';
+        $f = $this->fixture();
+        $buses = new \ServiceBuses($f->service);
+        $sql = $f->aid->g->sis->sql;
+        $m = $f->assessment();
+        $r = $buses->queries()->execute(new \Domain\Aid\Query\ReviewSapAssessmentQuery(
+            null,
+            0,
+            $f->aid->student,
+            $m,
+            'Fictional decision.',
+        ));
+        $values = [new EntityId($r['proposal']['id']), 0, $f->aid->student, $m, 'Fictional decision.',
+            new EntityId($r['operation_id']), $r['review_token']];
+        $audit = count($sql->rows('sis_audit'));
+        try {
+            $buses->queries()->execute(new \Domain\Aid\Query\RecordedSapAssessmentQuery(...$values));
+            self::fail('An unrecorded SAP assessment was read back.');
+        } catch (\Domain\Shared\Exception\RecordNotFoundException) {
+            self::assertCount($audit, $sql->rows('sis_audit'));
+        }
+        $buses->commands()->execute(new \Domain\Aid\Command\RecordSapAssessmentCommand(...$values));
+        $audit = count($sql->rows('sis_audit'));
+        $events = count($sql->rows('sis_history_events'));
+        $receipt = $buses->queries()->execute(new \Domain\Aid\Query\RecordedSapAssessmentQuery(...$values));
+        self::assertSame(1, $receipt['version']);
+        self::assertSame($receipt, $f->service->confirm(...$values));
+        self::assertCount($audit, $sql->rows('sis_audit'));
+        self::assertCount($events, $sql->rows('sis_history_events'));
+        $this->expectException(AccessDeniedException::class);
+        $values[4] = 'A different fictional decision.';
+        $buses->queries()->execute(new \Domain\Aid\Query\RecordedSapAssessmentQuery(...$values));
+    }
+
     public function testAcceptedRetryRetainsOriginalReceiptAfterExpiryAndNewerCorrections(): void
     {
         $f = $this->fixture();

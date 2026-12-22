@@ -5,7 +5,20 @@ declare(strict_types=1);
 namespace Application\Http\Controller;
 
 use Application\Http\FormInput;
-use Domain\Aid\Service\AidService;
+use Codefy\CommandBus\CommandBus;
+use Codefy\QueryBus\QueryBus;
+use Domain\Aid\Command\ConfirmAidReviewCommand;
+use Domain\Aid\Query\AidChartQuery;
+use Domain\Aid\Query\AidFundQuery;
+use Domain\Aid\Query\AidFundsQuery;
+use Domain\Aid\Query\AidPackageQuery;
+use Domain\Aid\Query\AidPackageReceiptQuery;
+use Domain\Aid\Query\AidPackagesQuery;
+use Domain\Aid\Query\AidPublicationReceiptQuery;
+use Domain\Aid\Query\ConfirmedAidReviewQuery;
+use Domain\Aid\Query\ReviewAidFundQuery;
+use Domain\Aid\Query\ReviewAidOfferQuery;
+use Domain\Aid\Query\ReviewAidPackageActionQuery;
 use Domain\Shared\ValueObject\EntityId;
 use Laminas\Diactoros\Response\JsonResponse;
 use Psr\Http\Message\ResponseInterface;
@@ -13,7 +26,7 @@ use Qubus\Http\ServerRequest;
 
 final readonly class AidController
 {
-    public function __construct(private AidService $service)
+    public function __construct(private CommandBus $commands, private QueryBus $queries)
     {
     }
     private function json(array $data): ResponseInterface
@@ -25,30 +38,30 @@ final readonly class AidController
     public function funds(ServerRequest $request): ResponseInterface
     {
         return $this->json(
-            $this->service->funds(
+            $this->queries->execute(new AidFundsQuery(
                 new FormInput($request->getQueryParams())->optionalId("after"),
-            ),
+            )),
         );
     }
     public function fund(string $id): ResponseInterface
     {
-        return $this->json($this->service->fund(new EntityId($id)));
+        return $this->json($this->queries->execute(new AidFundQuery(new EntityId($id))));
     }
     public function chart(ServerRequest $request): ResponseInterface
     {
         $f = new FormInput($request->getQueryParams());
         return $this->json(
-            $this->service->chart(
+            $this->queries->execute(new AidChartQuery(
                 $f->text("currency", 3),
                 $f->optionalId("after"),
-            ),
+            )),
         );
     }
     public function reviewFund(ServerRequest $request): ResponseInterface
     {
         $f = FormInput::from($request);
         return $this->json(
-            $this->service->reviewFund(
+            $this->queries->execute(new ReviewAidFundQuery(
                 $f->optionalId("id"),
                 $f->integer("version"),
                 [
@@ -59,7 +72,7 @@ final readonly class AidController
                     "active" => $f->boolean("active"),
                 ],
                 $f->bodyText("reason"),
-            ),
+            )),
         );
     }
     public function packages(
@@ -67,12 +80,13 @@ final readonly class AidController
         string $account,
     ): ResponseInterface {
         return $this->json(
-            $this->service->packages(
+            $this->queries->execute(new AidPackagesQuery(
                 new EntityId($account),
-                after: new FormInput($request->getQueryParams())->optionalId(
+                "staff",
+                new FormInput($request->getQueryParams())->optionalId(
                     "after",
                 ),
-            ),
+            )),
         );
     }
     public function ownerPackages(
@@ -80,20 +94,20 @@ final readonly class AidController
         string $account,
     ): ResponseInterface {
         return $this->json(
-            $this->service->packages(
+            $this->queries->execute(new AidPackagesQuery(
                 new EntityId($account),
                 "owner",
                 new FormInput($request->getQueryParams())->optionalId("after"),
-            ),
+            )),
         );
     }
     public function show(string $id): ResponseInterface
     {
-        return $this->json($this->service->show(new EntityId($id)));
+        return $this->json($this->queries->execute(new AidPackageQuery(new EntityId($id), "staff")));
     }
     public function ownerShow(string $id): ResponseInterface
     {
-        return $this->json($this->service->show(new EntityId($id), "owner"));
+        return $this->json($this->queries->execute(new AidPackageQuery(new EntityId($id), "owner")));
     }
     public function offer(
         ServerRequest $request,
@@ -108,7 +122,7 @@ final readonly class AidController
             ];
         }
         return $this->json(
-            $this->service->reviewOffer(
+            $this->queries->execute(new ReviewAidOfferQuery(
                 new EntityId($account),
                 [
                     "title" => $f->text("title"),
@@ -118,7 +132,7 @@ final readonly class AidController
                     "lines" => $lines,
                 ],
                 $f->bodyText("reason"),
-            ),
+            )),
         );
     }
     public function review(
@@ -127,14 +141,15 @@ final readonly class AidController
     ): ResponseInterface {
         $f = FormInput::from($request);
         return $this->json(
-            $this->service->reviewAction(
+            $this->queries->execute(new ReviewAidPackageActionQuery(
                 new EntityId($id),
                 $f->integer("version"),
                 $f->text("action", 16),
                 $f->bodyText("reason"),
-                reference: $f->optionalText("reference", 120),
-                eligible: $f->boolean("eligible"),
-            ),
+                "staff",
+                $f->optionalText("reference", 120),
+                $f->boolean("eligible"),
+            )),
         );
     }
     public function ownerReview(
@@ -143,59 +158,57 @@ final readonly class AidController
     ): ResponseInterface {
         $f = FormInput::from($request);
         return $this->json(
-            $this->service->reviewAction(
+            $this->queries->execute(new ReviewAidPackageActionQuery(
                 new EntityId($id),
                 $f->integer("version"),
                 $f->text("action", 16),
                 "",
                 "owner",
-            ),
+                null,
+                false,
+            )),
         );
     }
     public function publicationReceipt(ServerRequest $request): ResponseInterface
     {
-        return $this->json(['receipt' => $this->service->publicationReceipt(
+        return $this->json(['receipt' => $this->queries->execute(new AidPublicationReceiptQuery(
             FormInput::from($request)->id('operation_id')
-        )]);
+        ))]);
     }
 
     public function receipt(ServerRequest $request, string $account): ResponseInterface
     {
         $input = FormInput::from($request);
-        return $this->json(['receipt' => $this->service->packageReceipt(
+        return $this->json(['receipt' => $this->queries->execute(new AidPackageReceiptQuery(
             new EntityId($account),
             $input->id('operation_id'),
             'staff',
             $input->optionalBoolean('compare') ?? false,
-        )]);
+        ))]);
     }
 
     public function ownerReceipt(ServerRequest $request, string $account): ResponseInterface
     {
         $input = FormInput::from($request);
-        return $this->json(['receipt' => $this->service->packageReceipt(
+        return $this->json(['receipt' => $this->queries->execute(new AidPackageReceiptQuery(
             new EntityId($account),
             $input->id('operation_id'),
             'owner',
             $input->optionalBoolean('compare') ?? false,
-        )]);
+        ))]);
     }
 
     public function confirm(ServerRequest $request): ResponseInterface
     {
-        return $this->json(
-            $this->service->confirm(
-                FormInput::from($request)->text("review_token", 131072),
-            ),
-        );
+        return $this->confirmed(FormInput::from($request)->text("review_token", 131072), "staff");
     }
     public function ownerConfirm(ServerRequest $request): ResponseInterface
     {
-        return $this->json(
-            $this->service->confirm(
-                FormInput::from($request)->text("review_token", 131072),
-                "owner",
-            ),
-        );
+        return $this->confirmed(FormInput::from($request)->text("review_token", 131072), "owner");
+    }
+    private function confirmed(#[\SensitiveParameter] string $token, string $mode): ResponseInterface
+    {
+        $this->commands->execute(new ConfirmAidReviewCommand($token, $mode));
+        return $this->json($this->queries->execute(new ConfirmedAidReviewQuery($token, $mode)));
     }
 }

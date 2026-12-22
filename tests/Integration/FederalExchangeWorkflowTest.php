@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Integration;
 
 use Domain\Shared\ValueObject\EntityId;
+use Domain\Shared\Exception\RecordNotFoundException;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\FederalExchangeFixture;
 
@@ -573,5 +574,92 @@ final class FederalExchangeWorkflowTest extends TestCase
             self::assertSame($events, $s->sql->rows('sis_history_events'));
             self::assertSame($journals, $s->sql->rows('sis_journals'));
         }
+    }
+
+    public function testConfirmedPreparationAndActionReadBackWithoutRecording(): void
+    {
+        $f = $this->fixture();
+        $sql = $f->f->sis->sql;
+        $review = $f->reviewPrepare();
+        $args = [new EntityId($f->f->award["student_id"]), 2026, 1, $f->f->facts(),
+            "Fictional actual file preparation.", new EntityId($review["file_id"]), $review["document_id"],
+            new EntityId($review["operation_id"]), $review["review_token"]];
+        $rows = fn(): array => [$sql->rows("sis_audit"), $sql->rows("sis_history_events")];
+        $before = $rows();
+        try {
+            $f->service->prepared(...$args);
+            self::fail("An unprepared file read back.");
+        } catch (RecordNotFoundException) {
+        }
+        self::assertSame($before, $rows());
+        $saved = $f->prepare($review);
+        $after = $rows();
+        self::assertSame($saved, $f->service->prepared(...$args));
+        self::assertSame($after, $rows());
+        $file = new EntityId($saved["id"]);
+        $input = ["kind" => "handoff", "qualified" => true];
+        $r = $f->service->review($file, 1, $input, "Fictional actual handoff.");
+        $action = [$file, 1, $input, "Fictional actual handoff.", new EntityId($r["operation_id"]), $r["review_token"]];
+        $before = $rows();
+        try {
+            $f->service->confirmed(...$action);
+            self::fail("An unconfirmed action read back.");
+        } catch (RecordNotFoundException) {
+        }
+        self::assertSame($before, $rows());
+        $handoff = $f->service->confirm(...$action);
+        $after = $rows();
+        self::assertSame($handoff, $f->service->confirmed(...$action));
+        self::assertSame($after, $rows());
+    }
+
+    public function testStagedResponseIsRetainedUnderTheCallerIdAndReviewedSeparately(): void
+    {
+        $f = $this->fixture();
+        $file = new EntityId($f->prepare()["id"]);
+        $f->action($file, 1, ["kind" => "handoff", "qualified" => true]);
+        $response = EntityId::generate();
+        $f->service->stageResponse($file, 2, $f->response($file), $f->responseFacts(), false, $response);
+        $r = $f->service->stagedResponse($file, 2, $f->responseFacts(), "Fictional COD response.", false, $response);
+        self::assertSame($response->value, $r["input"]["file_id"]);
+        self::assertSame("response", $r["input"]["kind"]);
+        $f->service->confirm(
+            $file,
+            2,
+            $r["input"],
+            "Fictional COD response.",
+            new EntityId($r["operation_id"]),
+            $r["review_token"],
+        );
+        self::assertNotSame("handed_off", $f->service->show($file)["status"]);
+    }
+
+    public function testStagedRequestFileIsStoredUnderTheCallerIdAndReviewedSeparately(): void
+    {
+        $f = $this->fixture();
+        $sql = $f->f->sis->sql;
+        $student = new EntityId($f->f->award["student_id"]);
+        $reason = "Fictional actual file preparation.";
+        $file = EntityId::generate();
+        $before = $sql->rows("sis_audit");
+        try {
+            $f->service->stagedPrepare($student, 2026, 1, $f->f->facts(), $reason, $file);
+            self::fail("An unstaged request file was reviewed.");
+        } catch (RecordNotFoundException) {
+        }
+        self::assertSame($before, $sql->rows("sis_audit"));
+        $actions = fn(): array => array_count_values(array_column($sql->rows("sis_audit"), "action"));
+        $start = $actions();
+        $f->reviewPrepare();
+        $direct = $actions();
+        $f->service->stagePrepare($student, 2026, 1, $f->f->facts(), $reason, $file);
+        $review = $f->service->stagedPrepare($student, 2026, 1, $f->f->facts(), $reason, $file);
+        self::assertSame($file->value, $review["file_id"]);
+        $staged = $actions();
+        foreach ($staged as $action => $n) {
+            self::assertSame(($direct[$action] ?? 0) - ($start[$action] ?? 0), $n - ($direct[$action] ?? 0), $action);
+        }
+        $saved = $f->prepare($review);
+        self::assertSame($file->value, $saved["id"]);
     }
 }
