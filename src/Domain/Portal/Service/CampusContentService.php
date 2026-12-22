@@ -16,6 +16,7 @@ use InvalidArgumentException;
 use Domain\Portal\ValueObject\PublicationWindow;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\Exception\ValidationException;
 use Domain\Shared\Service\Clock;
 use Domain\Shared\Service\ReviewProof;
@@ -106,6 +107,35 @@ final readonly class CampusContentService
         #[\SensitiveParameter] ?string $note,
         #[\SensitiveParameter] string $token,
     ): array {
+        return $this->confirming($id, $operation, $action, $revision, $window, $note, $token, false);
+    }
+
+    /**
+     * Reads back an accepted confirmation under the same permission, lock, intent and proof checks,
+     * recording nothing.
+     */
+    public function confirmed(
+        EntityId $id,
+        EntityId $operation,
+        string $action,
+        string $revision,
+        PublicationWindow $window,
+        #[\SensitiveParameter] ?string $note,
+        #[\SensitiveParameter] string $token,
+    ): array {
+        return $this->confirming($id, $operation, $action, $revision, $window, $note, $token, true);
+    }
+
+    private function confirming(
+        EntityId $id,
+        EntityId $operation,
+        string $action,
+        string $revision,
+        PublicationWindow $window,
+        #[\SensitiveParameter] ?string $note,
+        #[\SensitiveParameter] string $token,
+        bool $replay,
+    ): array {
         $actor = $this->access->requirePermission("sis:portal:manage");
         return $this->transactions->run(function () use (
             $id,
@@ -116,6 +146,7 @@ final readonly class CampusContentService
             $note,
             $token,
             $actor,
+            $replay,
         ): array {
             $this->posts->lock($id);
             $post = $this->posts->get($id);
@@ -143,6 +174,9 @@ final readonly class CampusContentService
             );
             if ($receipt !== null) {
                 return $receipt["result"];
+            }
+            if ($replay) {
+                throw new RecordNotFoundException(trans("Content confirmation not found."));
             }
             $this->check($post, $revision);
             $this->assess($post, $actor, $action, $window, $note);
@@ -446,6 +480,7 @@ final readonly class CampusContentService
         string $contentFormat = "plain",
         array $audienceRoles = [],
         array $audiencePrograms = [],
+        ?EntityId $newId = null,
     ): EntityId {
         $this->access->requirePermission("sis:portal:manage");
         if (
@@ -474,12 +509,13 @@ final readonly class CampusContentService
             $version,
             $contentFormat,
             $selection,
+            $newId,
         ): EntityId {
             $actor = $this->access->requirePermission("sis:portal:manage");
             $roles = $this->roleDefinitions($selection);
             $programs = $this->programDefinitions($selection);
             if ($id === null) {
-                $post = $this->portal->create($kind, $code, $title, $content, $contentFormat);
+                $post = $this->portal->create($kind, $code, $title, $content, $contentFormat, $newId);
                 $id = $post->id;
             } else {
                 $this->posts->lock($id);

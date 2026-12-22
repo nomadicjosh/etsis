@@ -28,6 +28,7 @@ final readonly class PortalService
         string $title,
         #[\SensitiveParameter] string $content,
         string $contentFormat = "plain",
+        ?EntityId $id = null,
     ): PortalPost {
         $actor = $this->access->requirePermission("sis:portal:manage");
         if ($contentFormat === "html") {
@@ -35,7 +36,7 @@ final readonly class PortalService
         }
         PortalPost::requireWritableContent($content);
         $post = new PortalPost(
-            EntityId::generate(),
+            $id ?? EntityId::generate(),
             $actor,
             $kind,
             $code,

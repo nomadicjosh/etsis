@@ -19,6 +19,7 @@ final class CampusContentPublicationTest extends TestCase
     public static function setUpBeforeClass(): void
     {
         require_once dirname(__DIR__) . "/Support/CampusFixture.php";
+        require_once dirname(__DIR__) . "/Support/ServiceBuses.php";
     }
 
     private function draft(CampusFixture $c, string $audience = "public"): EntityId
@@ -175,6 +176,58 @@ final class CampusContentPublicationTest extends TestCase
         self::assertSame($receipt, $this->confirm($c->content, $post, $review));
         self::assertSame("draft", $c->content->get($post)["status"]);
         self::assertSame("Fictional later title", $c->content->get($post)["title"]);
+    }
+
+    public function testBusSaveUsesTheSuppliedIdAndConfirmationReadsBackWithoutRecording(): void
+    {
+        $c = new CampusFixture();
+        $buses = new \ServiceBuses($c->content);
+        $id = EntityId::generate();
+        $buses->commands()->execute(new \Domain\Portal\Command\SaveCampusContentCommand(
+            null,
+            $id,
+            "news",
+            "fictional-" . strtolower(substr($id->value, -8)),
+            "Fictional campus news",
+            "A fictional welcome, not a student record.",
+            "public",
+            null,
+            "plain",
+            [],
+            [],
+        ));
+        self::assertSame("draft", $c->content->get($id)["status"]);
+        $r = $this->review($c, $id);
+        $values = [
+            $id,
+            new EntityId($r["operation_id"]),
+            $r["action"],
+            $r["revision"],
+            new PublicationWindow($r["window"]["visible_from"], $r["window"]["visible_until"]),
+            $r["note"],
+            $r["review_token"],
+        ];
+        $audit = $c->sis->sql->rows("sis_audit");
+        try {
+            $buses->queries()->execute(new \Domain\Portal\Query\ConfirmedCampusContentQuery(...$values));
+            self::fail("An unconfirmed operation was read back.");
+        } catch (RecordNotFoundException) {
+            self::assertSame([], $c->sis->sql->rows("sis_content_operations"));
+            self::assertSame($audit, $c->sis->sql->rows("sis_audit"));
+        }
+        $result = $this->confirm($c->content, $id, $r);
+        $audit = $c->sis->sql->rows("sis_audit");
+        $operations = $c->sis->sql->rows("sis_content_operations");
+        self::assertSame(
+            $result,
+            $buses->queries()->execute(new \Domain\Portal\Query\ConfirmedCampusContentQuery(...$values)),
+        );
+        self::assertSame($audit, $c->sis->sql->rows("sis_audit"));
+        self::assertSame($operations, $c->sis->sql->rows("sis_content_operations"));
+        $altered = $values;
+        $altered[2] = "submit";
+        $this->expectException(AccessDeniedException::class);
+        $buses->queries()->execute(new \Domain\Portal\Query\ConfirmedCampusContentQuery(...$altered));
     }
 
     public function testAlteredTimesAndAnotherPublisherCannotReuseTheReviewedProof(): void

@@ -5,9 +5,15 @@ declare(strict_types=1);
 namespace Application\Http\Controller;
 
 use Codefy\Framework\Auth\Gate;
+use Codefy\QueryBus\QueryBus;
 use Domain\Shared\ValueObject\EntityId;
 use Domain\Shared\Exception\AccessDeniedException;
-use Domain\Workspace\Service\WorkspaceService;
+use Domain\Workspace\Query\OperationsConsoleAvailableQuery;
+use Domain\Workspace\Query\WorkspaceCapabilitiesQuery;
+use Domain\Workspace\Query\WorkspaceDashboardQuery;
+use Domain\Workspace\Query\WorkspaceMeQuery;
+use Domain\Workspace\Query\WorkspacePersonQuery;
+use Domain\Workspace\Query\WorkspaceRecordsQuery;
 use InvalidArgumentException;
 use Laminas\Diactoros\Response\JsonResponse;
 use Psr\Http\Message\ResponseInterface;
@@ -19,10 +25,9 @@ use function Codefy\Framework\Helpers\view;
 final readonly class SisWorkspaceController
 {
     public function __construct(
-        private WorkspaceService $service,
+        private QueryBus $queries,
         private Gate $gate,
         private Psr7Router $router,
-        private \Domain\Shared\Operations\ConsoleOperationService $console,
         private \Application\Modules\ModuleRuntime $modules,
         private \Application\Aid\PellFeature $pell,
     ) {
@@ -46,7 +51,7 @@ final readonly class SisWorkspaceController
         if (!in_array($section, $sections, true)) {
             throw new InvalidArgumentException('Unknown workspace.');
         }
-        $permissions = $this->service->capabilities();
+        $permissions = $this->queries->execute(new WorkspaceCapabilitiesQuery());
         $pellEnabled = $this->pell->enabled();
         if (!$pellEnabled) {
             // Pell settings and federal exchange tools disappear with their duties.
@@ -70,7 +75,7 @@ final readonly class SisWorkspaceController
         if ($section === 'pell' && !in_array('admin:pell:configure', $permissions, true)) {
             throw new AccessDeniedException();
         }
-        $consoleAvailable = $this->console->available();
+        $consoleAvailable = $this->queries->execute(new OperationsConsoleAvailableQuery());
         if ($section === 'operations' && !$consoleAvailable) {
             throw new AccessDeniedException();
         }
@@ -94,7 +99,7 @@ final readonly class SisWorkspaceController
 
     public function metrics(): ResponseInterface
     {
-        return new JsonResponse($this->service->dashboard());
+        return new JsonResponse($this->queries->execute(new WorkspaceDashboardQuery()));
     }
 
     public function records(ServerRequest $request, string $dataset): ResponseInterface
@@ -105,20 +110,20 @@ final readonly class SisWorkspaceController
         }
         $after = $body['after'] ?? '';
 
-        return new JsonResponse($this->service->records(
+        return new JsonResponse($this->queries->execute(new WorkspaceRecordsQuery(
             $dataset,
             $body['search'] ?? '',
             $after === '' ? null : new EntityId($after)
-        ));
+        )));
     }
 
     public function me(): ResponseInterface
     {
-        return new JsonResponse($this->service->me());
+        return new JsonResponse($this->queries->execute(new WorkspaceMeQuery()));
     }
 
     public function person(string $id): ResponseInterface
     {
-        return new JsonResponse($this->service->person(new EntityId($id)));
+        return new JsonResponse($this->queries->execute(new WorkspacePersonQuery(new EntityId($id))));
     }
 }
