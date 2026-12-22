@@ -5,7 +5,11 @@ declare(strict_types=1);
 namespace Application\Http\Controller;
 
 use Application\Http\FormInput;
-use Domain\Person\Service\NotificationPreferencesService;
+use Codefy\CommandBus\CommandBus;
+use Codefy\QueryBus\QueryBus;
+use Domain\Person\Command\SaveNotificationPreferencesCommand;
+use Domain\Person\Query\NotificationPreferencesOwnerQuery;
+use Domain\Person\Query\NotificationPreferencesQuery;
 use Domain\Person\ValueObject\NotificationPreferences;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\ValueObject\EntityId;
@@ -15,13 +19,17 @@ use Qubus\Http\ServerRequest;
 
 final readonly class NotificationPreferencesController
 {
-    public function __construct(private NotificationPreferencesService $service)
-    {
+    public function __construct(
+        private CommandBus $commands,
+        private QueryBus $queries,
+    ) {
     }
 
     public function view(ServerRequest $request, ?string $id = null): ResponseInterface
     {
-        return new JsonResponse($this->service->view($this->target($request, $id), ownerOnly: $id === null));
+        return new JsonResponse($this->queries->execute(
+            new NotificationPreferencesQuery($this->target($request, $id), ownerOnly: $id === null),
+        ));
     }
 
     public function save(ServerRequest $request, ?string $id = null): ResponseInterface
@@ -33,14 +41,16 @@ final readonly class NotificationPreferencesController
                 \Codefy\Framework\Helpers\trans_html("Choose valid notification preferences."),
             );
         }
-        return new JsonResponse(
-            $this->service->save(
-                $this->target($request, $id),
-                FormInput::from($request)->integer("revision", 0, 2147483646),
-                new NotificationPreferences($values),
-                ownerOnly: $id === null,
-            ),
-        );
+        $person = $this->target($request, $id);
+        $this->commands->execute(new SaveNotificationPreferencesCommand(
+            $person,
+            FormInput::from($request)->integer("revision", 0, 2147483646),
+            new NotificationPreferences($values),
+            ownerOnly: $id === null,
+        ));
+        return new JsonResponse($this->queries->execute(
+            new NotificationPreferencesQuery($person, ownerOnly: $id === null),
+        ));
     }
 
     private function target(ServerRequest $request, ?string $id): EntityId
@@ -48,7 +58,7 @@ final readonly class NotificationPreferencesController
         if ($id !== null) {
             return new EntityId($id);
         }
-        $person = $this->service->currentPerson();
+        $person = $this->queries->execute(new NotificationPreferencesOwnerQuery());
         $expected = FormInput::profileOwner($request);
         if ($expected !== null && $expected->value !== $person->value) {
             throw new AccessDeniedException();

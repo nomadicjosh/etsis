@@ -56,6 +56,27 @@ final class NotificationPreferencesTest extends TestCase
         self::assertCount(1, $f->sql->rows("sis_notification_preferences"));
     }
 
+    public function testTheBusSavesAndTheViewReturnsWhatTheSaveReturned(): void
+    {
+        require_once dirname(__DIR__) . "/Support/ServiceBuses.php";
+        [$f, $person, $service] = $this->fixture();
+        $buses = new \ServiceBuses($service);
+        $f->access->actor = $person->ownerUserId;
+        $f->access->staff = false;
+        $owner = $buses->queries()->execute(new \Domain\Person\Query\NotificationPreferencesOwnerQuery());
+        self::assertSame($person->id->value, $owner->value);
+        $preferences = new NotificationPreferences(["sound_id" => "piano", "keep_visible" => true, "sound" => true]);
+        $buses->commands()->execute(
+            new \Domain\Person\Command\SaveNotificationPreferencesCommand($owner, 0, $preferences, true),
+        );
+        $audit = $f->sql->rows("sis_audit", [], 500);
+        $read = $buses->queries()->execute(new \Domain\Person\Query\NotificationPreferencesQuery($owner, true));
+        self::assertSame($audit, $f->sql->rows("sis_audit", [], 500));
+        self::assertSame($service->save($owner, 1, $preferences, ownerOnly: true), $read);
+        self::assertSame(1, $read["revision"]);
+        self::assertTrue($read["own"]);
+    }
+
     public function testForeignOwnersCannotReadOrChangeAnotherPersonsPreferences(): void
     {
         [$f, $person, $service] = $this->fixture();

@@ -3,11 +3,7 @@
 CampusAnnouncementController
 CampusEventController
 CampusEventFeedController
-DirectoryPrivacyController
 InstitutionalSsoController
-NewsletterController
-NotificationEmailController
-NotificationPreferencesController
 OnlineMeetingsController
 PellAwardController
 PellCashCheckVoidController
@@ -21,7 +17,6 @@ PellRecipientCashController
 PellReturnBankController
 PellReturnCodController
 PellSettingsController
-ReceivedDirectoryPrivacyController
 SisCampaignController
 SisEmploymentDatesController
 SisHrLibraryController
@@ -32,7 +27,6 @@ SisPrimaryPositionController
 SisRoomController
 SisTimePolicyController
 SisTimesheetController
-SmsController
 WebsiteFormAccessController
 WebsiteFormController
 WebsitePublicationController

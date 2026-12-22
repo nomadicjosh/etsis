@@ -51,6 +51,24 @@ final class NotificationEmailTest extends TestCase
         self::assertSame($history, $f->sis->sql->rows('sis_history_events'));
     }
 
+    public function testTheBusSavesConsentAndTheViewReturnsWhatTheSaveReturned(): void
+    {
+        require_once dirname(__DIR__) . '/Support/ServiceBuses.php';
+        $f = new NotificationEmailFixture();
+        $service = $f->service();
+        $buses = new \ServiceBuses($service);
+        $person = $f->email->person;
+        $buses->commands()->execute(
+            new \Domain\Communications\Command\SaveNotificationEmailCommand($person, 0, true),
+        );
+        $audit = $f->sis->sql->rows('sis_audit', [], 500);
+        $read = $buses->queries()->execute(new \Domain\Communications\Query\NotificationEmailQuery($person));
+        self::assertSame($audit, $f->sis->sql->rows('sis_audit', [], 500));
+        self::assertTrue($read['current']);
+        self::assertSame($service->save($person, 1, true), $read);
+        self::assertStringNotContainsString('proof@example.invalid', json_encode($read, JSON_THROW_ON_ERROR));
+    }
+
     public function testUnverifiedOwnerCannotOptInAndStaffCanOnlyDisableWithoutSeeingJobs(): void
     {
         $f = new NotificationEmailFixture(false);

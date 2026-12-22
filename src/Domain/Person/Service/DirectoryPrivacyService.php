@@ -101,8 +101,19 @@ final readonly class DirectoryPrivacyService
 
     public function choose(DirectoryPrivacyChoice $choice): array
     {
+        return $this->choosing($choice, false);
+    }
+
+    /** The accepted choice's receipt, under the same owner checks; records nothing. */
+    public function chosen(DirectoryPrivacyChoice $choice): array
+    {
+        return $this->choosing($choice, true);
+    }
+
+    private function choosing(DirectoryPrivacyChoice $choice, bool $replay): array
+    {
         $actor = $this->access->authenticatedUserId();
-        return $this->transactions->run(function () use ($actor, $choice): array {
+        return $this->transactions->run(function () use ($actor, $choice, $replay): array {
             [$person, $student] = $this->lockedOwner($actor);
             if ($choice->person->value !== $person->id->value || $choice->student->value !== $student->value) {
                 throw new AccessDeniedException();
@@ -123,9 +134,14 @@ final readonly class DirectoryPrivacyService
                         trans('This choice reference belongs to another request.')
                     );
                 }
-                $this->audit->record($actor, 'student.directory_privacy_receipt_read', $student);
+                if (!$replay) {
+                    $this->audit->record($actor, 'student.directory_privacy_receipt_read', $student);
+                }
                 $this->verify($actor, $person, $student, $core, $legacy, $root, $on, $budget);
                 return DirectoryPrivacyLedger::receipt($receipt);
+            }
+            if ($replay) {
+                throw new RecordNotFoundException(trans('Saved online privacy choice not found.'));
             }
             if (
                 $choice->identityVersion !== $person->identityVersion || $choice->version !== $root->playhead()

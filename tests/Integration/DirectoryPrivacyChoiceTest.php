@@ -130,6 +130,42 @@ final class DirectoryPrivacyChoiceTest extends TestCase
         self::assertCount(3, $s->sql->rows('sis_history_operations', [], 20));
     }
 
+    public function testTheBusReadsBackAnAcceptedChoiceWithoutRecordingAnything(): void
+    {
+        require_once dirname(__DIR__) . '/Support/ServiceBuses.php';
+        $s = $this->sis;
+        $service = $this->service();
+        $buses = new \ServiceBuses($service);
+        $choice = $this->choice('requested');
+        $audit = $s->sql->rows('sis_audit', [], 500);
+        try {
+            $buses->queries()->execute(new \Domain\Person\Query\ChosenDirectoryPrivacyQuery($choice));
+            self::fail('An unaccepted choice was read back.');
+        } catch (RecordNotFoundException) {
+        }
+        self::assertSame($audit, $s->sql->rows('sis_audit', [], 500));
+        $buses->commands()->execute(new \Domain\Person\Command\ChooseDirectoryPrivacyCommand($choice));
+        $events = $s->sql->rows('sis_history_events');
+        $audit = $s->sql->rows('sis_audit', [], 500);
+        $read = $buses->queries()->execute(new \Domain\Person\Query\ChosenDirectoryPrivacyQuery($choice));
+        self::assertSame('requested', $read['action']);
+        self::assertSame($events, $s->sql->rows('sis_history_events'));
+        self::assertSame($audit, $s->sql->rows('sis_audit', [], 500));
+        self::assertSame($read, $service->choose($choice));
+        $changed = new DirectoryPrivacyChoice(
+            $choice->person,
+            $choice->student,
+            $choice->operation,
+            $choice->identityVersion,
+            $choice->version,
+            $choice->legacyRevision,
+            'rescinded',
+            true,
+        );
+        $this->expectException(ConcurrentModificationException::class);
+        $buses->queries()->execute(new \Domain\Person\Query\ChosenDirectoryPrivacyQuery($changed));
+    }
+
     public function testOriginalAcceptedRetrySurvivesRescissionCalendarAndIdentityChanges(): void
     {
         $s = $this->sis;

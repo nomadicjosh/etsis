@@ -143,6 +143,24 @@ final readonly class ReceivedDirectoryPrivacyService
         ReceivedDirectoryPrivacyRequest $command,
         #[\SensitiveParameter] string $token,
     ): array {
+        return $this->confirming($student, $command, $token, false);
+    }
+
+    /** The recorded request's receipt, under the same permission and proof checks; records nothing. */
+    public function confirmed(
+        EntityId $student,
+        ReceivedDirectoryPrivacyRequest $command,
+        #[\SensitiveParameter] string $token,
+    ): array {
+        return $this->confirming($student, $command, $token, true);
+    }
+
+    private function confirming(
+        EntityId $student,
+        ReceivedDirectoryPrivacyRequest $command,
+        #[\SensitiveParameter] string $token,
+        bool $replay,
+    ): array {
         return $this->run($student, function (
             EntityId $actor,
             array $state,
@@ -151,6 +169,7 @@ final readonly class ReceivedDirectoryPrivacyService
             $command,
             $token,
             $student,
+            $replay,
         ): array {
             if (
                 $command->person->value !== $state['person']->id->value
@@ -178,10 +197,15 @@ final readonly class ReceivedDirectoryPrivacyService
                     $data['intent'],
                     accepted: true
                 );
-                $this->audit->record($actor, 'student.directory_received_receipt_read', $student);
+                if (!$replay) {
+                    $this->audit->record($actor, 'student.directory_received_receipt_read', $student);
+                }
                 $this->verify($actor, $state, $budget);
                 $this->choices->verifyOperation($command->operation);
                 return DirectoryPrivacyLedger::receivedReceipt($receipt);
+            }
+            if ($replay) {
+                throw new RecordNotFoundException(trans('Recorded privacy request not found.'));
             }
             $intent = $command->intent($actor, $state['person']->ownerUserId);
             $this->proof->validate(

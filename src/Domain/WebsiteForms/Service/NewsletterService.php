@@ -98,7 +98,8 @@ final readonly class NewsletterService
         string $name,
         bool $enabled,
         #[\SensitiveParameter] array $settings,
-        ?int $version
+        ?int $version,
+        ?EntityId $newId = null,
     ): array {
         $actor = $this->administrator();
         if (
@@ -107,7 +108,15 @@ final readonly class NewsletterService
         ) {
             throw new \InvalidArgumentException();
         }
-        return $this->transactions->run(function () use ($id, $name, $enabled, $settings, $version, $actor): array {
+        return $this->transactions->run(function () use (
+            $id,
+            $name,
+            $enabled,
+            $settings,
+            $version,
+            $actor,
+            $newId,
+        ): array {
             $this->roles->lock();
             if ($id !== null) {
                 $this->records->lockConnection($id);
@@ -117,7 +126,7 @@ final readonly class NewsletterService
                 throw new ConcurrentModificationException();
             }
             $previous = $old === null ? null : $this->open($old);
-            $id ??= EntityId::generate();
+            $id ??= $newId ?? EntityId::generate();
             $connection = new NewsletterConnection(
                 $id,
                 $settings['provider'] ?? $previous?->provider ?? '',
@@ -155,6 +164,34 @@ final readonly class NewsletterService
             }
             unset($row['sealed_data']);
             return $row;
+        });
+    }
+
+    /**
+     * The saved connection's summary, under the save's permission and locks; records nothing and never
+     * returns the sealed credentials.
+     */
+    public function saved(EntityId $id, string $name, bool $enabled, int $version): array
+    {
+        $actor = $this->administrator();
+        return $this->transactions->run(function () use ($id, $name, $enabled, $version, $actor): array {
+            $this->roles->lock();
+            $this->records->lockConnection($id);
+            $row = $this->records->connection($id) ?? throw new RecordNotFoundException();
+            if ((int) $row['version'] < $version) {
+                throw new RecordNotFoundException();
+            }
+            if (
+                (int) $row['version'] !== $version || $row['name'] !== trim($name)
+                || (int) $row['enabled'] !== (int) $enabled
+            ) {
+                throw new ConcurrentModificationException();
+            }
+            $this->open($row);
+            $this->administrator($actor);
+            return ['id' => $row['id'], 'name' => $row['name'], 'provider' => $row['provider'],
+                'enabled' => (int) $row['enabled'], 'version' => (int) $row['version'],
+                'target_hash' => $row['target_hash']];
         });
     }
 

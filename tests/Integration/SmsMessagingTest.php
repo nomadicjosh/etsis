@@ -45,6 +45,44 @@ final class SmsMessagingTest extends TestCase
         self::assertNull($f->records->preference($f->person)['protected_data']);
     }
 
+    public function testTheBusRecordsConsentAndTheMaskedViewMatchesEachReply(): void
+    {
+        require_once dirname(__DIR__) . '/Support/ServiceBuses.php';
+        $f = new SmsFixture();
+        $f->asOwner();
+        $service = $f->preferences();
+        $buses = new \ServiceBuses($service);
+        $view = fn (): array => $buses->queries()->execute(
+            new \Domain\Communications\Query\SmsPreferencesQuery($f->person),
+        );
+        $buses->commands()->execute(new \Domain\Communications\Command\StartSmsVerificationCommand(
+            $f->person,
+            0,
+            '+15005550006',
+            true,
+        ));
+        $pending = $view();
+        self::assertSame('pending', $pending['state']);
+        self::assertSame('•••• 0006', $pending['phone_mask']);
+        $buses->commands()->execute(new \Domain\Communications\Command\ConfirmSmsVerificationCommand(
+            $f->person,
+            $pending['version'],
+            '123456',
+            true,
+        ));
+        $audit = $f->sis->sql->rows('sis_audit', [], 500);
+        $confirmed = $view();
+        self::assertTrue($confirmed['enabled']);
+        self::assertSame($audit, $f->sis->sql->rows('sis_audit', [], 500));
+        self::assertStringNotContainsString('+15005550006', json_encode($confirmed, JSON_THROW_ON_ERROR));
+        self::assertCount(1, $f->starts);
+        $buses->commands()->execute(
+            new \Domain\Communications\Command\StopSmsConsentCommand($f->person, $confirmed['version']),
+        );
+        self::assertSame($service->stop($f->person, $confirmed['version'] + 1), $view());
+        self::assertFalse($view()['enabled']);
+    }
+
     public function testStaffCanStopButCannotVerifyOrOptInSomeoneElse(): void
     {
         $f = new SmsFixture();

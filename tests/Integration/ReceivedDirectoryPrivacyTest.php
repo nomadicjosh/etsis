@@ -200,6 +200,45 @@ final class ReceivedDirectoryPrivacyTest extends TestCase
         self::assertStringNotContainsString('Fictional verified', json_encode($view, JSON_THROW_ON_ERROR));
     }
 
+    public function testTheBusReadsBackARecordedRequestWithoutRecordingAnything(): void
+    {
+        require_once dirname(__DIR__) . '/Support/ServiceBuses.php';
+        $s = $this->sis;
+        $service = DirectoryPrivacyFixture::staff($s);
+        $buses = new \ServiceBuses($service);
+        $command = ReceivedDirectoryPrivacyRequest::from($this->fields());
+        $review = $service->review($this->student->id, $command);
+        $read = fn (ReceivedDirectoryPrivacyRequest $request): array => $buses->queries()->execute(
+            new \Domain\Person\Query\RecordedReceivedDirectoryPrivacyQuery(
+                $this->student->id,
+                $request,
+                $review['review_token'],
+            ),
+        );
+        $audit = $s->sql->rows('sis_audit', [], 500);
+        try {
+            $read($command);
+            self::fail('An unrecorded request was read back.');
+        } catch (RecordNotFoundException) {
+        }
+        self::assertSame($audit, $s->sql->rows('sis_audit', [], 500));
+        $buses->commands()->execute(new \Domain\Person\Command\RecordReceivedDirectoryPrivacyCommand(
+            $this->student->id,
+            $command,
+            $review['review_token'],
+        ));
+        $events = $s->sql->rows('sis_history_events');
+        $audit = $s->sql->rows('sis_audit', [], 500);
+        $receipt = $read($command);
+        self::assertSame($events, $s->sql->rows('sis_history_events'));
+        self::assertSame($audit, $s->sql->rows('sis_audit', [], 500));
+        self::assertSame($receipt, $service->confirm($this->student->id, $command, $review['review_token']));
+        self::assertStringNotContainsString('Fictional verified', json_encode($receipt, JSON_THROW_ON_ERROR));
+        $this->expectException(ConcurrentModificationException::class);
+        $changed = ['reason' => 'A different fictional reason.'] + $command->fields();
+        $read(ReceivedDirectoryPrivacyRequest::from($changed));
+    }
+
     public function testOriginalAcceptedStaffRetrySurvivesExpiryLaterRescissionAndVoidWithoutReapplyingIt(): void
     {
         $service = DirectoryPrivacyFixture::staff($this->sis);

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Integration;
 
 use Domain\Shared\Exception\ConcurrentModificationException;
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\Exception\ValidationException;
 use Domain\Shared\ValueObject\EntityId;
 use PHPUnit\Framework\TestCase;
@@ -129,6 +130,49 @@ final class WebsiteNewsletterTest extends TestCase
         self::assertSame(1, $f->worker->run()['completed']);
         $this->expectException(ValidationException::class);
         $f->connections->save(new EntityId($saved['id']), 'Wrong destination', true, ['list' => 'another_list'], 1);
+    }
+
+    public function testTheBusSavesUnderTheCallersIdAndReadsBackWithoutCredentials(): void
+    {
+        require_once dirname(__DIR__) . '/Support/ServiceBuses.php';
+        $f = new NewsletterFixture();
+        $s = $f->forms->sis;
+        $buses = new \ServiceBuses($f->connections);
+        $id = EntityId::generate();
+        $read = static fn (string $name, int $version): array => $buses->queries()->execute(
+            new \Domain\WebsiteForms\Query\SavedNewsletterConnectionQuery($id, $name, true, $version),
+        );
+        try {
+            $read('Second fictional list', 0);
+            self::fail('An unsaved connection was read back.');
+        } catch (RecordNotFoundException) {
+        }
+        $buses->commands()->execute(new \Domain\WebsiteForms\Command\SaveNewsletterConnectionCommand(
+            null,
+            'Second fictional list',
+            true,
+            ['provider' => 'sendy', 'url' => 'https://newsletter.example.invalid', 'list' => 'second_list',
+                'secret' => 'second-fictional-secret-never-live-32', 'username' => '',
+                'idempotent_receiver' => true],
+            null,
+            $id,
+        ));
+        $audit = $s->sql->rows('sis_audit', [], 500);
+        $saved = $read('Second fictional list', 0);
+        self::assertSame($id->value, $saved['id']);
+        self::assertSame(['id', 'name', 'provider', 'enabled', 'version', 'target_hash'], array_keys($saved));
+        self::assertSame(0, $saved['version']);
+        self::assertStringNotContainsString('second-fictional-secret', json_encode($saved, JSON_THROW_ON_ERROR));
+        self::assertSame($audit, $s->sql->rows('sis_audit', [], 500));
+        $updated = $f->connections->save($id, 'Renamed fictional list', true, [], 0);
+        self::assertSame($updated, $read('Renamed fictional list', 1));
+        try {
+            $read('Renamed fictional list', 2);
+            self::fail('An unsaved version was read back.');
+        } catch (RecordNotFoundException) {
+        }
+        $this->expectException(ConcurrentModificationException::class);
+        $read('Another fictional name', 1);
     }
 
     public function testExpiredDeliveryLeaseIsNeverAutomaticallyResent(): void

@@ -5,7 +5,12 @@ declare(strict_types=1);
 namespace Application\Http\Controller;
 
 use Application\Http\FormInput;
-use Domain\Person\Service\DirectoryPrivacyService;
+use Codefy\CommandBus\CommandBus;
+use Codefy\QueryBus\QueryBus;
+use Domain\Person\Command\ChooseDirectoryPrivacyCommand;
+use Domain\Person\Query\ChosenDirectoryPrivacyQuery;
+use Domain\Person\Query\OwnDirectoryPrivacyQuery;
+use Domain\Person\Query\OwnDirectoryPrivacyReceiptQuery;
 use Domain\Person\ValueObject\DirectoryPrivacyChoice;
 use Domain\Shared\ValueObject\EntityId;
 use Laminas\Diactoros\Response\JsonResponse;
@@ -14,24 +19,26 @@ use Qubus\Http\ServerRequest;
 
 final readonly class DirectoryPrivacyController
 {
-    public function __construct(private DirectoryPrivacyService $service)
-    {
+    public function __construct(
+        private CommandBus $commands,
+        private QueryBus $queries,
+    ) {
     }
 
     public function view(): ResponseInterface
     {
-        return new JsonResponse($this->service->view());
+        return new JsonResponse($this->queries->execute(new OwnDirectoryPrivacyQuery()));
     }
 
     public function decisionReceipt(string $reference): ResponseInterface
     {
-        return new JsonResponse($this->service->decisionReceipt(new EntityId($reference)));
+        return new JsonResponse($this->queries->execute(new OwnDirectoryPrivacyReceiptQuery(new EntityId($reference))));
     }
 
     public function choose(ServerRequest $request): ResponseInterface
     {
         $fields = FormInput::from($request);
-        return new JsonResponse($this->service->choose(new DirectoryPrivacyChoice(
+        $choice = new DirectoryPrivacyChoice(
             person: $fields->id('person_id'),
             student: $fields->id('student_id'),
             operation: $fields->id('operation_id'),
@@ -40,6 +47,8 @@ final readonly class DirectoryPrivacyController
             legacyRevision: $fields->text('legacy_revision', 64),
             action: $fields->text('action', 12),
             confirmed: $fields->requiredBoolean('confirmed'),
-        )));
+        );
+        $this->commands->execute(new ChooseDirectoryPrivacyCommand($choice));
+        return new JsonResponse($this->queries->execute(new ChosenDirectoryPrivacyQuery($choice)));
     }
 }

@@ -5,21 +5,28 @@ declare(strict_types=1);
 namespace Application\Http\Controller;
 
 use Application\Http\FormInput;
+use Codefy\CommandBus\CommandBus;
+use Codefy\QueryBus\QueryBus;
 use Domain\Shared\ValueObject\EntityId;
-use Domain\WebsiteForms\Service\NewsletterService;
+use Domain\WebsiteForms\Command\SaveNewsletterConnectionCommand;
+use Domain\WebsiteForms\Query\NewsletterConnectionQuery;
+use Domain\WebsiteForms\Query\NewsletterConnectionsQuery;
+use Domain\WebsiteForms\Query\SavedNewsletterConnectionQuery;
 use Laminas\Diactoros\Response\JsonResponse;
 use Psr\Http\Message\ResponseInterface;
 use Qubus\Http\ServerRequest;
 
 final readonly class NewsletterController
 {
-    public function __construct(private NewsletterService $newsletters)
-    {
+    public function __construct(
+        private CommandBus $commands,
+        private QueryBus $queries,
+    ) {
     }
 
     public function screen(): ResponseInterface
     {
-        $this->newsletters->directory();
+        $this->queries->execute(new NewsletterConnectionsQuery());
         return \Codefy\Framework\Helpers\view('framework::backend/manager/site', [
             'mode' => 'newsletters', 'replyOnly' => true, 'canAdminister' => false,
         ]);
@@ -28,12 +35,14 @@ final readonly class NewsletterController
     public function listing(ServerRequest $request): ResponseInterface
     {
         $f = new FormInput($request->getQueryParams());
-        return new JsonResponse($this->newsletters->directory($f->optionalId('after'), $f->boolean('choices')));
+        return new JsonResponse($this->queries->execute(
+            new NewsletterConnectionsQuery($f->optionalId('after'), $f->boolean('choices')),
+        ));
     }
 
     public function show(string $id): ResponseInterface
     {
-        return new JsonResponse($this->newsletters->show(new EntityId($id)));
+        return new JsonResponse($this->queries->execute(new NewsletterConnectionQuery(new EntityId($id))));
     }
 
     public function save(ServerRequest $request): ResponseInterface
@@ -52,12 +61,24 @@ final readonly class NewsletterController
         $settings['secret'] = ($body['secret'] ?? '') === '' ? '' : $f->password('secret');
         $settings['username'] = $f->search('username', 191);
         $settings['idempotent_receiver'] = $f->boolean('idempotent_receiver');
-        return new JsonResponse($this->newsletters->save(
-            $f->requiredNullableId('id'),
-            $f->text('name', 120),
-            $f->boolean('enabled'),
+        $id = $f->requiredNullableId('id');
+        $name = $f->text('name', 120);
+        $enabled = $f->boolean('enabled');
+        $version = $f->optionalInteger('version');
+        $newId = $id === null ? EntityId::generate() : null;
+        $this->commands->execute(new SaveNewsletterConnectionCommand(
+            $id,
+            $name,
+            $enabled,
             $settings,
-            $f->optionalInteger('version')
+            $version,
+            $newId,
         ));
+        return new JsonResponse($this->queries->execute(new SavedNewsletterConnectionQuery(
+            $id ?? $newId,
+            $name,
+            $enabled,
+            ($version ?? -1) + 1,
+        )));
     }
 }

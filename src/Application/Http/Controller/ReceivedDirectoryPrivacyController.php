@@ -5,7 +5,13 @@ declare(strict_types=1);
 namespace Application\Http\Controller;
 
 use Application\Http\FormInput;
-use Domain\Person\Service\ReceivedDirectoryPrivacyService;
+use Codefy\CommandBus\CommandBus;
+use Codefy\QueryBus\QueryBus;
+use Domain\Person\Command\RecordReceivedDirectoryPrivacyCommand;
+use Domain\Person\Query\ReceivedDirectoryPrivacyContextQuery;
+use Domain\Person\Query\ReceivedDirectoryPrivacyReceiptQuery;
+use Domain\Person\Query\RecordedReceivedDirectoryPrivacyQuery;
+use Domain\Person\Query\ReviewReceivedDirectoryPrivacyQuery;
 use Domain\Person\ValueObject\ReceivedDirectoryPrivacyRequest;
 use Domain\Shared\ValueObject\EntityId;
 use Laminas\Diactoros\Response\JsonResponse;
@@ -14,31 +20,39 @@ use Qubus\Http\ServerRequest;
 
 final readonly class ReceivedDirectoryPrivacyController
 {
-    public function __construct(private ReceivedDirectoryPrivacyService $service)
-    {
+    public function __construct(
+        private CommandBus $commands,
+        private QueryBus $queries,
+    ) {
     }
 
     public function context(string $id): ResponseInterface
     {
-        return new JsonResponse($this->service->context(new EntityId($id)));
+        return new JsonResponse($this->queries->execute(new ReceivedDirectoryPrivacyContextQuery(new EntityId($id))));
     }
 
     public function decisionReceipt(string $id, string $reference): ResponseInterface
     {
-        return new JsonResponse($this->service->decisionReceipt(new EntityId($id), new EntityId($reference)));
+        return new JsonResponse($this->queries->execute(
+            new ReceivedDirectoryPrivacyReceiptQuery(new EntityId($id), new EntityId($reference)),
+        ));
     }
 
     public function review(ServerRequest $request, string $id): ResponseInterface
     {
-        return new JsonResponse($this->service->review(new EntityId($id), $this->input($request)));
+        return new JsonResponse($this->queries->execute(
+            new ReviewReceivedDirectoryPrivacyQuery(new EntityId($id), $this->input($request)),
+        ));
     }
 
     public function confirm(ServerRequest $request, string $id): ResponseInterface
     {
-        return new JsonResponse($this->service->confirm(
-            new EntityId($id),
-            $this->input($request),
-            FormInput::from($request)->text('review_token', 8192)
+        $student = new EntityId($id);
+        $input = $this->input($request);
+        $token = FormInput::from($request)->text('review_token', 8192);
+        $this->commands->execute(new RecordReceivedDirectoryPrivacyCommand($student, $input, $token));
+        return new JsonResponse($this->queries->execute(
+            new RecordedReceivedDirectoryPrivacyQuery($student, $input, $token),
         ));
     }
 
