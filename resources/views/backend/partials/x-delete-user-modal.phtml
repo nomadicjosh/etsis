@@ -34,12 +34,30 @@ $this->block('modal-delete', function () {
                     <div class="mb-4">
                         <input type="hidden" name="user_id" x-model="user.user_id">
                     </div>
+                    <div class="mb-4">
+                        <label :for="`delete-user-reason-${user.user_id}`" class="block font-medium text-gray-900">
+                            <?=trans('Reason for deleting this account');?>
+                        </label>
+                        <p :id="`delete-user-reason-help-${user.user_id}`" class="text-sm text-gray-700">
+                            <?=trans('The reason is kept privately with the account history.');?>
+                        </p>
+                        <textarea
+                            :id="`delete-user-reason-${user.user_id}`"
+                            name="reason"
+                            required
+                            minlength="3"
+                            maxlength="2000"
+                            rows="3"
+                            :aria-describedby="`delete-user-reason-help-${user.user_id}`"
+                            class="mt-1 w-full rounded-md border border-gray-500 p-2 focus:outline focus:outline-2 focus:outline-offset-2 focus:outline-blue-700"
+                        ></textarea>
+                    </div>
                 </div>
 
                 <div class="py-2 px-4 text-lg flex justify-end font-semibold bg-gray-100 rounded-b-lg">
                     <button
                         type="submit"
-                        @click="document.getElementById(`delete-user-form-${user.user_id}`).submit()"
+                        @click.prevent="const f = document.getElementById(`delete-user-form-${user.user_id}`); if (f.reportValidity()) { f.submit(); }"
                         class="inline-flex items-center py-1 px-3 bg-emerald-500
                         hover:bg-opacity-95 text-white rounded-md shadow mr-2"
                     >

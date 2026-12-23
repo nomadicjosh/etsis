@@ -49,6 +49,7 @@ final class DestroyUserValidator extends HttpInputValidator implements HasDto
     {
         return [
             'user_id' => 'required|ulid',
+            'reason' => 'required|string|min:3|max:2000',
         ];
     }
 }

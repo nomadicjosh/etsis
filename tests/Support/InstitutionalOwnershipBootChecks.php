@@ -43,7 +43,7 @@ $recoveryTarget = \Domain\User\User::createUser(
     ),
     $sis->clock->now()
 );
-$app->make(\Domain\User\Repository\UserAggregateRepository::class)->saveAggregateRoot($recoveryTarget);
+$app->make(\Domain\User\Repository\UserAggregateRepository::class)->saveProfile($recoveryTarget, new \Domain\Shared\EventSourcing\EventContext(\Domain\Shared\ValueObject\EntityId::generate(), new \DateTimeImmutable(), \Domain\Shared\ValueObject\EntityId::generate(), reason: 'Fictional test setup.'));
 $intended = $sis->sql->one('sis_persons', ['owner_user_id' => (string) $recoveryTarget->userId()]);
 $ownershipBody = ['reason' => 'Fictional wrong-person reservation correction.', 'identity' => [
     'provider' => 'google', 'issuer' => 'https://accounts.google.com',

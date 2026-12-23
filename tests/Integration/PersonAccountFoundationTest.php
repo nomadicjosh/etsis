@@ -356,7 +356,12 @@ final class PersonAccountFoundationTest extends TestCase
                     new \Qubus\ValueObjects\StringLiteral\StringLiteral(Password::hash(self::PASSWORD)),
                     new \Domain\User\ValueObject\UserToken(),
                 );
-                $this->users($s)->saveAggregateRoot($u);
+                $this->users($s)->saveProfile($u, new \Domain\Shared\EventSourcing\EventContext(
+                    \Domain\Shared\ValueObject\EntityId::generate(),
+                    new \DateTimeImmutable(),
+                    \Domain\Shared\ValueObject\EntityId::generate(),
+                    reason: 'Fictional test setup.',
+                ));
             }
             $events = $s->sql->rows('sis_history_events');
             try {

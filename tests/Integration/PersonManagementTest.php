@@ -345,7 +345,12 @@ final class PersonManagementTest extends TestCase
         foreach (['super', 'custom:admissions-office'] as $name) {
             $user = $fixture->users->loadAggregateRoot(new UserId($person->ownerUserId->value));
             $user->changeRole(new UserRole($name));
-            $fixture->users->saveAggregateRoot($user);
+            $fixture->users->saveProfile($user, new \Domain\Shared\EventSourcing\EventContext(
+                \Domain\Shared\ValueObject\EntityId::generate(),
+                new \DateTimeImmutable(),
+                \Domain\Shared\ValueObject\EntityId::generate(),
+                reason: 'Fictional test setup.',
+            ));
             $replayed = $fixture->users->loadAggregateRoot(new UserId($person->ownerUserId->value));
             self::assertSame($name, $replayed->role()->toNative());
             self::assertFalse($fixture->access->allows($person->ownerUserId->value, 'admin:access:manage'));

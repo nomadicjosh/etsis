@@ -86,7 +86,9 @@ final class EventSourcedUserRepository implements UserAggregateRepository
      */
     public function saveAggregateRoot(RecordsEvents $aggregate): void
     {
-        $this->save($aggregate, null);
+        // Every account event needs trusted actor, effective time and correlation context.
+        // Use saveProfile() with an EventContext built inside the authorized command.
+        throw new \Domain\Shared\EventSourcing\CorruptHistoryException();
     }
     public function saveProfile(User $user, \Domain\Shared\EventSourcing\EventContext $context): void
     {
@@ -98,7 +100,7 @@ final class EventSourcedUserRepository implements UserAggregateRepository
         }
         $this->save($user, $context);
     }
-    private function save(RecordsEvents $aggregate, ?\Domain\Shared\EventSourcing\EventContext $context): void
+    private function save(RecordsEvents $aggregate, \Domain\Shared\EventSourcing\EventContext $context): void
     {
         $this->attachToIdentityMap($aggregate);
 
@@ -113,19 +115,14 @@ final class EventSourcedUserRepository implements UserAggregateRepository
                 if ($events === []) {
                     return;
                 }
-                if ($context === null) {
-                    $transaction = $this->eventStore->commit(...$events);
-                    $this->projection->project(...$transaction->committedEvents);
-                } else {
-                    $this->history->append(
-                        new \Domain\Shared\EventSourcing\StreamReference($events[0]->aggregateId(), 'user'),
-                        $context->correlation ?? throw new \Domain\Shared\EventSourcing\CorruptHistoryException(),
-                        $events[0]->playhead() - 1,
-                        $context,
-                        $events
-                    );
-                    $this->projection->project(...$events);
-                }
+                $this->history->append(
+                    new \Domain\Shared\EventSourcing\StreamReference($events[0]->aggregateId(), 'user'),
+                    $context->correlation ?? throw new \Domain\Shared\EventSourcing\CorruptHistoryException(),
+                    $events[0]->playhead() - 1,
+                    $context,
+                    $events
+                );
+                $this->projection->project(...$events);
             });
             $aggregate->clearRecordedEvents();
         } finally {

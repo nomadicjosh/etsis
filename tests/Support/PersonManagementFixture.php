@@ -27,6 +27,7 @@ final class PersonManagementFixture
     public PersonAccountEditor $accounts;
     public UserAccountAccess $guard;
     public AdmissionsService $admissions;
+    public \Infrastructure\EventSourcing\SqlHistoricalEventStore $history;
     private int $counter = 0;
 
     public function __construct()
@@ -39,7 +40,7 @@ final class PersonManagementFixture
         $db = $f->connection->queryBuilder();
         $this->access = new SqlAccessRepository($f->sql);
         $people = new SqlPersonAccountRepository($f->sql, $f->admissions, new RandomInstitutionalIdGenerator());
-        $history = new \Infrastructure\EventSourcing\SqlHistoricalEventStore(
+        $this->history = $history = new \Infrastructure\EventSourcing\SqlHistoricalEventStore(
             $f->sql,
             $f->transactions,
             $f->clock,
@@ -117,7 +118,12 @@ final class PersonManagementFixture
                 $f->clock->now(),
                 $person->id
             );
-            $this->users->saveAggregateRoot($user);
+            $this->users->saveProfile($user, new \Domain\Shared\EventSourcing\EventContext(
+                \Domain\Shared\ValueObject\EntityId::generate(),
+                new \DateTimeImmutable(),
+                \Domain\Shared\ValueObject\EntityId::generate(),
+                reason: 'Fictional test setup.',
+            ));
         }
         return $f->admissions->person($person->id);
     }

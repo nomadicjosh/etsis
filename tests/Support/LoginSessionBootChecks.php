@@ -303,7 +303,7 @@ $target = \Domain\User\User::createUser(
     ),
     $sis->clock->now()
 );
-$app->make(\Domain\User\Repository\UserAggregateRepository::class)->saveAggregateRoot($target);
+$app->make(\Domain\User\Repository\UserAggregateRepository::class)->saveProfile($target, new \Domain\Shared\EventSourcing\EventContext(\Domain\Shared\ValueObject\EntityId::generate(), new \DateTimeImmutable(), \Domain\Shared\ValueObject\EntityId::generate(), reason: 'Fictional test setup.'));
 $targetUser = new \Domain\Shared\ValueObject\EntityId((string) $target->userId());
 $targetPerson = $sis->sql->one('sis_persons', ['owner_user_id' => $targetUser->value]);
 $accessRepository->assign(\Domain\Access\Enum\GrantKind::UserRole, $targetUser, $staffRole, true);
