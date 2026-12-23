@@ -5,10 +5,12 @@ declare(strict_types=1);
 namespace Application\Http\Controller;
 
 use Application\Http\FormInput;
+use Codefy\CommandBus\CommandBus;
+use Codefy\QueryBus\QueryBus;
+use Domain\HumanResources\Command\SaveHrDefinitionCommand;
 use Domain\HumanResources\Enum\HrLibraryKind;
-use Domain\HumanResources\JobDefinition;
-use Domain\HumanResources\PayGrade;
-use Domain\HumanResources\Service\HrLibraryService;
+use Domain\HumanResources\Query\HrDefinitionQuery;
+use Domain\HumanResources\Query\HrDefinitionsQuery;
 use Domain\Shared\ValueObject\EntityId;
 use InvalidArgumentException;
 use Laminas\Diactoros\Response\JsonResponse;
@@ -17,49 +19,59 @@ use Qubus\Http\ServerRequest;
 
 final readonly class SisHrLibraryController
 {
-    public function __construct(private HrLibraryService $service)
+    public function __construct(private CommandBus $commands, private QueryBus $queries)
     {
     }
     public function page(ServerRequest $request, string $kind): ResponseInterface
     {
         $input = FormInput::from($request);
-        return new JsonResponse($this->service->page(
+        return new JsonResponse($this->queries->execute(new HrDefinitionsQuery(
             $this->kind($kind),
             $input->search(),
             $input->optionalId('after')
-        ));
+        )));
     }
     public function save(ServerRequest $request, string $kind): ResponseInterface
     {
         $f = FormInput::from($request);
         $category = $this->kind($kind);
-        $value = $category === HrLibraryKind::PayGrades
-        ? new PayGrade(
-            $f->id('id'),
-            $f->text('code', 40),
-            $f->text('title'),
-            strtoupper($f->text('currency', 3)),
-            $f->text('basis', 8),
-            $f->integer('minimum_minor'),
-            $f->integer('maximum_minor'),
-            $f->requiredBoolean('active')
+        $id = $f->id('id');
+        $code = $f->text('code', 40);
+        $title = $f->text('title');
+        $currency = strtoupper($f->text('currency', 3));
+        $basis = $f->text('basis', 8);
+        $command = $category === HrLibraryKind::PayGrades
+        ? new SaveHrDefinitionCommand(
+            kind: $category,
+            id: $id,
+            code: $code,
+            title: $title,
+            currency: $currency,
+            basis: $basis,
+            minimumMinor: $f->integer('minimum_minor'),
+            maximumMinor: $f->integer('maximum_minor'),
+            active: $f->requiredBoolean('active'),
+            version: $f->optionalInteger('version')
         )
-        : new JobDefinition(
-            $f->id('id'),
-            $f->text('code', 40),
-            $f->text('title'),
-            strtoupper($f->text('currency', 3)),
-            $f->text('basis', 8),
-            $f->requiredBoolean('active'),
-            $f->optionalId('pay_grade_id'),
-            $f->optionalInteger('rate_minor'),
-            $f->optionalInteger('weekly_minutes')
+        : new SaveHrDefinitionCommand(
+            kind: $category,
+            id: $id,
+            code: $code,
+            title: $title,
+            currency: $currency,
+            basis: $basis,
+            active: $f->requiredBoolean('active'),
+            payGrade: $f->optionalId('pay_grade_id'),
+            rateMinor: $f->optionalInteger('rate_minor'),
+            weeklyMinutes: $f->optionalInteger('weekly_minutes'),
+            version: $f->optionalInteger('version')
         );
-        return new JsonResponse($this->service->save($value, $f->optionalInteger('version')));
+        $this->commands->execute($command);
+        return new JsonResponse($this->queries->execute(new HrDefinitionQuery($category, $id)));
     }
     public function get(string $kind, string $id): ResponseInterface
     {
-        return new JsonResponse($this->service->get($this->kind($kind), new EntityId($id)));
+        return new JsonResponse($this->queries->execute(new HrDefinitionQuery($this->kind($kind), new EntityId($id))));
     }
     private function kind(string $kind): HrLibraryKind
     {

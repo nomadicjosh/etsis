@@ -11,6 +11,7 @@ use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
 use Domain\Shared\Exception\ValidationException;
 use Domain\Shared\ValueObject\EntityId;
+use Domain\Shared\Exception\RecordNotFoundException;
 use PHPUnit\Framework\TestCase;
 use SisFixture;
 
@@ -262,5 +263,52 @@ final class TimeApprovalPolicyTest extends TestCase
         $review = $service->entryDetails($other->id)["time_review"];
         self::assertCount(2, $review["weeks"]);
         self::assertSame(1800, $review["weeks"][1]["seconds"]);
+    }
+
+    public function testReadBacksReturnAcceptedWritesWithoutRecordingAgain(): void
+    {
+        $s = new SisFixture();
+        $person = $s->student()->personId;
+        $service = $s->timesheetService();
+        $id = EntityId::generate();
+        try {
+            $service->addedEmployee($person, "Fictional instructor", $id);
+            self::fail("Unrecorded employment must not read back.");
+        } catch (RecordNotFoundException) {
+        }
+        self::assertSame($id->value, $service->addEmployee($person, "Fictional instructor", $id)->value);
+        $events = $s->sql->rows("sis_history_events");
+        self::assertSame($id->value, $service->addedEmployee($person, "Fictional instructor", $id)->value);
+        self::assertSame($events, $s->sql->rows("sis_history_events"));
+
+        $work = new TimeSlot(
+            new DateTimeImmutable("2026-08-10T09:00:00+00:00"),
+            new DateTimeImmutable("2026-08-10T11:00:00+00:00"),
+        );
+        $operation = EntityId::generate();
+        try {
+            $service->submitted($id, $work, $operation);
+            self::fail("Unsubmitted work must not read back.");
+        } catch (RecordNotFoundException) {
+        }
+        $entry = $service->submit($id, $work, $operation);
+        $entries = $s->sql->rows("sis_history_events");
+        $read = $service->submitted($id, $work, $operation);
+        self::assertSame([$entry->id->value, $entry->status], [$read->id->value, $read->status]);
+        self::assertSame($entries, $s->sql->rows("sis_history_events"));
+
+        $policy = $s->timeApprovalPolicies();
+        $current = $policy->view();
+        $r = $policy->review($current["rules"], $current["version"], "Fictional institutional review thresholds.");
+        $args = [new EntityId($r["publication_id"]), $r["rules"], $r["version"], $r["reason"], $r["review_token"]];
+        try {
+            $policy->published(...$args);
+            self::fail("An unpublished policy must not read back.");
+        } catch (RecordNotFoundException) {
+        }
+        $published = $policy->publish(...$args);
+        $events = $s->sql->rows("sis_history_events");
+        self::assertSame($published, $policy->published(...$args));
+        self::assertSame($events, $s->sql->rows("sis_history_events"));
     }
 }

@@ -46,6 +46,13 @@ final class OnlineMeetingsTest extends TestCase
             "Rotate settings",
         );
         self::assertSame(2, $changed["version"]);
+        self::assertSame($changed, $f->connections->saved($op));
+        self::assertStringNotContainsString("fictional-secret", json_encode($f->connections->saved($op)));
+        try {
+            $f->connections->saved(EntityId::generate());
+            self::fail("An unknown operation has no saved connection.");
+        } catch (\Domain\Shared\Exception\RecordNotFoundException) {
+        }
         self::assertFalse($changed["enabled"]);
         self::assertSame(
             $changed,

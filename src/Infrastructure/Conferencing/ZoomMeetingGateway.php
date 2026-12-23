@@ -6,7 +6,7 @@ namespace Infrastructure\Conferencing;
 
 use DateTimeImmutable;
 use DateTimeZone;
-use Domain\Scheduling\Service\OnlineMeetingException;
+use Domain\Scheduling\Exception\OnlineMeetingException;
 use Domain\Scheduling\Service\OnlineMeetingGateway;
 use GuzzleHttp\Client;
 use GuzzleHttp\ClientInterface;

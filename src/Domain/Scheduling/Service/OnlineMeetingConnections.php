@@ -4,12 +4,14 @@ declare(strict_types=1);
 
 namespace Domain\Scheduling\Service;
 
+use Domain\Scheduling\Exception\OnlineMeetingException;
 use Domain\Access\Repository\AccessRepository;
 use Domain\Audit\Repository\AuditTrail;
 use Domain\Scheduling\OnlineMeetingPolicy;
 use Domain\Scheduling\Repository\OnlineMeetingRepository;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\Persistence\UnitOfWork;
 use Domain\Shared\Security\StudentAccess;
 use Domain\Shared\Service\Clock;
@@ -247,6 +249,25 @@ final readonly class OnlineMeetingConnections
             }
             return $this->describe($row);
         });
+    }
+    /**
+     * The connection one save operation recorded, described without credentials.
+     *
+     * @return array<string, mixed>
+     */
+    public function saved(EntityId $operation): array
+    {
+        $actor = $this->authorize();
+        foreach ($this->repository->connections() as $row) {
+            if ($row["operation_id"] === $operation->value) {
+                $described = $this->describe($row);
+                if ($this->authorize()->value !== $actor->value) {
+                    throw new AccessDeniedException();
+                }
+                return $described;
+            }
+        }
+        throw new RecordNotFoundException();
     }
     public function __debugInfo(): array
     {

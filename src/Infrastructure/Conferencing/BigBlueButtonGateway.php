@@ -15,7 +15,7 @@ use BigBlueButton\Parameters\JoinMeetingParameters;
 use BigBlueButton\Util\UrlBuilder;
 use DateTimeImmutable;
 use DateTimeZone;
-use Domain\Scheduling\Service\OnlineMeetingException;
+use Domain\Scheduling\Exception\OnlineMeetingException;
 use Domain\Scheduling\Service\OnlineMeetingGateway;
 use Domain\Scheduling\Service\OnlineMeetingSource;
 use Domain\Shared\ValueObject\EntityId;

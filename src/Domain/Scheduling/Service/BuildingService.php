@@ -37,10 +37,10 @@ final readonly class BuildingService
             'revision' => $this->revision($building)];
     }
 
-    public function create(string $code, string $name): EntityId
+    public function create(string $code, string $name, ?EntityId $id = null): EntityId
     {
         $actor = $this->access->requirePermission('sis:scheduling:manage');
-        $building = new Building(EntityId::generate(), trim($code), trim($name));
+        $building = new Building($id ?? EntityId::generate(), trim($code), trim($name));
         $this->transactions->run(function () use ($actor, $building): void {
             $this->authorize($actor);
             $this->buildings->add($building);

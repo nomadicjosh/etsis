@@ -423,4 +423,20 @@ final class PrimaryPositionSchedulingTest extends TestCase
         self::assertSame($f->two->value, $due['selection']['id']);
         self::assertSame($events, $f->s->sql->rows('sis_history_events'));
     }
+
+    public function testScheduleReadBackReturnsTheAcceptedReceiptWithoutRecording(): void
+    {
+        $f = $this->fixture();
+        $r = $f->review($f->two);
+        $args = [...$r['args'], $r['review']['review_token']];
+        try {
+            $f->service()->confirmed(...$args);
+            self::fail('An unrecorded schedule must not read back.');
+        } catch (\Domain\Shared\Exception\RecordNotFoundException) {
+        }
+        $saved = $f->confirm($r);
+        $events = $f->s->sql->rows('sis_history_events');
+        self::assertSame($saved, $f->service()->confirmed(...$args));
+        self::assertSame($events, $f->s->sql->rows('sis_history_events'));
+    }
 }

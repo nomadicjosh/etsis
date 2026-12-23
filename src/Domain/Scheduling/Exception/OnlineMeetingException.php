@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Domain\Scheduling\Service;
+namespace Domain\Scheduling\Exception;
 
 use function Codefy\Framework\Helpers\trans;
 

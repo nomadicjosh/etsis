@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Unit;
 
-use Domain\Scheduling\Service\OnlineMeetingException;
+use Domain\Scheduling\Exception\OnlineMeetingException;
 use Domain\Shared\ValueObject\EntityId;
 use GuzzleHttp\Client;
 use GuzzleHttp\Handler\MockHandler;

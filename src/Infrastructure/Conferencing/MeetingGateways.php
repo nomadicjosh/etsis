@@ -6,7 +6,7 @@ namespace Infrastructure\Conferencing;
 
 use Domain\Scheduling\Service\OnlineMeetingGateways;
 use Domain\Scheduling\Service\OnlineMeetingGateway;
-use Domain\Scheduling\Service\OnlineMeetingException;
+use Domain\Scheduling\Exception\OnlineMeetingException;
 use GuzzleHttp\ClientInterface;
 use InvalidArgumentException;
 use Throwable;

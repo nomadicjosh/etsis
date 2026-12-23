@@ -227,7 +227,7 @@ final class BigBlueButtonMeetingsTest extends TestCase
                 "Wrong create attempt",
             );
             self::fail("Another attempt was adopted.");
-        } catch (\Domain\Scheduling\Service\OnlineMeetingException) {
+        } catch (\Domain\Scheduling\Exception\OnlineMeetingException) {
             self::assertSame("uncertain", $f->job($b)["state"]);
         }
         unset($server->rooms[$otherId]);
@@ -272,7 +272,7 @@ final class BigBlueButtonMeetingsTest extends TestCase
                 $another->occurrences[0]->id,
             );
             self::fail("Missing ready room was launched.");
-        } catch (\Domain\Scheduling\Service\OnlineMeetingException) {
+        } catch (\Domain\Scheduling\Exception\OnlineMeetingException) {
             self::assertSame(
                 ["getMeetingInfo"],
                 array_column(array_slice($server->calls, $before), "method"),

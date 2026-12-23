@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Domain\Finance\Service;
 
+use Domain\Shared\Exception\RecordNotFoundException;
 use Brick\Math\BigInteger;
 use Domain\Audit\Repository\AuditTrail;
 use Domain\Communications\Service\MessageCipher;
@@ -323,9 +324,20 @@ final readonly class OpeningPositionService
 
     public function confirm(#[\SensitiveParameter] string $token): array
     {
+        return $this->confirming($token, false);
+    }
+
+    /** Read back an accepted opening instruction without recording anything. */
+    public function confirmed(#[\SensitiveParameter] string $token): array
+    {
+        return $this->confirming($token, true);
+    }
+
+    private function confirming(#[\SensitiveParameter] string $token, bool $replay): array
+    {
         $actor = $this->actor();
         $claim = $this->claim($token, $actor, false);
-        return $this->transactions->run(function () use ($actor, $claim, $token): array {
+        return $this->transactions->run(function () use ($actor, $claim, $token, $replay): array {
             $this->control->records->lock();
             $operation = new EntityId($claim['operation']);
             $d = $claim['definition'];
@@ -351,6 +363,9 @@ final readonly class OpeningPositionService
                 $this->control->validateDecision($stored);
                 $this->fresh($actor);
                 return $result;
+            }
+            if ($replay) {
+                throw new RecordNotFoundException('The opening conversion was not recorded.');
             }
             $this->claim($token, $actor, true);
             $book = $this->control->book($d['currency']);

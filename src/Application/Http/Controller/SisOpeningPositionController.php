@@ -5,22 +5,30 @@ declare(strict_types=1);
 namespace Application\Http\Controller;
 
 use Application\Http\FormInput;
-use Domain\Finance\Service\OpeningPositionService;
+use Codefy\CommandBus\CommandBus;
+use Codefy\QueryBus\QueryBus;
+use Domain\Finance\Command\ConfirmOpeningConversionCommand;
+use Domain\Finance\Query\OpeningConversionReceiptQuery;
+use Domain\Finance\Query\OpeningPositionOverviewQuery;
+use Domain\Finance\Query\OpeningPositionsQuery;
+use Domain\Finance\Query\ReviewOpeningActivationQuery;
+use Domain\Finance\Query\ReviewOpeningPageQuery;
+use Domain\Finance\Query\ReviewOpeningStartQuery;
+use Domain\Finance\Query\ReviewOpeningTotalsQuery;
 use Laminas\Diactoros\Response\JsonResponse;
 use Psr\Http\Message\ResponseInterface;
 use Qubus\Http\ServerRequest;
 
 final readonly class SisOpeningPositionController
 {
-    public function __construct(private OpeningPositionService $service)
+    public function __construct(private CommandBus $commands, private QueryBus $queries)
     {
     }
 
     public function overview(ServerRequest $request): ResponseInterface
     {
-        return new JsonResponse($this->service->overview(new FormInput($request->getQueryParams())->text(
-            'currency',
-            3
+        return new JsonResponse($this->queries->execute(new OpeningPositionOverviewQuery(
+            new FormInput($request->getQueryParams())->text('currency', 3)
         )));
     }
 
@@ -43,50 +51,56 @@ final readonly class SisOpeningPositionController
         foreach (['expected_debits', 'expected_credits'] as $key) {
             $input[$key] = $f->text($key, 30);
         }
-        return new JsonResponse($this->service->reviewStart($f->text('currency', 3), $input, $f->bodyText('reason')));
+        return new JsonResponse($this->queries->execute(
+            new ReviewOpeningStartQuery($f->text('currency', 3), $input, $f->bodyText('reason'))
+        ));
     }
 
     public function positions(ServerRequest $request): ResponseInterface
     {
         $f = new FormInput($request->getQueryParams());
-        return new JsonResponse($this->service->positions($f->text('currency', 3), $f->optionalText('after', 26)));
+        return new JsonResponse($this->queries->execute(
+            new OpeningPositionsQuery($f->text('currency', 3), $f->optionalText('after', 26))
+        ));
     }
 
     public function page(ServerRequest $request): ResponseInterface
     {
         $f = FormInput::from($request);
-        return new JsonResponse($this->service->reviewPage(
+        return new JsonResponse($this->queries->execute(new ReviewOpeningPageQuery(
             $f->text('currency', 3),
             $f->integer('size'),
             $f->bodyText('reason')
-        ));
+        )));
     }
 
     public function totals(ServerRequest $request): ResponseInterface
     {
         $f = FormInput::from($request);
-        return new JsonResponse($this->service->reviewTotals(
+        return new JsonResponse($this->queries->execute(new ReviewOpeningTotalsQuery(
             $f->text('currency', 3),
             $f->text('expected_debits', 30),
             $f->text('expected_credits', 30),
             $f->text('reference', 80),
             $f->boolean('source_reviewed'),
             $f->bodyText('reason')
-        ));
+        )));
     }
 
     public function activate(ServerRequest $request): ResponseInterface
     {
         $f = FormInput::from($request);
-        return new JsonResponse($this->service->reviewActivation(
+        return new JsonResponse($this->queries->execute(new ReviewOpeningActivationQuery(
             $f->text('currency', 3),
             $f->text('reconciliation', 262144),
             $f->bodyText('reason')
-        ));
+        )));
     }
 
     public function confirm(ServerRequest $request): ResponseInterface
     {
-        return new JsonResponse($this->service->confirm(FormInput::from($request)->text('review_token', 262144)));
+        $token = FormInput::from($request)->text('review_token', 262144);
+        $this->commands->execute(new ConfirmOpeningConversionCommand($token));
+        return new JsonResponse($this->queries->execute(new OpeningConversionReceiptQuery($token)));
     }
 }

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Domain\HumanResources\Service;
 
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Access\Repository\AccessRepository;
 use Domain\Audit\Repository\AuditTrail;
 use Domain\HumanResources\Event\TimeApprovalPolicyWasPublished;
@@ -99,6 +100,28 @@ final readonly class TimeApprovalPolicyService
         #[\SensitiveParameter] string $reason,
         #[\SensitiveParameter] string $token,
     ): array {
+        return $this->publishing($operation, $rules, $version, $reason, $token, false);
+    }
+
+    /** Read back an accepted publication without recording anything. */
+    public function published(
+        EntityId $operation,
+        array $rules,
+        int $version,
+        #[\SensitiveParameter] string $reason,
+        #[\SensitiveParameter] string $token,
+    ): array {
+        return $this->publishing($operation, $rules, $version, $reason, $token, true);
+    }
+
+    private function publishing(
+        EntityId $operation,
+        array $rules,
+        int $version,
+        #[\SensitiveParameter] string $reason,
+        #[\SensitiveParameter] string $token,
+        bool $replay,
+    ): array {
         $actor = $this->authorize();
         $rules = new TimeApprovalRules($rules);
         $reason = DefinitionRules::reason($reason);
@@ -111,6 +134,7 @@ final readonly class TimeApprovalPolicyService
             $token,
             $actor,
             $intent,
+            $replay,
         ): array {
             $this->roles->lock();
             $counter = $this->state->current();
@@ -135,6 +159,9 @@ final readonly class TimeApprovalPolicyService
                 $revision,
                 $known !== null,
             );
+            if ($replay && $known === null) {
+                throw new RecordNotFoundException('The time-review policy publication was not recorded.');
+            }
             if ($known !== null) {
                 if (
                     $known["actor_id"] !== $actor->value ||

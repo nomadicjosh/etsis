@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Domain\Scheduling\Service;
 
+use Domain\Scheduling\Exception\OnlineMeetingException;
 use DateTimeImmutable;
 use Domain\Access\Repository\AccessRepository;
 use Domain\Audit\Repository\AuditTrail;

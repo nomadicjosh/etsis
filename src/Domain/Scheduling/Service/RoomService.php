@@ -46,10 +46,16 @@ final readonly class RoomService
         return $data;
     }
 
-    public function create(string $code, string $name, EntityId $building, int $capacity): EntityId
+    public function create(
+        string $code,
+        string $name,
+        EntityId $building,
+        int $capacity,
+        ?EntityId $id = null,
+    ): EntityId
     {
         $actor = $this->access->requirePermission('sis:scheduling:manage');
-        $room = new Room(EntityId::generate(), trim($code), $capacity, trim($name), $building);
+        $room = new Room($id ?? EntityId::generate(), trim($code), $capacity, trim($name), $building);
         $this->transactions->run(function () use ($actor, $room, $building): void {
             $this->buildings->lock($building);
             $this->buildings->get($building);

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Domain\HumanResources\Service;
 
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Access\Repository\AccessRepository;
 use Domain\Admissions\Repository\AdmissionsRepository;
 use Domain\Audit\Repository\AuditTrail;
@@ -51,7 +52,18 @@ final readonly class TimesheetService
     ) {
     }
 
-    public function addEmployee(EntityId $person, string $jobTitle): EntityId
+    public function addEmployee(EntityId $person, string $jobTitle, ?EntityId $id = null): EntityId
+    {
+        return $this->addingEmployee($person, $jobTitle, $id, false);
+    }
+
+    /** Read back an accepted employment record without creating one. */
+    public function addedEmployee(EntityId $person, string $jobTitle, EntityId $id): EntityId
+    {
+        return $this->addingEmployee($person, $jobTitle, $id, true);
+    }
+
+    private function addingEmployee(EntityId $person, string $jobTitle, ?EntityId $id, bool $replay): EntityId
     {
         $actor = $this->access->requirePermission("sis:hr:manage");
         $jobTitle = trim($jobTitle);
@@ -61,12 +73,17 @@ final readonly class TimesheetService
             $person,
             $jobTitle,
             $intent,
+            $id,
+            $replay,
         ): EntityId {
             $existing = $this->repository->employeeForPerson($person);
             if ($existing !== null) {
                 $operation = EmploymentLedger::operation($existing->id, $actor, $intent);
                 if ($this->history->receipt($existing->id, $operation, $actor, $intent)) {
                     return $existing->id;
+                }
+                if ($replay) {
+                    throw new RecordNotFoundException('The employment record was not created.');
                 }
                 throw new ValidationException([
                     [
@@ -76,7 +93,10 @@ final readonly class TimesheetService
                     ],
                 ]);
             }
-            $id = EntityId::generate();
+            if ($replay) {
+                throw new RecordNotFoundException('The employment record was not created.');
+            }
+            $id ??= EntityId::generate();
             $employee = new Employee($id, $person, $jobTitle, true);
             $this->history->create(
                 $employee,
@@ -394,6 +414,28 @@ final readonly class TimesheetService
         ?EntityId $positionId = null,
         ?int $positionVersion = null,
     ): TimeEntry {
+        return $this->submitting($employee, $work, $operation, $positionId, $positionVersion, false);
+    }
+
+    /** Read back accepted work without submitting it again. */
+    public function submitted(
+        EntityId $employee,
+        TimeSlot $work,
+        EntityId $operation,
+        ?EntityId $positionId = null,
+        ?int $positionVersion = null,
+    ): TimeEntry {
+        return $this->submitting($employee, $work, $operation, $positionId, $positionVersion, true);
+    }
+
+    private function submitting(
+        EntityId $employee,
+        TimeSlot $work,
+        EntityId $operation,
+        ?EntityId $positionId,
+        ?int $positionVersion,
+        bool $replay,
+    ): TimeEntry {
         $actor = $this->access->authenticatedUserId();
         $initial = $this->repository->employee($employee);
         $person = $this->authorizeRead($initial, $actor);
@@ -413,6 +455,7 @@ final readonly class TimesheetService
             $operation,
             $intent,
             $initial,
+            $replay,
         ): TimeEntry {
             $this->roles->lock();
             $this->peopleRows->lock($person->id);
@@ -440,6 +483,9 @@ final readonly class TimesheetService
                 }
                 $this->recheckEmployee($profile->employee, $actor);
                 return $receipt->entry;
+            }
+            if ($replay) {
+                throw new RecordNotFoundException('The submitted time was not recorded.');
             }
             $this->repository->employeePerson($employee);
             new TimeEntry(EntityId::generate(), $employee, $work);

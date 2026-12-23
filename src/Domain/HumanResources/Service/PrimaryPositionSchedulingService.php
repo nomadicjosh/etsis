@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Domain\HumanResources\Service;
 
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Audit\Repository\AuditTrail;
 use Domain\HumanResources\Employee;
 use Domain\HumanResources\EmployeePosition;
@@ -230,6 +231,58 @@ final readonly class PrimaryPositionSchedulingService
         #[\SensitiveParameter] string $reason,
         #[\SensitiveParameter] string $token
     ): array {
+        return $this->confirming(
+            $employee,
+            $operation,
+            $version,
+            $action,
+            $position,
+            $positionVersion,
+            $effectiveOn,
+            $reason,
+            $token,
+            false
+        );
+    }
+
+    /** Read back an accepted schedule without recording a new one. */
+    public function confirmed(
+        EntityId $employee,
+        EntityId $operation,
+        int $version,
+        string $action,
+        ?EntityId $position,
+        ?int $positionVersion,
+        ?string $effectiveOn,
+        #[\SensitiveParameter] string $reason,
+        #[\SensitiveParameter] string $token
+    ): array {
+        return $this->confirming(
+            $employee,
+            $operation,
+            $version,
+            $action,
+            $position,
+            $positionVersion,
+            $effectiveOn,
+            $reason,
+            $token,
+            true
+        );
+    }
+
+    private function confirming(
+        EntityId $employee,
+        EntityId $operation,
+        int $version,
+        string $action,
+        ?EntityId $position,
+        ?int $positionVersion,
+        ?string $effectiveOn,
+        #[\SensitiveParameter] string $reason,
+        #[\SensitiveParameter] string $token,
+        bool $replay
+    ): array {
         $actor = $this->authorize();
         $this->inputs($action, $position, $positionVersion, $effectiveOn);
         $reason = DefinitionRules::reason($reason);
@@ -258,6 +311,7 @@ final readonly class PrimaryPositionSchedulingService
             $token,
             $actor,
             $intent,
+            $replay,
         ): array {
             $this->authorize($actor);
             if ($lockedActor->value !== $actor->value) {
@@ -287,6 +341,9 @@ final readonly class PrimaryPositionSchedulingService
                     throw new ConcurrentModificationException();
                 }
                 return $this->receipt($data);
+            }
+            if ($replay) {
+                throw new RecordNotFoundException('The primary position schedule was not recorded.');
             }
             $proposal = $this->prepare($state, $version, $action, $position, $positionVersion, $effectiveOn);
             $revision = hash('sha256', $intent . ':' . $state['revision']);

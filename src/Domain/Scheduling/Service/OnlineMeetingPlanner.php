@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Domain\Scheduling\Service;
 
+use Domain\Scheduling\Exception\OnlineMeetingException;
 use DateTimeZone;
 use Domain\Scheduling\Booking;
 use Domain\Scheduling\Repository\OnlineMeetingRepository;

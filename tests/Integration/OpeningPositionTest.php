@@ -657,4 +657,19 @@ final class OpeningPositionTest extends TestCase
         self::assertSame('0', $s->studentLedger()->reconcile(new EntityId($period))['ar_net_minor']);
         self::assertSame(0, $s->accounts->get($accounts[0])->balance()->minor);
     }
+
+    public function testConfirmationReadBackReturnsTheAcceptedStepWithoutRecording(): void
+    {
+        [$s, $service, $input] = $this->scenario();
+        $start = $service->reviewStart('USD', $input, 'Begin a fictional read-back review.');
+        try {
+            $service->confirmed($start['review_token']);
+            self::fail('An unrecorded opening step must not read back.');
+        } catch (\Domain\Shared\Exception\RecordNotFoundException) {
+        }
+        $accepted = $service->confirm($start['review_token']);
+        $events = $s->sql->rows('sis_history_events');
+        self::assertSame($accepted, $service->confirmed($start['review_token']));
+        self::assertSame($events, $s->sql->rows('sis_history_events'));
+    }
 }

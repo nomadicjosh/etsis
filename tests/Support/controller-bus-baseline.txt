@@ -1,7 +1,6 @@
 # Controllers that still call domain services directly instead of the command and query buses.
 # Retrofit removes names from this list; BusConventionTest refuses additions.
 InstitutionalSsoController
-OnlineMeetingsController
 PellAwardController
 PellCashCheckVoidController
 PellCashProgramReturnController
@@ -14,12 +13,3 @@ PellRecipientCashController
 PellReturnBankController
 PellReturnCodController
 PellSettingsController
-SisEmploymentDatesController
-SisHrLibraryController
-SisOfficeController
-SisOpeningPositionController
-SisPositionController
-SisPrimaryPositionController
-SisRoomController
-SisTimePolicyController
-SisTimesheetController

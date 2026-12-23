@@ -5,7 +5,11 @@ declare(strict_types=1);
 namespace Application\Http\Controller;
 
 use Application\Http\FormInput;
-use Domain\HumanResources\Service\EmploymentDatesService;
+use Codefy\CommandBus\CommandBus;
+use Codefy\QueryBus\QueryBus;
+use Domain\HumanResources\Command\ConfirmEmploymentDatesCommand;
+use Domain\HumanResources\Query\EmploymentDatesQuery;
+use Domain\HumanResources\Query\ReviewEmploymentDatesQuery;
 use Domain\Shared\ValueObject\EntityId;
 use Laminas\Diactoros\Response\JsonResponse;
 use Psr\Http\Message\ResponseInterface;
@@ -13,17 +17,17 @@ use Qubus\Http\ServerRequest;
 
 final readonly class SisEmploymentDatesController
 {
-    public function __construct(private EmploymentDatesService $service)
+    public function __construct(private CommandBus $commands, private QueryBus $queries)
     {
     }
     public function get(string $employee): ResponseInterface
     {
-        return new JsonResponse($this->service->get(new EntityId($employee)));
+        return new JsonResponse($this->queries->execute(new EmploymentDatesQuery(new EntityId($employee))));
     }
     public function review(ServerRequest $request, string $employee): ResponseInterface
     {
         $f = FormInput::from($request);
-        return new JsonResponse($this->service->review(
+        return new JsonResponse($this->queries->execute(new ReviewEmploymentDatesQuery(
             new EntityId($employee),
             $f->id('period_id'),
             $f->integer('version'),
@@ -31,12 +35,12 @@ final readonly class SisEmploymentDatesController
             $f->optionalText('through', 10),
             $f->requiredBoolean('voided'),
             $f->bodyText('reason')
-        ));
+        )));
     }
     public function confirm(ServerRequest $request, string $employee): ResponseInterface
     {
         $f = FormInput::from($request);
-        $this->service->confirm(
+        $this->commands->execute(new ConfirmEmploymentDatesCommand(
             new EntityId($employee),
             $f->id('period_id'),
             $f->integer('version'),
@@ -45,7 +49,7 @@ final readonly class SisEmploymentDatesController
             $f->requiredBoolean('voided'),
             $f->bodyText('reason'),
             $f->text('position_revision', 64)
-        );
+        ));
         return new JsonResponse(['status' => 'saved']);
     }
 }

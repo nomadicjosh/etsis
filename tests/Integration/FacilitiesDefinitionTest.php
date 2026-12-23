@@ -60,6 +60,14 @@ final class FacilitiesDefinitionTest extends TestCase
         $science = $buildings->create('SCI', 'Science building');
         $id = $rooms->create('LIB.101', 'Quiet study room', $library, 20);
         $before = $rooms->view($id);
+        $chosenBuilding = EntityId::generate();
+        self::assertSame($chosenBuilding->value, $buildings->create("ARC", "Archive", $chosenBuilding)->value);
+        $chosenRoom = EntityId::generate();
+        self::assertSame(
+            $chosenRoom->value,
+            $rooms->create("ARC.1", "Reading room", $chosenBuilding, 8, $chosenRoom)->value
+        );
+        self::assertSame("Archive", $rooms->view($chosenRoom)["building"]["name"]);
         self::assertSame('LIB.101', $before['code']);
         self::assertSame('Quiet study room', $before['name']);
         self::assertSame('Campus library', $before['building']['name']);

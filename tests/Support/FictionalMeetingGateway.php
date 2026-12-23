@@ -52,7 +52,7 @@ final class FictionalMeetingGateway implements OnlineMeetingGateway
             $this->remote["join_url"] = null;
         }
         if ($this->uncertain) {
-            throw new \Domain\Scheduling\Service\OnlineMeetingException(
+            throw new \Domain\Scheduling\Exception\OnlineMeetingException(
                 "uncertain",
             );
         }
