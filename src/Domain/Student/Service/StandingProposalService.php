@@ -42,6 +42,12 @@ final readonly class StandingProposalService
     ) {
     }
 
+    /** Take the policy lock before any definition lock; see StandingProposalPolicyService::lock(). */
+    public function lockPolicy(): void
+    {
+        $this->policies->lock();
+    }
+
     public function calculate(
         EntityId $student,
         EntityId $pursuit,

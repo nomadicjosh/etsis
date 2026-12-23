@@ -51,6 +51,18 @@ final readonly class StandingProposalPolicyService
         return $result;
     }
     /** Internal institutional rules; the caller authorizes the employee or maintenance context. */
+    /**
+     * Lock the proposal policy row inside the caller's transaction.
+     *
+     * Standing lock order: student, proposal policy, then standing definitions in identity order.
+     * Publication takes the policy before its definitions; decisions that will calculate a proposal
+     * must take it here before locking or reading any definition, or two staff members can deadlock.
+     */
+    public function lock(): void
+    {
+        $this->state->current();
+    }
+
     public function current(?HistoryReadBudget $budget = null): array
     {
         $counter = $this->state->current();

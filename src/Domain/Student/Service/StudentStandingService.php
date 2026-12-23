@@ -299,6 +299,11 @@ final readonly class StudentStandingService
             $proposal,
         ): array {
             $this->students->lock($student);
+            if ($proposal !== null) {
+                // Standing lock order: student, proposal policy, then definitions in identity order.
+                $this->proposals->lockPolicy();
+            }
+            $this->lockDefinitions($next->rows);
             [$s, $p] = $this->scope($student, $pursuit);
             $this->writable($s, $p, $historicalEvidence);
             $root = $this->ledger->load($student, $pursuit);
@@ -385,11 +390,11 @@ final readonly class StudentStandingService
             }
             $this->writable($s, $p, $historicalEvidence);
             $this->unchanged($revision, $s, $p, $root);
-            $ids = array_unique(array_column($next->rows, "definition_id"));
-            sort($ids, SORT_STRING);
-            foreach ($ids as $id) {
-                $this->records->lockDefinition(new EntityId($id));
+            if ($proposal !== null) {
+                // Standing lock order: student, proposal policy, then definitions in identity order.
+                $this->proposals->lockPolicy();
             }
+            $this->lockDefinitions($next->rows);
             $this->eligible($root->rows(), $next->rows);
             $proposalBudget = new HistoryReadBudget(maximumBytes: 4_194_304, maximumMilliseconds: 5000);
             $proposalEvidence = $this->proposalEvidence(
@@ -916,6 +921,20 @@ final readonly class StudentStandingService
                 'next_cursor' => $page->nextCursor,
             ];
         });
+    }
+
+    /**
+     * Lock every standing definition the new rows name, in identity order, before any definition read.
+     *
+     * @param list<array<string,mixed>> $rows
+     */
+    private function lockDefinitions(array $rows): void
+    {
+        $ids = array_unique(array_column($rows, "definition_id"));
+        sort($ids, SORT_STRING);
+        foreach ($ids as $id) {
+            $this->records->lockDefinition(new EntityId($id));
+        }
     }
 
     private function eligible(array $before, array $after): void
