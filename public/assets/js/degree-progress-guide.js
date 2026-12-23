@@ -1297,6 +1297,43 @@ window.createDegreeRequirementChecklist = function (node, rules, recorded = fals
     return detail;
 };
 
+/* Plain-language list of what a retained summary still lacks; derived from that summary only. */
+window.renderRecordedUnmetRequirements = function (node, items, t, amount, format) {
+    if (!Array.isArray(items)) return null;
+    const u = {
+        unmet_title: "What remains", unmet_none: "No unmet requirement was found in this recorded summary.",
+        unmet_minimum: "{label}: {name} is below the required {required}; observed {observed}, short by {shortfall}.",
+        unmet_minimum_unconfirmed: "{label}: {name} (required {required}) could not be confirmed from the recorded evidence.",
+        unmet_group_credits: "{label}: {group} needs {credits} more credits.",
+        unmet_group_courses: "{label}: {group} needs {courses} more courses.",
+        unmet_group_both: "{label}: {group} needs {credits} more credits and {courses} more courses.",
+        unmet_placement: "A complete course-group placement was not established, so remaining group requirements could not be listed.",
+        ...t,
+    };
+    const list = node("ul");
+    for (const item of items) {
+        const name = t[item.key] || t.minimum || item.key;
+        let text;
+        if (item.kind === "minimum") {
+            text = format(u.unmet_minimum, { label: item.label, name, required: amount(item.required_milli), observed: amount(item.observed_milli), shortfall: amount(item.shortfall_milli) });
+        } else if (item.kind === "minimum_unconfirmed") {
+            text = format(u.unmet_minimum_unconfirmed, { label: item.label, name, required: amount(item.required_milli) });
+        } else if (item.kind === "group") {
+            const template = item.credit_shortfall_milli > 0 && item.course_shortfall > 0 ? u.unmet_group_both
+                : item.course_shortfall > 0 ? u.unmet_group_courses : u.unmet_group_credits;
+            text = format(template, { label: item.label, group: item.group, credits: amount(item.credit_shortfall_milli), courses: item.course_shortfall });
+        } else if (item.kind === "placement_unconfirmed") {
+            text = u.unmet_placement;
+        } else {
+            continue;
+        }
+        list.append(node("li", {}, text));
+    }
+    const section = node("section", { class: "mb-3", "aria-label": u.unmet_title }, node("h4", {}, u.unmet_title));
+    section.append(list.childNodes.length ? list : node("p", {}, u.unmet_none));
+    return section;
+};
+
 window.renderRecordedDegreeProgress = function ({ node, labels = {} }, data) {
     const t = {
         title: "Recorded progress summary", date: "Review date: {date}. {count} academic records checked.",
@@ -1318,6 +1355,8 @@ window.renderRecordedDegreeProgress = function ({ node, labels = {} }, data) {
     const box = node("section", { class: "text-break", "aria-label": t.title }, node("h3", {}, t.title),
         node("p", {}, format(t.date, { date: data.as_of_date, count: data.current_record_count })),
         node("p", {}, data.outcome === "feasible" ? t.feasible : t.incomplete), node("p", {}, t.help));
+    const unmet = window.renderRecordedUnmetRequirements(node, data.unmet, { ...t, ...(t.exceptions?.unmet || {}) }, amount, format);
+    if (unmet) box.append(unmet);
     for (const component of data.components) {
         const card = node("section", { class: "mb-3" }, node("h4", {}, component.label),
             node("p", {}, `${component.context.name} · ${component.context.academic_year_code} · ${t.version} ${component.context.version}`));

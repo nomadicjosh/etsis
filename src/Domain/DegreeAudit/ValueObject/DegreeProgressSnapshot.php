@@ -205,6 +205,7 @@ final readonly class DegreeProgressSnapshot implements \JsonSerializable
             "sharing" => $view["sharing"],
             "current_record_count" => $view["current_record_count"],
             "components" => $components,
+            "unmet" => UnmetRequirements::fromSummary($view["outcome"], $components),
         ];
     }
 

@@ -168,6 +168,25 @@ return [
                 'Placements using approved substitutions in this group: {count}.'
             ),
             'course_publication_acceptances' => trans('Placements using an approved course publication: {count}.'),
+            'unmet' => [
+                'unmet_title' => trans('What remains'),
+                'unmet_none' => trans('No unmet requirement was found in this recorded summary.'),
+                'unmet_minimum' => trans(
+                    '{label}: {name} is below the required {required}; observed {observed}, short by {shortfall}.'
+                ),
+                'unmet_minimum_unconfirmed' => trans(
+                    '{label}: {name} (required {required}) could not be confirmed from the recorded evidence.'
+                ),
+                'unmet_group_credits' => trans('{label}: {group} needs {credits} more credits.'),
+                'unmet_group_courses' => trans('{label}: {group} needs {courses} more courses.'),
+                'unmet_group_both' => trans(
+                    '{label}: {group} needs {credits} more credits and {courses} more courses.'
+                ),
+                'unmet_placement' => trans(
+                    'A complete course-group placement was not established, so remaining group requirements '
+                    . 'could not be listed.'
+                ),
+            ],
         ],
         'no_coverage' => trans('Placement not established.'),
         'statuses' => [

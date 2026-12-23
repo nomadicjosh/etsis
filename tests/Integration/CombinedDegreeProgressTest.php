@@ -191,6 +191,79 @@ final class CombinedDegreeProgressTest extends TestCase
         self::assertFalse($service->verifySnapshot(new \Domain\DegreeAudit\ValueObject\DegreeProgressSnapshot($basis)));
     }
 
+    public function testRetainedEvaluationIgnoresLaterDegreeAndGroupPublications(): void
+    {
+        $f = $this->fixture('multiple_components');
+        $this->work($f, 0);
+        $service = $this->service($f);
+        $snapshot = new \Domain\DegreeAudit\ValueObject\DegreeProgressSnapshot(
+            $service->capture($f->student, $f->assignment, new HistoryReadBudget()),
+        );
+        $summary = $snapshot->summary();
+        $fingerprint = $snapshot->fingerprint();
+
+        $row = $f->r->groups->view($f->r->group);
+        $group = $row['definition'];
+        $group['min_credits_milli'] = 9000;
+        $f->r->groups->save($f->r->group, $row['revision'], new CourseGroupDefinitionV2($group));
+        $f->r->publishGroup();
+        $degree = $f->r->degrees->view($f->r->degree);
+        $definition = $degree['definition'];
+        $definition['min_credits_milli'] = 9000;
+        $f->r->degrees->save(
+            $f->r->degree,
+            $degree['revision'],
+            new \Domain\DegreeAudit\ValueObject\AuditRequirementsV3($definition),
+        );
+        $f->r->publishDegree();
+
+        self::assertTrue($service->verifySnapshot($snapshot));
+        self::assertSame($summary, $snapshot->summary());
+        self::assertSame($fingerprint, $snapshot->fingerprint());
+        $credits = array_column($summary['components'][0]['minimums'], 'required_milli', 'key');
+        self::assertSame(3000, $credits['min_credits_milli']);
+        $live = array_column($this->preview($f)['components'][0]['progress']['minimums'], 'required_milli', 'key');
+        self::assertSame(3000, $live['min_credits_milli'], 'The assigned version, not the newest, stays in force.');
+    }
+
+    public function testRetainedSummaryListsWhatRemainsFromItsOwnFrozenResult(): void
+    {
+        $f = $this->fixture('multiple_components');
+        $service = $this->service($f);
+        $before = $this->snapshot($f);
+        $empty = new \Domain\DegreeAudit\ValueObject\DegreeProgressSnapshot(
+            $service->capture($f->student, $f->assignment, new HistoryReadBudget()),
+        );
+        self::assertSame($before, $this->snapshot($f), 'Capturing and summarizing record nothing.');
+        $unmet = $empty->summary()['unmet'];
+        $minimums = array_values(array_filter($unmet, static fn (array $i): bool => $i['kind'] === 'minimum'));
+        $keys = array_column($minimums, 'key');
+        self::assertContains('min_credits_milli', $keys);
+        $credits = $minimums[array_search('min_credits_milli', $keys, true)];
+        self::assertSame(3000, $credits['required_milli']);
+        self::assertSame(0, $credits['observed_milli']);
+        self::assertSame(3000, $credits['shortfall_milli']);
+        self::assertNotEmpty(array_filter(
+            $unmet,
+            static fn (array $i): bool => in_array($i['kind'], ['group', 'placement_unconfirmed'], true),
+        ));
+        $json = json_encode($unmet, JSON_THROW_ON_ERROR);
+        self::assertStringNotContainsString($f->student->value, $json);
+        self::assertStringNotContainsString($f->r->group->value, $json);
+
+        $this->work($f, 0);
+        $complete = new \Domain\DegreeAudit\ValueObject\DegreeProgressSnapshot(
+            $service->capture($f->student, $f->assignment, new HistoryReadBudget()),
+        );
+        $remaining = $complete->summary();
+        self::assertSame('feasible', $remaining['outcome']);
+        self::assertSame([], array_values(array_filter(
+            $remaining['unmet'],
+            static fn (array $i): bool => in_array($i['kind'], ['group', 'placement_unconfirmed'], true),
+        )));
+        self::assertSame($empty->summary()['unmet'], $unmet, 'An earlier summary keeps its own list.');
+    }
+
     public function testJointSharingChangesFeasibilityWithoutDoublingOverallCreditsOrCollapsingReusableGroups(): void
     {
         foreach (['one_component' => 'infeasible','multiple_components' => 'feasible'] as $sharing => $expected) {

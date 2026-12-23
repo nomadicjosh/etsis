@@ -422,6 +422,12 @@ Each accepted observation is one **`DegreeProgressWasRecorded`** event in its ow
 Migration **`20261121000016_CreateSisRecordedDegreeProgress`** creates the portable index and protected duty with no automatic role/user grants. It converts no current rows or earlier events and fabricates no past reviews. Full final evaluation policy, remaining chronology/equivalence rules, full operational reproduction from historical inputs and institutional acceptance remain open. Supported reviewed graduation eligibility and credential decisions use the separate [graduation workflow](graduation-and-credentials.md).
 
 
+### What remains in a saved review
+
+Each retained summary, in a recorded progress review and in a recorded graduation evaluation, starts with **What remains**. It lists, in plain language, every general minimum the review found below its required value (with the observed amount and the shortfall), every minimum the recorded evidence could not confirm, and every course group with a proven credit or course shortfall. When no complete placement was established and no specific shortage could be shown, it says so instead of guessing. If nothing is missing it says that no unmet requirement was found.
+
+The list is derived only from that review's frozen result at read time. It reads no current records, recalculates nothing, records nothing and contains no coursework, identities, rule grammar, reasons or actors. Later catalog, degree, group or grading publications do not change it: a saved review keeps the publications it was evaluated against, and controlled reproduction still compares against the original result.
+
 ### Check a saved review's history
 
 Authorized support staff can open a saved review and choose **Check recorded progress history**. This requires student read, degree-progress recording, history verification and audit-read permissions together. The button is absent from owner/advisor-only and ordinary read-only views. See the [operator and privacy boundaries](event-history-foundation.md#selected-recorded-progress-checks).
