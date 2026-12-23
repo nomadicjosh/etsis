@@ -19,8 +19,10 @@ final class EventStoreFixture
     private static ?WeakMap $configs = null;
 
     /** Streaming test fingerprint avoids retaining dozens of complete encrypted event inventories. */
-    public static function historyDigest(SqlRecords $sql): string
+    /** Excluding refused-registration streams proves a refusal left every other recorded fact unchanged. */
+    public static function historyDigest(SqlRecords $sql, bool $withoutDenials = false): string
     {
+        $denied = $withoutDenials ? self::denialStreams($sql) : [];
         $hash = hash_init('sha256');
         $after = null;
         do {
@@ -31,11 +33,33 @@ final class EventStoreFixture
                 20
             );
             foreach ($rows as $row) {
-                hash_update($hash, json_encode($row, JSON_THROW_ON_ERROR) . "\n");
                 $after = $row['id'];
+                if (isset($denied[$row['stream_id']])) {
+                    continue;
+                }
+                hash_update($hash, json_encode($row, JSON_THROW_ON_ERROR) . "\n");
             }
         } while (count($rows) === 20);
         return hash_final($hash);
+    }
+
+    /** @return array<string, true> */
+    public static function denialStreams(SqlRecords $sql): array
+    {
+        $ids = [];
+        foreach ($sql->rows('sis_history_streams', ['stream_type' => 'registration_request']) as $row) {
+            $ids[$row['id']] = true;
+        }
+        return $ids;
+    }
+
+    public static function eventCount(SqlRecords $sql, bool $withoutDenials = false): int
+    {
+        $denied = $withoutDenials ? self::denialStreams($sql) : [];
+        return count(array_filter(
+            $sql->rows('sis_history_events'),
+            static fn(array $row): bool => !isset($denied[$row['stream_id']]),
+        ));
     }
 
     public static function config(Database $db): Collection

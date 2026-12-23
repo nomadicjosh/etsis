@@ -2638,6 +2638,34 @@ final class SisFixture
             $this->corequisites(),
             $this->windowPolicies(),
             $this->waitlistGuard(),
+            $this->registrationDenials(),
+        );
+    }
+
+    /**
+     * Rows of a table excluding refused-registration history, so rollback checks can prove that a refusal left
+     * every seat, credit, charge and queue fact unchanged while its denial is retained separately.
+     */
+    public function factRows(string $table): array
+    {
+        $rows = $this->sql->rows($table);
+        if (!in_array($table, ['sis_history_events', 'sis_history_streams', 'sis_history_operations'], true)) {
+            return $rows;
+        }
+        $denied = array_column(array_filter(
+            $this->sql->rows('sis_history_streams'),
+            static fn(array $row): bool => $row['stream_type'] === 'registration_request',
+        ), 'id');
+        $key = $table === 'sis_history_streams' ? 'id' : 'stream_id';
+        return array_values(array_filter($rows, static fn(array $row): bool => !in_array($row[$key], $denied, true)));
+    }
+
+    public function registrationDenials(): \Domain\Registration\Service\RegistrationDenialLedger
+    {
+        return new \Domain\Registration\Service\RegistrationDenialLedger(
+            EventStoreFixture::history($this->connection->queryBuilder()),
+            $this->transactions,
+            $this->clock,
         );
     }
 

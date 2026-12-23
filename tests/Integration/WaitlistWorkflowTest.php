@@ -600,7 +600,7 @@ final class WaitlistWorkflowTest extends TestCase
 
     private function allFacts(SisFixture $s): array
     {
-        return array_map($s->sql->rows(...), [
+        return array_map($s->factRows(...), [
             "sis_history_events",
             "sis_history_streams",
             "sis_history_operations",

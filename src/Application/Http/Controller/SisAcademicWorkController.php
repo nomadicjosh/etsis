@@ -11,11 +11,13 @@ use Domain\DegreeAudit\Query\AcademicInputVerificationQuery;
 use Domain\DegreeAudit\Query\AcademicWorkPageQuery;
 use Domain\DegreeAudit\Query\CombinedDegreeProgressQuery;
 use Domain\DegreeAudit\Query\CourseGroupPlacementQuery;
+use Domain\DegreeAudit\Query\DegreeAuditDocumentQuery;
 use Domain\DegreeAudit\Query\DegreeProgressPreviewQuery;
 use Domain\DegreeAudit\Query\RequirementMatchesQuery;
 use Domain\DegreeAudit\ValueObject\AcademicInputStatus;
 use Domain\Shared\ValueObject\EntityId;
 use Laminas\Diactoros\Response\JsonResponse;
+use Laminas\Diactoros\Response\TextResponse;
 use Psr\Http\Message\ResponseInterface;
 use Qubus\Http\ServerRequest;
 
@@ -61,6 +63,19 @@ final readonly class SisAcademicWorkController
             );
         }
         return new JsonResponse($result);
+    }
+    public function document(string $student, string $assignment): ResponseInterface
+    {
+        $bytes = $this->queries->execute(
+            new DegreeAuditDocumentQuery(new EntityId($student), new EntityId($assignment)),
+        );
+        return new TextResponse($bytes, 200, [
+            'Content-Type' => 'application/pdf',
+            'Cache-Control' => 'private, no-store',
+            'X-Content-Type-Options' => 'nosniff',
+            'Content-Disposition' => 'attachment; filename="unofficial-degree-audit.pdf"',
+            'Content-Security-Policy' => "default-src 'none'; sandbox",
+        ]);
     }
     public function combined(string $student, string $assignment): ResponseInterface
     {

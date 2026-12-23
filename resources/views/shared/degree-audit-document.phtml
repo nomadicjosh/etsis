@@ -1,0 +1,343 @@
+<?php
+
+/**
+ * Unofficial degree audit document rendered by Dompdf without remote resources.
+ *
+ * @var array<string,mixed> $document
+ * @var callable(mixed):string $escape
+ */
+
+$labels = require __DIR__ . '/degree-audit-report-labels.php';
+$credits = static function (?int $milli): string {
+    if ($milli === null) {
+        return '—';
+    }
+    $value = number_format($milli / 1000, 2, '.', '');
+    return rtrim(rtrim($value, '0'), '.');
+};
+$fill = static function (string $template, array $values): string {
+    return strtr($template, array_combine(
+        array_map(static fn(string $key): string => '{' . $key . '}', array_keys($values)),
+        array_map('strval', array_values($values)),
+    ));
+};
+$icons = ['completed' => '✓', 'in_progress' => '◐', 'not_started' => '○', 'review' => '!'];
+$rowStatus = static function (array $row) use ($labels, $credits, $fill): string {
+    $status = $row['status'];
+    $text = match ($status) {
+        'completed' => $row['credits_milli'] === null ? $labels['row_statuses']['completed_plain']
+            : $fill($labels['row_statuses']['completed'], ['credits' => $credits($row['credits_milli'])]),
+        'applied_elsewhere' => $fill($labels['row_statuses']['applied_elsewhere'], ['group' => $row['applied_to'] ?? '']),
+        default => $labels['row_statuses'][$status] ?? $labels['row_statuses']['not_counted'],
+    };
+    if (isset($row['fulfills']) && $row['fulfills'] !== '') {
+        $text .= ' · ' . $fill($labels['fulfills'], ['course' => $row['fulfills']]);
+    }
+    return $text;
+};
+?>
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8">
+        <title><?= $escape($labels['title']) ?></title>
+        <style>
+            @page { margin: 0.55in; }
+            body { font-family: "DejaVu Sans", sans-serif; font-size: 9.5pt; color: #1c3046; line-height: 1.4; }
+            h1 { font-size: 16pt; margin: 0 0 2pt; color: #163f67; }
+            h2 { font-size: 12pt; margin: 14pt 0 5pt; color: #163f67; border-bottom: 1.5pt solid #346d9d; padding-bottom: 2pt; }
+            h3 { font-size: 10.5pt; margin: 0; }
+            .note { border: 1pt solid #bdcddd; background: #f5f7fa; padding: 5pt 7pt; margin: 6pt 0; }
+            dl.meta { margin: 6pt 0; }
+            dl.meta dt { float: left; width: 1.2in; font-weight: bold; clear: left; }
+            dl.meta dd { margin: 0 0 2pt 1.25in; }
+            table { width: 100%; border-collapse: collapse; margin: 0 0 6pt; }
+            th, td { text-align: left; padding: 3pt 4pt; border-bottom: .5pt solid #c6d0dc; vertical-align: top; }
+            th { background: #e8eff6; font-size: 8.5pt; }
+            .group { margin: 8pt 0 10pt; page-break-inside: auto; }
+            .group-head { background: #1f4f7a; color: #fff; padding: 4pt 6pt; }
+            .group-head h3 { color: #fff; }
+            .group-facts { padding: 3pt 6pt; background: #edf4fa; }
+            .status { font-weight: bold; }
+            .bar { width: 100%; height: 8pt; background: #e1e7ee; border: .5pt solid #9fb3c8; }
+            .bar span { display: block; height: 8pt; background: #2f6f3e; }
+            ul { margin: 3pt 0 3pt 14pt; padding: 0; }
+            .muted { color: #4d5d6e; }
+        </style>
+    </head>
+    <body>
+        <main>
+            <h1><?= $escape($document['institution'] !== '' ? $document['institution'] : $labels['institution_unconfigured']) ?></h1>
+            <p class="muted"><?= $escape($labels['title']) ?> · <?= $escape($fill($labels['as_of'], ['date' => $document['as_of']])) ?></p>
+            <p class="note"><?= $escape($labels['unofficial']) ?></p>
+            <dl class="meta">
+                <dt><?= $escape($labels['student']) ?></dt>
+                <dd><?= $escape($document['student']['name']) ?></dd>
+                <dt><?= $escape($labels['student_id']) ?></dt>
+                <dd><?= $escape($document['student']['institutional_id']) ?></dd>
+            </dl>
+            <?php foreach ($document['reports'] as $report) : ?>
+                <?php $progress = $report['progress']; ?>
+                <h2>
+                    <?= $escape($report['label'] !== null && $report['label'] !== ''
+                        ? $report['label'] . ' · ' . $report['program']['name']
+                        : $report['program']['name']) ?>
+                </h2>
+                <?php if ($report['program']['academic_year_code'] !== null) : ?>
+                    <p class="muted"><?= $escape($labels['catalog']) ?>: <?= $escape($fill($labels['program_version'], [
+                        'year' => $report['program']['academic_year_code'],
+                        'version' => (string) ($report['program']['version'] ?? ''),
+                    ])) ?></p>
+                <?php endif; ?>
+                <?php if ($report['history_gaps']) : ?>
+                    <p class="note"><?= $escape($labels['history_gaps']) ?></p>
+                <?php endif; ?>
+                <h3><?= $escape($labels['progress_heading']) ?></h3>
+                <p>
+                    <?= $escape($labels['requirements_progress']) ?>:
+                    <?= $escape($fill($labels['requirements_progress_value'], [
+                        'met' => $progress['requirements_met'],
+                        'total' => $progress['requirements_total'],
+                        'percent' => $progress['requirements_percent'],
+                    ])) ?>
+                </p>
+                <div class="bar"><span style="width: <?= (int) $progress['requirements_percent'] ?>%"></span></div>
+                <p>
+                    <?= $escape($labels['credits_progress']) ?>:
+                    <?php if ($progress['credits_percent'] === null) : ?>
+                        <?= $escape($labels['credits_unavailable']) ?>
+                    <?php else : ?>
+                        <?= $escape($fill($labels['credits_progress_value'], [
+                            'earned' => $credits($progress['credits_earned_milli']),
+                            'required' => $credits($progress['credits_required_milli']),
+                            'percent' => $progress['credits_percent'],
+                        ])) ?>
+                    <?php endif; ?>
+                    <?php if (($progress['credits_in_progress_milli'] ?? 0) > 0) : ?>
+                        · <?= $escape($fill($labels['credits_in_progress'], [
+                            'credits' => $credits($progress['credits_in_progress_milli']),
+                        ])) ?>
+                    <?php endif; ?>
+                </p>
+                <?php if ($progress['credits_percent'] !== null) : ?>
+                    <div class="bar"><span style="width: <?= (int) $progress['credits_percent'] ?>%"></span></div>
+                <?php endif; ?>
+
+                <h3 style="margin-top: 8pt"><?= $escape($labels['still_needed_heading']) ?></h3>
+                <?php if ($report['still_needed'] === []) : ?>
+                    <p><?= $escape($labels['still_needed_none']) ?></p>
+                <?php else : ?>
+                    <ul>
+                        <?php foreach ($report['still_needed'] as $item) : ?>
+                            <li>
+                                <?php
+                                $text = match ($item['kind']) {
+                                    'minimum' => $fill($labels['still_needed_minimum'], [
+                                        'label' => $labels['minimums'][$item['key']] ?? $item['key'],
+                                        'actual' => $credits($item['actual_milli']),
+                                        'required' => $credits($item['required_milli']),
+                                    ]),
+                                    'minimum_review' => $fill($labels['still_needed_minimum_review'], [
+                                        'label' => $labels['minimums'][$item['key']] ?? $item['key'],
+                                    ]),
+                                    'placement_review' => $labels['still_needed_placement_review'],
+                                    default => match (true) {
+                                        $item['status'] === 'review' => $fill(
+                                            $labels['still_needed_group_review'],
+                                            ['group' => $item['group']],
+                                        ),
+                                        $item['competing'] ?? false => $fill(
+                                            $labels['still_needed_group_competing'],
+                                            ['group' => $item['group']],
+                                        ),
+                                        ($item['credit_shortfall_milli'] ?? 0) > 0 => $fill(
+                                            $labels['still_needed_group_credits'],
+                                            ['group' => $item['group'], 'credits' => $credits($item['credit_shortfall_milli'])],
+                                        ),
+                                        ($item['course_shortfall'] ?? 0) > 0 => $fill(
+                                            $labels['still_needed_group_courses'],
+                                            ['group' => $item['group'], 'courses' => $item['course_shortfall']],
+                                        ),
+                                        default => $fill($labels['still_needed_group_open'], ['group' => $item['group']]),
+                                    },
+                                };
+                                ?>
+                                <?= $escape($text) ?>
+                                <?php if (($item['courses'] ?? []) !== []) : ?>
+                                    <br><span class="muted"><?= $escape($fill($labels['still_needed_courses'], [
+                                        'courses' => implode(', ', array_map(
+                                            static fn(array $course): string => $course['course_code'],
+                                            $item['courses'],
+                                        )) . (($item['more_courses'] ?? 0) > 0
+                                            ? ' ' . $fill($labels['still_needed_more_courses'], ['count' => $item['more_courses']])
+                                            : ''),
+                                    ])) ?></span>
+                                <?php endif; ?>
+                            </li>
+                        <?php endforeach; ?>
+                    </ul>
+                <?php endif; ?>
+
+                <h3 style="margin-top: 8pt"><?= $escape($labels['minimums_heading']) ?></h3>
+                <table>
+                    <thead>
+                        <tr>
+                            <th scope="col"><?= $escape($labels['columns']['requirement']) ?></th>
+                            <th scope="col"><?= $escape($labels['columns']['status']) ?></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <?php foreach ($report['minimums'] as $minimum) : ?>
+                            <?php if ($minimum['status'] === 'not_required') {
+                                continue;
+                            } ?>
+                            <tr>
+                                <td><?= $escape($labels['minimums'][$minimum['key']] ?? $minimum['key']) ?></td>
+                                <td>
+                                    <?= $escape($labels['minimum_statuses'][$minimum['status']] ?? $minimum['status']) ?>
+                                    · <?= $escape($credits($minimum['actual_milli'])) ?> / <?= $escape($credits($minimum['required_milli'])) ?>
+                                </td>
+                            </tr>
+                        <?php endforeach; ?>
+                    </tbody>
+                </table>
+
+                <h2><?= $escape($labels['groups_heading']) ?></h2>
+                <p class="muted">
+                    <?= $escape($labels['legend_heading']) ?>:
+                    <?php foreach ($labels['statuses'] as $key => $label) : ?>
+                        <?= $escape($icons[$key] . ' ' . $label) ?>&nbsp;&nbsp;
+                    <?php endforeach; ?>
+                    <?= $escape($labels['transfer_marker'] . ' = ' . $labels['transfer']) ?>
+                </p>
+                <?php foreach ($report['groups'] as $group) : ?>
+                    <section class="group">
+                        <div class="group-head">
+                            <h3>
+                                <?= $escape($icons[$group['status']] ?? '') ?>
+                                <?= $escape($group['name']) ?> ·
+                                <span class="status"><?= $escape($labels['statuses'][$group['status']] ?? $group['status']) ?></span>
+                                <?php if ($group['adjusted']) : ?>
+                                    · <?= $escape($labels['group_adjusted']) ?>
+                                <?php endif; ?>
+                            </h3>
+                        </div>
+                        <div class="group-facts">
+                            <?php if ($group['requirement_type'] === 'courses') : ?>
+                                <?= $escape($group['applied_courses'] === null
+                                    ? $fill($labels['group_required_courses'], ['required' => $group['required_courses']])
+                                    : $fill($labels['group_requirement_courses'], [
+                                        'applied' => $group['applied_courses'],
+                                        'required' => $group['required_courses'],
+                                    ])) ?>
+                            <?php else : ?>
+                                <?= $escape($group['applied_credits_milli'] === null
+                                    ? $fill($labels['group_required_credits'], [
+                                        'required' => $credits($group['required_credits_milli']),
+                                    ])
+                                    : $fill($labels['group_requirement_credits'], [
+                                        'applied' => $credits($group['applied_credits_milli']),
+                                        'required' => $credits($group['required_credits_milli']),
+                                    ])) ?>
+                            <?php endif; ?>
+                            <?php if ($group['minimum_grade_points_milli'] !== null) : ?>
+                                · <?= $escape($fill($labels['group_grade_floor'], [
+                                    'points' => $credits($group['minimum_grade_points_milli']),
+                                ])) ?>
+                            <?php endif; ?>
+                        </div>
+                        <?php if ($group['rows'] === []) : ?>
+                            <p><?= $escape($labels['group_empty']) ?></p>
+                        <?php else : ?>
+                            <table>
+                                <thead>
+                                    <tr>
+                                        <?php foreach ($labels['columns'] as $column) : ?>
+                                            <th scope="col"><?= $escape($column) ?></th>
+                                        <?php endforeach; ?>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <?php foreach ($group['rows'] as $row) : ?>
+                                        <tr>
+                                            <td><?= $escape($row['course_code']) ?></td>
+                                            <td><?= $escape($row['course_title']) ?></td>
+                                            <td><?= $escape($row['term_code'] ?? '—') ?></td>
+                                            <td><?= $escape(($row['grade'] ?? '—') . ($row['transfer'] ? ' ' . $labels['transfer_marker'] : '')) ?></td>
+                                            <td><?= $escape($credits($row['credits_milli'])) ?></td>
+                                            <td><?= $escape($rowStatus($row)) ?></td>
+                                        </tr>
+                                    <?php endforeach; ?>
+                                </tbody>
+                            </table>
+                        <?php endif; ?>
+                    </section>
+                <?php endforeach; ?>
+
+                <?php if ($report['unused'] !== []) : ?>
+                    <h2><?= $escape($labels['unused_heading']) ?></h2>
+                    <p class="muted"><?= $escape($labels['unused_help']) ?></p>
+                    <table>
+                        <thead>
+                            <tr>
+                                <?php foreach ($labels['columns'] as $column) : ?>
+                                    <th scope="col"><?= $escape($column) ?></th>
+                                <?php endforeach; ?>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <?php foreach ($report['unused'] as $row) : ?>
+                                <tr>
+                                    <td><?= $escape($row['course_code']) ?></td>
+                                    <td><?= $escape($row['course_title']) ?></td>
+                                    <td><?= $escape($row['term_code'] ?? '—') ?></td>
+                                    <td><?= $escape(($row['grade'] ?? '—') . ($row['transfer'] ? ' ' . $labels['transfer_marker'] : '')) ?></td>
+                                    <td><?= $escape($credits($row['credits_milli'])) ?></td>
+                                    <td><?= $escape($labels['row_statuses']['completed_plain']) ?></td>
+                                </tr>
+                            <?php endforeach; ?>
+                        </tbody>
+                    </table>
+                <?php endif; ?>
+
+                <?php if ($report['adjustments'] !== []) : ?>
+                    <h2><?= $escape($labels['adjustments_heading']) ?></h2>
+                    <table>
+                        <thead>
+                            <tr>
+                                <?php foreach ($labels['adjustment_columns'] as $column) : ?>
+                                    <th scope="col"><?= $escape($column) ?></th>
+                                <?php endforeach; ?>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <?php foreach ($report['adjustments'] as $adjustment) : ?>
+                                <tr>
+                                    <td><?= $escape($adjustment['group']) ?></td>
+                                    <td><?= $escape($labels['adjustment_kinds'][$adjustment['kind']] ?? $adjustment['kind']) ?></td>
+                                    <?php if ($adjustment['kind'] === 'reduction') : ?>
+                                        <?php $count = $adjustment['key'] === 'min_courses'; ?>
+                                        <td><?= $escape($labels['reduction_keys'][$adjustment['key']] ?? $adjustment['key']) ?></td>
+                                        <td><?= $escape($fill($labels['reduction_detail'], [
+                                            'published' => $count ? (string) $adjustment['published_milli']
+                                                : $credits($adjustment['published_milli']),
+                                            'required' => $count ? (string) $adjustment['required_milli']
+                                                : $credits($adjustment['required_milli']),
+                                        ])) ?></td>
+                                    <?php else : ?>
+                                        <td><?= $escape(trim(($adjustment['required_course'] ?? '') . ' ' . ($adjustment['required_title'] ?? ''))) ?></td>
+                                        <td><?= $escape(trim(($adjustment['used_course'] ?? '—') . ' ' . ($adjustment['used_title'] ?? ''))) ?></td>
+                                    <?php endif; ?>
+                                </tr>
+                            <?php endforeach; ?>
+                        </tbody>
+                    </table>
+                <?php endif; ?>
+                <?php if ($report['truncated']) : ?>
+                    <p class="note"><?= $escape($labels['truncated']) ?></p>
+                <?php endif; ?>
+            <?php endforeach; ?>
+            <p class="note"><?= $escape($labels['unofficial']) ?></p>
+        </main>
+    </body>
+</html>

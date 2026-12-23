@@ -1717,8 +1717,8 @@ try {
             'credits' => count($httpSis->sql->rows('sis_academic_credits')),
             'persons' => count($httpSis->sql->rows('sis_persons')),
             'students' => count($httpSis->sql->rows('sis_students')),
-            'events' => count($httpSis->sql->rows('sis_history_events')),
-            'history_digest' => EventStoreFixture::historyDigest($httpSis->sql),
+            'events' => EventStoreFixture::eventCount($httpSis->sql, true),
+            'history_digest' => EventStoreFixture::historyDigest($httpSis->sql, true),
             'definition_digest' => hash('sha256', json_encode([
                 $httpSis->sql->rows('sis_standing_definitions'),
                 $httpSis->sql->rows('sis_standing_definition_saves'),

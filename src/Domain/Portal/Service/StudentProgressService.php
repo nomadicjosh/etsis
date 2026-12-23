@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Domain\Portal\Service;
 
 use Domain\DegreeAudit\Service\DegreeProgressReader;
+use Domain\DegreeAudit\ValueObject\DegreeAuditReport;
 use Domain\Portal\Repository\CampusRepository;
 use Domain\Portal\ValueObject\StudentDegreeProgress;
 use Domain\Shared\Exception\AccessDeniedException;
@@ -67,7 +68,7 @@ final readonly class StudentProgressService
             courseDiscovery: $this->students->assignment($assignment)->status === 'active',
         );
         $this->scope($student, $assignment, $actor);
-        return $result->describe();
+        return DegreeAuditReport::attach($result->describe());
     }
     private function owner(EntityId $student, ?EntityId $expected = null): EntityId
     {

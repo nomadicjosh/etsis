@@ -45,6 +45,7 @@ foreach (['primary', 'secondary', 'footer'] as $menuSlot) {
         <link rel="stylesheet" href="/assets/css/portal.css" />
         <link rel="stylesheet" href="/assets/css/application-form.css" />
         <link rel="stylesheet" href="/assets/css/degree-progress.css" />
+        <link rel="stylesheet" href="/assets/css/degree-audit-report.css" />
         <link rel="stylesheet" href="/assets/css/review-guide.css" />
         <link rel="stylesheet" href="<?= $esc($themeAsset) ?>" />
         <?php if ($signedIn) : ?>
@@ -87,6 +88,11 @@ foreach (['primary', 'secondary', 'footer'] as $menuSlot) {
             JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_THROW_ON_ERROR,
         ) ?></script>
         <script defer src="/assets/js/degree-progress-guide.js"></script>
+        <script id="degree-audit-report-labels" type="application/json"><?= json_encode(
+            require dirname(__DIR__, 5) . '/resources/views/shared/degree-audit-report-labels.php',
+            JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_THROW_ON_ERROR,
+        ) ?></script>
+        <script defer src="/assets/js/degree-audit-report.js"></script>
         <script defer src="/assets/js/owner-billing-reader.js"></script>
         <script defer src="/assets/js/tuition-refunds.js"></script>
         <script defer src="/assets/js/payment-plans.js"></script>

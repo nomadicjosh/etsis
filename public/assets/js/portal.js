@@ -1985,6 +1985,13 @@
         const body = el("div", { class: "progress-guide-review" });
         layout.append(body);
         container.replaceChildren(heading, layout);
+        // Degree audit report (degree-audit-report.js): readable summary first, calculation details after it.
+        if (data.status === 'review' && data.report && window.createDegreeAuditReport) {
+            body.append(
+                window.createDegreeAuditReport({ report: data.report, pdfUrl: data.report_pdf_url ?? null, level: 3 }),
+                window.createDegreeAuditDetailsHeading(3),
+            );
+        }
         if (data.status === 'review' && data.context.program_ownership) {
             body.append(el('p', {}, window.curriculumOrganizationText(data.context.program_ownership)));
         }
@@ -3392,9 +3399,11 @@
                     if ([401, 403, 404].includes(error.status)) {
                         denyRegistrationReceipt();
                     } else if ([400, 409, 410, 422].includes(error.status)) {
+                        const refused = error.status === 422 ? { ...original } : null;
                         unlock(); invalidateReview();
                         confirmation.textContent = confirmLabel;
                         announce(protection.labels.review_changed, true);
+                        if (refused) void showRegistrationDenial(form, refused);
                     } else uncertain();
                     return;
                 } finally { saving = false; }
@@ -3411,6 +3420,18 @@
             if (form.isConnected && !pageLeaving && dialogGeneration === portalDialogGeneration
                 && pursuitNote.getAttribute('role') === 'alert') pursuitNote.focus();
         }, { once: true });
+    }
+
+    /** Shows the recorded reason for a refused confirmation without moving focus. */
+    async function showRegistrationDenial(form, refused) {
+        let response;
+        try {
+            response = await request(`/portal/api/students/${encodeURIComponent(refused.student_id)}/sections/${encodeURIComponent(refused.section_id)}/registration-denials/`);
+        } catch (error) { return; }
+        const latest = (response?.denials || []).find(row => row.operation_id === refused.operation_id);
+        if (!form.isConnected || typeof latest?.reason !== 'string') return;
+        form.querySelector('[data-registration-denial]')?.remove();
+        form.append(el('p', { class: 'small text-body-secondary mt-2 mb-0', role: 'status', 'data-registration-denial': '' }, latest.reason));
     }
 
     const transcriptCopies = window.createTranscriptCopies({ node: el, request, labels: config.transcript_design_labels });

@@ -28,6 +28,8 @@ final class DegreeAuditServiceProvider extends ContextServiceProvider
                 \Infrastructure\Persistence\Repository\SqlAcademicInputRepository::class,
             \Domain\DegreeAudit\Repository\AcademicWorkRepository::class =>
                 \Infrastructure\Persistence\Repository\SqlAcademicWorkRepository::class,
+            \Domain\DegreeAudit\Service\DegreeAuditDocumentRenderer::class =>
+                \Infrastructure\Documents\DegreeAuditPdfRenderer::class,
         ];
     }
 }

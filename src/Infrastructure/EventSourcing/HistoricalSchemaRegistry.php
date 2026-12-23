@@ -291,6 +291,10 @@ final readonly class HistoricalSchemaRegistry
                 'type' => 'prerequisite_permission', 'root' => \Domain\Registration\PrerequisitePermission::class,
                 'fields' => \Domain\Registration\PrerequisitePermission::FIELDS,
             ],
+            \Domain\Registration\Event\RegistrationRequestWasDenied::class => [
+                'type' => 'registration_request', 'root' => \Domain\Registration\RegistrationRequestHistory::class,
+                'fields' => \Domain\Registration\RegistrationRequestHistory::FIELDS,
+            ],
             \Domain\Student\Event\EnrollmentLoadPolicyWasPublished::class => [
                 'type' => 'enrollment_load_policy', 'root' => \Domain\Student\EnrollmentLoadPolicy::class,
                 'fields' => \Domain\Student\EnrollmentLoadPolicy::FIELDS,
@@ -1079,6 +1083,9 @@ final readonly class HistoricalSchemaRegistry
             }
             if ($class === \Domain\Registration\Event\PrerequisitePermissionWasRecorded::class) {
                 \Domain\Registration\PrerequisitePermission::validate($payload);
+            }
+            if ($class === \Domain\Registration\Event\RegistrationRequestWasDenied::class) {
+                \Domain\Registration\RegistrationRequestHistory::validate($payload);
             }
             if (
                 in_array($class, [
@@ -2649,6 +2656,7 @@ final readonly class HistoricalSchemaRegistry
             \Domain\HumanResources\TimeDecision::class => 'timesheet_decision',
             \Domain\Gradebook\GradeCertificationHistory::class => 'class_grade_certifications',
             \Domain\Registration\PrerequisitePermission::class => 'prerequisite_permission',
+            \Domain\Registration\RegistrationRequestHistory::class => 'registration_request',
             \Domain\DegreeAudit\RecordedDegreeProgress::class => 'recorded_degree_progress',
             \Domain\Student\EnrollmentLoadDetermination::class => 'enrollment_load_determination',
             \Domain\Student\EnrollmentLoadPolicy::class => 'enrollment_load_policy',
@@ -2753,6 +2761,7 @@ final readonly class HistoricalSchemaRegistry
             'timesheet_decision' => new \Domain\HumanResources\ValueObject\TimeDecisionId($id),
             'class_grade_certifications' => new \Domain\Gradebook\ValueObject\GradeCertificationId($id),
             'prerequisite_permission' => new \Domain\Registration\ValueObject\PrerequisitePermissionId($id),
+            'registration_request' => new \Domain\Registration\ValueObject\RegistrationRequestId($id),
             'recorded_degree_progress' => new \Domain\DegreeAudit\ValueObject\DegreeProgressRecordId($id),
             'enrollment_load_determination' => new \Domain\Student\ValueObject\LoadDeterminationId($id),
             'enrollment_load_policy' => new \Domain\Student\ValueObject\EnrollmentLoadPolicyId($id),

@@ -3573,6 +3573,12 @@ window.createWorkspaceDegreeAudit = function (ui) {
         );
         layout.append(body);
         shell.append(layout);
+        if (data.status === "review" && data.report && !trial && !combined && !component && window.createDegreeAuditReport) {
+            const pdfUrl = /^\/sis\/students\/[0-7][0-9A-HJKMNP-TV-Z]{25}\/programs\/[0-7][0-9A-HJKMNP-TV-Z]{25}\/degree-requirements\/$/.test(base || "")
+                ? `${base}audit/pdf/` : null;
+            body.append(window.createDegreeAuditReport({ report: data.report, pdfUrl, level: 2 }),
+                window.createDegreeAuditDetailsHeading(2));
+        }
         const restore = () => renderDegreeProgress(base, back, data, state, trial);
         restore.returnLabel = combined
             ? "Back to component progress"

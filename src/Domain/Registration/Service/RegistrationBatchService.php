@@ -17,6 +17,7 @@ use Domain\Shared\Exception\ConcurrentModificationException;
 use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\Exception\ValidationException;
 use Domain\Shared\Persistence\UnitOfWork;
+use Domain\Registration\Enum\RegistrationDenialReason;
 use Domain\Shared\Security\StudentAccess;
 use Domain\Shared\Service\Clock;
 use Domain\Shared\ValueObject\EntityId;
@@ -46,6 +47,7 @@ final readonly class RegistrationBatchService
         private CoRequisiteService $corequisites,
         private RegistrationWindowService $windows,
         private \Domain\Registration\Waitlist\WaitlistSeatGuard $waitlists,
+        private RegistrationDenialLedger $denials,
     ) {
     }
 
@@ -622,6 +624,39 @@ final readonly class RegistrationBatchService
             return $this->replay($receipt, $actor, $hash);
         }
         $routing = $this->routing($selection);
+        $denial = null;
+        try {
+            return $this->confirm(
+                $operation,
+                $selection,
+                $revision,
+                $hash,
+                $actor,
+                $routing,
+                $byStaff,
+                $token,
+                $denial,
+            );
+        } catch (ValidationException $refused) {
+            if ($denial !== null) {
+                $this->denials->record($operation, $denial[0], $selection->section, $denial[1], $byStaff, $actor);
+            }
+            throw $refused;
+        }
+    }
+
+    /** @param array{0: EntityId, 1: RegistrationDenialReason}|null $denial set when final checks refuse a student */
+    private function confirm(
+        EntityId $operation,
+        RegistrationBatchSelection $selection,
+        string $revision,
+        string $hash,
+        EntityId $actor,
+        array $routing,
+        bool $byStaff,
+        #[\SensitiveParameter] string $token,
+        ?array &$denial,
+    ): array {
         return $this->transactions->run(function () use (
             $operation,
             $selection,
@@ -631,6 +666,7 @@ final readonly class RegistrationBatchService
             $routing,
             $byStaff,
             $token,
+            &$denial,
         ): array {
             $this->lock($selection, $routing);
             // A matching concurrent request may have committed while these locks were being acquired.
@@ -682,6 +718,7 @@ final readonly class RegistrationBatchService
                     $row['enrollment_id'] === null && $row['waitlist']['waiting_count'] > 0
                     && !$row['waitlist']['can_register']
                 ) {
+                    $denial = [new EntityId($row['id']), RegistrationDenialReason::EarlierWaitlistPriority];
                     throw new ValidationException([[
                         'field' => 'students',
                         'message' => \Codefy\Framework\Helpers\trans(
@@ -690,6 +727,7 @@ final readonly class RegistrationBatchService
                     ]]);
                 }
                 if ($row["schedule"]["blocked"]) {
+                    $denial = [new EntityId($row['id']), RegistrationDenialReason::TimetableConflict];
                     throw new ValidationException([
                         [
                             "field" => "students",
@@ -700,6 +738,7 @@ final readonly class RegistrationBatchService
                     ]);
                 }
                 if ($row["prerequisites"]["status"] === "missing") {
+                    $denial = [new EntityId($row['id']), RegistrationDenialReason::PrerequisitesMissing];
                     throw new ValidationException([
                         [
                             "field" => "students",
@@ -710,6 +749,7 @@ final readonly class RegistrationBatchService
                     ]);
                 }
                 if ($row["charges"]["problems"] !== []) {
+                    $denial = [new EntityId($row['id']), RegistrationDenialReason::PricingUnresolved];
                     throw new ValidationException([
                         [
                             "field" => "students",
@@ -735,6 +775,7 @@ final readonly class RegistrationBatchService
                         waitlistRead: $waitlistRead,
                     );
                 } catch (DomainException) {
+                    $denial = [new EntityId($row['id']), RegistrationDenialReason::RegistrationRefused];
                     throw new ValidationException([
                         [
                             "field" => "students",
@@ -936,6 +977,30 @@ final readonly class RegistrationBatchService
         }
         $this->verifyReceiptReader($actor);
         return $result;
+    }
+
+    /**
+     * Refused registration confirmations for one student and section, newest first. Owners see their own record;
+     * staff need registration management. Reason codes carry no private text or other students' details.
+     * @return array{student_id: string, section_id: string, denials: list<array<string, mixed>>}
+     */
+    public function deniedRequests(EntityId $student, EntityId $section, bool $byStaff): array
+    {
+        if ($byStaff) {
+            $actor = $this->access->requirePermission("sis:registration:manage");
+        } else {
+            $actor = $this->access->authenticatedUserId();
+            $this->requireReceiptOwner($student, $actor);
+        }
+        $denials = array_map(static fn(array $row): array => [
+            'operation_id' => $row['operation_id'],
+            'reason_code' => $row['reason_code'],
+            'reason' => RegistrationDenialReason::from($row['reason_code'])->label(),
+            'by_staff' => $row['by_staff'],
+            'recorded_at' => $row['recorded_at'],
+        ], $this->denials->denials($student, $section));
+        $byStaff ? $this->verifyReceiptReader($actor) : $this->requireReceiptOwner($student, $actor);
+        return ['student_id' => $student->value, 'section_id' => $section->value, 'denials' => $denials];
     }
 
     private function verifyReceiptReader(EntityId $actor): void

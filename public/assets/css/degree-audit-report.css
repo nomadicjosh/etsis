@@ -1,0 +1,139 @@
+/* Readable degree audit: distinct group cards, status shown by icon and text, stacked rows on narrow screens. */
+.degree-audit-report {
+    --da-ink: #1c3046;
+    --da-muted: #4d5d6e;
+    --da-line: #9fb3c8;
+    --da-band: #1f4f7a;
+    --da-canvas: #e9f0f7;
+    --da-done: #1e6b34;
+    --da-done-bg: #e3f3e7;
+    --da-progress: #7a4b00;
+    --da-progress-bg: #fff1d6;
+    --da-open: #44505d;
+    --da-open-bg: #eef1f5;
+    --da-review: #9b1c1c;
+    --da-review-bg: #fde8e8;
+    color: var(--da-ink);
+    background: var(--da-canvas);
+    border: 1px solid var(--da-line);
+    border-radius: 1rem;
+    padding: clamp(.9rem, 2.5vw, 1.5rem);
+    margin-block: 1rem 1.75rem;
+    overflow-wrap: anywhere;
+}
+.degree-audit-report :is(h2, h3, h4, h5, h6) { color: #163f67; }
+.degree-audit-header { display: flex; flex-wrap: wrap; gap: 1rem; justify-content: space-between; align-items: flex-start; }
+.degree-audit-header :is(h2, h3) { font-size: 1.5rem; margin-block: .1rem .35rem; }
+.degree-audit-eyebrow { color: #245d96; font-size: .75rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; margin: 0; }
+.degree-audit-program { font-size: 1.1rem; font-weight: 600; margin: 0; }
+.degree-audit-meta { color: var(--da-muted); margin: .2rem 0 0; }
+.degree-audit-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+.degree-audit-note { background: #fff; border: 1px solid var(--da-line); border-left: 4px solid #245d96; border-radius: .6rem; padding: .6rem .8rem; margin-block: .9rem; }
+.degree-audit-overview { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr)); gap: 1rem; margin-block: 1rem; }
+.degree-audit-panel { background: #fff; border: 1px solid var(--da-line); border-radius: .9rem; padding: 1rem 1.15rem; min-width: 0; box-shadow: 0 .25rem .9rem #1f4f7a14; }
+.degree-audit-panel :is(h3, h4, h5) { font-size: 1.1rem; }
+.degree-audit-meter { margin-block: .75rem; }
+.degree-audit-meter-label { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .25rem 1rem; }
+.degree-audit-meter progress { width: 100%; height: 1rem; margin-top: .35rem; accent-color: var(--da-done); }
+.degree-audit-meter progress::-webkit-progress-bar { background: #dbe4ee; border-radius: .5rem; }
+.degree-audit-meter progress::-webkit-progress-value { background: var(--da-done); border-radius: .5rem; }
+.degree-audit-meter progress::-moz-progress-bar { background: var(--da-done); }
+.degree-audit-meter-extra { color: var(--da-muted); margin: .25rem 0 0; }
+.degree-audit-minimums, .degree-audit-needed ul { list-style: none; padding: 0; margin: .5rem 0 0; display: grid; gap: .45rem; }
+.degree-audit-minimums li { display: flex; gap: .5rem; align-items: baseline; }
+.degree-audit-needed { border-top: 5px solid #b45309; }
+.degree-audit-needed li { border-left: 4px solid #b45309; padding: .25rem 0 .25rem .65rem; }
+.degree-audit-needed-courses { display: block; color: var(--da-muted); font-size: .95rem; }
+.degree-audit-all-met { color: var(--da-done); font-weight: 600; }
+.degree-audit-groups { margin-top: 1.25rem; }
+.degree-audit-toolbar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .75rem; margin-block: .5rem 1rem; }
+.degree-audit-legend { list-style: none; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: .4rem; }
+.degree-audit-filter { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; }
+.degree-audit-filter-label { font-weight: 600; margin-right: .25rem; }
+.degree-audit-report .btn-primary {
+    --bs-btn-color: #fff; --bs-btn-bg: #1f4f7a; --bs-btn-border-color: #1f4f7a;
+    --bs-btn-hover-color: #fff; --bs-btn-hover-bg: #173d5f; --bs-btn-hover-border-color: #173d5f;
+    --bs-btn-active-color: #fff; --bs-btn-active-bg: #173d5f; --bs-btn-active-border-color: #173d5f;
+}
+.degree-audit-report .btn-outline-primary {
+    --bs-btn-color: #1f4f7a; --bs-btn-bg: #fff; --bs-btn-border-color: #1f4f7a;
+    --bs-btn-hover-color: #fff; --bs-btn-hover-bg: #1f4f7a; --bs-btn-hover-border-color: #1f4f7a;
+    --bs-btn-active-color: #fff; --bs-btn-active-bg: #173d5f; --bs-btn-active-border-color: #173d5f;
+}
+.degree-audit-filter .btn {
+    --bs-btn-color: #2d3e50; --bs-btn-bg: #fff; --bs-btn-border-color: #5f7387;
+    --bs-btn-hover-color: #fff; --bs-btn-hover-bg: #3c5064; --bs-btn-hover-border-color: #3c5064;
+    --bs-btn-active-color: #fff; --bs-btn-active-bg: #1f4f7a; --bs-btn-active-border-color: #1f4f7a;
+}
+.degree-audit-filter .btn[aria-pressed="true"] { color: #fff; background: #1f4f7a; border-color: #1f4f7a; }
+.degree-audit-badge { display: inline-flex; align-items: center; gap: .35rem; padding: .2rem .6rem; border-radius: 999px; border: 1px solid currentColor; font-size: .875rem; font-weight: 600; background: #fff; color: var(--da-ink); }
+.degree-audit-badge--completed { color: var(--da-done); background: var(--da-done-bg); }
+.degree-audit-badge--in_progress { color: var(--da-progress); background: var(--da-progress-bg); }
+.degree-audit-badge--not_started { color: var(--da-open); background: var(--da-open-bg); }
+.degree-audit-badge--review { color: var(--da-review); background: var(--da-review-bg); }
+.degree-audit-badge--adjusted { color: #5b2a86; background: #f2eafa; }
+.degree-audit-group { background: #fff; border: 1px solid var(--da-line); border-left: 8px solid var(--da-open); border-radius: .9rem; margin-block: 1rem; box-shadow: 0 .3rem 1rem #1f4f7a1a; overflow: hidden; }
+.degree-audit-group--completed { border-left-color: var(--da-done); }
+.degree-audit-group--in_progress { border-left-color: #b45309; }
+.degree-audit-group--review { border-left-color: var(--da-review); }
+.degree-audit-group-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .5rem 1rem; padding: .7rem 1rem; background: var(--da-band); color: #fff; }
+.degree-audit-group-head .degree-audit-badge { border-color: #fff; }
+.degree-audit-group-title { margin: 0; font-size: 1.1rem; }
+.degree-audit-report .degree-audit-group-title { color: #fff; }
+.degree-audit-group-toggle { display: inline-flex; align-items: center; gap: .5rem; color: #fff; background: transparent; border: 0; padding: .15rem .25rem; font: inherit; font-weight: 700; text-align: left; border-radius: .35rem; }
+.degree-audit-group-toggle[aria-expanded="false"] .degree-audit-chevron { transform: rotate(-90deg); }
+.degree-audit-group-status { display: flex; flex-wrap: wrap; gap: .4rem; }
+.degree-audit-group-facts { margin: 0; padding: .55rem 1rem; background: #edf4fa; border-bottom: 1px solid #d3dfeb; color: var(--da-ink); }
+.degree-audit-group-body { padding: .25rem 1rem .75rem; }
+.degree-audit-empty, .degree-audit-help { color: var(--da-muted); margin-block: .5rem; }
+.degree-audit-table-wrap { overflow-x: auto; }
+.degree-audit-table { width: 100%; border-collapse: collapse; margin-block: .5rem; }
+.degree-audit-table :is(th, td) { padding: .5rem .55rem; border-bottom: 1px solid #d3dfeb; vertical-align: top; text-align: left; }
+.degree-audit-table thead th { font-size: .85rem; text-transform: uppercase; letter-spacing: .04em; color: var(--da-muted); border-bottom: 2px solid var(--da-line); }
+.degree-audit-table tbody th { font-weight: 700; white-space: nowrap; }
+.degree-audit-row-status { display: flex; gap: .4rem; align-items: baseline; }
+.degree-audit-table tr[data-degree-audit-row="completed"] .degree-audit-icon,
+.degree-audit-table tr[data-degree-audit-row="eligible"] .degree-audit-icon,
+.degree-audit-table tr[data-degree-audit-row="waived"] .degree-audit-icon,
+.degree-audit-table tr[data-degree-audit-row="applied_elsewhere"] .degree-audit-icon { color: var(--da-done); }
+.degree-audit-table tr[data-degree-audit-row="in_progress"] .degree-audit-icon { color: var(--da-progress); }
+.degree-audit-table tr[data-degree-audit-row="needed"] { background: #fff8eb; }
+.degree-audit-table tr[data-degree-audit-row="needed"] .degree-audit-row-status { font-weight: 700; color: var(--da-progress); }
+.degree-audit-table tr[data-degree-audit-row="not_counted"] .degree-audit-row-status { color: var(--da-review); }
+.degree-audit-extra { margin-top: 1.25rem; }
+.degree-audit-details-heading { margin-top: 1.5rem; padding-top: 1rem; border-top: 2px solid #bdcddd; font-size: 1.2rem; }
+.degree-audit-report :is(button, a, [tabindex]):focus-visible { outline: 3px solid #174f88; outline-offset: 2px; }
+.degree-audit-group-head .degree-audit-group-toggle:focus-visible { outline: 3px solid #fff; outline-offset: 2px; box-shadow: 0 0 0 5px #174f88; }
+.degree-audit-report [hidden] { display: none !important; }
+
+@media (max-width: 640px) {
+    .degree-audit-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+    .degree-audit-table, .degree-audit-table tbody, .degree-audit-table tr, .degree-audit-table th, .degree-audit-table td { display: block; width: 100%; }
+    .degree-audit-table tr { border: 1px solid #d3dfeb; border-radius: .6rem; margin-block: .6rem; padding: .35rem .25rem; }
+    .degree-audit-table tr[hidden] { display: none; }
+    .degree-audit-table :is(th, td) { border: 0; padding: .2rem .5rem; white-space: normal; }
+    .degree-audit-table :is(tbody th, td)::before { content: attr(data-label) ": "; font-weight: 600; color: var(--da-muted); }
+    .degree-audit-row-status { display: block; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .degree-audit-chevron { transition: transform .15s ease; }
+}
+
+@media print {
+    html.degree-audit-printing body * { visibility: hidden !important; }
+    html.degree-audit-printing .degree-audit-report.is-printing,
+    html.degree-audit-printing .degree-audit-report.is-printing * { visibility: visible !important; }
+    html.degree-audit-printing .degree-audit-report.is-printing { position: absolute; inset: 0 auto auto 0; width: 100%; margin: 0; border: 0; background: #fff; padding: 0; }
+    html.degree-audit-printing dialog[open] { position: static; max-height: none; max-width: none; overflow: visible; border: 0; padding: 0; transform: none; }
+    html.degree-audit-printing body { overflow: visible !important; }
+    .degree-audit-report.is-printing :is(.degree-audit-actions, .degree-audit-filter, .degree-audit-chevron) { display: none !important; }
+    .degree-audit-report.is-printing .degree-audit-group-body { display: block !important; }
+    .degree-audit-report.is-printing tbody tr[hidden] { display: table-row !important; }
+    .degree-audit-report.is-printing .degree-audit-group { break-inside: auto; box-shadow: none; }
+    .degree-audit-report.is-printing .degree-audit-group-head { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    .degree-audit-report.is-printing .degree-audit-panel { box-shadow: none; break-inside: avoid; }
+}
+/* Theme link colors must not override button text on the audit's action links. */
+.degree-audit-report a.btn-primary,
+.degree-audit-report a.btn-primary:is(:hover, :focus, :visited) { color: #fff; }

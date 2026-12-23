@@ -815,6 +815,8 @@ async function fixture(page, options = {}) {
                     record.completed_on = '2026-05-16';
                 });
             }
+            if (options.auditReport && path === `${base}progress/` && response?.status === "review")
+                response.report = structuredClone(options.auditReport);
             if (path === `${base}combined/`) {
                 if (options.combinedIssue) response = { status: "needs_review", issues: [options.combinedIssue] };
                 if (response.status === "review") {

@@ -61,7 +61,7 @@ final class RegistrationReviewTest extends TestCase
 
     private function snapshot(SisFixture $f): array
     {
-        return array_map($f->sql->rows(...), [
+        return array_map($f->factRows(...), [
             "sis_history_events",
             "sis_history_streams",
             "sis_history_operations",

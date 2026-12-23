@@ -1176,6 +1176,9 @@ return static function (Psr7Router $router): void {
     $router
         ->map(["POST"], "/sis/registrations/", [SisRegistrationController::class, "register"])
         ->name("sis.registration.register");
+    $router->get('/sis/students/{student}/sections/{section}/registration-denials/', [
+        SisRegistrationController::class, 'staffDenials',
+    ])->name('sis.registration.denials');
     $reinstatements = \Application\Http\Controller\SisEnrollmentReinstatementController::class;
     $router->post('/sis/students/{student}/sections/{section}/enrollments/{enrollment}/reinstatement/review/', [
         $reinstatements, 'review',
@@ -2053,6 +2056,11 @@ return static function (Psr7Router $router): void {
     $router->post("/sis/students/{student}/programs/{assignment}/degree-requirements/progress/", [
         \Application\Http\Controller\SisAcademicWorkController::class,
         "progress",
+    ]);
+    // Unofficial degree audit PDF from the same authorized, audited preview read.
+    $router->get('/sis/students/{student}/programs/{assignment}/degree-requirements/audit/pdf/', [
+        \Application\Http\Controller\SisAcademicWorkController::class,
+        'document',
     ]);
     $router->post("/sis/students/{student}/programs/{assignment}/degree-requirements/combined/", [
         \Application\Http\Controller\SisAcademicWorkController::class,

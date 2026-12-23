@@ -20,6 +20,7 @@ use Domain\Registration\Enum\EnrollmentBasis;
 use Domain\Registration\Query\ClosureChargeQuery;
 use Domain\Registration\Query\CourseDropReceiptQuery;
 use Domain\Registration\Query\CourseDropReviewQuery;
+use Domain\Registration\Query\RegistrationDenialsQuery;
 use Domain\Registration\Query\RegistrationReviewQuery;
 use Domain\Registration\Query\RemovedChargeComparisonQuery;
 use Domain\Registration\Query\RemovedCourseChargeQuery;
@@ -111,6 +112,20 @@ final readonly class SisRegistrationController
             ],
             201,
         );
+    }
+
+    public function staffDenials(string $student, string $section): ResponseInterface
+    {
+        return new JsonResponse($this->queries->execute(
+            new RegistrationDenialsQuery(new EntityId($student), new EntityId($section), true),
+        ));
+    }
+
+    public function ownerDenials(string $student, string $section): ResponseInterface
+    {
+        return new JsonResponse($this->queries->execute(
+            new RegistrationDenialsQuery(new EntityId($student), new EntityId($section), false),
+        ));
     }
 
     public function reviewRegistration(ServerRequest $request): ResponseInterface

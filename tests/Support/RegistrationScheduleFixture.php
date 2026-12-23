@@ -159,7 +159,7 @@ final class RegistrationScheduleFixture
             if ($table === "sis_audit_log") {
                 continue;
             }
-            $data[$table] = $this->sis->sql->rows($table);
+            $data[$table] = $this->sis->factRows($table);
         }
         return hash("sha256", json_encode($data, JSON_THROW_ON_ERROR));
     }

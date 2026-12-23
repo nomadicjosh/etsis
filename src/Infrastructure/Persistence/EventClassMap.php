@@ -84,6 +84,7 @@ final class EventClassMap
             \Domain\DegreeAudit\Event\DegreeProgressWasRecorded::class,
             \Domain\Student\Event\EnrollmentLoadWasDetermined::class,
             \Domain\Registration\Event\PrerequisitePermissionWasRecorded::class,
+            \Domain\Registration\Event\RegistrationRequestWasDenied::class,
             \Domain\Student\Event\HiatusCaseWasRecorded::class,
             \Domain\Registration\Event\DropPolicyWasPublished::class,
             \Domain\Registration\Event\RegistrationWindowWasPublished::class,

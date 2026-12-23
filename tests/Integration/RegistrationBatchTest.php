@@ -90,7 +90,7 @@ final class RegistrationBatchTest extends TestCase
         } catch (ValidationException $error) {
             self::assertStringContainsString('No changes in this batch were saved', $error->errors[0]['message']);
             foreach (['sis_enrollments', 'sis_academic_credits', 'sis_student_accounts', 'sis_history_events', 'sis_registration_batches'] as $table) {
-                self::assertSame([], $f->sql->rows($table));
+                self::assertSame([], $f->factRows($table));
             }
             self::assertSame($audit, $f->sql->rows('sis_audit'));
         }
@@ -160,7 +160,7 @@ final class RegistrationBatchTest extends TestCase
                 self::fail('Batch ignored ' . $policy);
             } catch (ValidationException) {
                 self::assertSame($before, $f->sql->rows('sis_enrollments'));
-                self::assertSame($events, $f->sql->rows('sis_history_events'));
+                self::assertSame($events, $f->factRows('sis_history_events'));
                 self::assertSame([], $f->sql->rows('sis_registration_batches'));
             }
         }
@@ -464,7 +464,7 @@ final class RegistrationBatchTest extends TestCase
             self::assertSame([], $f->sql->rows('sis_academic_credits'));
             self::assertSame([], $f->sql->rows('sis_registration_batches'));
             self::assertCount(1, $f->sql->rows('sis_student_accounts'));
-            self::assertSame($before, $f->sql->rows('sis_history_events'));
+            self::assertSame($before, $f->factRows('sis_history_events'));
         }
     }
 

@@ -4,6 +4,37 @@ Open **Students → the student → Student programs → Degree requirements →
 
 All comparisons use the same verified current-work set, selected publication and applicable approved exceptions within one student lock and read transaction. This is a current review, not a saved evaluation, complete degree audit, academic-standing determination or graduation decision.
 
+## Readable degree audit
+
+Every degree progress review now opens with a readable degree audit for the student portal, advisors and the staff
+workspace. It is built on the server from the same evaluated review, and it never searches, places or recalculates
+anything:
+
+- **Overall progress** shows requirements met (course groups plus general minimums) and earned credits against the
+  required total, with credits still in progress.
+- **What you still need** lists each unmet minimum, each incomplete group with its credit or course shortfall, and
+  the required named courses that have no usable work yet. When a group's own courses could meet it but they are also
+  needed by another group, the audit says so instead of guessing which group should win.
+- **Course groups** are separate cards with a status badge (Completed, In progress, Not started or Needs review). The
+  badge always has an icon and text, never color alone. Each card lists the courses that apply with term, grade,
+  credits and a row status such as "3 credits completed", "In progress", "Applied to *another group*", "Fulfills
+  *required course*", "Waived", "Still needed" or "Does not count". Completed groups use the established placement.
+  Before a complete placement exists, rows come from the engine's named-course review and saved-rule checks, so a
+  course is shown as counting toward the group but is not claimed as placed.
+- A **Show courses** filter (All, Completed, Not completed) and collapsible groups keep long audits manageable. Both
+  work by keyboard and announce their state. On narrow screens each course row becomes a stacked card.
+- **Courses not applied to a group** and **Substitutions, waivers and exceptions** close the audit.
+
+**Print** prints only the audit. **Download PDF** produces an unofficial, transcript-like document with the institution
+(the configured transcript issuer name), the student's name and ID, the program and catalog version, the date, and the
+same sections. The student route (`/portal/api/students/{student}/programs/{assignment}/degree-audit/pdf/`) reuses the
+owner-verified portal read. The staff route (`/sis/students/{student}/programs/{assignment}/degree-requirements/audit/pdf/`)
+reuses the same authorized, audited preview as the staff screen. Both responses are private and `no-store`, and
+neither records an event. Advisors can print the audit, but have no PDF route.
+
+The report holds only course labels, terms, grades and credits; it has no person, record or source identifiers. The
+detailed calculation that follows it, under "How this review was calculated", is unchanged.
+
 ## General minimums
 
 The review compares four effective thresholds with the retained calculations:

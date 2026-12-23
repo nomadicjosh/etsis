@@ -152,6 +152,9 @@ return static function (Psr7Router $router): void {
     $router->get('/portal/api/students/{student}/enrollment-outcomes/{enrollment}/closure-charge/', [
         \Application\Http\Controller\SisRegistrationController::class, 'ownerClosureCharge',
     ])->name('portal.enrollment.closure-charge');
+    $router->get('/portal/api/students/{student}/sections/{section}/registration-denials/', [
+        \Application\Http\Controller\SisRegistrationController::class, 'ownerDenials',
+    ])->name('portal.registration.denials');
     $router->get('/portal/api/enrollment-updates/', [$enrollmentUpdates, 'page']);
     $router->post('/portal/api/enrollment-updates/{id}/read/', [$enrollmentUpdates, 'read']);
     $router->post('/portal/api/enrollment-updates/{id}/delete/', [$enrollmentUpdates, 'delete']);
@@ -501,6 +504,11 @@ return static function (Psr7Router $router): void {
         "/portal/api/students/{student}/programs/{assignment}/degree-progress/",
         [$progress, "review"],
     )->name("portal.degree.progress");
+    // Unofficial degree audit PDF: a GET read of the signed-in owner's own review; records nothing.
+    $router->get(
+        '/portal/api/students/{student}/programs/{assignment}/degree-audit/pdf/',
+        [$progress, 'document'],
+    )->name('portal.degree.audit_document');
     $router->map(["GET"], "/portal/api/me/", [Portal::class, "me"])->name("portal.me");
     $router->map(["GET"], "/portal/api/applications/", [Portal::class, "applications"])
         ->name("portal.applications");
