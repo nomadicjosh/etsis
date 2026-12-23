@@ -8,6 +8,7 @@ use Domain\Portal\ValueObject\NavigationTree;
 use Domain\Portal\ValueObject\PublicationWindow;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\ValueObject\EntityId;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\WebsiteFixture;
@@ -201,5 +202,57 @@ final class WebsitePublicationTest extends TestCase
             $r['revision'],
             $r['review_token']
         ));
+    }
+
+    public function testBusPublicationsReadBackTheirReceiptWithoutRecording(): void
+    {
+        require_once dirname(__DIR__) . '/Support/ServiceBuses.php';
+        $f = new WebsiteFixture();
+        $s = $f->sis;
+        $buses = new \ServiceBuses($f->pages, $f->menus);
+        $page = $f->draft();
+        $window = new PublicationWindow(null, null);
+        $r = $f->pages->review($page, 'submit', $f->pages->get($page)['revision'], $window, null);
+        $values = [$page, new EntityId($r['operation_id']), 'submit', $r['revision'], new PublicationWindow(null, null),
+            null, $r['review_token']];
+        $tables = ['sis_page_publications', 'sis_page_publication_operations', 'sis_audit'];
+        $before = array_map($s->sql->rows(...), $tables);
+        try {
+            $buses->queries()->execute(new \Domain\Portal\Query\ConfirmedWebsitePageQuery(...$values));
+            self::fail('An unconfirmed page action was read back.');
+        } catch (RecordNotFoundException) {
+        }
+        self::assertSame($before, array_map($s->sql->rows(...), $tables));
+        $buses->commands()->execute(new \Domain\Portal\Command\ConfirmWebsitePageCommand(...$values));
+        $after = array_map($s->sql->rows(...), $tables);
+        $read = $buses->queries()->execute(new \Domain\Portal\Query\ConfirmedWebsitePageQuery(...$values));
+        self::assertSame(['page_id' => $page, 'status' => 'review', 'version' => 1, 'action' => 'submit'], $read);
+        self::assertSame($read, $f->pages->confirm(...$values));
+        self::assertSame($after, array_map($s->sql->rows(...), $tables));
+        $changed = $values;
+        $changed[2] = 'archive';
+        try {
+            $buses->queries()->execute(new \Domain\Portal\Query\ConfirmedWebsitePageQuery(...$changed));
+            self::fail('A changed page action was read back.');
+        } catch (AccessDeniedException) {
+        }
+
+        $tree = new NavigationTree([WebsiteFixture::item()]);
+        $saved = $f->menus->save('primary', $tree, $f->menus->get('primary')['revision']);
+        $m = $f->menus->review('primary', $saved['revision']);
+        $menu = ['primary', new EntityId($m['operation_id']), $m['revision'], $m['review_token']];
+        $tables = ['sis_navigation_menus', 'sis_audit'];
+        $before = array_map($s->sql->rows(...), $tables);
+        try {
+            $buses->queries()->execute(new \Domain\Portal\Query\PublishedWebsiteMenuQuery(...$menu));
+            self::fail('An unpublished menu was read back.');
+        } catch (RecordNotFoundException) {
+        }
+        self::assertSame($before, array_map($s->sql->rows(...), $tables));
+        $buses->commands()->execute(new \Domain\Portal\Command\PublishWebsiteMenuCommand(...$menu));
+        $after = array_map($s->sql->rows(...), $tables);
+        $published = $buses->queries()->execute(new \Domain\Portal\Query\PublishedWebsiteMenuQuery(...$menu));
+        self::assertSame($published, $f->menus->publish(...$menu));
+        self::assertSame($after, array_map($s->sql->rows(...), $tables));
     }
 }

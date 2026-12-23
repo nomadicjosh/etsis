@@ -4,11 +4,19 @@ declare(strict_types=1);
 
 namespace Tests\Integration;
 
+require_once dirname(__DIR__) . '/Support/ServiceBuses.php';
+
+use Domain\Communications\Command\CreateCampaignCommand;
+use Domain\Communications\Command\QueueCampaignCommand;
+use Domain\Communications\Enum\CampaignChannel;
+use Domain\Communications\Query\CreatedCampaignQuery;
+use Domain\Communications\Query\QueuedCampaignQuery;
 use Domain\Communications\Repository\CampaignRepository;
 use Domain\Communications\Service\CampaignService;
 use Domain\Communications\Service\MailTransport;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\ValueObject\EntityId;
 use DomainException;
 use Infrastructure\Persistence\Repository\SqlCampaignRepository;
@@ -107,6 +115,47 @@ final class CampaignRecipientReviewTest extends TestCase
         self::assertStringNotContainsString('Different text', json_encode($f->sql->rows('sis_campaigns')));
         $this->expectException(ConcurrentModificationException::class);
         $service->queue($campaign->id, [$recipient], 1);
+    }
+
+    public function testCreateAndQueueReadBacksMatchTheWritesAndRecordNothing(): void
+    {
+        $f = new SisFixture();
+        $first = $this->recipient($f);
+        $second = $this->recipient($f);
+        $service = $this->service($f);
+        $buses = new \ServiceBuses($service);
+        $id = EntityId::generate();
+        $buses->commands()->execute(
+            new CreateCampaignCommand($id, 'Fictional invitation', 'Fictional text.', CampaignChannel::Email)
+        );
+        $audit = $f->sql->rows('sis_audit');
+        $created = $buses->queries()->execute(new CreatedCampaignQuery($id, 'draft'));
+        self::assertSame(['id' => $id->value, 'status' => 'draft', 'version' => 0], $created);
+        try {
+            $buses->queries()->execute(new QueuedCampaignQuery($id, [$first, $second], 0));
+            self::fail('An unqueued message must not read back deliveries.');
+        } catch (RecordNotFoundException) {
+        }
+        self::assertSame($audit, $f->sql->rows('sis_audit'));
+        $buses->commands()->execute(new QueueCampaignCommand($id, [$second, $first, $second], 0));
+        $deliveries = $f->sql->rows('sis_deliveries');
+        $audit = $f->sql->rows('sis_audit');
+        $read = $buses->queries()->execute(new QueuedCampaignQuery($id, [$second, $first], 0));
+        self::assertCount(2, $read);
+        $byUser = array_column($deliveries, 'id', 'recipient_user_id');
+        self::assertSame([$byUser[$second->value], $byUser[$first->value]], array_map(
+            static fn (EntityId $d): string => $d->value,
+            $read
+        ));
+        self::assertSame($deliveries, $f->sql->rows('sis_deliveries'));
+        self::assertSame($audit, $f->sql->rows('sis_audit'));
+        try {
+            $buses->queries()->execute(new CreatedCampaignQuery($id, 'draft'));
+            self::fail('A queued message is no longer a new draft.');
+        } catch (ConcurrentModificationException) {
+        }
+        $this->expectException(ConcurrentModificationException::class);
+        $service->queued($id, [$first], 0);
     }
 
     public function testDirectoryAuthorityIsRequiredIndependentlyOfCampaignOwnership(): void

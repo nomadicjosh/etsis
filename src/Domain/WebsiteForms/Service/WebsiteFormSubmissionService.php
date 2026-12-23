@@ -10,6 +10,7 @@ use Domain\Communications\Service\MessageCipher;
 use Domain\Portal\Repository\PagePublicationRepository;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\Exception\ValidationException;
 use Domain\Shared\Persistence\UnitOfWork;
 use Domain\Shared\Service\Clock;
@@ -65,6 +66,33 @@ final readonly class WebsiteFormSubmissionService
         #[\SensitiveParameter] array $answers,
         string $honeypot = '',
     ): array {
+        return $this->submitting($page, $key, $csrf, $proof, $answers, $honeypot, false);
+    }
+
+    /**
+     * Reads back an accepted submission under the submission's own ticket, session and answer checks.
+     * Records and prunes nothing; refuses a submission that was never accepted.
+     */
+    public function submitted(
+        string $page,
+        string $key,
+        #[\SensitiveParameter] string $csrf,
+        #[\SensitiveParameter] string $proof,
+        #[\SensitiveParameter] array $answers,
+        string $honeypot = '',
+    ): array {
+        return $this->submitting($page, $key, $csrf, $proof, $answers, $honeypot, true);
+    }
+
+    private function submitting(
+        string $page,
+        string $key,
+        #[\SensitiveParameter] string $csrf,
+        #[\SensitiveParameter] string $proof,
+        #[\SensitiveParameter] array $answers,
+        string $honeypot,
+        bool $replay,
+    ): array {
         try {
             if (strlen($proof) > 8192 || strlen(json_encode($answers, JSON_THROW_ON_ERROR)) > 65536) {
                 throw new \InvalidArgumentException();
@@ -82,14 +110,16 @@ final readonly class WebsiteFormSubmissionService
         } catch (Throwable) {
             throw new AccessDeniedException(trans_html('This form could not be submitted. Refresh the page and try again.'));
         }
-        return $this->transactions->run(function () use ($page, $key, $ticket, $id, $answers): array {
+        return $this->transactions->run(function () use ($page, $key, $ticket, $id, $answers, $replay): array {
             $this->pages->lock($page);
             $ordered = $answers;
             ksort($ordered);
             $intent = hash('sha256', $ticket['nonce'] . json_encode($ordered, JSON_THROW_ON_ERROR));
             $now = $this->now();
             $before = $now->modify('-1 hour')->format('Y-m-d\TH:i:s\Z');
-            $this->inbox->prune($before);
+            if (!$replay) {
+                $this->inbox->prune($before);
+            }
             $accepted = $this->inbox->receipt($id);
             if ($accepted !== null && $accepted['accepted_at'] >= $before) {
                 if (
@@ -101,6 +131,9 @@ final readonly class WebsiteFormSubmissionService
                     ));
                 }
                 return ['received' => true, 'message' => $accepted['success_message']];
+            }
+            if ($replay) {
+                throw new RecordNotFoundException();
             }
             if (
                 $ticket['issued_at'] > $now->format('Y-m-d\TH:i:s\Z')

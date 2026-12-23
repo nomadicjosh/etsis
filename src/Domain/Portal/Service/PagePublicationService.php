@@ -93,6 +93,32 @@ final readonly class PagePublicationService
         ?string $note,
         #[\SensitiveParameter] string $token
     ): array {
+        return $this->confirming($page, $operation, $action, $revision, $window, $note, $token, false);
+    }
+
+    /** Reads back an accepted publication action under the confirmation's own checks; records nothing. */
+    public function confirmed(
+        string $page,
+        EntityId $operation,
+        string $action,
+        string $revision,
+        PublicationWindow $window,
+        ?string $note,
+        #[\SensitiveParameter] string $token
+    ): array {
+        return $this->confirming($page, $operation, $action, $revision, $window, $note, $token, true);
+    }
+
+    private function confirming(
+        string $page,
+        EntityId $operation,
+        string $action,
+        string $revision,
+        PublicationWindow $window,
+        ?string $note,
+        #[\SensitiveParameter] string $token,
+        bool $replay,
+    ): array {
         $actor = $this->authorize($action);
         return $this->transactions->run(function () use (
             $page,
@@ -102,7 +128,8 @@ final readonly class PagePublicationService
             $window,
             $note,
             $token,
-            $actor
+            $actor,
+            $replay
 ): array {
             $this->pages->lock($this->identity($page));
             $intent = $this->intent($page, $action, $revision, $window, $note);
@@ -112,6 +139,9 @@ final readonly class PagePublicationService
                 || !hash_equals($existing['intent'], $intent))
             ) {
                 throw new AccessDeniedException();
+            }
+            if ($replay && $existing === null) {
+                throw new RecordNotFoundException();
             }
             $this->proofs->validate(
                 $token,

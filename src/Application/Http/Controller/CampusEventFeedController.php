@@ -6,7 +6,8 @@ namespace Application\Http\Controller;
 
 use Application\Service\PublicEventFeedSettings;
 use Application\View\PublicEventCalendar;
-use Domain\Scheduling\Service\PublicEventService;
+use Codefy\QueryBus\QueryBus;
+use Domain\Scheduling\Query\PublicEventFeedQuery;
 use Laminas\Diactoros\Response\TextResponse;
 use Psr\Http\Message\ResponseInterface;
 use Qubus\Http\ServerRequest;
@@ -18,7 +19,7 @@ final readonly class CampusEventFeedController
 {
     public function __construct(
         private PublicEventFeedSettings $settings,
-        private PublicEventService $events,
+        private QueryBus $queries,
         private PublicEventCalendar $calendar,
     ) {
     }
@@ -33,7 +34,7 @@ final readonly class CampusEventFeedController
                     'Cache-Control' => 'private, no-store, max-age=0', 'X-Content-Type-Options' => 'nosniff',
                 ]);
             }
-            $body = $this->calendar->render($this->events->calendarFeed(), $url);
+            $body = $this->calendar->render($this->queries->execute(new PublicEventFeedQuery()), $url);
             if ($this->settings->url() !== $url) {
                 throw new \RuntimeException('Public sharing changed before completion.');
             }

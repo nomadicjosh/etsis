@@ -78,12 +78,28 @@ final readonly class PublicEventService
     /** @return array{id:string,version:int} */
     public function publish(EntityId $booking, #[\SensitiveParameter] string $token): array
     {
+        return $this->publishing($booking, $token, false);
+    }
+
+    /**
+     * The accepted publication of this review, under the publication's own checks; records nothing.
+     *
+     * @return array{id:string,version:int}
+     */
+    public function published(EntityId $booking, #[\SensitiveParameter] string $token): array
+    {
+        return $this->publishing($booking, $token, true);
+    }
+
+    /** @return array{id:string,version:int} */
+    private function publishing(EntityId $booking, #[\SensitiveParameter] string $token, bool $replay): array
+    {
         $actor = $this->authorize();
         $review = $this->decode($booking, $token);
         if ($review['actor_id'] !== $actor->value) {
             throw new AccessDeniedException('Review this event using your own account.');
         }
-        return $this->transactions->run(function () use ($booking, $actor, $review, $token): array {
+        return $this->transactions->run(function () use ($booking, $actor, $review, $token, $replay): array {
             $this->events->lock($booking, $review['source']);
             $this->authorize($actor);
             $current = $this->events->current($booking);
@@ -95,6 +111,9 @@ final readonly class PublicEventService
                 // Withdrawal does not turn an uncertain publication retry into another publication.
                 $this->authorize($actor);
                 return ['id' => $current['id'], 'version' => (int) $current['operation_version']];
+            }
+            if ($replay) {
+                throw new RecordNotFoundException('Public event publication not found.');
             }
             if (
                 $review['expires_at'] <= $this->clock->now()->getTimestamp()

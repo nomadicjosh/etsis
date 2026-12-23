@@ -1,8 +1,5 @@
 # Controllers that still call domain services directly instead of the command and query buses.
 # Retrofit removes names from this list; BusConventionTest refuses additions.
-CampusAnnouncementController
-CampusEventController
-CampusEventFeedController
 InstitutionalSsoController
 OnlineMeetingsController
 PellAwardController
@@ -17,7 +14,6 @@ PellRecipientCashController
 PellReturnBankController
 PellReturnCodController
 PellSettingsController
-SisCampaignController
 SisEmploymentDatesController
 SisHrLibraryController
 SisOfficeController
@@ -27,6 +23,3 @@ SisPrimaryPositionController
 SisRoomController
 SisTimePolicyController
 SisTimesheetController
-WebsiteFormAccessController
-WebsiteFormController
-WebsitePublicationController

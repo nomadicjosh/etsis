@@ -26,6 +26,7 @@ final class PublicEventFeedTest extends TestCase
     public static function setUpBeforeClass(): void
     {
         require_once dirname(__DIR__) . '/Support/SisFixture.php';
+        require_once dirname(__DIR__) . '/Support/ServiceBuses.php';
     }
 
     private function fixture(): array
@@ -72,7 +73,11 @@ final class PublicEventFeedTest extends TestCase
         $config = Collection::factory([]);
         $config->setConfigKey('portal', ['public_event_feed' => ['enabled' => $enabled]]);
         $config->setConfigKey('app', ['url' => 'https://campus.example.invalid']);
-        return new CampusEventFeedController(new PublicEventFeedSettings($config), $service, new PublicEventCalendar());
+        return new CampusEventFeedController(
+            new PublicEventFeedSettings($config),
+            new \ServiceBuses($service)->queries(),
+            new PublicEventCalendar()
+        );
     }
 
     private function request(string $method = 'GET'): ServerRequest

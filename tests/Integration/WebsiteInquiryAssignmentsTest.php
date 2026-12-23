@@ -259,4 +259,58 @@ final class WebsiteInquiryAssignmentsTest extends TestCase
     {
         return [['actor'], ['actor_person'], ['scope'], ['authority'], ['source'], ['audit']];
     }
+
+    public function testBusSubmissionAndAssignmentReadBackWithoutRecording(): void
+    {
+        require_once dirname(__DIR__) . '/Support/ServiceBuses.php';
+        require_once dirname(__DIR__) . '/Support/WebsiteFormFixture.php';
+        $f = new WebsiteFormFixture();
+        $s = $f->sis;
+        $person = $s->legacyPerson($s->access->actor, 'Fictional', 'Operator')->id;
+        $buses = new \ServiceBuses($f->submissions, $f->inbox);
+        $ticket = $f->submissions->prepare('1', 'contact', 'en', 'fictional-browser-csrf');
+        $values = ['1', 'contact', 'fictional-browser-csrf', $ticket['ticket'], $f->answers, ''];
+        $tables = ['sis_website_form_inbox', 'sis_website_form_receipts', 'sis_audit'];
+        $before = array_map($s->sql->rows(...), $tables);
+        $this->reject(
+            fn() => $buses->queries()->execute(new \Domain\WebsiteForms\Query\SubmittedWebsiteFormQuery(...$values)),
+            RecordNotFoundException::class
+        );
+        self::assertSame($before, array_map($s->sql->rows(...), $tables));
+        $buses->commands()->execute(new \Domain\WebsiteForms\Command\SubmitWebsiteFormCommand(...$values));
+        $after = array_map($s->sql->rows(...), $tables);
+        $received = $buses->queries()->execute(new \Domain\WebsiteForms\Query\SubmittedWebsiteFormQuery(...$values));
+        self::assertTrue($received['received']);
+        self::assertSame($received, $f->submissions->submit(...$values));
+        self::assertSame($after, array_map($s->sql->rows(...), $tables));
+        $changed = $values;
+        $changed[4]['name'] = 'Fictional Other';
+        $this->reject(
+            fn() => $buses->queries()->execute(new \Domain\WebsiteForms\Query\SubmittedWebsiteFormQuery(...$changed)),
+            ConcurrentModificationException::class
+        );
+
+        $id = new EntityId($f->inbox->page()['items'][0]['id']);
+        $actor = $s->access->actor;
+        $assignment = [$id, 0, 0, $actor, $person];
+        $this->reject(
+            fn() => $buses->queries()->execute(
+                new \Domain\WebsiteForms\Query\AssignedWebsiteInquiryQuery(...$assignment)
+            ),
+            RecordNotFoundException::class
+        );
+        $buses->commands()->execute(new \Domain\WebsiteForms\Command\AssignWebsiteInquiryCommand(...$assignment));
+        $tables = ['sis_website_inquiry_assignments', 'sis_audit'];
+        $after = array_map($s->sql->rows(...), $tables);
+        $read = $buses->queries()->execute(new \Domain\WebsiteForms\Query\AssignedWebsiteInquiryQuery(...$assignment));
+        self::assertSame(1, $read['version']);
+        self::assertSame($read, $f->inbox->assign($id, 1, 0, $actor, $person));
+        self::assertSame($after, array_map($s->sql->rows(...), $tables));
+        $this->reject(
+            fn() => $buses->queries()->execute(
+                new \Domain\WebsiteForms\Query\AssignedWebsiteInquiryQuery($id, 0, 0, null, null)
+            ),
+            RecordNotFoundException::class
+        );
+    }
 }

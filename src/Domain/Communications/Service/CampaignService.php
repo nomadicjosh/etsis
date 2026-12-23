@@ -14,6 +14,7 @@ use Domain\Communications\Repository\CampaignRepository;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Persistence\UnitOfWork;
 use Domain\Shared\Exception\ConcurrentModificationException;
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\Exception\ValidationException;
 use Domain\Shared\Security\StudentAccess;
 use Domain\Shared\ValueObject\EntityId;
@@ -39,16 +40,18 @@ final readonly class CampaignService
         #[\SensitiveParameter] string $subject,
         #[\SensitiveParameter] string $body,
         CampaignChannel $channel = CampaignChannel::Email,
+        ?EntityId $id = null,
     ): Campaign {
-        return $this->createMessage($subject, $body, 'draft', $channel);
+        return $this->createMessage($subject, $body, 'draft', $channel, $id);
     }
 
     public function createTemplate(
         #[\SensitiveParameter] string $subject,
         #[\SensitiveParameter] string $body,
         CampaignChannel $channel = CampaignChannel::Email,
+        ?EntityId $id = null,
     ): Campaign {
-        return $this->createMessage($subject, $body, 'template', $channel);
+        return $this->createMessage($subject, $body, 'template', $channel, $id);
     }
 
     private function createMessage(
@@ -56,10 +59,11 @@ final readonly class CampaignService
         #[\SensitiveParameter] string $body,
         string $status,
         CampaignChannel $channel,
+        ?EntityId $id = null,
     ): Campaign {
         $actor = $this->authorize();
         $campaign = new Campaign(
-            EntityId::generate(),
+            $id ?? EntityId::generate(),
             $actor,
             $this->encrypted($subject, $body, $channel),
             $status
@@ -165,11 +169,11 @@ final readonly class CampaignService
         return ['items' => $items, 'next_after' => count($rows) > 20 ? $rows[19]->id->value : null];
     }
 
-    public function draftFromTemplate(EntityId $id, int $expectedVersion): Campaign
+    public function draftFromTemplate(EntityId $id, int $expectedVersion, ?EntityId $draftId = null): Campaign
     {
         $actor = $this->authorize();
         $this->owned($id, $actor, allowShared: true);
-        return $this->transactions->run(function () use ($id, $expectedVersion, $actor): Campaign {
+        return $this->transactions->run(function () use ($id, $expectedVersion, $actor, $draftId): Campaign {
             $this->repository->lock($id);
             $template = $this->owned($id, $actor, allowShared: true);
             $this->templateVersion($template, $expectedVersion);
@@ -177,7 +181,7 @@ final readonly class CampaignService
                 throw new DomainException('Use an active private or approved institutional template.');
             }
             // Copy encrypted composition only. No recipients, deliveries or later source edits follow it.
-            $draft = new Campaign(EntityId::generate(), $actor, $template->encryptedContent);
+            $draft = new Campaign($draftId ?? EntityId::generate(), $actor, $template->encryptedContent);
             $this->repository->add($draft);
             $this->audit->record($actor, 'campaign.created_from_template', $draft->id);
             $this->owned($id, $actor, allowShared: true);
@@ -302,6 +306,67 @@ final readonly class CampaignService
 
             return $deliveries;
         });
+    }
+
+    /**
+     * The delivery ids a queue request created, under the queue's own authorization; records nothing.
+     *
+     * @param list<EntityId> $recipients
+     * @return list<EntityId>
+     */
+    public function queued(EntityId $id, array $recipients, int $expectedVersion): array
+    {
+        $actor = $this->authorizeRecipients();
+        $recipients = $this->uniqueRecipients($recipients);
+        return $this->transactions->run(function () use ($id, $recipients, $actor, $expectedVersion): array {
+            $this->repository->lock($id);
+            $campaign = $this->owned($id, $actor);
+            if ($campaign->status === 'draft' && $campaign->version === $expectedVersion) {
+                throw new RecordNotFoundException('Queued message not found.');
+            }
+            if (
+                $campaign->status === 'draft' || $campaign->version <= $expectedVersion
+                || in_array($campaign->status, Campaign::TEMPLATE_STATES, true)
+            ) {
+                throw new ConcurrentModificationException(
+                    'The message changed. Reopen it and review the current draft and recipients.'
+                );
+            }
+            $byRecipient = [];
+            foreach ($this->repository->deliveries($id) as $row) {
+                $byRecipient[(string) $row['recipient_user_id']] = new EntityId((string) $row['id']);
+            }
+            if (count($byRecipient) !== count($recipients)) {
+                throw new ConcurrentModificationException(
+                    'The message changed. Reopen it and review the current draft and recipients.'
+                );
+            }
+            $deliveries = [];
+            foreach ($recipients as $recipient) {
+                $deliveries[] = $byRecipient[$recipient->value] ?? throw new ConcurrentModificationException(
+                    'The message changed. Reopen it and review the current draft and recipients.'
+                );
+            }
+            $this->owned($id, $actor);
+            $this->authorizeRecipients($actor);
+            return $deliveries;
+        });
+    }
+
+    /**
+     * A newly created message or template, under its owner's authorization; records nothing.
+     *
+     * @return array{id:string,status:string,version:int}
+     */
+    public function created(EntityId $id, string $status): array
+    {
+        $actor = $this->authorize();
+        $campaign = $this->owned($id, $actor);
+        if ($campaign->status !== $status || $campaign->version !== 0) {
+            throw new ConcurrentModificationException('The message changed. Reopen it before continuing.');
+        }
+        $this->authorize($actor);
+        return ['id' => $campaign->id->value, 'status' => $campaign->status, 'version' => $campaign->version];
     }
 
     /** @return array{items:list<array<string,string|null>>,next_after:?string} */

@@ -281,6 +281,31 @@ final readonly class WebsiteFormInboxService
         ?EntityId $user,
         ?EntityId $person,
     ): array {
+        return $this->assigning($id, $version, $inquiryVersion, $user, $person, false);
+    }
+
+    /**
+     * Reads back an accepted assignment under the assignment's own locks, scope and candidate checks.
+     * Records nothing; refuses an assignment that does not hold the requested assignee.
+     */
+    public function assigned(
+        EntityId $id,
+        int $version,
+        int $inquiryVersion,
+        ?EntityId $user,
+        ?EntityId $person,
+    ): array {
+        return $this->assigning($id, $version, $inquiryVersion, $user, $person, true);
+    }
+
+    private function assigning(
+        EntityId $id,
+        int $version,
+        int $inquiryVersion,
+        ?EntityId $user,
+        ?EntityId $person,
+        bool $replay,
+    ): array {
         $actor = $this->authorize(true);
         $actorPerson = $this->actorPerson($actor);
         if ($version < 0 || $version > 2147483646 || $inquiryVersion < 0) {
@@ -293,13 +318,25 @@ final readonly class WebsiteFormInboxService
             $user,
             $person,
             $actor,
-            $actorPerson
+            $actorPerson,
+            $replay
         ): array {
             $this->roles->lock();
             $this->inbox->lock($id);
             $row = $this->inbox->get($id) ?? throw new RecordNotFoundException();
             $this->requireScope($actor, $id);
             $before = $this->inbox->assignment($id);
+            if ($replay) {
+                $current = (int) ($before['version'] ?? 0);
+                if (
+                    ($before['assignee_id'] ?? null) !== $user?->value
+                    || ($before['assignee_person_id'] ?? null) !== $person?->value
+                    || !in_array($current, [$version, $version + 1], true)
+                ) {
+                    throw new RecordNotFoundException();
+                }
+                $version = $current;
+            }
             if (
                 $row['status'] !== 'open' || (int) $row['version'] !== $inquiryVersion
                 || (int) ($before['version'] ?? 0) !== $version

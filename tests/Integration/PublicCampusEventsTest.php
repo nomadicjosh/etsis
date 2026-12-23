@@ -4,16 +4,21 @@ declare(strict_types=1);
 
 namespace Tests\Integration;
 
+require_once dirname(__DIR__) . '/Support/ServiceBuses.php';
+
 use DateTimeImmutable;
 use DateTimeZone;
 use Domain\Audit\Repository\AuditTrail;
 use Domain\Scheduling\Booking;
+use Domain\Scheduling\Command\PublishPublicEventCommand;
+use Domain\Scheduling\Query\PublishedPublicEventQuery;
 use Domain\Scheduling\BookingOccurrence;
 use Domain\Scheduling\Repository\PublicEventRepository;
 use Domain\Scheduling\Service\PublicEventService;
 use Domain\Scheduling\TimeSlot;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\Exception\ValidationException;
 use Domain\Shared\ValueObject\EntityId;
 use Infrastructure\Persistence\Repository\SqlBookingRepository;
@@ -113,6 +118,35 @@ final class PublicCampusEventsTest extends TestCase
         }
         self::assertSame($before, $f->sql->rows('sis_history_events'));
         self::assertCount(1, $service->upcoming());
+    }
+
+    public function testPublicationReadBackMatchesTheAcceptedPublicationAndRecordsNothing(): void
+    {
+        $f = $this->fixture();
+        $booking = $this->booking($f);
+        $service = $this->service($f);
+        $buses = new \ServiceBuses($service);
+        $review = $service->review($booking->id, 'Fictional open house', 'Everyone is welcome.');
+        $audit = $f->sql->rows('sis_audit');
+        try {
+            $buses->queries()->execute(new PublishedPublicEventQuery($booking->id, $review['review_token']));
+            self::fail('An unpublished review must not read back.');
+        } catch (RecordNotFoundException) {
+        }
+        self::assertSame([], $f->sql->rows('sis_public_events'));
+        self::assertSame($audit, $f->sql->rows('sis_audit'));
+        $buses->commands()->execute(new PublishPublicEventCommand($booking->id, $review['review_token']));
+        $events = $f->sql->rows('sis_public_events');
+        $audit = $f->sql->rows('sis_audit');
+        $read = $buses->queries()->execute(new PublishedPublicEventQuery($booking->id, $review['review_token']));
+        self::assertSame($service->publish($booking->id, $review['review_token']), $read);
+        self::assertSame(1, $read['version']);
+        self::assertSame($events, $f->sql->rows('sis_public_events'));
+        self::assertSame($audit, $f->sql->rows('sis_audit'));
+        // A later, unaccepted review has its own operation and was never published.
+        $other = $service->review($booking->id, 'Another title', 'Changed.');
+        $this->expectException(RecordNotFoundException::class);
+        $service->published($booking->id, $other['review_token']);
     }
 
     public function testBothPermissionsAreRequiredEvenForTheBookingsOwner(): void

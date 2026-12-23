@@ -4,7 +4,13 @@ declare(strict_types=1);
 
 namespace Tests\Integration;
 
+require_once dirname(__DIR__) . '/Support/ServiceBuses.php';
+
 use Domain\Audit\Repository\AuditTrail;
+use Domain\Communications\Command\CreateCampaignTemplateCommand;
+use Domain\Communications\Command\DraftCampaignFromTemplateCommand;
+use Domain\Communications\Enum\CampaignChannel;
+use Domain\Communications\Query\CreatedCampaignQuery;
 use Domain\Communications\Repository\CampaignRepository;
 use Domain\Communications\Enum\TemplateLibraryScope;
 use Domain\Communications\Service\CampaignService;
@@ -12,6 +18,7 @@ use Domain\Communications\Service\MailTransport;
 use Domain\Communications\Service\MessageCipher;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\ValueObject\EntityId;
 use DomainException;
 use Infrastructure\Persistence\Repository\SqlCampaignRepository;
@@ -82,6 +89,38 @@ final class CampaignTemplatesTest extends TestCase
         self::assertSame($events, $f->sql->rows('sis_history_events'));
         $audit = json_encode($f->sql->rows('sis_audit'), JSON_THROW_ON_ERROR);
         self::assertStringNotContainsString('Fictional', $audit);
+    }
+
+    public function testTemplateAndCopyTakeTheCallersIdsAndReadBackWithoutRecording(): void
+    {
+        $f = new SisFixture();
+        $service = $this->service($f);
+        $buses = new \ServiceBuses($service);
+        $template = EntityId::generate();
+        $draft = EntityId::generate();
+        try {
+            $buses->queries()->execute(new CreatedCampaignQuery($template, 'template'));
+            self::fail('An uncreated template must not read back.');
+        } catch (RecordNotFoundException) {
+        }
+        $buses->commands()->execute(
+            new CreateCampaignTemplateCommand($template, 'Fictional template', 'Fictional text.', CampaignChannel::Email)
+        );
+        $buses->commands()->execute(new DraftCampaignFromTemplateCommand($template, 0, $draft));
+        $audit = $f->sql->rows('sis_audit');
+        $campaigns = $f->sql->rows('sis_campaigns');
+        self::assertSame(
+            ['id' => $template->value, 'status' => 'template', 'version' => 0],
+            $buses->queries()->execute(new CreatedCampaignQuery($template, 'template'))
+        );
+        self::assertSame(
+            ['id' => $draft->value, 'status' => 'draft', 'version' => 0],
+            $buses->queries()->execute(new CreatedCampaignQuery($draft, 'draft'))
+        );
+        self::assertSame($audit, $f->sql->rows('sis_audit'));
+        self::assertSame($campaigns, $f->sql->rows('sis_campaigns'));
+        $this->expectException(ConcurrentModificationException::class);
+        $service->created($template, 'draft');
     }
 
     public function testTemplatesCannotQueueOrBecomeOrdinaryCampaignsThroughStatusTransitions(): void

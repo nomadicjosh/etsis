@@ -5,8 +5,18 @@ declare(strict_types=1);
 namespace Application\Http\Controller;
 
 use Application\Http\FormInput;
-use Domain\Portal\Service\PagePublicationService;
-use Domain\Portal\Service\NavigationService;
+use Codefy\CommandBus\CommandBus;
+use Codefy\QueryBus\QueryBus;
+use Domain\Portal\Command\ConfirmWebsitePageCommand;
+use Domain\Portal\Command\PublishWebsiteMenuCommand;
+use Domain\Portal\Command\SaveWebsiteMenuCommand;
+use Domain\Portal\Query\ConfirmedWebsitePageQuery;
+use Domain\Portal\Query\PublishedWebsiteMenuQuery;
+use Domain\Portal\Query\ReviewWebsiteMenuQuery;
+use Domain\Portal\Query\ReviewWebsitePageQuery;
+use Domain\Portal\Query\WebsiteMenuQuery;
+use Domain\Portal\Query\WebsitePageQuery;
+use Domain\Portal\Query\WebsitePagesQuery;
 use Domain\Portal\ValueObject\NavigationTree;
 use Domain\Portal\ValueObject\PublicationWindow;
 use Laminas\Diactoros\Response\JsonResponse;
@@ -15,45 +25,49 @@ use Qubus\Http\ServerRequest;
 
 final readonly class WebsitePublicationController
 {
-    public function __construct(private PagePublicationService $pages, private NavigationService $menus)
+    public function __construct(private CommandBus $commands, private QueryBus $queries)
     {
     }
 
     public function pages(ServerRequest $request): ResponseInterface
     {
         $query = $request->getQueryParams();
-        return new JsonResponse($this->pages->directory(is_string($query['after'] ?? null) ? $query['after'] : null));
+        return new JsonResponse($this->queries->execute(
+            new WebsitePagesQuery(is_string($query['after'] ?? null) ? $query['after'] : null)
+        ));
     }
 
     public function page(string $id): ResponseInterface
     {
-        return new JsonResponse($this->pages->get($id));
+        return new JsonResponse($this->queries->execute(new WebsitePageQuery($id)));
     }
 
     public function reviewPage(ServerRequest $request, string $id): ResponseInterface
     {
         $f = FormInput::from($request);
-        return new JsonResponse($this->pages->review(
+        return new JsonResponse($this->queries->execute(new ReviewWebsitePageQuery(
             $id,
             $f->text('action', 12),
             $f->text('revision', 64),
             $this->window($request),
             $this->note($request)
-        ));
+        )));
     }
 
     public function confirmPage(ServerRequest $request, string $id): ResponseInterface
     {
         $f = FormInput::from($request);
-        return new JsonResponse($this->pages->confirm(
+        $values = [
             $id,
             $f->id('operation_id'),
             $f->text('action', 12),
             $f->text('revision', 64),
             $this->window($request),
             $this->note($request),
-            $f->text('review_token', 8192)
-        ));
+            $f->text('review_token', 8192),
+        ];
+        $this->commands->execute(new ConfirmWebsitePageCommand(...$values));
+        return new JsonResponse($this->queries->execute(new ConfirmedWebsitePageQuery(...$values)));
     }
 
     private function window(ServerRequest $request): PublicationWindow
@@ -71,34 +85,32 @@ final readonly class WebsitePublicationController
 
     public function menu(string $slot): ResponseInterface
     {
-        return new JsonResponse($this->menus->get($slot));
+        return new JsonResponse($this->queries->execute(new WebsiteMenuQuery($slot)));
     }
 
     public function saveMenu(ServerRequest $request, string $slot): ResponseInterface
     {
         $f = FormInput::from($request);
-        return new JsonResponse($this->menus->save(
+        $this->commands->execute(new SaveWebsiteMenuCommand(
             $slot,
             new NavigationTree($this->structured($request, 'items')),
             $f->text('revision', 64)
         ));
+        return new JsonResponse($this->queries->execute(new WebsiteMenuQuery($slot)));
     }
 
     public function reviewMenu(ServerRequest $request, string $slot): ResponseInterface
     {
         $f = FormInput::from($request);
-        return new JsonResponse($this->menus->review($slot, $f->text('revision', 64)));
+        return new JsonResponse($this->queries->execute(new ReviewWebsiteMenuQuery($slot, $f->text('revision', 64))));
     }
 
     public function publishMenu(ServerRequest $request, string $slot): ResponseInterface
     {
         $f = FormInput::from($request);
-        return new JsonResponse($this->menus->publish(
-            $slot,
-            $f->id('operation_id'),
-            $f->text('revision', 64),
-            $f->text('review_token', 8192)
-        ));
+        $values = [$slot, $f->id('operation_id'), $f->text('revision', 64), $f->text('review_token', 8192)];
+        $this->commands->execute(new PublishWebsiteMenuCommand(...$values));
+        return new JsonResponse($this->queries->execute(new PublishedWebsiteMenuQuery(...$values)));
     }
     private function structured(ServerRequest $request, string $key): array
     {

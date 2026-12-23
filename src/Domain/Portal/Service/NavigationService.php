@@ -9,6 +9,7 @@ use Domain\Portal\Repository\NavigationRepository;
 use Domain\Portal\ValueObject\NavigationTree;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\Exception\ValidationException;
 use Domain\Shared\Persistence\UnitOfWork;
 use Domain\Shared\Security\StudentAccess;
@@ -80,8 +81,35 @@ final readonly class NavigationService
         string $revision,
         #[\SensitiveParameter] string $token,
     ): array {
+        return $this->publishing($slot, $operation, $revision, $token, false);
+    }
+
+    /** Reads back an accepted menu publication under the publication's own checks; records nothing. */
+    public function published(
+        string $slot,
+        EntityId $operation,
+        string $revision,
+        #[\SensitiveParameter] string $token,
+    ): array {
+        return $this->publishing($slot, $operation, $revision, $token, true);
+    }
+
+    private function publishing(
+        string $slot,
+        EntityId $operation,
+        string $revision,
+        #[\SensitiveParameter] string $token,
+        bool $replay,
+    ): array {
         $actor = $this->authorize(true);
-        return $this->transactions->run(function () use ($slot, $operation, $revision, $token, $actor): array {
+        return $this->transactions->run(function () use (
+            $slot,
+            $operation,
+            $revision,
+            $token,
+            $actor,
+            $replay
+        ): array {
             $this->menus->lock($this->slot($slot));
             $row = $this->menus->get($slot);
             $receipt = $this->menus->receipt($operation);
@@ -90,6 +118,9 @@ final readonly class NavigationService
                 || !hash_equals($receipt['revision'], $revision))
             ) {
                 throw new AccessDeniedException();
+            }
+            if ($replay && $receipt === null) {
+                throw new RecordNotFoundException();
             }
             $this->proofs->validate(
                 $token,
