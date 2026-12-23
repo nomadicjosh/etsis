@@ -6,7 +6,18 @@ namespace Application\Http\Controller;
 
 use Application\Aid\PellCashForm;
 use Application\Http\FormInput;
-use Domain\Aid\Service\PellRecipientCashService;
+use Codefy\CommandBus\CommandBus;
+use Codefy\QueryBus\QueryBus;
+use Domain\Aid\Command\ConfirmPellCashOutcomeCommand;
+use Domain\Aid\Command\ConfirmPellRecipientCashCommand;
+use Domain\Aid\Query\PellCashAssetsQuery;
+use Domain\Aid\Query\PellCashOutcomeReceiptQuery;
+use Domain\Aid\Query\PellCashReissueContextQuery;
+use Domain\Aid\Query\PellRecipientCashContextQuery;
+use Domain\Aid\Query\PellRecipientCashQuery;
+use Domain\Aid\Query\PellRecipientCashReceiptQuery;
+use Domain\Aid\Query\ReviewPellCashOutcomeQuery;
+use Domain\Aid\Query\ReviewPellRecipientCashQuery;
 use Domain\Aid\ValueObject\PellCashPaymentRules;
 use Domain\Aid\ValueObject\PellCashReissueRules;
 use Domain\Finance\ValueObject\LedgerSchema;
@@ -17,7 +28,7 @@ use Qubus\Http\ServerRequest;
 
 final readonly class PellRecipientCashController
 {
-    public function __construct(private PellRecipientCashService $service)
+    public function __construct(private CommandBus $commands, private QueryBus $queries)
     {
     }
 
@@ -29,7 +40,11 @@ final readonly class PellRecipientCashController
     private function record(ServerRequest $request, string $mode): ResponseInterface
     {
         $f = new FormInput($request->getQueryParams());
-        return self::json($this->service->show($f->id('student_id'), $f->integer('year', 2000, 2200), $mode));
+        return self::json($this->queries->execute(new PellRecipientCashQuery(
+            $f->id('student_id'),
+            $f->integer('year', 2000, 2200),
+            $mode
+        )));
     }
 
     public function show(ServerRequest $request): ResponseInterface
@@ -45,17 +60,20 @@ final readonly class PellRecipientCashController
     public function context(ServerRequest $request): ResponseInterface
     {
         $f = new FormInput($request->getQueryParams());
-        return self::json($this->service->context(
+        return self::json($this->queries->execute(new PellRecipientCashContextQuery(
             $f->id('student_id'),
             $f->integer('year', 2000, 2200),
             $f->optionalId('source_id')
-        ));
+        )));
     }
 
     public function assets(ServerRequest $request): ResponseInterface
     {
         $f = new FormInput($request->getQueryParams());
-        return self::json($this->service->assets($f->id('student_id'), $f->optionalId('after')));
+        return self::json($this->queries->execute(new PellCashAssetsQuery(
+            $f->id('student_id'),
+            $f->optionalId('after')
+        )));
     }
 
     private function input(#[\SensitiveParameter] ServerRequest $request, bool $reissue = false): array
@@ -103,30 +121,30 @@ final readonly class PellRecipientCashController
     public function reissueContext(ServerRequest $request): ResponseInterface
     {
         $f = new FormInput($request->getQueryParams());
-        return self::json($this->service->reissueContext(
+        return self::json($this->queries->execute(new PellCashReissueContextQuery(
             $f->id('student_id'),
             $f->integer('year', 2000, 2200),
             $f->id('payment_id')
-        ));
+        )));
     }
 
     public function reviewReissue(#[\SensitiveParameter] ServerRequest $request): ResponseInterface
     {
         $f = FormInput::from($request);
-        return self::json($this->service->review(
+        return self::json($this->queries->execute(new ReviewPellRecipientCashQuery(
             $f->id('student_id'),
             $f->integer('year', 2000, 2200),
             $f->integer('version', 1, 63),
             $f->integer('account_version', 1, 1999),
             $this->input($request, true),
             $f->bodyText('reason')
-        ));
+        )));
     }
 
     public function confirmReissue(#[\SensitiveParameter] ServerRequest $request): ResponseInterface
     {
         $f = FormInput::from($request);
-        return self::json($this->service->confirm(
+        $command = new ConfirmPellRecipientCashCommand(
             $f->id('student_id'),
             $f->integer('year', 2000, 2200),
             $f->integer('version', 1, 63),
@@ -135,7 +153,9 @@ final readonly class PellRecipientCashController
             $f->bodyText('reason'),
             $f->id('operation_id'),
             $f->text('review_token', 8192)
-        ));
+        );
+        $this->commands->execute($command);
+        return self::json($this->queries->execute(new PellRecipientCashReceiptQuery(...get_object_vars($command))));
     }
 
     private function action(#[\SensitiveParameter] ServerRequest $request): array
@@ -154,20 +174,20 @@ final readonly class PellRecipientCashController
     public function review(#[\SensitiveParameter] ServerRequest $request): ResponseInterface
     {
         $f = FormInput::from($request);
-        return self::json($this->service->review(
+        return self::json($this->queries->execute(new ReviewPellRecipientCashQuery(
             $f->id('student_id'),
             $f->integer('year', 2000, 2200),
             $f->integer('version', 1, 63),
             $f->integer('account_version', 1, 1999),
             $this->input($request),
             $f->bodyText('reason')
-        ));
+        )));
     }
 
     public function confirm(#[\SensitiveParameter] ServerRequest $request): ResponseInterface
     {
         $f = FormInput::from($request);
-        return self::json($this->service->confirm(
+        $command = new ConfirmPellRecipientCashCommand(
             $f->id('student_id'),
             $f->integer('year', 2000, 2200),
             $f->integer('version', 1, 63),
@@ -176,26 +196,28 @@ final readonly class PellRecipientCashController
             $f->bodyText('reason'),
             $f->id('operation_id'),
             $f->text('review_token', 8192)
-        ));
+        );
+        $this->commands->execute($command);
+        return self::json($this->queries->execute(new PellRecipientCashReceiptQuery(...get_object_vars($command))));
     }
 
     public function reviewOutcome(#[\SensitiveParameter] ServerRequest $request): ResponseInterface
     {
         $f = FormInput::from($request);
-        return self::json($this->service->reviewOutcome(
+        return self::json($this->queries->execute(new ReviewPellCashOutcomeQuery(
             $f->id('student_id'),
             $f->integer('year', 2000, 2200),
             $f->id('payment_id'),
             $f->integer('version', 1, 31),
             $this->action($request),
             $f->bodyText('reason')
-        ));
+        )));
     }
 
     public function confirmOutcome(#[\SensitiveParameter] ServerRequest $request): ResponseInterface
     {
         $f = FormInput::from($request);
-        return self::json($this->service->confirmOutcome(
+        $command = new ConfirmPellCashOutcomeCommand(
             $f->id('student_id'),
             $f->integer('year', 2000, 2200),
             $f->id('payment_id'),
@@ -204,6 +226,8 @@ final readonly class PellRecipientCashController
             $f->bodyText('reason'),
             $f->id('operation_id'),
             $f->text('review_token', 8192)
-        ));
+        );
+        $this->commands->execute($command);
+        return self::json($this->queries->execute(new PellCashOutcomeReceiptQuery(...get_object_vars($command))));
     }
 }

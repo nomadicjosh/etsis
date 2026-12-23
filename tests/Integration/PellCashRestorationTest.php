@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Integration;
 
 use Domain\Finance\ValueObject\AccountId;
+use Domain\Shared\Exception\RecordNotFoundException;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\PellCashRestorationFixture;
 
@@ -49,7 +50,13 @@ final class PellCashRestorationTest extends TestCase
         $award = $p->p->ledger->load($p->award);
         $input = $f->input();
         $review = $f->review($input);
+        try {
+            $f->confirmed($review, $input);
+            self::fail('A read-back must not exist before the write.');
+        } catch (RecordNotFoundException) {
+        }
         $saved = $f->confirm($review, $input);
+        self::assertSame($saved, $f->confirmed($review, $input));
         self::assertSame($saved, $f->confirm($review, $input));
         $cash = $f->f->ledger->load($f->payment);
         $a = $cash['state']['restorations'][0];

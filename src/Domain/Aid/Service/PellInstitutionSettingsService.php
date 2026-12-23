@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Domain\Aid\Service;
 
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Access\Repository\AccessRepository;
 use Domain\Aid\PellInstitutionSettings;
 use Domain\Aid\ValueObject\SapRules;
@@ -238,6 +239,30 @@ final readonly class PellInstitutionSettingsService
         EntityId $operation,
         #[\SensitiveParameter] string $token,
     ): array {
+        return $this->confirming($year, $version, $input, $reason, $operation, $token, false);
+    }
+
+    /** Reads back a confirmed operation by its id; records no new fact and throws when none was recorded. */
+    public function confirmed(
+        int $year,
+        int $version,
+        #[\SensitiveParameter] array $input,
+        #[\SensitiveParameter] string $reason,
+        EntityId $operation,
+        #[\SensitiveParameter] string $token,
+    ): array {
+        return $this->confirming($year, $version, $input, $reason, $operation, $token, true);
+    }
+
+    private function confirming(
+        int $year,
+        int $version,
+        #[\SensitiveParameter] array $input,
+        #[\SensitiveParameter] string $reason,
+        EntityId $operation,
+        #[\SensitiveParameter] string $token,
+        bool $replay,
+    ): array {
         return $this->transactions->run(function () use (
             $year,
             $version,
@@ -245,6 +270,7 @@ final readonly class PellInstitutionSettingsService
             $reason,
             $operation,
             $token,
+            $replay,
         ): array {
             $this->roles->lock();
             $actor = $this->authorize();
@@ -284,6 +310,9 @@ final readonly class PellInstitutionSettingsService
                     "version" => $item["version"],
                     "event_id" => $item["event_id"],
                 ];
+            }
+            if ($replay) {
+                throw new RecordNotFoundException();
             }
             $p = $this->proposal($year, $version, $input, $reason);
             $this->proof->validate(

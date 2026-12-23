@@ -6,7 +6,12 @@ namespace Application\Http\Controller;
 
 use Application\Aid\PellCashForm;
 use Application\Http\FormInput;
-use Domain\Aid\Service\PellReturnBankService;
+use Codefy\CommandBus\CommandBus;
+use Codefy\QueryBus\QueryBus;
+use Domain\Aid\Command\ConfirmPellReturnBankCommand;
+use Domain\Aid\Query\PellReturnBankContextQuery;
+use Domain\Aid\Query\PellReturnBankReceiptQuery;
+use Domain\Aid\Query\ReviewPellReturnBankQuery;
 use Domain\Aid\ValueObject\PellReturnBankRules;
 use Domain\Finance\ValueObject\LedgerSchema;
 use Laminas\Diactoros\Response\JsonResponse;
@@ -15,7 +20,7 @@ use Qubus\Http\ServerRequest;
 
 final readonly class PellReturnBankController
 {
-    public function __construct(private PellReturnBankService $service)
+    public function __construct(private CommandBus $commands, private QueryBus $queries)
     {
     }
 
@@ -75,14 +80,14 @@ final readonly class PellReturnBankController
     {
         $raw = $request->getQueryParams();
         $f = new FormInput($raw);
-        return self::json($this->service->context(
+        return self::json($this->queries->execute(new PellReturnBankContextQuery(
             $f->id('student_id'),
             $f->integer('year', 2000, 2200),
             $f->id('payment_id'),
             $f->id('return_id'),
             $f->text('kind', 30),
             ($raw['attempt_id'] ?? null) === null ? null : $f->id('attempt_id')
-        ));
+        )));
     }
 
     public function review(#[\SensitiveParameter] ServerRequest $request): ResponseInterface
@@ -90,7 +95,7 @@ final readonly class PellReturnBankController
         $input = $this->input($request);
         $raw = $request->getParsedBody();
         $f = FormInput::from($request);
-        return self::json($this->service->review(
+        return self::json($this->queries->execute(new ReviewPellReturnBankQuery(
             $f->id('student_id'),
             $f->integer('year', 2000, 2200),
             $f->id('payment_id'),
@@ -99,7 +104,7 @@ final readonly class PellReturnBankController
             $raw['award_version'] === null ? null : $f->integer('award_version', 1, 64),
             $input,
             $f->bodyText('reason')
-        ));
+        )));
     }
 
     public function confirm(#[\SensitiveParameter] ServerRequest $request): ResponseInterface
@@ -107,7 +112,7 @@ final readonly class PellReturnBankController
         $input = $this->input($request);
         $raw = $request->getParsedBody();
         $f = FormInput::from($request);
-        return self::json($this->service->confirm(
+        $command = new ConfirmPellReturnBankCommand(
             $f->id('student_id'),
             $f->integer('year', 2000, 2200),
             $f->id('payment_id'),
@@ -118,6 +123,8 @@ final readonly class PellReturnBankController
             $f->bodyText('reason'),
             $f->id('operation_id'),
             $f->text('review_token', 8192)
-        ));
+        );
+        $this->commands->execute($command);
+        return self::json($this->queries->execute(new PellReturnBankReceiptQuery(...get_object_vars($command))));
     }
 }

@@ -6,7 +6,14 @@ namespace Application\Http\Controller;
 
 use Application\Aid\PellCashForm;
 use Application\Http\FormInput;
-use Domain\Aid\Service\PellPostingService;
+use Codefy\CommandBus\CommandBus;
+use Codefy\QueryBus\QueryBus;
+use Domain\Aid\Command\ConfirmPellPostingCommand;
+use Domain\Aid\Query\ConfirmedPellPostingQuery;
+use Domain\Aid\Query\PellPostingCashContextQuery;
+use Domain\Aid\Query\PellPostingContextQuery;
+use Domain\Aid\Query\PellPostingCounterpartsQuery;
+use Domain\Aid\Query\ReviewPellPostingQuery;
 use Domain\Aid\ValueObject\PellFinancialActions;
 use Domain\Finance\ValueObject\LedgerSchema;
 use Laminas\Diactoros\Response\JsonResponse;
@@ -15,7 +22,7 @@ use Qubus\Http\ServerRequest;
 
 final readonly class PellPostingController
 {
-    public function __construct(private PellPostingService $service)
+    public function __construct(private CommandBus $commands, private QueryBus $queries)
     {
     }
 
@@ -60,21 +67,21 @@ final readonly class PellPostingController
     public function review(#[\SensitiveParameter] ServerRequest $request): ResponseInterface
     {
         $f = FormInput::from($request);
-        return new JsonResponse($this->service->review(
+        return new JsonResponse($this->queries->execute(new ReviewPellPostingQuery(
             $f->id('student_id'),
             $f->integer('year', 2000, 2200),
             $f->integer('version', 1, 63),
             $f->integer('account_version', 1, 1999),
             $this->input($request),
             $f->bodyText('reason')
-        ), 200, ['Cache-Control' => 'private, no-store']);
+        )), 200, ['Cache-Control' => 'private, no-store']);
     }
 
     public function context(ServerRequest $request): ResponseInterface
     {
         $f = new FormInput($request->getQueryParams());
         return new JsonResponse(
-            $this->service->context($f->id('student_id'), $f->integer('year', 2000, 2200)),
+            $this->queries->execute(new PellPostingContextQuery($f->id('student_id'), $f->integer('year', 2000, 2200))),
             200,
             ['Cache-Control' => 'private, no-store']
         );
@@ -83,18 +90,18 @@ final readonly class PellPostingController
     public function cashContext(ServerRequest $request): ResponseInterface
     {
         $f = new FormInput($request->getQueryParams());
-        return new JsonResponse($this->service->cashContext(
+        return new JsonResponse($this->queries->execute(new PellPostingCashContextQuery(
             $f->id('student_id'),
             $f->integer('year', 2000, 2200),
             $f->id('source_id')
-        ), 200, ['Cache-Control' => 'private, no-store']);
+        )), 200, ['Cache-Control' => 'private, no-store']);
     }
 
     public function counterparts(ServerRequest $request): ResponseInterface
     {
         $f = new FormInput($request->getQueryParams());
         return new JsonResponse(
-            $this->service->counterparts($f->id('student_id'), $f->optionalId('after')),
+            $this->queries->execute(new PellPostingCounterpartsQuery($f->id('student_id'), $f->optionalId('after'))),
             200,
             ['Cache-Control' => 'private, no-store']
         );
@@ -103,17 +110,19 @@ final readonly class PellPostingController
     public function confirm(#[\SensitiveParameter] ServerRequest $request): ResponseInterface
     {
         $f = FormInput::from($request);
+        $args = [
+            $f->id('student_id'),
+            $f->integer('year', 2000, 2200),
+            $f->integer('version', 1, 63),
+            $f->integer('account_version', 1, 1999),
+            $this->input($request),
+            $f->bodyText('reason'),
+            $f->id('operation_id'),
+            $f->text('review_token', 8192),
+        ];
+        $this->commands->execute(new ConfirmPellPostingCommand(...$args));
         return new JsonResponse(
-            $this->service->confirm(
-                $f->id('student_id'),
-                $f->integer('year', 2000, 2200),
-                $f->integer('version', 1, 63),
-                $f->integer('account_version', 1, 1999),
-                $this->input($request),
-                $f->bodyText('reason'),
-                $f->id('operation_id'),
-                $f->text('review_token', 8192)
-            ),
+            $this->queries->execute(new ConfirmedPellPostingQuery(...$args)),
             200,
             ['Cache-Control' => 'private, no-store']
         );

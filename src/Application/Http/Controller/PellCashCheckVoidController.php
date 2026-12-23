@@ -6,14 +6,19 @@ namespace Application\Http\Controller;
 
 use Application\Aid\PellCashForm;
 use Application\Http\FormInput;
-use Domain\Aid\Service\PellCashRestorationService;
+use Codefy\CommandBus\CommandBus;
+use Codefy\QueryBus\QueryBus;
+use Domain\Aid\Command\ConfirmPellCashRecoveryCommand;
+use Domain\Aid\Query\PellCashRecoveryContextQuery;
+use Domain\Aid\Query\PellCashRecoveryReceiptQuery;
+use Domain\Aid\Query\ReviewPellCashRecoveryQuery;
 use Laminas\Diactoros\Response\JsonResponse;
 use Psr\Http\Message\ResponseInterface;
 use Qubus\Http\ServerRequest;
 
 final readonly class PellCashCheckVoidController
 {
-    public function __construct(private PellCashRestorationService $service)
+    public function __construct(private CommandBus $commands, private QueryBus $queries)
     {
     }
 
@@ -34,18 +39,18 @@ final readonly class PellCashCheckVoidController
     public function context(ServerRequest $request): ResponseInterface
     {
         $f = new FormInput($request->getQueryParams());
-        return self::json($this->service->context(
+        return self::json($this->queries->execute(new PellCashRecoveryContextQuery(
             $f->id('student_id'),
             $f->integer('year', 2000, 2200),
             $f->id('payment_id'),
-            kind: 'void_check'
-        ));
+            'void_check'
+        )));
     }
 
     public function review(#[\SensitiveParameter] ServerRequest $request): ResponseInterface
     {
         $f = FormInput::from($request);
-        return self::json($this->service->review(
+        return self::json($this->queries->execute(new ReviewPellCashRecoveryQuery(
             $f->id('student_id'),
             $f->integer('year', 2000, 2200),
             $f->id('payment_id'),
@@ -53,14 +58,14 @@ final readonly class PellCashCheckVoidController
             $f->integer('account_version', 1, 1999),
             $this->input($request),
             $f->bodyText('reason'),
-            kind: 'void_check'
-        ));
+            'void_check'
+        )));
     }
 
     public function confirm(#[\SensitiveParameter] ServerRequest $request): ResponseInterface
     {
         $f = FormInput::from($request);
-        return self::json($this->service->confirm(
+        $command = new ConfirmPellCashRecoveryCommand(
             $f->id('student_id'),
             $f->integer('year', 2000, 2200),
             $f->id('payment_id'),
@@ -70,7 +75,9 @@ final readonly class PellCashCheckVoidController
             $f->bodyText('reason'),
             $f->id('operation_id'),
             $f->text('review_token', 8192),
-            kind: 'void_check'
-        ));
+            'void_check'
+        );
+        $this->commands->execute($command);
+        return self::json($this->queries->execute(new PellCashRecoveryReceiptQuery(...get_object_vars($command))));
     }
 }

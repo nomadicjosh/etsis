@@ -6,6 +6,7 @@ namespace Tests\Integration;
 
 use Domain\Aid\ValueObject\PellCashPaymentRules;
 use Domain\Finance\ValueObject\AccountId;
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\ValueObject\EntityId;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\PellCashPaymentFixture;
@@ -64,7 +65,24 @@ final class PellCashPaymentTest extends TestCase
             new EntityId($review['operation_id']),
             $review['review_token']
         );
-        return [$save(), $save];
+        $read = fn() => $f->service->confirmedOutcome(
+            $f->posting->student,
+            2026,
+            $id,
+            $version,
+            $action,
+            'Fictional actual recipient payment outcome.',
+            new EntityId($review['operation_id']),
+            $review['review_token']
+        );
+        try {
+            $read();
+            self::fail('A read-back must not exist before the write.');
+        } catch (RecordNotFoundException) {
+        }
+        $saved = $save();
+        self::assertSame($saved, $read());
+        return [$saved, $save];
     }
     private function fixture(): PellCashPaymentFixture
     {
@@ -81,7 +99,13 @@ final class PellCashPaymentTest extends TestCase
         $grants = $s->sql->rows('sis_aid_packages');
         $input = $f->input();
         $review = $f->review($input);
+        try {
+            $f->confirmed($review, $input);
+            self::fail('A read-back must not exist before the write.');
+        } catch (RecordNotFoundException) {
+        }
         $saved = $f->confirm($review, $input);
+        self::assertSame($saved, $f->confirmed($review, $input));
         $cash = $f->ledger->load(new EntityId($saved['id']));
         self::assertSame('issued', $cash['state']['status']);
         self::assertNull($cash['state']['received_on']);

@@ -14,6 +14,7 @@ use Domain\Finance\ValueObject\LedgerSchema;
 use Domain\Shared\EventSourcing\EventContext;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\Persistence\UnitOfWork;
 use Domain\Shared\Security\StudentAccess;
 use Domain\Shared\Service\Clock;
@@ -281,7 +282,64 @@ final readonly class PellReturnCodService
         EntityId $operation,
         #[\SensitiveParameter] string $token
     ): array {
+        return $this->confirmStep(
+            false,
+            $student,
+            $year,
+            $payment,
+            $version,
+            $accountVersion,
+            $awardVersion,
+            $input,
+            $reason,
+            $operation,
+            $token
+        );
+    }
+
+    /** Reads back an accepted confirm without writing; throws when nothing was accepted. */
+    public function confirmed(
+        EntityId $student,
+        int $year,
+        EntityId $payment,
+        int $version,
+        int $accountVersion,
+        int $awardVersion,
+        #[\SensitiveParameter] array $input,
+        #[\SensitiveParameter] string $reason,
+        EntityId $operation,
+        #[\SensitiveParameter] string $token
+    ): array {
+        return $this->confirmStep(
+            true,
+            $student,
+            $year,
+            $payment,
+            $version,
+            $accountVersion,
+            $awardVersion,
+            $input,
+            $reason,
+            $operation,
+            $token
+        );
+    }
+
+    private function confirmStep(
+        bool $replay,
+        EntityId $student,
+        int $year,
+        EntityId $payment,
+        int $version,
+        int $accountVersion,
+        int $awardVersion,
+        #[\SensitiveParameter] array $input,
+        #[\SensitiveParameter] string $reason,
+        EntityId $operation,
+        #[\SensitiveParameter] string $token
+    ): array {
         return $this->transactions->run(function () use (
+            $replay,
             $student,
             $year,
             $payment,
@@ -326,11 +384,16 @@ final readonly class PellReturnCodService
                     LedgerSchema::hash($p),
                     true
                 );
-                $this->audit->record($actor, 'pell_return_cod.receipt_read', $payment);
+                if (!$replay) {
+                    $this->audit->record($actor, 'pell_return_cod.receipt_read', $payment);
+                }
                 if ($basic['scope'] !== $this->basic($student, $year, $payment)['scope']) {
                     throw new ConcurrentModificationException();
                 }
                 return ['id' => $payment->value, 'version' => $item['version'], 'event_id' => $item['event_id']];
+            }
+            if ($replay) {
+                throw new RecordNotFoundException();
             }
             $r = $this->capture($student, $year, $payment);
             $p = $this->proposal($r, $version, $accountVersion, $awardVersion, $input, $reason);

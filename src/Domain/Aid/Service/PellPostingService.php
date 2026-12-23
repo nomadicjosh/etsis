@@ -500,6 +500,44 @@ final readonly class PellPostingService
         EntityId $operation,
         #[\SensitiveParameter] string $token,
     ): array {
+        return $this->confirming(
+            $student,
+            $year,
+            $version,
+            $accountVersion,
+            $input,
+            $reason,
+            $operation,
+            $token,
+            false,
+        );
+    }
+
+    /** Reads back a confirmed operation by its id; records no new fact and throws when none was recorded. */
+    public function confirmed(
+        EntityId $student,
+        int $year,
+        int $version,
+        int $accountVersion,
+        #[\SensitiveParameter] array $input,
+        #[\SensitiveParameter] string $reason,
+        EntityId $operation,
+        #[\SensitiveParameter] string $token,
+    ): array {
+        return $this->confirming($student, $year, $version, $accountVersion, $input, $reason, $operation, $token, true);
+    }
+
+    private function confirming(
+        EntityId $student,
+        int $year,
+        int $version,
+        int $accountVersion,
+        #[\SensitiveParameter] array $input,
+        #[\SensitiveParameter] string $reason,
+        EntityId $operation,
+        #[\SensitiveParameter] string $token,
+        bool $replay,
+    ): array {
         return $this->transactions->run(function () use (
             $student,
             $year,
@@ -508,7 +546,8 @@ final readonly class PellPostingService
             $input,
             $reason,
             $operation,
-            $token
+            $token,
+            $replay,
         ): array {
             $scope = $this->lock($student);
             $id = PellAwardLedger::id($student, $year);
@@ -556,6 +595,9 @@ final readonly class PellPostingService
                     throw new ConcurrentModificationException();
                 }
                 return ['id' => $id->value, 'version' => $item['version'], 'event_id' => $item['event_id']];
+            }
+            if ($replay) {
+                throw new RecordNotFoundException();
             }
             $r = $this->proposal($student, $year, $version, $accountVersion, $input, $reason, $operation);
             $p = $r['proposal'];

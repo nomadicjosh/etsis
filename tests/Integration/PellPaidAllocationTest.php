@@ -276,6 +276,29 @@ final class PellPaidAllocationTest extends TestCase
         ));
     }
 
+    public function testConfirmedAllocationReadsBackItsReceiptWithoutRecordingAnEvent(): void
+    {
+        [$f, $revision] = $this->recorded();
+        $p = $f->posting;
+        $s = $p->p->f->sap->sap->aid->g->sis;
+        $service = $this->service($f);
+        $c = $service->context($p->student, 2026);
+        $input = $this->input($revision, 319750, $c);
+        $reason = 'Fictional independently approved revised allocation and outstanding clearance.';
+        $review = $service->review($p->student, 2026, $c['version'], $input, $reason);
+        $args = [$p->student, 2026, $c['version'], $input, $reason,
+            new EntityId($review['operation_id']), $review['review_token']];
+        try {
+            $service->confirmed(...$args);
+            self::fail('An unrecorded allocation must not read back.');
+        } catch (\Domain\Shared\Exception\RecordNotFoundException) {
+        }
+        $saved = $service->confirm(...$args);
+        $events = $s->sql->rows('sis_history_events');
+        self::assertSame($saved, $service->confirmed(...$args));
+        self::assertSame($events, $s->sql->rows('sis_history_events'));
+    }
+
     public function testWrongPurposeProofMissingQualificationsAndStaleVersionsCannotApproveAnAllocation(): void
     {
         [$f, $revision] = $this->recorded();

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Domain\Aid\Service;
 
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Aid\ValueObject\PellAwardRules;
 use Domain\Aid\ValueObject\PellPaidAllocationRules;
 use Domain\Aid\ValueObject\PellPaidRevisionRules;
@@ -153,7 +154,33 @@ final readonly class PellPaidAllocationService
         #[\SensitiveParameter] array $input,
         #[\SensitiveParameter] string $reason,
         EntityId $operation,
-        #[\SensitiveParameter] string $token
+        #[\SensitiveParameter] string $token,
+    ): array {
+        return $this->confirming($student, $year, $version, $input, $reason, $operation, $token, false);
+    }
+
+    /** Reads back a confirmed operation by its id; records no new fact and throws when none was recorded. */
+    public function confirmed(
+        EntityId $student,
+        int $year,
+        int $version,
+        #[\SensitiveParameter] array $input,
+        #[\SensitiveParameter] string $reason,
+        EntityId $operation,
+        #[\SensitiveParameter] string $token,
+    ): array {
+        return $this->confirming($student, $year, $version, $input, $reason, $operation, $token, true);
+    }
+
+    private function confirming(
+        EntityId $student,
+        int $year,
+        int $version,
+        #[\SensitiveParameter] array $input,
+        #[\SensitiveParameter] string $reason,
+        EntityId $operation,
+        #[\SensitiveParameter] string $token,
+        bool $replay,
     ): array {
         return $this->transactions->run(function () use (
             $student,
@@ -162,7 +189,8 @@ final readonly class PellPaidAllocationService
             $input,
             $reason,
             $operation,
-            $token
+            $token,
+            $replay,
         ): array {
             // Receipt lookup must not depend on the latest calculation still being current.
             $initial = $this->sources->paidAllocationReceiptRoot($student, $year);
@@ -206,6 +234,9 @@ final readonly class PellPaidAllocationService
                     }
                     return ['id' => $root['id'], 'version' => $h['version'], 'event_id' => $h['event_id']];
                 }
+            }
+            if ($replay) {
+                throw new RecordNotFoundException();
             }
             $c = $this->sources->paidAllocationSources($student, $year);
             $p = $this->proposal($c, $version, $input, $reason, $operation);

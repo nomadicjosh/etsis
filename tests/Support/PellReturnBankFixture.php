@@ -110,4 +110,25 @@ final class PellReturnBankFixture
             $review['review_token']
         );
     }
+
+    public function confirmed(
+        #[\SensitiveParameter] array $review,
+        #[\SensitiveParameter] array $input,
+        int $version
+    ): array {
+        $cash = $this->returns->bank->f;
+        $p = $cash->posting;
+        return $this->service->confirmed(
+            $p->student,
+            2026,
+            $this->returns->bank->payment,
+            $version,
+            PellReturnBankRules::financial($input['kind']) ? 6 : null,
+            PellReturnBankRules::financial($input['kind']) ? 3 : null,
+            $input,
+            'Fictional actual G5 bank outcome.',
+            new EntityId($review['operation_id']),
+            $review['review_token']
+        );
+    }
 }

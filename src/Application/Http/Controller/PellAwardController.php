@@ -5,7 +5,13 @@ declare(strict_types=1);
 namespace Application\Http\Controller;
 
 use Application\Http\FormInput;
-use Domain\Aid\Service\PellAwardService;
+use Codefy\CommandBus\CommandBus;
+use Codefy\QueryBus\QueryBus;
+use Domain\Aid\Command\ConfirmPellAwardCommand;
+use Domain\Aid\Query\ConfirmedPellAwardQuery;
+use Domain\Aid\Query\PellAwardContextQuery;
+use Domain\Aid\Query\PellAwardQuery;
+use Domain\Aid\Query\ReviewPellAwardQuery;
 use Domain\Aid\ValueObject\PellAwardRules;
 use Domain\Finance\ValueObject\LedgerSchema;
 use Laminas\Diactoros\Response\JsonResponse;
@@ -14,7 +20,7 @@ use Qubus\Http\ServerRequest;
 
 final readonly class PellAwardController
 {
-    public function __construct(private PellAwardService $service)
+    public function __construct(private CommandBus $commands, private QueryBus $queries)
     {
     }
 
@@ -31,13 +37,13 @@ final readonly class PellAwardController
     ): ResponseInterface {
         $f = new FormInput($request->getQueryParams());
         return $this->json(
-            $this->service->show(
+            $this->queries->execute(new PellAwardQuery(
                 $f->id("student_id"),
                 $f->integer("year", 2000, 2200),
                 $mode,
                 $f->optionalInteger("version"),
                 $f->optionalInteger("before") ?? 65,
-            ),
+            )),
         );
     }
 
@@ -55,10 +61,10 @@ final readonly class PellAwardController
     {
         $f = new FormInput($request->getQueryParams());
         return $this->json(
-            $this->service->context(
+            $this->queries->execute(new PellAwardContextQuery(
                 $f->id("student_id"),
                 $f->integer("year", 2000, 2200),
-            ),
+            )),
         );
     }
 
@@ -111,29 +117,29 @@ final readonly class PellAwardController
     {
         $f = FormInput::from($request);
         return $this->json(
-            $this->service->review(
+            $this->queries->execute(new ReviewPellAwardQuery(
                 $f->id("student_id"),
                 $f->integer("year", 2000, 2200),
                 $f->integer("version", 0, 64),
                 $this->input($f),
                 $f->bodyText("reason"),
-            ),
+            )),
         );
     }
 
     public function confirm(ServerRequest $request): ResponseInterface
     {
         $f = FormInput::from($request);
-        return $this->json(
-            $this->service->confirm(
-                $f->id("student_id"),
-                $f->integer("year", 2000, 2200),
-                $f->integer("version", 0, 64),
-                $this->input($f),
-                $f->bodyText("reason"),
-                $f->id("operation_id"),
-                $f->text("review_token", 50000),
-            ),
-        );
+        $args = [
+            $f->id("student_id"),
+            $f->integer("year", 2000, 2200),
+            $f->integer("version", 0, 64),
+            $this->input($f),
+            $f->bodyText("reason"),
+            $f->id("operation_id"),
+            $f->text("review_token", 50000),
+        ];
+        $this->commands->execute(new ConfirmPellAwardCommand(...$args));
+        return $this->json($this->queries->execute(new ConfirmedPellAwardQuery(...$args)));
     }
 }

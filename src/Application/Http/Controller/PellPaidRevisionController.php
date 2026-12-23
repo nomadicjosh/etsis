@@ -5,7 +5,12 @@ declare(strict_types=1);
 namespace Application\Http\Controller;
 
 use Application\Http\FormInput;
-use Domain\Aid\Service\PellPaidRevisionService;
+use Codefy\CommandBus\CommandBus;
+use Codefy\QueryBus\QueryBus;
+use Domain\Aid\Command\ConfirmPellPaidRevisionCommand;
+use Domain\Aid\Query\ConfirmedPellPaidRevisionQuery;
+use Domain\Aid\Query\PellPaidRevisionContextQuery;
+use Domain\Aid\Query\ReviewPellPaidRevisionQuery;
 use Domain\Aid\ValueObject\PellPaidRevisionRules;
 use Laminas\Diactoros\Response\JsonResponse;
 use Psr\Http\Message\ResponseInterface;
@@ -13,7 +18,7 @@ use Qubus\Http\ServerRequest;
 
 final readonly class PellPaidRevisionController
 {
-    public function __construct(private PellPaidRevisionService $service)
+    public function __construct(private CommandBus $commands, private QueryBus $queries)
     {
     }
 
@@ -35,32 +40,36 @@ final readonly class PellPaidRevisionController
     public function context(ServerRequest $request): ResponseInterface
     {
         $f = new FormInput($request->getQueryParams());
-        return self::json($this->service->context($f->id('student_id'), $f->integer('year', 2000, 2200)));
+        return self::json($this->queries->execute(
+            new PellPaidRevisionContextQuery($f->id('student_id'), $f->integer('year', 2000, 2200))
+        ));
     }
 
     public function review(#[\SensitiveParameter] ServerRequest $request): ResponseInterface
     {
         $f = FormInput::from($request);
-        return self::json($this->service->review(
+        return self::json($this->queries->execute(new ReviewPellPaidRevisionQuery(
             $f->id('student_id'),
             $f->integer('year', 2000, 2200),
             $f->integer('version', 1, 63),
             self::input($f),
             $f->bodyText('reason')
-        ));
+        )));
     }
 
     public function confirm(#[\SensitiveParameter] ServerRequest $request): ResponseInterface
     {
         $f = FormInput::from($request);
-        return self::json($this->service->confirm(
+        $args = [
             $f->id('student_id'),
             $f->integer('year', 2000, 2200),
             $f->integer('version', 1, 63),
             self::input($f),
             $f->bodyText('reason'),
             $f->id('operation_id'),
-            $f->text('review_token', 8192)
-        ));
+            $f->text('review_token', 8192),
+        ];
+        $this->commands->execute(new ConfirmPellPaidRevisionCommand(...$args));
+        return self::json($this->queries->execute(new ConfirmedPellPaidRevisionQuery(...$args)));
     }
 }

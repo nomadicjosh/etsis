@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Integration;
 
 use Application\Http\Controller\InstitutionalSsoController;
+use Domain\User\Service\InstitutionalSignInHandoff;
 use Application\Http\Security\{InstitutionalBrowserCookies, InstitutionalSignInOptions};
 use Codefy\Framework\Auth\Gate;
 use Defuse\Crypto\{Crypto, Key};
@@ -39,12 +40,18 @@ final class InstitutionalSsoHttpTest extends TestCase
         );
         $gate = $this->createStub(Gate::class);
         $gate->method('isLoggedIn')->willReturnCallback(fn(): bool => $this->signedIn);
-        $this->controller = new InstitutionalSsoController(
+        require_once dirname(__DIR__) . '/Support/ServiceBuses.php';
+        $buses = new \ServiceBuses(
             $f->attempt->service(),
             $f->service(),
+            $f->authority,
+            new InstitutionalSignInHandoff()
+        );
+        $this->controller = new InstitutionalSsoController(
+            $buses->commands(),
+            $buses->queries(),
             $this->browser,
             $f->reader,
-            $f->authority,
             $gate,
             $f->config
         );

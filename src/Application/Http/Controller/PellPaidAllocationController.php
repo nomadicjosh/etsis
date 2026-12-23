@@ -6,7 +6,12 @@ namespace Application\Http\Controller;
 
 use Application\Aid\PellCashForm;
 use Application\Http\FormInput;
-use Domain\Aid\Service\PellPaidAllocationService;
+use Codefy\CommandBus\CommandBus;
+use Codefy\QueryBus\QueryBus;
+use Domain\Aid\Command\ConfirmPellPaidAllocationCommand;
+use Domain\Aid\Query\ConfirmedPellPaidAllocationQuery;
+use Domain\Aid\Query\PellPaidAllocationContextQuery;
+use Domain\Aid\Query\ReviewPellPaidAllocationQuery;
 use Domain\Aid\ValueObject\PellPaidAllocationRules;
 use Domain\Finance\ValueObject\LedgerSchema;
 use Laminas\Diactoros\Response\JsonResponse;
@@ -15,7 +20,7 @@ use Qubus\Http\ServerRequest;
 
 final readonly class PellPaidAllocationController
 {
-    public function __construct(private PellPaidAllocationService $service)
+    public function __construct(private CommandBus $commands, private QueryBus $queries)
     {
     }
 
@@ -61,32 +66,36 @@ final readonly class PellPaidAllocationController
     public function context(ServerRequest $request): ResponseInterface
     {
         $f = new FormInput($request->getQueryParams());
-        return self::json($this->service->context($f->id('student_id'), $f->integer('year', 2000, 2200)));
+        return self::json($this->queries->execute(
+            new PellPaidAllocationContextQuery($f->id('student_id'), $f->integer('year', 2000, 2200))
+        ));
     }
 
     public function review(#[\SensitiveParameter] ServerRequest $request): ResponseInterface
     {
         $f = FormInput::from($request);
-        return self::json($this->service->review(
+        return self::json($this->queries->execute(new ReviewPellPaidAllocationQuery(
             $f->id('student_id'),
             $f->integer('year', 2000, 2200),
             $f->integer('version', 1, 63),
             self::input($request),
             $f->bodyText('reason')
-        ));
+        )));
     }
 
     public function confirm(#[\SensitiveParameter] ServerRequest $request): ResponseInterface
     {
         $f = FormInput::from($request);
-        return self::json($this->service->confirm(
+        $args = [
             $f->id('student_id'),
             $f->integer('year', 2000, 2200),
             $f->integer('version', 1, 63),
             self::input($request),
             $f->bodyText('reason'),
             $f->id('operation_id'),
-            $f->text('review_token', 8192)
-        ));
+            $f->text('review_token', 8192),
+        ];
+        $this->commands->execute(new ConfirmPellPaidAllocationCommand(...$args));
+        return self::json($this->queries->execute(new ConfirmedPellPaidAllocationQuery(...$args)));
     }
 }

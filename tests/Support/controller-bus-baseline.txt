@@ -1,15 +1,2 @@
 # Controllers that still call domain services directly instead of the command and query buses.
 # Retrofit removes names from this list; BusConventionTest refuses additions.
-InstitutionalSsoController
-PellAwardController
-PellCashCheckVoidController
-PellCashProgramReturnController
-PellCashRestorationController
-PellOverpaymentController
-PellPaidAllocationController
-PellPaidRevisionController
-PellPostingController
-PellRecipientCashController
-PellReturnBankController
-PellReturnCodController
-PellSettingsController

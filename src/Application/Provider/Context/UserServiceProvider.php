@@ -47,6 +47,8 @@ final class UserServiceProvider extends ContextServiceProvider
 
     protected function wire(): void
     {
+        // One take-once handoff per request, so a completed sign-in's sealed cookie reaches its read-back.
+        $this->codefy->share(\Domain\User\Service\InstitutionalSignInHandoff::class);
         // Auth configuration translates messages through the bootstrapped application.
         // Resolve it only when the account service is requested, after provider registration.
         $this->codefy->delegate(\Domain\User\Service\PersonAccountEditor::class, function () {

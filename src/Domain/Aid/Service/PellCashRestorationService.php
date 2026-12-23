@@ -18,6 +18,7 @@ use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\EventSourcing\EventContext;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\Persistence\UnitOfWork;
 use Domain\Shared\Service\Clock;
 use Domain\Shared\Service\ReviewProof;
@@ -277,7 +278,64 @@ final readonly class PellCashRestorationService
         #[\SensitiveParameter] string $token,
         string $kind = 'restore'
     ): array {
+        return $this->confirmStep(
+            false,
+            $student,
+            $year,
+            $id,
+            $version,
+            $accountVersion,
+            $input,
+            $reason,
+            $operation,
+            $token,
+            $kind
+        );
+    }
+
+    /** Reads back an accepted confirm without writing; throws when nothing was accepted. */
+    public function confirmed(
+        EntityId $student,
+        int $year,
+        EntityId $id,
+        int $version,
+        int $accountVersion,
+        #[\SensitiveParameter] array $input,
+        #[\SensitiveParameter] string $reason,
+        EntityId $operation,
+        #[\SensitiveParameter] string $token,
+        string $kind = 'restore'
+    ): array {
+        return $this->confirmStep(
+            true,
+            $student,
+            $year,
+            $id,
+            $version,
+            $accountVersion,
+            $input,
+            $reason,
+            $operation,
+            $token,
+            $kind
+        );
+    }
+
+    private function confirmStep(
+        bool $replay,
+        EntityId $student,
+        int $year,
+        EntityId $id,
+        int $version,
+        int $accountVersion,
+        #[\SensitiveParameter] array $input,
+        #[\SensitiveParameter] string $reason,
+        EntityId $operation,
+        #[\SensitiveParameter] string $token,
+        string $kind = 'restore'
+    ): array {
         return $this->transactions->run(function () use (
+            $replay,
             $student,
             $year,
             $id,
@@ -324,16 +382,23 @@ final readonly class PellCashRestorationService
                     true
                 );
                 $this->verifyReceipt($basis, $item);
-                $this->audit->record(
-                    $actor,
-                    $kind === 'void_check' ? 'pell_cash.check_void_receipt_read' : 'pell_cash.restoration_receipt_read',
-                    $id
-                );
+                if (!$replay) {
+                    $this->audit->record(
+                        $actor,
+                        $kind === 'void_check'
+                            ? 'pell_cash.check_void_receipt_read'
+                            : 'pell_cash.restoration_receipt_read',
+                        $id
+                    );
+                }
                 $after = $this->cash->paymentBasis($student, $year, $id, false);
                 if ($after['scope'] !== $basis['scope']) {
                     throw new ConcurrentModificationException();
                 }
                 return ['id' => $id->value, 'version' => $item['version'], 'event_id' => $item['event_id']];
+            }
+            if ($replay) {
+                throw new RecordNotFoundException();
             }
             $r = $this->proposal($student, $year, $id, $version, $accountVersion, $input, $reason, $kind);
             $p = $r['proposal'];

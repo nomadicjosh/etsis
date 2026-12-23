@@ -77,6 +77,22 @@ final class PellCashCheckVoidFixture
         );
     }
 
+    public function confirmed(array $review, array $input, int $version = 1, int $position = 4): array
+    {
+        return $this->service->confirmed(
+            $this->recovery->f->posting->student,
+            2026,
+            $this->recovery->payment,
+            $version,
+            $position,
+            $input,
+            'Fictional actual unclaimed check cancellation.',
+            new EntityId($review['operation_id']),
+            $review['review_token'],
+            kind: 'void_check'
+        );
+    }
+
     public function programReturns(): PellCashProgramReturnService
     {
         $cash = $this->recovery->f;

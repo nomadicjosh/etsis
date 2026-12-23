@@ -5,8 +5,9 @@ declare(strict_types=1);
 namespace Tests\Integration;
 
 use Domain\Aid\ValueObject\PellCashReceipt;
-use Domain\Shared\ValueObject\EntityId;
 use Domain\Finance\ValueObject\AccountId;
+use Domain\Shared\Exception\RecordNotFoundException;
+use Domain\Shared\ValueObject\EntityId;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\PellCashProgramReturnFixture;
 
@@ -52,7 +53,13 @@ final class PellCashProgramReturnTest extends TestCase
         $parent = $p->p->ledger->load($p->award);
         $input = $f->input();
         $review = $f->review($input);
+        try {
+            $f->confirmed($review, $input);
+            self::fail('A read-back must not exist before the write.');
+        } catch (RecordNotFoundException) {
+        }
         $saved = $f->confirm($review, $input);
+        self::assertSame($saved, $f->confirmed($review, $input));
         self::assertSame($saved, $f->confirm($review, $input));
         $root = $cash->ledger->load($f->bank->payment);
         $a = $root['state']['program_returns'][0];

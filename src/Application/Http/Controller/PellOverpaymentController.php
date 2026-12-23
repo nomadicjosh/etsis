@@ -5,9 +5,16 @@ declare(strict_types=1);
 namespace Application\Http\Controller;
 
 use Application\Http\FormInput;
-use Domain\Aid\Service\PellOverpaymentService;
-use Domain\Aid\ValueObject\PellOverpaymentRules;
+use Codefy\CommandBus\CommandBus;
+use Codefy\QueryBus\QueryBus;
+use Domain\Aid\Command\ConfirmPellOverpaymentCommand;
+use Domain\Aid\Query\ConfirmedPellOverpaymentQuery;
+use Domain\Aid\Query\PellOverpaymentContextQuery;
+use Domain\Aid\Query\PellOverpaymentProcedureContextQuery;
+use Domain\Aid\Query\PellOverpaymentQuery;
+use Domain\Aid\Query\ReviewPellOverpaymentQuery;
 use Domain\Aid\ValueObject\PellOverpaymentNotices;
+use Domain\Aid\ValueObject\PellOverpaymentRules;
 use Domain\Aid\ValueObject\PellRepaymentEvidence;
 use Laminas\Diactoros\Response\JsonResponse;
 use Psr\Http\Message\ResponseInterface;
@@ -15,7 +22,7 @@ use Qubus\Http\ServerRequest;
 
 final readonly class PellOverpaymentController
 {
-    public function __construct(private PellOverpaymentService $service)
+    public function __construct(private CommandBus $commands, private QueryBus $queries)
     {
     }
 
@@ -27,12 +34,12 @@ final readonly class PellOverpaymentController
     private function record(ServerRequest $request, string $mode): ResponseInterface
     {
         $f = new FormInput($request->getQueryParams());
-        return $this->json($this->service->show(
+        return $this->json($this->queries->execute(new PellOverpaymentQuery(
             $f->id('student_id'),
             $f->integer('year', 2000, 2200),
             $mode,
             $f->optionalInteger('version')
-        ));
+        )));
     }
 
     public function show(ServerRequest $request): ResponseInterface
@@ -48,7 +55,9 @@ final readonly class PellOverpaymentController
     public function context(ServerRequest $request): ResponseInterface
     {
         $f = new FormInput($request->getQueryParams());
-        return $this->json($this->service->context($f->id('student_id'), $f->integer('year', 2000, 2200)));
+        return $this->json($this->queries->execute(
+            new PellOverpaymentContextQuery($f->id('student_id'), $f->integer('year', 2000, 2200))
+        ));
     }
 
     private function input(FormInput $f): array
@@ -112,32 +121,36 @@ final readonly class PellOverpaymentController
     public function procedureContext(ServerRequest $request): ResponseInterface
     {
         $f = new FormInput($request->getQueryParams());
-        return $this->json($this->service->procedureContext($f->id('student_id'), $f->integer('year', 2000, 2200)));
+        return $this->json($this->queries->execute(
+            new PellOverpaymentProcedureContextQuery($f->id('student_id'), $f->integer('year', 2000, 2200))
+        ));
     }
 
     public function review(ServerRequest $request): ResponseInterface
     {
         $f = FormInput::from($request);
-        return $this->json($this->service->review(
+        return $this->json($this->queries->execute(new ReviewPellOverpaymentQuery(
             $f->id('student_id'),
             $f->integer('year', 2000, 2200),
             $f->integer('version', 0, 64),
             $this->input($f),
             $f->bodyText('reason')
-        ));
+        )));
     }
 
     public function confirm(ServerRequest $request): ResponseInterface
     {
         $f = FormInput::from($request);
-        return $this->json($this->service->confirm(
+        $args = [
             $f->id('student_id'),
             $f->integer('year', 2000, 2200),
             $f->integer('version', 0, 64),
             $this->input($f),
             $f->bodyText('reason'),
             $f->id('operation_id'),
-            $f->text('review_token', 50000)
-        ));
+            $f->text('review_token', 50000),
+        ];
+        $this->commands->execute(new ConfirmPellOverpaymentCommand(...$args));
+        return $this->json($this->queries->execute(new ConfirmedPellOverpaymentQuery(...$args)));
     }
 }

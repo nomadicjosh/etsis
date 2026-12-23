@@ -5,10 +5,13 @@ declare(strict_types=1);
 namespace Application\Http\Controller;
 
 use Application\Http\Security\{PortalContinuation, InstitutionalBrowserCookies, LoginCookieReader};
+use Codefy\CommandBus\CommandBus;
 use Codefy\Framework\Auth\Gate;
-use Domain\User\Service\{InstitutionalLoginAttempts, InstitutionalLoginService, InstitutionalSignInException,
-LoginSessionAuthority};
-use Domain\User\ValueObject\VerifiedLoginCookie;
+use Codefy\QueryBus\QueryBus;
+use Domain\User\Command\{BeginInstitutionalSignInCommand, CancelInstitutionalSignInCommand,
+CompleteInstitutionalSignInCommand};
+use Domain\User\Query\{InstitutionalAuthorizationQuery, InstitutionalSessionQuery, SignInPermittedQuery};
+use Domain\User\ValueObject\{InstitutionalSignInSecret, VerifiedLoginCookie};
 use Laminas\Diactoros\Response\RedirectResponse;
 use Psr\Http\Message\ResponseInterface;
 use Qubus\Config\ConfigContainer;
@@ -18,11 +21,10 @@ use Qubus\Http\ServerRequest;
 final readonly class InstitutionalSsoController
 {
     public function __construct(
-        private InstitutionalLoginAttempts $attempts,
-        private InstitutionalLoginService $login,
+        private CommandBus $commands,
+        private QueryBus $queries,
         private InstitutionalBrowserCookies $browser,
         private LoginCookieReader $cookies,
-        private LoginSessionAuthority $sessions,
         private Gate $gate,
         private ConfigContainer $config,
     ) {
@@ -38,10 +40,16 @@ final readonly class InstitutionalSsoController
         try {
             $this->browser->assertReady($request);
             $previous = $this->previous($request);
-            if ($previous !== null) {
-                $this->sessions->current($previous);
-            }
-            $authorization = $this->attempts->begin($provider, $this->browser->read($request)?->secret);
+            // The browser secret is generated here, stored only as a hash, and carried by the attempt cookie.
+            $secret = InstitutionalSignInSecret::generate();
+            $this->commands->execute(new BeginInstitutionalSignInCommand(
+                $provider,
+                $secret,
+                $this->browser->read($request)?->secret,
+                $previous
+            ));
+            $authorization = $this->queries->execute(new InstitutionalAuthorizationQuery($provider, $secret))
+                ->open($secret);
             return CookiesResponse::set(
                 $this->redirect($authorization->authorizationUrl),
                 $this->browser->pending($authorization, $previous, $continuation)
@@ -73,16 +81,23 @@ final readonly class InstitutionalSsoController
         try {
             $previous = $this->previous($request);
             if ($pending->previousCookieHash !== $previous?->cookieHash || isset($query['error'])) {
-                throw new InstitutionalSignInException();
+                throw new \UnexpectedValueException();
             }
             $code = $query['code'] ?? null;
             if (!is_string($code) || $code === '' || strlen($code) > 8192) {
-                throw new InstitutionalSignInException();
+                throw new \UnexpectedValueException();
             }
-            if ($previous !== null) {
-                $this->sessions->current($previous);
-            }
-            $cookie = $this->login->exchange($provider, $query['state'], $code, $pending->secret, $previous);
+            // The session cookie is stored only as a hash; it comes back sealed under a secret generated here.
+            $handoff = InstitutionalSignInSecret::generate();
+            $this->commands->execute(new CompleteInstitutionalSignInCommand(
+                $provider,
+                $query['state'],
+                $code,
+                $pending->secret,
+                $previous,
+                $handoff
+            ));
+            $cookie = $this->queries->execute(new InstitutionalSessionQuery($handoff))->open($handoff);
             $response = $this->redirect('/portal/sign-in/' . PortalContinuation::query($pending->continuation));
             return CookiesResponse::set($this->browser->clear($response), $this->browser->session($cookie));
         } catch (\Throwable) {
@@ -99,7 +114,7 @@ final readonly class InstitutionalSsoController
         try {
             $this->browser->assertReady($request);
             $pending = $this->browser->read($request);
-            $this->attempts->cancel($pending?->secret);
+            $this->commands->execute(new CancelInstitutionalSignInCommand($pending?->secret));
             return $this->browser->clear($this->failure($pending?->continuation ?? [], 'institutional-cancelled'));
         } catch (\Throwable) {
             return $this->failure([]);
@@ -109,14 +124,15 @@ final readonly class InstitutionalSsoController
     private function previous(ServerRequest $request): ?VerifiedLoginCookie
     {
         $proof = $this->cookies->read($request);
-        return $proof !== null && $this->gate->isLoggedIn() && $this->sessions->permits($proof) ? $proof : null;
+        return $proof !== null && $this->gate->isLoggedIn()
+            && $this->queries->execute(new SignInPermittedQuery($proof)) ? $proof : null;
     }
 
     /** Critical protocol parameters must occur once, as scalars, before any framework query normalization. */
     private function query(#[\SensitiveParameter] string $raw): array
     {
         if (strlen($raw) > 16384) {
-            throw new InstitutionalSignInException();
+            throw new \UnexpectedValueException();
         }
         $values = [];
         foreach (explode('&', $raw) as $pair) {
@@ -124,15 +140,15 @@ final readonly class InstitutionalSsoController
             $key = urldecode($key);
             if (in_array($key, ['state', 'code', 'error'], true)) {
                 if (array_key_exists($key, $values)) {
-                    throw new InstitutionalSignInException();
+                    throw new \UnexpectedValueException();
                 }
                 $values[$key] = urldecode($value);
             } elseif (preg_match('/^(?:state|code|error)\[/', $key)) {
-                throw new InstitutionalSignInException();
+                throw new \UnexpectedValueException();
             }
         }
         if (isset($values['code'], $values['error'])) {
-            throw new InstitutionalSignInException();
+            throw new \UnexpectedValueException();
         }
         return $values;
     }
@@ -140,7 +156,7 @@ final readonly class InstitutionalSsoController
     private function dispose(#[\SensitiveParameter] string $secret): void
     {
         try {
-            $this->attempts->cancel($secret);
+            $this->commands->execute(new CancelInstitutionalSignInCommand($secret));
         } catch (\Throwable) {
             // A consumed/expiring checkpoint cannot authenticate; bounded operator cleanup remains available.
         }

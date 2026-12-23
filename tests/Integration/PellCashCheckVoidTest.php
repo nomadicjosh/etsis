@@ -7,6 +7,7 @@ namespace Tests\Integration;
 use Domain\Aid\ValueObject\PellCashReceipt;
 use Domain\Aid\ValueObject\PellCashRestorationRules;
 use Domain\Finance\ValueObject\AccountId;
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\ValueObject\EntityId;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\PellCashCheckVoidFixture;
@@ -53,7 +54,13 @@ final class PellCashCheckVoidTest extends TestCase
         $events = $s->sql->rows('sis_history_events');
         $input = $f->input();
         $review = $f->review($input);
+        try {
+            $f->confirmed($review, $input);
+            self::fail('A read-back must not exist before the write.');
+        } catch (RecordNotFoundException) {
+        }
         $saved = $f->confirm($review, $input);
+        self::assertSame($saved, $f->confirmed($review, $input));
         self::assertSame($saved, $f->confirm($review, $input));
         $root = $cash->ledger->load($f->recovery->payment);
         $state = $root['state'];

@@ -93,4 +93,20 @@ final class PellCashProgramReturnFixture
             $review['review_token']
         );
     }
+
+    public function confirmed(array $review, array $input, int $version = 3, int $position = 5, int $award = 3): array
+    {
+        return $this->service->confirmed(
+            $this->bank->f->posting->student,
+            2026,
+            $this->bank->payment,
+            $version,
+            $position,
+            $award,
+            $input,
+            'Fictional actual Pell G5 return.',
+            new EntityId($review['operation_id']),
+            $review['review_token']
+        );
+    }
 }

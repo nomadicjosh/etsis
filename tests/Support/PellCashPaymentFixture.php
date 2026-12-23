@@ -100,4 +100,18 @@ final class PellCashPaymentFixture
             $review['review_token']
         );
     }
+
+    public function confirmed(array $review, array $input, int $version = 2, int $position = 3): array
+    {
+        return $this->service->confirmed(
+            $this->posting->student,
+            2026,
+            $version,
+            $position,
+            $input,
+            'Fictional actual institution payment to the student.',
+            new EntityId($review['operation_id']),
+            $review['review_token']
+        );
+    }
 }

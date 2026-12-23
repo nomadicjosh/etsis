@@ -681,7 +681,56 @@ final readonly class PellRecipientCashService
         EntityId $operation,
         #[\SensitiveParameter] string $token
     ): array {
+        return $this->confirmOutcomeStep(
+            false,
+            $student,
+            $year,
+            $id,
+            $version,
+            $action,
+            $reason,
+            $operation,
+            $token
+        );
+    }
+
+    /** Reads back an accepted confirmOutcome without writing; throws when nothing was accepted. */
+    public function confirmedOutcome(
+        EntityId $student,
+        int $year,
+        EntityId $id,
+        int $version,
+        #[\SensitiveParameter] array $action,
+        #[\SensitiveParameter] string $reason,
+        EntityId $operation,
+        #[\SensitiveParameter] string $token
+    ): array {
+        return $this->confirmOutcomeStep(
+            true,
+            $student,
+            $year,
+            $id,
+            $version,
+            $action,
+            $reason,
+            $operation,
+            $token
+        );
+    }
+
+    private function confirmOutcomeStep(
+        bool $replay,
+        EntityId $student,
+        int $year,
+        EntityId $id,
+        int $version,
+        #[\SensitiveParameter] array $action,
+        #[\SensitiveParameter] string $reason,
+        EntityId $operation,
+        #[\SensitiveParameter] string $token
+    ): array {
         return $this->transactions->run(function () use (
+            $replay,
             $student,
             $year,
             $id,
@@ -729,11 +778,16 @@ final readonly class PellRecipientCashService
                     true
                 );
                 $this->paidAccount($cash);
-                $this->audit->record($actor, 'pell_cash.receipt_read', $id);
+                if (!$replay) {
+                    $this->audit->record($actor, 'pell_cash.receipt_read', $id);
+                }
                 if ($scope !== $this->scope($student)) {
                     throw new ConcurrentModificationException();
                 }
                 return ['id' => $id->value, 'version' => $h['version'], 'event_id' => $h['event_id']];
+            }
+            if ($replay) {
+                throw new RecordNotFoundException();
             }
             $p = $this->outcomeProposal($student, $year, $id, $version, $action, $reason);
             $this->proof->validate($token, 'pell_cash', 'outcome', $id, $actor, $operation, LedgerSchema::hash($p));
@@ -816,7 +870,56 @@ final readonly class PellRecipientCashService
         EntityId $operation,
         #[\SensitiveParameter] string $token
     ): array {
+        return $this->confirmStep(
+            false,
+            $student,
+            $year,
+            $version,
+            $accountVersion,
+            $input,
+            $reason,
+            $operation,
+            $token
+        );
+    }
+
+    /** Reads back an accepted confirm without writing; throws when nothing was accepted. */
+    public function confirmed(
+        EntityId $student,
+        int $year,
+        int $version,
+        int $accountVersion,
+        #[\SensitiveParameter] array $input,
+        #[\SensitiveParameter] string $reason,
+        EntityId $operation,
+        #[\SensitiveParameter] string $token
+    ): array {
+        return $this->confirmStep(
+            true,
+            $student,
+            $year,
+            $version,
+            $accountVersion,
+            $input,
+            $reason,
+            $operation,
+            $token
+        );
+    }
+
+    private function confirmStep(
+        bool $replay,
+        EntityId $student,
+        int $year,
+        int $version,
+        int $accountVersion,
+        #[\SensitiveParameter] array $input,
+        #[\SensitiveParameter] string $reason,
+        EntityId $operation,
+        #[\SensitiveParameter] string $token
+    ): array {
         return $this->transactions->run(function () use (
+            $replay,
             $student,
             $year,
             $version,
@@ -864,11 +967,16 @@ final readonly class PellRecipientCashService
                     true
                 );
                 $this->paidAccount($cash);
-                $this->audit->record($actor, 'pell_cash.receipt_read', $id);
+                if (!$replay) {
+                    $this->audit->record($actor, 'pell_cash.receipt_read', $id);
+                }
                 if ($scope !== $this->scope($student)) {
                     throw new ConcurrentModificationException();
                 }
                 return ['id' => $id->value, 'version' => 1, 'event_id' => $first['event_id']];
+            }
+            if ($replay) {
+                throw new RecordNotFoundException();
             }
             $r = $this->proposal($student, $year, $version, $accountVersion, $input, $reason);
             $p = $r['proposal'];

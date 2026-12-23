@@ -103,4 +103,19 @@ final class PellCashRestorationFixture
             $review['review_token']
         );
     }
+
+    public function confirmed(array $review, array $input, int $version = 2, int $position = 4): array
+    {
+        return $this->service->confirmed(
+            $this->f->posting->student,
+            2026,
+            $this->payment,
+            $version,
+            $position,
+            $input,
+            'Fictional actually restored bank funds.',
+            new EntityId($review['operation_id']),
+            $review['review_token']
+        );
+    }
 }

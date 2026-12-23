@@ -163,4 +163,23 @@ final class PellReturnCodFixture
             $review['review_token']
         );
     }
+
+    public function confirmed(
+        #[\SensitiveParameter] array $review,
+        #[\SensitiveParameter] array $context,
+        #[\SensitiveParameter] ?array $input = null
+    ): array {
+        return $this->service->confirmed(
+            $this->reports->posting->student,
+            2026,
+            $this->returns->bank->payment,
+            $context['version'],
+            $context['account_version'],
+            $context['award_version'],
+            $input ?? $this->input(),
+            'Fictional actual COD return reconciliation.',
+            new EntityId($review['operation_id']),
+            $review['review_token']
+        );
+    }
 }

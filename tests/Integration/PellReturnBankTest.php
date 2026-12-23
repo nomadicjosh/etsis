@@ -7,6 +7,7 @@ namespace Tests\Integration;
 use Domain\Aid\ValueObject\PellReturnBankRules;
 use Domain\Finance\ValueObject\AccountId;
 use Domain\Finance\ValueObject\JournalId;
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\ValueObject\EntityId;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\PellReturnBankFixture;
@@ -54,7 +55,13 @@ final class PellReturnBankTest extends TestCase
         $events = $s->sql->rows('sis_history_events');
         $failed = $f->input('return_bank_failed');
         $review = $f->review($failed);
+        try {
+            $f->confirmed($review, $failed, 4);
+            self::fail('A read-back must not exist before the write.');
+        } catch (RecordNotFoundException) {
+        }
         $saved = $f->confirm($review, $failed, 4);
+        self::assertSame($saved, $f->confirmed($review, $failed, 4));
         self::assertSame($saved, $f->confirm($review, $failed, 4));
         self::assertSame(
             'program_return_bank_reconciliation',

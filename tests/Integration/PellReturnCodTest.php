@@ -4,13 +4,14 @@ declare(strict_types=1);
 
 namespace Tests\Integration;
 
-use PHPUnit\Framework\TestCase;
 use Domain\Aid\ValueObject\PellReturnBankRules;
-use PHPUnit\Framework\Attributes\DataProvider;
 use Domain\Audit\Repository\AuditTrail;
-use Domain\Shared\ValueObject\EntityId;
-use Domain\Shared\Exception\ConcurrentModificationException;
 use Domain\Shared\Exception\AccessDeniedException;
+use Domain\Shared\Exception\ConcurrentModificationException;
+use Domain\Shared\Exception\RecordNotFoundException;
+use Domain\Shared\ValueObject\EntityId;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\TestCase;
 use Tests\Support\PellReturnCodFixture;
 
 final class PellReturnCodTest extends TestCase
@@ -42,7 +43,13 @@ final class PellReturnCodTest extends TestCase
         $r = $f->review();
         self::assertSame(10000, $r['proposal']['groups'][0]['amount_minor']);
         self::assertArrayNotHasKey('basis', $r['proposal']);
+        try {
+            $f->confirmed($r, $context);
+            self::fail('A read-back must not exist before the write.');
+        } catch (RecordNotFoundException) {
+        }
         $saved = $f->confirm($r, $context);
+        self::assertSame($saved, $f->confirmed($r, $context));
         self::assertSame($saved, $f->confirm($r, $context));
         $cash = $f->returns->bank->f->ledger->load($f->returns->bank->payment);
         self::assertSame('program_returned_cod_reconciled', $cash['state']['status']);

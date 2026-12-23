@@ -6,11 +6,14 @@ namespace Domain\User\Service;
 
 use Closure;
 use Domain\Access\Repository\AccessRepository;
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\Persistence\UnitOfWork;
 use Domain\Shared\Service\Clock;
 use Domain\Shared\ValueObject\EntityId;
 use Domain\User\Repository\{InstitutionalAttemptRepository, InstitutionalSsoSettingsRepository};
 use Domain\User\ValueObject\{InstitutionalAuthorizationRequest, InstitutionalLoginChallenge};
+
+use function Codefy\Framework\Helpers\trans;
 
 /** Protocol coordinator; the HTTP adapter owns CSRF, browser cookies and response privacy. */
 final readonly class InstitutionalLoginAttempts
@@ -29,16 +32,24 @@ final readonly class InstitutionalLoginAttempts
     ) {
     }
 
-    /** Never accept a user-supplied return destination. The adapter uses the ordinary post-login landing. */
+    /**
+     * Never accept a user-supplied return destination. The adapter uses the ordinary post-login landing. A caller
+     * may supply the browser secret it generated; only its hash is stored.
+     */
     public function begin(
         string $provider,
-        #[\SensitiveParameter] ?string $priorBrowser = null
+        #[\SensitiveParameter] ?string $priorBrowser = null,
+        #[\SensitiveParameter] ?string $browser = null,
     ): InstitutionalAuthorizationRequest {
         try {
             $this->supported($provider);
+            if ($browser !== null && !InstitutionalAttemptData::secret($browser)) {
+                throw new InstitutionalSignInException();
+            }
             return $this->attempts->independently(function () use (
                 $provider,
                 $priorBrowser,
+                $browser,
             ): InstitutionalAuthorizationRequest {
                 $this->permissions->lock();
                 $this->collect(true, 20);
@@ -55,7 +66,7 @@ final readonly class InstitutionalLoginAttempts
                     $this->callback($provider),
                     $this->clock->now()->getTimestamp()
                 );
-                $browser = bin2hex(random_bytes(32));
+                $browser ??= bin2hex(random_bytes(32));
                 $pending = [
                     'id' => EntityId::generate()->value, 'settings_id' => $row['id'], 'provider' => $provider,
                     'state_hash' => hash('sha256', $challenge->state), 'browser_hash' => hash('sha256', $browser),
@@ -148,6 +159,40 @@ final readonly class InstitutionalLoginAttempts
                 }
                 return $result;
             });
+        } catch (\Throwable) {
+            throw new InstitutionalSignInException();
+        }
+    }
+
+    /**
+     * Read back the unconsumed attempt the browser secret owns, with the same provider, settings revision and
+     * expiry checks the start used. Records nothing; the authorization address is rebuilt locally.
+     */
+    public function started(
+        string $provider,
+        #[\SensitiveParameter] string $browser,
+    ): InstitutionalAuthorizationRequest {
+        $this->supported($provider);
+        $row = InstitutionalAttemptData::secret($browser)
+            ? $this->attempts->forBrowser(hash('sha256', $browser))
+            : null;
+        if ($row === null || $row['provider'] !== $provider || (int) $row['consumed'] !== 0) {
+            throw new RecordNotFoundException(trans('No started institutional sign-in matches this browser.'));
+        }
+        try {
+            $saved = $this->data->open($row);
+            $challenge = $saved['challenge'];
+            if (!$challenge instanceof InstitutionalLoginChallenge) {
+                throw new InstitutionalSignInException();
+            }
+            [, $connection] = $this->current($provider, $saved['revision'], $challenge);
+            return new InstitutionalAuthorizationRequest(
+                $provider,
+                $this->provider->authorization($connection, $challenge),
+                $browser,
+                $challenge->issuedAt + 600,
+                $row['state_hash']
+            );
         } catch (\Throwable) {
             throw new InstitutionalSignInException();
         }
