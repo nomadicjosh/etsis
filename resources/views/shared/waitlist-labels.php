@@ -158,5 +158,7 @@ return [
         'This declines the held seat and closes your waiting request. The seat is offered to the next request. '
         . 'Its history is preserved.'
     ),
-    'seats_held' => trans('Open seats are held for students with active seat offers. Refresh after those offers end.'),
+    'seats_held' => trans(
+        'Every open seat is held for a student with an active seat offer. Refresh after those offers end.'
+    ),
 ];

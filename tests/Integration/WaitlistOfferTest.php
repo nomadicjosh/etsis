@@ -143,6 +143,62 @@ final class WaitlistOfferTest extends TestCase
         self::assertSame(0, $offers->sweep(10)["offered"]);
     }
 
+    public function testAnOpenOfferHoldsOnlyItsOwnSeatAndOtherSeatsFollowAcceptedOrder(): void
+    {
+        $s = new SisFixture();
+        $section = $s->section(capacity: 4);
+        $fillers = [];
+        for ($i = 0; $i < 4; $i++) {
+            $fillers[] = $filler = $s->student($s->user());
+            $s->service->register($filler->id, $section->id, true);
+        }
+        $this->policy($s, $section->id, new WaitlistPolicy(true, 50, WaitlistPolicy::TIMED_OFFER, 48));
+        $waiting = $entries = [];
+        foreach (["a", "b", "c"] as $key) {
+            $waiting[$key] = $s->student($s->user());
+            $entries[$key] = $this->change($s, $waiting[$key]->id, $section->id, "requested")["entry_id"];
+        }
+        $offers = $s->waitlistOffers();
+        $this->drop($s, $fillers[0]->id, $section->id);
+        self::assertSame(1, $offers->sweep(10)["offered"]);
+        // A second seat opens before the next scheduled run: it is not held by the open offer.
+        $this->drop($s, $fillers[1]->id, $section->id);
+        $guard = $s->waitlistGuard();
+        $outsider = $s->student($s->user());
+        $statuses = $guard->statuses($section->id, [$waiting["b"]->id, $waiting["c"]->id, $outsider->id]);
+        self::assertTrue($statuses[$waiting["b"]->id->value]["can_register"]);
+        self::assertFalse($statuses[$waiting["c"]->id->value]["can_register"]);
+        self::assertFalse($statuses[$outsider->id->value]["can_register"]);
+        self::assertTrue($s->waitlists()->view($waiting["b"]->id, $section->id, true)["next_in_line"]);
+        self::assertFalse($s->waitlists()->view($waiting["c"]->id, $section->id, true)["next_in_line"]);
+        $this->refused(fn() => $s->service->register($outsider->id, $section->id, true));
+        $this->refused(fn() => $s->service->register($waiting["c"]->id, $section->id, true));
+        $s->service->register($waiting["b"]->id, $section->id, true);
+        // The only open seat is held again: the next request waits for the offer to end.
+        $this->refused(fn() => $s->service->register($waiting["c"]->id, $section->id, true));
+        $this->drop($s, $fillers[2]->id, $section->id);
+        $s->service->register($waiting["c"]->id, $section->id, true);
+        // No request without an offer waits, so a seat beyond the held one is open to anyone.
+        $this->drop($s, $fillers[3]->id, $section->id);
+        self::assertTrue($guard->status($section->id, $outsider->id)["can_register"]);
+        $s->service->register($outsider->id, $section->id, true);
+        $late = $s->student($s->user());
+        self::assertFalse($guard->status($section->id, $late->id)["can_register"]);
+        try {
+            $s->service->register($late->id, $section->id, true);
+            self::fail("A seat held by an open offer was taken.");
+        } catch (ValidationException $error) {
+            self::assertStringContainsString("Every open seat is held", json_encode($error->errors));
+        }
+        $s->service->register($waiting["a"]->id, $section->id, true);
+        $root = $this->root($s, $section->id);
+        self::assertSame([], $root->offers());
+        foreach ($entries as $entry) {
+            self::assertSame("registered", $root->entries()[$entry]["status"]);
+        }
+        self::assertSame(4, $s->registration->sectionCount($section->id));
+    }
+
     public function testIneligibleRequestsAreSkippedWithoutLosingTheirPlace(): void
     {
         [$s, $section, $filler, [$first, $second], [$blocked, $next]] = $this->fixture();

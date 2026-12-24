@@ -6,6 +6,7 @@ namespace Domain\Registration\Waitlist;
 
 use Domain\Audit\Repository\AuditTrail;
 use Domain\Registration\Enrollment;
+use Domain\Registration\Repository\RegistrationRepository;
 use Domain\Shared\EventSourcing\EventContext;
 use Domain\Shared\EventSourcing\HistoryReadBudget;
 use Domain\Shared\Exception\ConcurrentModificationException;
@@ -14,7 +15,11 @@ use Domain\Shared\Service\Clock;
 use Domain\Shared\ValueObject\DerivedIdentity;
 use Domain\Shared\ValueObject\EntityId;
 
-/** Every registration path uses this boundary, including direct, grouped and schedule registrations. */
+/**
+ * Every registration path uses this boundary, including direct, grouped and schedule registrations. An open
+ * seat offer holds one seat for its request; any other open seat follows accepted order among requests
+ * without an offer, and is open to anyone once no such request waits.
+ */
 final readonly class WaitlistSeatGuard
 {
     public function __construct(
@@ -23,6 +28,7 @@ final readonly class WaitlistSeatGuard
         private Clock $clock,
         private \Domain\Shared\Security\StudentAccess $access,
         private \Domain\Shared\Service\ReviewProof $proofs,
+        private RegistrationRepository $registration,
     ) {
     }
     public function status(
@@ -43,10 +49,15 @@ final readonly class WaitlistSeatGuard
         $root = $this->ledger->load($section, $budget ?? WaitlistLedger::budget());
         $active = $root->active();
         $now = $this->clock->now();
+        $unheld = $this->unheldSeats($section, $root, $now);
+        $line = $root->firstInLine();
         $selected = array_fill_keys(array_map(static fn(EntityId $id): string => $id->value, $students), true);
         $predecessors = [];
         $included = true;
         foreach ($active as $entry) {
+            if ($root->offerFor($entry['id']) !== null) {
+                continue;
+            }
             $predecessors[$entry['student_id']] = $included;
             $included = $included && isset($selected[$entry['student_id']]);
         }
@@ -59,13 +70,13 @@ final readonly class WaitlistSeatGuard
             : array_search($mine["id"], array_column($active, "id"), true);
             $inOrder = $coordinated && ($predecessors[$student->value] ?? $included);
             $offer = $mine === null ? null : $root->offerFor($mine["id"]);
-            $fifo = $active === [] || $active[0]["student_id"] === $student->value || $inOrder;
+            $fifo = $line === null || $line["student_id"] === $student->value || $inOrder;
             $results[$student->value] = [
                 "enabled" => $root->policy()["enabled"],
                 "waiting_count" => count($active),
                 "can_register" => $offer !== null
                     ? $root->offerOpen($mine["id"], $now)
-                    : $fifo && $root->heldForOthers(null, $now) === 0,
+                    : $fifo && $unheld,
                 "entry_id" => $mine["id"] ?? null,
                 "rank" => $index === false ? null : $index + 1,
                 ...($offer === null ? [] : [
@@ -79,8 +90,8 @@ final readonly class WaitlistSeatGuard
                 ] : []),
             ] + (!$coordinated || $active === [] ? [] : [
                 'queue_version' => $root->playhead(),
-                'selected_predecessors' => $active !== [] && $inOrder
-                    && $active[0]['student_id'] !== $student->value,
+                'selected_predecessors' => $line !== null && $inOrder
+                    && $line['student_id'] !== $student->value,
             ]);
         }
         return $results;
@@ -115,7 +126,7 @@ final readonly class WaitlistSeatGuard
                 ),
             );
         }
-        $first = $root->active()[0] ?? null;
+        $first = $root->firstInLine();
         $now = $this->clock->now();
         $offered = $mine !== null && $root->offerFor($mine["id"]) !== null;
         if ($bypass !== null) {
@@ -128,12 +139,12 @@ final readonly class WaitlistSeatGuard
                     "message" => "This waitlist seat offer has expired. The seat passes to the next request.",
                 ],
             ]);
-        } elseif (!$offered && $root->heldForOthers(null, $now) > 0) {
+        } elseif (!$offered && !$this->unheldSeats($section, $root, $now)) {
             throw new ValidationException([
                 [
                     "field" => "waitlist",
                     "message" =>
-                        "Open seats are held for waitlist requests with active seat offers. " .
+                        "Every open seat is held for a waitlist request with an active seat offer. " .
                         "Try again after those offers are accepted, declined or expired.",
                 ],
             ]);
@@ -171,7 +182,7 @@ final readonly class WaitlistSeatGuard
         : $this->ledger->batchRead($claim->section, $claim->budget, $claim->batch);
         if (
             $root->playhead() !== $claim->version ||
-            ($claim->bypass === null && ($root->active()[0]["id"] ?? null) !== $claim->entry &&
+            ($claim->bypass === null && ($root->firstInLine()["id"] ?? null) !== $claim->entry &&
                 ($claim->entry === null || !$root->offerOpen($claim->entry, $this->clock->now())))
         ) {
             throw new ConcurrentModificationException(
@@ -214,9 +225,14 @@ final readonly class WaitlistSeatGuard
                 $this->clock->now(),
                 $operation,
                 causation: $enrollment->id,
-                reason: $bypass?->reason ?? ($root->offerFor($entry["id"]) !== null
-                    ? "Timed waitlist seat offer accepted by genuine course registration."
-                    : "Oldest accepted waitlist request completed by genuine course registration."),
+                reason: $bypass?->reason ?? match (true) {
+                    $root->offerFor($entry["id"]) !== null =>
+                        "Timed waitlist seat offer accepted by genuine course registration.",
+                    $root->offers() !== [] =>
+                        "Oldest accepted waitlist request without a seat offer completed by genuine course " .
+                        "registration, using an open seat that no offer holds.",
+                    default => "Oldest accepted waitlist request completed by genuine course registration.",
+                },
             ),
         );
         if ($claim->batch !== null) {
@@ -231,6 +247,20 @@ final readonly class WaitlistSeatGuard
                 "The waitlist changed before registration completed.",
             );
         }
+    }
+
+    /**
+     * Whether an open seat remains beyond those open offers hold. Without open offers, capacity stays with
+     * the registration boundary and its own full-section check. The caller holds the section lock.
+     */
+    private function unheldSeats(EntityId $section, SectionWaitlist $root, \DateTimeImmutable $now): bool
+    {
+        $held = $root->heldForOthers(null, $now);
+        if ($held === 0) {
+            return true;
+        }
+        $offering = $this->registration->section($section);
+        return $offering->capacity - $this->registration->sectionCount($section) > $held;
     }
 
     private function bypassAuthority(WaitlistBypass $bypass, ?EntityId $expected = null): void

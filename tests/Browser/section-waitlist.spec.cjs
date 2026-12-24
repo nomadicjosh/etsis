@@ -204,6 +204,7 @@ async function ownerFixture(page, variable = false, options = {}) {
                 ...(options.requestHistoryLimit ? { request_history_limit_reached: true } : {}),
                 entry_id: active ? options.contextEntry || entry : null,
                 rank: active ? 1 : null,
+                next_in_line: options.nextInLine ?? (active ? !options.offer : (options.waitingCount ?? 0) === 0),
                 seats_remaining: seats,
                 section_access: sectionAccess,
                 student_access: options.studentAccess || 'open',
@@ -266,8 +267,8 @@ async function ownerFixture(page, variable = false, options = {}) {
     return {
         calls,
         errors,
-        seat: () => {
-            seats = 1;
+        seat: (count = 1) => {
+            seats = count;
         },
         sectionAccess: value => { sectionAccess = value; },
         completed: () => completed,
@@ -940,7 +941,7 @@ test('an obsolete owner context read cannot start a review after returning to cu
     await page.route(`**/portal/api/waitlists/${student}/sections/${section}/`, async route => {
         if (held) return route.fallback(); held = true; await wait.pending;
         return route.fulfill({ json: { student_id: student, section_id: section, section_code: 'HIST 101.A', course_code: 'HIST 101', policy: { ...defaults(), enabled: true },
-            waiting_count: 0, entry_id: null, rank: null, seats_remaining: 0, section_access: 'open', student_access: 'open',
+            waiting_count: 0, entry_id: null, rank: null, next_in_line: true, seats_remaining: 0, section_access: 'open', student_access: 'open',
             student_selectable_credits: true, credits_milli: 3000,
             credit_policy: { minimum_milli: 1000, maximum_milli: 6000, increment_milli: 500 } } });
     });
@@ -1099,6 +1100,25 @@ test('a lapsed offer and seats held for others hide registration until the queue
     await expect(page.getByRole('button', { name: 'Withdraw waitlist request', exact: true })).toBeVisible();
     expect(f.errors).toEqual([]);
 });
+for (const [open, registers] of [[2, true], [1, false]]) test(`an open offer holds only its own seat: ${open} open seat${open === 1 ? '' : 's'} with one held ${registers ? 'leaves one to register' : 'leaves none'}`, async ({ page }) => {
+    const f = await ownerFixture(page, false, { seatsHeld: 1, policy: { allocation: 'timed_offer', offer_hours: 48 } });
+    await page.goto('/portal/student/registration/');
+    await page.getByRole('button', { name: 'Waitlist options', exact: true }).click();
+    await page.getByRole('button', { name: 'View waitlist options', exact: true }).click();
+    await page.getByRole('button', { name: 'Join section waitlist', exact: true }).click();
+    await page.getByRole('button', { name: 'Confirm waitlist change', exact: true }).click();
+    f.seat(open);
+    await page.getByRole('button', { name: 'View current waitlist', exact: true }).click();
+    const body = page.locator('#campus-dialog-body');
+    await expect(page.getByRole('button', { name: 'Withdraw waitlist request', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Review registration and fees', exact: true })).toHaveCount(registers ? 1 : 0);
+    if (registers) {
+        await expect(body).toContainText('A seat is available.');
+        await expect(body).not.toContainText('Every open seat is held');
+    } else await expect(body).toContainText('Every open seat is held for a student with an active seat offer.');
+    expect(f.errors).toEqual([]);
+});
+
 test('staff choose a timed offer policy and see held offers with a send-now action', async ({ page }) => {
     const offer = { expires_at: '2026-08-12T17:00:00Z', open: true, timezone: 'America/Los_Angeles' };
     let queue = null;

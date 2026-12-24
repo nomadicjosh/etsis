@@ -304,7 +304,7 @@ final class SectionWaitlist extends EventSourcedAggregate
             $entry["person_id"] !== $p["person_id"] ||
             $entry["policy_position"] !== $p["policy_position"] ||
             ($p["action"] === "registered" && !isset($p['priority_bypass']) &&
-                ($this->active()[0]["id"] ?? null) !== $p["entry_id"] &&
+                ($this->firstInLine()["id"] ?? null) !== $p["entry_id"] &&
                 !$this->offerHeld($p["entry_id"])) ||
             ($p["action"] === "registered" && !isset($p['priority_bypass']) &&
                 isset($this->offers[$p["entry_id"]]) && !$this->offerHeld($p["entry_id"]))
@@ -382,6 +382,19 @@ final class SectionWaitlist extends EventSourcedAggregate
         $offer = $this->offers[$entry] ?? null;
         return $offer !== null && $at !== null &&
         $at->setTimezone(new \DateTimeZone("UTC"))->format('Y-m-d\TH:i:s\Z') < $offer["expires_at"];
+    }
+    /**
+     * The earliest active request without a recorded offer. It has priority for open seats no offer holds;
+     * without any offers it is simply the oldest active request.
+     */
+    public function firstInLine(): ?array
+    {
+        foreach ($this->active() as $entry) {
+            if (!isset($this->offers[$entry["id"]])) {
+                return $entry;
+            }
+        }
+        return null;
     }
     /** Open, unexpired offers held for requests other than this one. */
     public function heldForOthers(?string $entry, \DateTimeImmutable $at): int

@@ -2573,6 +2573,7 @@ final class SisFixture
             $this->clock,
             $this->access,
             new \Domain\Shared\Service\ReviewProof($this->dropCipher, $this->clock),
+            $this->registration,
         );
     }
     public function waitlistBypasses(

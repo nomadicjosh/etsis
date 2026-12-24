@@ -339,6 +339,7 @@ final readonly class WaitlistService
             "rank" => $rank,
             ...($mine === null ? [] : $this->offerView($root, $mine["id"])),
             ...$this->heldView($root, $mine["id"] ?? null),
+            "next_in_line" => ($root->firstInLine()["id"] ?? null) === ($mine["id"] ?? null),
             'section_access' => $sectionAccess,
             'student_access' => $studentAccess,
             ...($root->playhead() >= SectionWaitlist::MAX_REQUEST_EVENT_POSITION ? [

@@ -59,6 +59,7 @@ window.createWaitlistRequests = function (ui) {
         && (data.entry_id === null || id(data.entry_id)) && (data.entry_id === null ? data.rank === null : integer(data.rank) && data.rank >= 1 && data.rank <= data.waiting_count)
         && validOffer(data.offer) && (data.offer === undefined || data.entry_id !== null)
         && (data.seats_held === undefined || integer(data.seats_held) && data.seats_held >= 1 && data.seats_held <= 100)
+        && typeof data.next_in_line === 'boolean'
         && credits(data.credits_milli) && (data.student_selectable_credits === undefined || typeof data.student_selectable_credits === 'boolean')
         && (!data.student_selectable_credits || data.credit_policy && ['minimum_milli', 'maximum_milli', 'increment_milli'].every(key => integer(data.credit_policy[key]))
             && data.credit_policy.increment_milli > 0 && data.credit_policy.maximum_milli <= 999999 && data.credit_policy.minimum_milli <= data.credit_policy.maximum_milli);
@@ -330,21 +331,22 @@ window.createWaitlistRequests = function (ui) {
                     ...(context.entry_id && context.credits_milli != null ? [message(`${creditLabel}: ${context.credits_milli / 1000}`)] : []), actions, refresh, s.button(returnTo === leave ? backLabel : t.revise, returnTo));
                     const offered = context.offer?.open === true;
                     const held = context.seats_held ?? 0;
-                    const priority = offered || context.offer === undefined && held === 0
-                        && (context.rank === 1 || context.waiting_count === 0);
+                    // An open offer holds one seat; other open seats follow accepted order among requests without one.
+                    const priority = offered || context.offer === undefined && context.next_in_line;
+                    const unheld = context.seats_remaining > held;
                     if (context.entry_id) actions.append(s.button(offered ? t.decline_offer : t.withdraw,
                         () => review('cancelled', context.entry_id, null, offered)));
-                    if (!offered && held > 0 && context.seats_remaining > 0) actions.append(message(t.seats_held));
+                    if (!offered && held > 0 && context.seats_remaining > 0 && !unheld) actions.append(message(t.seats_held));
                     if (context.student_access !== 'open') actions.append(message(t['student_' + context.student_access]));
                     if (context.section_access !== 'open') actions.append(message(t['section_' + context.section_access]));
                     else if (canJoin)
                         actions.append(s.button(t.join, () => review('requested', null, credit?.read() ?? null), true));
                     else if (open && !context.entry_id && context.policy.enabled && !context.request_history_limit_reached
                         && context.waiting_count >= context.policy.maximum_active) actions.append(message(t.full));
-                    else if (open && (context.entry_id || context.seats_remaining > 0))
+                    else if (open && (context.entry_id || context.seats_remaining > 0) && (offered || unheld || context.seats_remaining === 0))
                         actions.append(message(context.seats_remaining === 0 ? t.seat_waiting
                             : priority ? t.available : t.seat_earlier_priority));
-                    if (open && ui.register && (offered || context.seats_remaining > held && priority))
+                    if (open && ui.register && (offered || unheld && priority))
                         actions.append(s.button(offered ? t.accept_offer : t.register, () => { if (s.current(turn) && s.beforeLeave()) { s.dispose(); return ui.register(student, section, returnTo, context.entry_id, context.section_code); } }, true));
                     s.announce('');
                 } catch (error) {
