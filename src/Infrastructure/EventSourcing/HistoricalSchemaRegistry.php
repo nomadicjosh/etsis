@@ -246,6 +246,11 @@ final readonly class HistoricalSchemaRegistry
                 'root' => \Domain\Registration\Waitlist\SectionWaitlist::class,
                 'fields' => \Domain\Registration\Waitlist\SectionWaitlist::OFFER_FIELDS,
             ],
+            \Domain\Registration\Waitlist\WaitlistLotteryWasDrawn::class => [
+                'type' => 'section_waitlist',
+                'root' => \Domain\Registration\Waitlist\SectionWaitlist::class,
+                'fields' => \Domain\Registration\Waitlist\SectionWaitlist::LOTTERY_FIELDS,
+            ],
             \Domain\Student\Event\StandingProposalPolicyWasPublished::class => [
                 'type' => 'standing_proposal_policy', 'root' => \Domain\Student\StandingProposalPolicy::class,
                 'fields' => \Domain\Student\StandingProposalPolicy::FIELDS,
@@ -1095,6 +1100,9 @@ final readonly class HistoricalSchemaRegistry
             if ($class === \Domain\Registration\Waitlist\WaitlistOfferWasChanged::class) {
                 \Domain\Registration\Waitlist\SectionWaitlist::validateOffer($payload);
             }
+            if ($class === \Domain\Registration\Waitlist\WaitlistLotteryWasDrawn::class) {
+                \Domain\Registration\Waitlist\SectionWaitlist::validateLottery($payload);
+            }
             if (
                 in_array($class, [
                     \Domain\Registration\Waitlist\WaitlistPolicyWasSet::class,
@@ -1110,6 +1118,9 @@ final readonly class HistoricalSchemaRegistry
                 }
                 if (array_key_exists('priority_bypass', $payload)) {
                     $definition['fields'][] = 'priority_bypass';
+                }
+                if (array_key_exists('priority', $payload)) {
+                    $definition['fields'][] = 'priority';
                 }
             }
             if ($class === \Domain\Student\Event\StandingProposalPolicyWasPublished::class) {
@@ -1670,6 +1681,7 @@ final readonly class HistoricalSchemaRegistry
                     \Domain\Registration\Waitlist\WaitlistPolicyWasSet::class,
                     \Domain\Registration\Waitlist\WaitlistPlaceWasChanged::class,
                     \Domain\Registration\Waitlist\WaitlistOfferWasChanged::class,
+                    \Domain\Registration\Waitlist\WaitlistLotteryWasDrawn::class,
                     \Domain\Student\Event\StandingProposalPolicyWasPublished::class,
                     \Domain\Registration\Event\GraduateRegistrationPolicyWasPublished::class,
                     \Domain\Registration\Event\GraduateCourseApprovalWasRecorded::class,

@@ -158,6 +158,16 @@ return [
         'This declines the held seat and closes your waiting request. The seat is offered to the next request. '
         . 'Its history is preserved.'
     ),
+    'priority_group' => trans('Your priority group: {label}'),
+    'everyone_else' => trans('Everyone else'),
+    'lottery_pending' => trans('This waitlist’s lottery draws at'),
+    'lottery_drawn' => trans('This waitlist’s lottery was drawn. Places follow the recorded draw.'),
+    'place_lottery' => trans(
+        '{count} requests are waiting. Your place is decided by the lottery draw. {seats} seats currently available.'
+    ),
+    'lottery_wait' => trans(
+        'Nobody registers from this waitlist until the lottery is drawn. Refresh after the draw time.'
+    ),
     'seats_held' => trans(
         'Every open seat is held for a student with an active seat offer. Refresh after those offers end.'
     ),

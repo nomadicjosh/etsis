@@ -27,6 +27,16 @@ window.createWaitlistRequests = function (ui) {
     const deadline = offer => node('time', { datetime: offer.expires_at }, new Intl.DateTimeFormat(undefined, {
         year:'numeric', month:'short', day:'numeric', hour:'numeric', minute:'2-digit', timeZoneName:'short',
         timeZone: offer.timezone }).format(new Date(offer.expires_at)));
+    const drawDate = lottery => node('time', { datetime: lottery.draw_at }, new Intl.DateTimeFormat(undefined, {
+        year:'numeric', month:'short', day:'numeric', hour:'numeric', minute:'2-digit', timeZoneName:'short',
+        timeZone: lottery.timezone }).format(new Date(lottery.draw_at)));
+    const lotteryPending = context => context.lottery !== undefined && !context.lottery.drawn && context.waiting_count > 0;
+    const priorityFacts = context => [
+        ...(context.priority_group ? [node('p', {}, t.priority_group.replace('{label}',
+            context.priority_group.label ?? t.everyone_else))] : []),
+        ...(context.lottery === undefined ? [] : [node('p', {}, ...(context.lottery.drawn ? [t.lottery_drawn]
+            : [t.lottery_pending + ' ', drawDate(context.lottery)]))]),
+    ];
     const offerFacts = offer => offer === undefined ? [] : offer.open
         ? [node('p', { class: 'fw-semibold' }, t.offer_open), node('p', {}, t.offer_deadline + ' ', deadline(offer))]
         : [node('p', { class: 'fw-semibold' }, t.offer_lapsed)];
@@ -46,8 +56,15 @@ window.createWaitlistRequests = function (ui) {
         ...(result.status === 'registered' ? [node('p', {}, t.historical_completion)] : []),
         ...(result.status === 'removed' ? [node('p', {}, t.outcome_removed)] : []),
     ];
+    // Students see only their own group's label; other groups' facts are never shown.
+    const validRanked = policy => Array.isArray(policy.priority_groups) && policy.priority_groups.length <= 5
+        && policy.priority_groups.every(group => group && typeof group.label === 'string' && group.label.length <= 80)
+        && (policy.within === 'fifo' ? policy.lottery_draw_at === undefined
+            : policy.within === 'lottery' && date(policy.lottery_draw_at));
     const validPolicy = policy => policy && typeof policy.enabled === 'boolean' && integer(policy.maximum_active)
-        && policy.maximum_active >= 1 && policy.maximum_active <= 100 && policy.ordering === 'accepted_fifo'
+        && policy.maximum_active >= 1 && policy.maximum_active <= 100
+        && (policy.ordering === 'accepted_fifo' ? policy.priority_groups === undefined && policy.within === undefined
+            : policy.ordering === 'ranked' && validRanked(policy))
         && (policy.allocation === 'oldest_may_register' ? policy.offer_hours === undefined
             : policy.allocation === 'timed_offer' && integer(policy.offer_hours) && policy.offer_hours >= 1 && policy.offer_hours <= 336);
     const validContext = (data, section, student) => data && data.student_id === student && data.section_id === section
@@ -60,6 +77,13 @@ window.createWaitlistRequests = function (ui) {
         && validOffer(data.offer) && (data.offer === undefined || data.entry_id !== null)
         && (data.seats_held === undefined || integer(data.seats_held) && data.seats_held >= 1 && data.seats_held <= 100)
         && typeof data.next_in_line === 'boolean'
+        && (data.priority_group === undefined ? data.policy.ordering !== 'ranked' || data.entry_id === null
+            : data.policy.ordering === 'ranked' && data.entry_id !== null && integer(data.priority_group.rank)
+                && data.priority_group.rank >= 1 && data.priority_group.of === data.policy.priority_groups.length + 1
+                && data.priority_group.rank <= data.priority_group.of
+                && data.priority_group.label === (data.policy.priority_groups[data.priority_group.rank - 1]?.label ?? null))
+        && (data.lottery === undefined ? data.policy.lottery_draw_at === undefined
+            : data.lottery.draw_at === data.policy.lottery_draw_at && typeof data.lottery.drawn === 'boolean' && zone(data.lottery.timezone))
         && credits(data.credits_milli) && (data.student_selectable_credits === undefined || typeof data.student_selectable_credits === 'boolean')
         && (!data.student_selectable_credits || data.credit_policy && ['minimum_milli', 'maximum_milli', 'increment_milli'].every(key => integer(data.credit_policy[key]))
             && data.credit_policy.increment_milli > 0 && data.credit_policy.maximum_milli <= 999999 && data.credit_policy.minimum_milli <= data.credit_policy.maximum_milli);
@@ -323,16 +347,18 @@ window.createWaitlistRequests = function (ui) {
                     });
                     const queueStatus = context.request_history_limit_reached && context.policy.enabled
                         ? t.history_capacity : (context.policy.enabled ? t.enabled : t.disabled);
+                    const pending = lotteryPending(context);
                     s.root.replaceChildren(heading, explanation(), message(context.entry_id
-                        ? t.place.replace('{rank}', context.rank).replace('{count}', context.waiting_count).replace('{seats}', context.seats_remaining)
-                        : queueStatus.replace('{count}', context.waiting_count)), s.status,
+                        ? (pending ? t.place_lottery : t.place).replace('{rank}', context.rank).replace('{count}', context.waiting_count)
+                            .replace('{seats}', context.seats_remaining)
+                        : queueStatus.replace('{count}', context.waiting_count)), ...priorityFacts(context), s.status,
                     ...(credit ? [credit.card] : []),
                     ...offerFacts(context.offer),
                     ...(context.entry_id && context.credits_milli != null ? [message(`${creditLabel}: ${context.credits_milli / 1000}`)] : []), actions, refresh, s.button(returnTo === leave ? backLabel : t.revise, returnTo));
                     const offered = context.offer?.open === true;
                     const held = context.seats_held ?? 0;
                     // An open offer holds one seat; other open seats follow accepted order among requests without one.
-                    const priority = offered || context.offer === undefined && context.next_in_line;
+                    const priority = !pending && (offered || context.offer === undefined && context.next_in_line);
                     const unheld = context.seats_remaining > held;
                     if (context.entry_id) actions.append(s.button(offered ? t.decline_offer : t.withdraw,
                         () => review('cancelled', context.entry_id, null, offered)));
@@ -343,6 +369,7 @@ window.createWaitlistRequests = function (ui) {
                         actions.append(s.button(t.join, () => review('requested', null, credit?.read() ?? null), true));
                     else if (open && !context.entry_id && context.policy.enabled && !context.request_history_limit_reached
                         && context.waiting_count >= context.policy.maximum_active) actions.append(message(t.full));
+                    else if (open && pending && (context.entry_id || context.seats_remaining > 0)) actions.append(message(t.lottery_wait));
                     else if (open && (context.entry_id || context.seats_remaining > 0) && (offered || unheld || context.seats_remaining === 0))
                         actions.append(message(context.seats_remaining === 0 ? t.seat_waiting
                             : priority ? t.available : t.seat_earlier_priority));

@@ -48,6 +48,7 @@ final readonly class WaitlistService
         private StudentPrimaryProgramLedger $programs,
         private HistoricalEventEvidence $evidence,
         private WaitlistOfferService $offers,
+        private WaitlistPriorityFacts $priority,
     ) {
     }
     public function policy(EntityId $section): array
@@ -55,11 +56,14 @@ final readonly class WaitlistService
         $actor = $this->policyAuthority();
         $this->registration->section($section);
         $root = $this->ledger->load($section, WaitlistLedger::budget());
+        $labels = $this->programLabels($root->policy());
         $this->policyAuthority($actor);
         return [
             "policy" => $root->policy(),
             "version" => $root->playhead(),
             "waiting_count" => count($root->active()),
+            ...($labels === [] ? [] : ["program_labels" => $labels]),
+            ...$this->lotteryView($root),
         ];
     }
     public function reviewPolicy(
@@ -77,6 +81,7 @@ final readonly class WaitlistService
                 "The waitlist changed. Review its policy again.",
             );
         }
+        $this->orderingChange($current["policy"], $policy, $current["waiting_count"]);
         if ($version >= 1900) {
             throw new ValidationException([
                 [
@@ -153,6 +158,7 @@ final readonly class WaitlistService
                     "The waitlist changed. Review its policy again.",
                 );
             }
+            $this->orderingChange($root->policy(), $payload["policy"], count($root->active()));
             $this->audit->record($actor, "waitlist.policy_set", $section);
             $this->policyAuthority($actor);
             $this->proofs->validate(
@@ -222,6 +228,75 @@ final readonly class WaitlistService
             $revision = WaitlistPolicy::hash([$intent, $version]);
             return $this->acceptedPolicy($section, $operation, $actor, $revision, $intent, $token, $accepted);
         });
+    }
+
+    /**
+     * Ordering decides every waiting request's place, so it changes only while none waits. A new lottery
+     * must draw in the future, so every request it orders is accepted under the reviewed policy.
+     */
+    private function orderingChange(array $current, array $proposed, int $waiting): void
+    {
+        if (WaitlistPolicy::orderingOf($current) === WaitlistPolicy::orderingOf($proposed)) {
+            return;
+        }
+        if ($waiting > 0) {
+            throw new ValidationException([
+                [
+                    "field" => "ordering",
+                    "message" =>
+                        "Priority groups, lottery and ordering can change only while no requests are waiting. " .
+                        "Other policy choices can still change.",
+                ],
+            ]);
+        }
+        $drawAt = $proposed["lottery_draw_at"] ?? null;
+        if (
+            $drawAt !== null &&
+            $drawAt <= $this->clock->now()->setTimezone(new \DateTimeZone("UTC"))->format('Y-m-d\TH:i:s\Z')
+        ) {
+            throw new ValidationException([
+                [
+                    "field" => "lottery_draw_at",
+                    "message" => "Choose a lottery draw time in the future.",
+                ],
+            ]);
+        }
+    }
+
+    /** Current labels for the programs a ranked policy names; display only, never part of a decision. */
+    private function programLabels(array $policy): array
+    {
+        $programs = [];
+        foreach ($policy["priority_groups"] ?? [] as $group) {
+            array_push($programs, ...($group["program_ids"] ?? []));
+        }
+        return $programs === [] ? [] : $this->priority->programLabels($programs);
+    }
+
+    /** The lottery state of a ranked lottery policy; absent otherwise. */
+    private function lotteryView(SectionWaitlist $root): array
+    {
+        $drawAt = $root->policy()["lottery_draw_at"] ?? null;
+        return $drawAt === null ? [] : ["lottery" => [
+            "draw_at" => $drawAt,
+            "drawn" => $root->lotteryDrawn(),
+            "timezone" => $this->clock->now()->getTimezone()->getName(),
+        ]];
+    }
+
+    /** A request's own recorded priority group under a ranked policy, without its facts. */
+    private function priorityView(SectionWaitlist $root, ?string $entry): array
+    {
+        $placement = $entry === null ? null : $root->placement($entry);
+        if ($placement === null) {
+            return [];
+        }
+        $groups = $root->policy()["priority_groups"] ?? [];
+        return ["priority_group" => [
+            "rank" => $placement["group"],
+            "of" => count($groups) + 1,
+            "label" => $groups[$placement["group"] - 1]["label"] ?? null,
+        ]];
     }
 
     /** @return array{0: string, 1: array<string,mixed>, 2: string} reason, payload and intent */
@@ -340,6 +415,8 @@ final readonly class WaitlistService
             ...($mine === null ? [] : $this->offerView($root, $mine["id"])),
             ...$this->heldView($root, $mine["id"] ?? null),
             "next_in_line" => ($root->firstInLine()["id"] ?? null) === ($mine["id"] ?? null),
+            ...$this->priorityView($root, $mine["id"] ?? null),
+            ...$this->lotteryView($root),
             'section_access' => $sectionAccess,
             'student_access' => $studentAccess,
             ...($root->playhead() >= SectionWaitlist::MAX_REQUEST_EVENT_POSITION ? [
@@ -390,7 +467,9 @@ final readonly class WaitlistService
         $s = $this->registration->section($section);
         $root = $this->ledger->load($section, WaitlistLedger::budget());
         $active = $root->active();
-        $rows = array_values(
+        // Ranked order is not accepted order, so a ranked queue pages by place instead of accepted position.
+        $ranked = WaitlistPolicy::from($root->policy())->ranked();
+        $rows = $ranked ? array_slice($active, min($after, count($active))) : array_values(
             array_filter($active, static fn(array $e): bool => $e["position"] > $after),
         );
         $items = [];
@@ -415,6 +494,7 @@ final readonly class WaitlistService
                 ] : []),
                 "rank" => array_search($entry["id"], $entryIds, true) + 1,
                 ...$this->offerView($root, $entry["id"]),
+                ...$this->priorityView($root, $entry["id"]),
             ];
         }
         return [
@@ -427,7 +507,8 @@ final readonly class WaitlistService
             "seats_remaining" => max(0, $s->capacity - $this->registration->sectionCount($section)),
             "items" => $items,
             ...$this->heldView($root, null),
-            "next_after" => count($rows) > 20 ? $items[19]["accepted_position"] : null,
+            ...$this->lotteryView($root),
+            "next_after" => count($rows) > 20 ? ($ranked ? $after + 20 : $items[19]["accepted_position"]) : null,
         ];
     }
     public function mine(EntityId $student, ?EntityId $after = null): array
@@ -883,6 +964,10 @@ final readonly class WaitlistService
                 'The accepted waitlist request has no student credit choice.'
             ));
         }
+        $placement = $action === 'requested' ? $root->placement($entry['id']) : null;
+        if ($placement !== null) {
+            $payload['priority'] = ['group' => $placement['group'], 'facts' => $placement['facts']];
+        }
         $this->sameReceipt($accepted, $actor, SectionWaitlist::intent($payload, $reason));
         $this->authorize($student, $staff, $actor);
         return $this->verifiedResult($operation, $accepted);
@@ -979,6 +1064,21 @@ final readonly class WaitlistService
         ];
         if ($choice !== null) {
             $payload["student_credit_choice"] = $choice->values();
+        }
+        if ($action === "requested") {
+            $policy = WaitlistPolicy::from($root->policy());
+            if ($policy->ranked()) {
+                // Decided once, from facts read now, and recorded; later changes never move the request.
+                $facts = $this->priority->assess(
+                    $student,
+                    $this->registration->section($section)->courseId,
+                    $policy->facts(),
+                );
+                if (!$policy->validFacts($facts)) {
+                    throw new CorruptHistoryException();
+                }
+                $payload["priority"] = ["group" => $policy->place($facts), "facts" => $facts];
+            }
         }
         return [
             $payload,

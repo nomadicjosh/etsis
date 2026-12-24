@@ -83,6 +83,14 @@ final class FixtureClock implements Clock
 
 final class SisFixture
 {
+    /**
+     * Fictional waitlist priority facts by student id; a student without an entry has none available.
+     *
+     * @var array<string,array<string,mixed>>
+     */
+    public array $waitlistFacts = [];
+    /** @var list<array{0:string,1:string,2:list<string>}> Each priority read: student, course and facts. */
+    public array $waitlistFactReads = [];
     public PdoConnection $connection;
     public SqlRecords $sql;
     public DatabaseUnitOfWork $transactions;
@@ -2593,8 +2601,44 @@ final class SisFixture
         );
     }
 
+    /** Fictional priority facts for waitlist tests; no academic record is read. */
+    public function waitlistPriorityFacts(): \Domain\Registration\Waitlist\WaitlistPriorityFacts
+    {
+        $fixture = $this;
+        return new class ($fixture) implements \Domain\Registration\Waitlist\WaitlistPriorityFacts {
+            public function __construct(private \SisFixture $fixture)
+            {
+            }
+            public function assess(EntityId $student, EntityId $course, array $facts): array
+            {
+                $this->fixture->waitlistFactReads[] = [$student->value, $course->value, $facts];
+                $known = $this->fixture->waitlistFacts[$student->value] ?? [];
+                $result = [];
+                foreach ($facts as $fact) {
+                    $result[$fact] = $known[$fact] ?? null;
+                    if ($fact === 'needed_for_degree') {
+                        $result['degree_requirements_version_id'] = $result[$fact] === null
+                            ? null : ($known['degree_requirements_version_id'] ?? null);
+                    }
+                }
+                return $result;
+            }
+            public function programLabels(array $programs): array
+            {
+                return array_combine($programs, array_map(
+                    static fn(string $id): array => [
+                        'code' => 'PRG-' . substr($id, -4),
+                        'title' => 'Fictional program',
+                    ],
+                    $programs,
+                ));
+            }
+        };
+    }
+
     public function waitlists(
         ?\Domain\Audit\Repository\AuditTrail $audit = null,
+        ?\Domain\Registration\Waitlist\WaitlistPriorityFacts $priority = null,
     ): \Domain\Registration\Waitlist\WaitlistService {
         return new \Domain\Registration\Waitlist\WaitlistService(
             $this->waitlistLedger(),
@@ -2612,6 +2656,7 @@ final class SisFixture
             $this->primaryProgramLedger(),
             EventStoreFixture::history($this->connection->queryBuilder()),
             $this->waitlistOffers($audit),
+            $priority ?? $this->waitlistPriorityFacts(),
         );
     }
 

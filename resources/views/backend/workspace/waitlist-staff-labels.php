@@ -145,4 +145,65 @@ return [
     'offers_issuing' => trans('Recording expired offers and offering open seats…'),
     'offers_issued' => trans('Due seat offers were recorded. The queue shows current offers.'),
     'offers_failed' => trans('Seat offers could not be sent. Refresh the waitlist and try again.'),
+    'ordering' => trans('Waitlist order'),
+    'ordering_help' => trans(
+        'Order can change only while no requests are waiting. Each request’s priority group is decided once, '
+        . 'from the student’s record when the request is accepted, and does not change afterwards.'
+    ),
+    'ordering_fifo' => trans('First accepted, first served'),
+    'ordering_ranked' => trans('Priority groups, then first-come or a lottery within each group'),
+    'within' => trans('Order within each group'),
+    'within_fifo' => trans('First accepted within each group'),
+    'within_lottery' => trans('Lottery at a set time'),
+    'within_help' => trans(
+        'A lottery orders requests accepted before its draw time once, at that time. Later requests join the end '
+        . 'of their group in the order accepted. Nobody registers from the waitlist until the draw is recorded.'
+    ),
+    'draw_at' => trans('Lottery draw time (your local time)'),
+    'draw_at_help' => trans('Choose a time in the future. The scheduled job records the draw within a minute.'),
+    'groups' => trans('Priority groups'),
+    'groups_help' => trans(
+        'Up to five groups, highest priority first. A student joins the first group whose every chosen fact '
+        . 'matches. Everyone who matches no group comes after all groups.'
+    ),
+    'group_heading' => trans('Priority group {rank}'),
+    'group_label' => trans('Group name shown to staff and to students in it'),
+    'group_programs' => trans('Students in one of these programs (current primary program)'),
+    'group_program_search' => trans('Search programs by code or title'),
+    'group_program_find' => trans('Find programs'),
+    'group_program_add' => trans('Add {program}'),
+    'group_program_remove' => trans('Remove {program}'),
+    'group_program_none' => trans('No programs chosen.'),
+    'group_program_results' => trans('Matching programs'),
+    'group_program_empty' => trans('No programs match that search.'),
+    'group_program_failed' => trans('Programs could not be searched. Try again.'),
+    'group_program_loading' => trans('Searching programs…'),
+    'group_program_limit' => trans('A group can name up to twenty programs.'),
+    'group_credits' => trans('At least this many earned credits (verified academic record)'),
+    'group_credits_help' => trans('Leave empty when credits do not matter for this group.'),
+    'group_needed' => trans('The course is still required in the student’s current degree audit'),
+    'group_up' => trans('Move priority group {rank} up'),
+    'group_down' => trans('Move priority group {rank} down'),
+    'group_remove' => trans('Remove priority group {rank}'),
+    'group_add' => trans('Add priority group'),
+    'group_moved' => trans('Priority group moved to position {rank}.'),
+    'group_removed' => trans('Priority group removed.'),
+    'group_added' => trans('Priority group {rank} added.'),
+    'group_incomplete' => trans('Give each priority group a name and at least one student fact.'),
+    'everyone_else' => trans('Everyone else'),
+    'policy_summary_ranked' => trans('Priority order: {groups}, then everyone else.'),
+    'policy_summary_lottery' => trans('Lottery within each group at {date}.'),
+    'policy_summary_within_fifo' => trans('First accepted within each group.'),
+    'group_summary_programs' => trans('{count} programs'),
+    'group_summary_credits' => trans('{credits}+ earned credits'),
+    'group_summary_needed' => trans('needed for degree'),
+    'priority_group' => trans('Priority group'),
+    'lottery_pending' => trans(
+        'Lottery draws at {date}. Nobody registers from this waitlist until the draw is recorded.'
+    ),
+    'lottery_due' => trans('The lottery draw time has passed. The scheduled job records the draw within a minute.'),
+    'lottery_drawn' => trans('The lottery was drawn. Places follow the recorded draw.'),
+    'lottery_draw' => trans('Draw lottery now'),
+    'lottery_drawing' => trans('Recording the lottery draw and any due seat offers…'),
+    'lottery_drawn_now' => trans('The lottery draw was recorded. The queue shows the drawn order.'),
 ];

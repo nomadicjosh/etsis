@@ -38,7 +38,19 @@ final class SectionWaitlist extends EventSourcedAggregate
         "offer_hours",
         "intent",
     ];
+    public const array LOTTERY_FIELDS = [
+        "operation_id",
+        "policy_position",
+        "lottery_draw_at",
+        "seed",
+        "drawn_entry_ids",
+        "intent",
+    ];
     private array $entries = [];
+    /** Recorded priority placement by request under a ranked policy: group and the facts that decided it. */
+    private array $placements = [];
+    /** The recorded lottery draw for the current ordering, or null while none is recorded. */
+    private ?array $lottery = null;
     /** Open timed seat offers by request; closed offers remain only in protected history. */
     private array $offers = [];
     /** The authenticated effective time of the event being applied; never a browser or replay clock. */
@@ -64,6 +76,18 @@ final class SectionWaitlist extends EventSourcedAggregate
                     throw new CorruptHistoryException();
                 }
                 \Domain\Registration\ValueObject\SelectedRegistrationCredits::from($p['student_credit_choice']);
+            }
+            if (!$policy && array_key_exists('priority', $p)) {
+                $keys[] = 'priority';
+                $priority = $p['priority'];
+                if (
+                    $p['action'] !== 'requested' || !is_array($priority) || array_is_list($priority)
+                    || array_keys($priority) !== ['group', 'facts'] && array_keys($priority) !== ['facts', 'group']
+                    || !is_int($priority['group']) || $priority['group'] < 1
+                    || $priority['group'] > WaitlistPolicy::MAXIMUM_GROUPS + 1 || !is_array($priority['facts'])
+                ) {
+                    throw new CorruptHistoryException();
+                }
             }
             if (!$policy && array_key_exists('priority_bypass', $p)) {
                 $keys[] = 'priority_bypass';
@@ -151,6 +175,47 @@ final class SectionWaitlist extends EventSourcedAggregate
             throw new CorruptHistoryException();
         }
     }
+    public static function validateLottery(#[\SensitiveParameter] array $p): void
+    {
+        try {
+            if (count($p) !== count(self::LOTTERY_FIELDS) || array_diff(array_keys($p), self::LOTTERY_FIELDS) !== []) {
+                throw new CorruptHistoryException();
+            }
+            new EntityId($p["operation_id"]);
+            if (
+                !is_string($p["intent"]) || !preg_match('/^[a-f0-9]{64}$/D', $p["intent"]) ||
+                !is_string($p["seed"]) || !preg_match('/^[a-f0-9]{64}$/D', $p["seed"]) ||
+                !is_int($p["policy_position"]) || $p["policy_position"] < 1 || $p["policy_position"] > 1900 ||
+                WaitlistPolicy::drawTime($p["lottery_draw_at"]) === null ||
+                !is_array($p["drawn_entry_ids"]) || !array_is_list($p["drawn_entry_ids"]) ||
+                count($p["drawn_entry_ids"]) > 100 ||
+                count(array_unique($p["drawn_entry_ids"])) !== count($p["drawn_entry_ids"])
+            ) {
+                throw new CorruptHistoryException();
+            }
+            foreach ($p["drawn_entry_ids"] as $id) {
+                new EntityId($id);
+            }
+        } catch (\Throwable) {
+            throw new CorruptHistoryException();
+        }
+    }
+    /**
+     * The lottery order for these requests under this seed: a keyed hash per request, so the recorded seed
+     * reproduces the recorded order on replay. The seed comes from a cryptographically secure generator.
+     *
+     * @param list<string> $entries
+     * @return list<string>
+     */
+    public static function drawOrder(string $seed, array $entries): array
+    {
+        $keys = [];
+        foreach ($entries as $entry) {
+            $keys[$entry] = hash_hmac("sha256", $entry, $seed);
+        }
+        uksort($keys, static fn(string $a, string $b): int => [$keys[$a], $a] <=> [$keys[$b], $b]);
+        return array_keys($keys);
+    }
     /** The deadline an offer issued at this authenticated time receives under this window. */
     public static function offerDeadline(\DateTimeImmutable $at, int $hours): string
     {
@@ -169,12 +234,15 @@ final class SectionWaitlist extends EventSourcedAggregate
     ): void {
         $policy = $event instanceof WaitlistPolicyWasSet;
         $offer = $event instanceof WaitlistOfferWasChanged;
-        if (!$policy && !$offer && !($event instanceof WaitlistPlaceWasChanged)) {
+        $lottery = $event instanceof WaitlistLotteryWasDrawn;
+        if (!$policy && !$offer && !$lottery && !($event instanceof WaitlistPlaceWasChanged)) {
             throw new CorruptHistoryException();
         }
         $p = $event->payload();
         if ($offer) {
             self::validateOffer($p);
+        } elseif ($lottery) {
+            self::validateLottery($p);
         } else {
             self::validate($p, $policy);
         }
@@ -203,7 +271,7 @@ final class SectionWaitlist extends EventSourcedAggregate
             "actor_id" => $context->actor->value,
             "intent" => $p["intent"],
             "version" => $event->playhead(),
-            "action" => $policy ? "policy" : $p["action"],
+            "action" => $policy ? "policy" : ($lottery ? "lottery" : $p["action"]),
             "entry_id" => $p["entry_id"] ?? null,
         ];
         if ($policy) {
@@ -231,7 +299,7 @@ final class SectionWaitlist extends EventSourcedAggregate
         if ($offer) {
             $this->receipts[$p["operation_id"]]["expires_at"] = $p["expires_at"];
         }
-        if (!$policy && (!$offer || $p["action"] === "expired")) {
+        if (!$policy && !$lottery && (!$offer || $p["action"] === "expired")) {
             $changedAt = $context->effectiveAt->format(DATE_ATOM);
             $this->entries[$p["entry_id"]]["changed_at"] = $changedAt;
             if ($p["action"] === "requested") {
@@ -251,23 +319,67 @@ final class SectionWaitlist extends EventSourcedAggregate
         if ($event->playhead() > 1900) {
             throw new CorruptHistoryException();
         }
+        if (WaitlistPolicy::orderingOf($p["policy"]) !== WaitlistPolicy::orderingOf($this->policy)) {
+            // Ordering decides every waiting request's place, so it changes only while none waits.
+            if ($this->active() !== []) {
+                throw new CorruptHistoryException();
+            }
+            $this->lottery = null;
+        }
         $this->policy = $p["policy"];
         $this->policyPosition = $event->playhead();
+    }
+    public function whenWaitlistLotteryWasDrawn(WaitlistLotteryWasDrawn $event): void
+    {
+        $p = $event->payload();
+        self::validateLottery($p);
+        $policy = WaitlistPolicy::from($this->policy);
+        $at = $this->applyingAt;
+        if (
+            !$policy->ranked() || !$policy->lottery() || $this->lottery !== null ||
+            $p["policy_position"] !== $this->policyPosition ||
+            $p["lottery_draw_at"] !== $policy->lotteryDrawAt ||
+            ($at !== null &&
+                $at->setTimezone(new \DateTimeZone("UTC"))->format('Y-m-d\TH:i:s\Z') < $p["lottery_draw_at"]) ||
+            $p["drawn_entry_ids"] !== self::drawOrder($p["seed"], $p["drawn_entry_ids"]) ||
+            array_diff($p["drawn_entry_ids"], array_column($this->waiting(), "id")) !== [] ||
+            // Request times need the recorded effective times the ledger supplies; a contextless framework
+            // replay still verifies the seed, the order and that every drawn request was waiting.
+            ($at !== null && $p["drawn_entry_ids"] !== self::drawOrder($p["seed"], $this->lotteryPool()))
+        ) {
+            throw new CorruptHistoryException();
+        }
+        $this->lottery = [
+            "position" => $event->playhead(),
+            "order" => array_flip($p["drawn_entry_ids"]),
+        ];
     }
     public function whenWaitlistPlaceWasChanged(WaitlistPlaceWasChanged $event): void
     {
         $p = $event->payload();
         self::validate($p, false);
         if ($p["action"] === "requested") {
+            $policy = WaitlistPolicy::from($this->policy);
             if (
                 !$this->policy["enabled"] ||
                 $event->playhead() > self::MAX_REQUEST_EVENT_POSITION ||
                 $p["policy_position"] !== $this->policyPosition ||
                 isset($this->entries[$p["entry_id"]]) ||
                 $this->forStudent($p["student_id"]) !== null ||
-                count($this->active()) >= $this->policy["maximum_active"]
+                count($this->active()) >= $this->policy["maximum_active"] ||
+                $policy->ranked() !== isset($p["priority"]) ||
+                (isset($p["priority"]) && (
+                    !$policy->validFacts($p["priority"]["facts"]) ||
+                    $policy->place($p["priority"]["facts"]) !== $p["priority"]["group"]
+                ))
             ) {
                 throw new CorruptHistoryException();
+            }
+            if (isset($p["priority"])) {
+                $this->placements[$p["entry_id"]] = [
+                    "group" => $p["priority"]["group"],
+                    "facts" => $p["priority"]["facts"],
+                ];
             }
             $this->entries[$p["entry_id"]] = [
                 "id" => $p["entry_id"],
@@ -307,7 +419,8 @@ final class SectionWaitlist extends EventSourcedAggregate
                 ($this->firstInLine()["id"] ?? null) !== $p["entry_id"] &&
                 !$this->offerHeld($p["entry_id"])) ||
             ($p["action"] === "registered" && !isset($p['priority_bypass']) &&
-                isset($this->offers[$p["entry_id"]]) && !$this->offerHeld($p["entry_id"]))
+                isset($this->offers[$p["entry_id"]]) && !$this->offerHeld($p["entry_id"])) ||
+            ($p["action"] === "registered" && $this->lotteryPending())
         ) {
             throw new CorruptHistoryException();
         }
@@ -335,6 +448,7 @@ final class SectionWaitlist extends EventSourcedAggregate
             $policy = WaitlistPolicy::from($this->policy);
             if (
                 !$policy->timedOffers() ||
+                $this->lotteryPending() ||
                 $policy->offerHours !== $p["offer_hours"] ||
                 isset($this->offers[$p["entry_id"]]) ||
                 ($at !== null && self::offerDeadline($at, $p["offer_hours"]) !== $p["expires_at"])
@@ -412,11 +526,79 @@ final class SectionWaitlist extends EventSourcedAggregate
     {
         return $this->policyPosition;
     }
+    /**
+     * Active requests in policy order. First-accepted ordering keeps accepted position. Ranked ordering sorts
+     * by recorded priority group, then the recorded lottery order for requests in the draw, then accepted
+     * position for everyone else (including every request while no draw is recorded).
+     */
     public function active(): array
+    {
+        $waiting = $this->waiting();
+        if (($this->policy["ordering"] ?? WaitlistPolicy::FIFO) !== WaitlistPolicy::RANKED) {
+            return $waiting;
+        }
+        $order = $this->lottery["order"] ?? [];
+        usort($waiting, fn(array $a, array $b): int => $this->rankKey($a, $order) <=> $this->rankKey($b, $order));
+        return $waiting;
+    }
+    /** Active requests in accepted position, the order of the indexed routing rows. */
+    private function waiting(): array
     {
         return array_values(
             array_filter($this->entries, static fn(array $e): bool => $e["status"] === "active"),
         );
+    }
+    private function rankKey(array $entry, array $order): array
+    {
+        $drawn = $order[$entry["id"]] ?? null;
+        return [
+            $this->placements[$entry["id"]]["group"] ?? PHP_INT_MAX,
+            $drawn === null ? 1 : 0,
+            $drawn ?? $entry["position"],
+        ];
+    }
+    /** Active requests accepted before the lottery draw time, in accepted position. */
+    private function lotteryPool(): array
+    {
+        $drawAt = $this->policy["lottery_draw_at"] ?? null;
+        if ($drawAt === null) {
+            return [];
+        }
+        $boundary = new \DateTimeImmutable($drawAt);
+        return array_values(array_map(
+            static fn(array $entry): string => $entry["id"],
+            array_filter(
+                $this->waiting(),
+                fn(array $entry): bool => new \DateTimeImmutable($this->requestedAt($entry["id"])) < $boundary,
+            ),
+        ));
+    }
+    /** The recorded placement of a request under a ranked policy, or null under first-accepted ordering. */
+    public function placement(string $entry): ?array
+    {
+        return $this->placements[$entry] ?? null;
+    }
+    /** A ranked lottery policy whose draw is not yet recorded: nobody registers from the queue meanwhile. */
+    public function lotteryPending(): bool
+    {
+        return ($this->policy["ordering"] ?? null) === WaitlistPolicy::RANKED
+        && ($this->policy["within"] ?? null) === WaitlistPolicy::WITHIN_LOTTERY
+        && $this->lottery === null;
+    }
+    /** Whether the pending lottery may be drawn at this authenticated instant. */
+    public function lotteryDue(\DateTimeImmutable $at): bool
+    {
+        return $this->lotteryPending()
+        && $at->setTimezone(new \DateTimeZone("UTC"))->format('Y-m-d\TH:i:s\Z') >= $this->policy["lottery_draw_at"];
+    }
+    /** @return list<string> The requests a draw at this point would order, in accepted position. */
+    public function lotteryEntries(): array
+    {
+        return $this->lotteryPool();
+    }
+    public function lotteryDrawn(): bool
+    {
+        return $this->lottery !== null;
     }
     public function entries(): array
     {
@@ -450,8 +632,28 @@ final class SectionWaitlist extends EventSourcedAggregate
             "active" => array_map(static function (array $e): array {
                 unset($e["changed_at"]);
                 return $e;
-            }, $this->active()),
-        ] + ($this->offers === [] ? [] : ["offers" => $this->offers]);
+            }, $this->waiting()),
+        ] + ($this->offers === [] ? [] : ["offers" => $this->offers]) + $this->orderingProjection();
+    }
+    /** Ranked placements and the recorded draw for waiting requests; absent under first-accepted ordering. */
+    private function orderingProjection(): array
+    {
+        $waiting = array_column($this->waiting(), "id");
+        $priority = [];
+        foreach ($waiting as $id) {
+            if (isset($this->placements[$id])) {
+                $priority[$id] = $this->placements[$id];
+            }
+        }
+        return ($priority === [] ? [] : ["priority" => $priority]) + ($this->lottery === null ? [] : [
+            "lottery" => [
+                "position" => $this->lottery["position"],
+                "order" => array_values(array_filter(
+                    array_keys($this->lottery["order"]),
+                    static fn(string $id): bool => in_array($id, $waiting, true),
+                )),
+            ],
+        ]);
     }
     public function __debugInfo(): array
     {

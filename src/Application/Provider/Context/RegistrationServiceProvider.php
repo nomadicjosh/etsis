@@ -64,6 +64,8 @@ final class RegistrationServiceProvider extends ContextServiceProvider
                 \Infrastructure\HumanResources\WorkloadContactPolicyReader::class,
             \Domain\Registration\Waitlist\WaitlistRepository::class =>
                 \Infrastructure\Persistence\Waitlist\SqlWaitlistRepository::class,
+            \Domain\Registration\Waitlist\WaitlistPriorityFacts::class =>
+                \Domain\DegreeAudit\Service\WaitlistPriorityFactsReader::class,
             \Domain\Registration\Repository\RegistrationRepository::class =>
                 \Infrastructure\Persistence\Repository\SqlRegistrationRepository::class,
             \Domain\Registration\Service\RegistrationBilling::class =>

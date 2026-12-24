@@ -8,7 +8,7 @@ use Codefy\Framework\Console\ConsoleCommand;
 use Domain\Registration\Waitlist\WaitlistOfferService;
 
 /**
- * Records due expirations and issues timed seat offers for a bounded batch of sections. Each section
+ * Records due lottery draws and expirations and issues timed seat offers for a bounded batch of sections. Each section
  * commits separately under its seat lock, so a rerun repeats nothing already recorded. No student,
  * section or offer details enter console output.
  */
@@ -17,9 +17,10 @@ final class WaitlistOffersCommand extends ConsoleCommand
     public const string NAME = 'sis:waitlists:offers';
 
     protected string $name = self::NAME;
-    protected string $description = 'Expire passed waitlist seat offers and offer open seats to the next requests.';
+    protected string $description =
+    'Draw due waitlist lotteries, expire passed seat offers and offer open seats to the next requests.';
     protected array $options = [
-        ['apply', null, 'none', 'Record expirations and offers; otherwise show usage only.'],
+        ['apply', null, 'none', 'Record lottery draws, expirations and offers; otherwise show usage only.'],
         ['limit', null, 'required', 'Maximum sections with waiting requests checked (1-500).', '100'],
     ];
 
@@ -51,7 +52,8 @@ final class WaitlistOffersCommand extends ConsoleCommand
         }
         $this->terminalRaw('Applied: ' . $result['sections'] . ' sections checked; ' . $result['offered']
             . ' offered; ' . $result['expired'] . ' expired; ' . $result['skipped'] . ' ineligible skipped; '
-            . $result['unavailable'] . ' unavailable' . ($result['more'] ? '; more sections remain.' : '.'));
+            . $result['drawn'] . ' lotteries drawn; ' . $result['unavailable'] . ' unavailable'
+            . ($result['more'] ? '; more sections remain.' : '.'));
         return $result['unavailable'] > 0 ? self::FAILURE : self::SUCCESS;
     }
 }

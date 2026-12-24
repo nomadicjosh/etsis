@@ -208,6 +208,8 @@ async function ownerFixture(page, variable = false, options = {}) {
                 seats_remaining: seats,
                 section_access: sectionAccess,
                 student_access: options.studentAccess || 'open',
+                ...(options.lottery ? { lottery: options.lottery } : {}),
+                ...(active && options.priorityGroup ? { priority_group: options.priorityGroup } : {}),
             };
         } else if (path === "/portal/api/registration/review/")
             result = {
@@ -1056,6 +1058,35 @@ test('registration opened from a waitlist request refuses a replacement request'
     await expect(page.getByRole('alert')).toContainText('This request is no longer the active request for this section.');
     await expect(page.getByRole('button', { name: 'Confirm registration', exact: true })).toBeDisabled();
     expect(f.calls.some(call => call.path === '/portal/api/register/')).toBe(false);
+    expect(f.errors).toEqual([]);
+});
+
+test('a ranked waitlist shows the student only their own group and the pending lottery, with no registration', async ({ page }) => {
+    const lottery = { draw_at: '2027-01-15T17:30:00Z', drawn: false, timezone: 'America/Los_Angeles' };
+    const options = { lottery, priorityGroup: { rank: 1, of: 3, label: 'Psychology majors' },
+        policy: { ordering: 'ranked', within: 'lottery', lottery_draw_at: lottery.draw_at, priority_groups: [
+            { label: 'Psychology majors', program_ids: [id(41)] }, { label: 'Sixty credits', minimum_earned_credits_milli: 60000 }] } };
+    const f = await ownerFixture(page, false, options);
+    await page.goto('/portal/student/registration/');
+    await page.getByRole('button', { name: 'Waitlist options', exact: true }).click();
+    await page.getByRole('button', { name: 'View waitlist options', exact: true }).click();
+    await page.getByRole('button', { name: 'Join section waitlist', exact: true }).click();
+    await page.getByRole('button', { name: 'Confirm waitlist change', exact: true }).click();
+    f.seat();
+    await page.getByRole('button', { name: 'View current waitlist', exact: true }).click();
+    const body = page.locator('#campus-dialog-body');
+    await expect(body).toContainText('Your priority group: Psychology majors');
+    await expect(body).not.toContainText('Sixty credits');
+    await expect(body).toContainText('Your place is decided by the lottery draw.');
+    await expect(body.locator('time[datetime="2027-01-15T17:30:00Z"]')).toContainText(/9:30/);
+    await expect(body).toContainText('Nobody registers from this waitlist until the lottery is drawn.');
+    await expect(page.getByRole('button', { name: /^Register|review registration/ })).toHaveCount(0);
+    await page.setViewportSize({ width: 320, height: 812 });
+    await accessible(page);
+    lottery.drawn = true;
+    await page.getByRole('button', { name: 'Refresh waitlist', exact: true }).click();
+    await expect(body).toContainText('This waitlist’s lottery was drawn. Places follow the recorded draw.');
+    await expect(body).toContainText('Current place 1 of 1.');
     expect(f.errors).toEqual([]);
 });
 

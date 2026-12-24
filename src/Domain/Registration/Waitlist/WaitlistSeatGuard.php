@@ -51,6 +51,7 @@ final readonly class WaitlistSeatGuard
         $now = $this->clock->now();
         $unheld = $this->unheldSeats($section, $root, $now);
         $line = $root->firstInLine();
+        $pending = $active !== [] && $root->lotteryPending();
         $selected = array_fill_keys(array_map(static fn(EntityId $id): string => $id->value, $students), true);
         $predecessors = [];
         $included = true;
@@ -74,9 +75,9 @@ final readonly class WaitlistSeatGuard
             $results[$student->value] = [
                 "enabled" => $root->policy()["enabled"],
                 "waiting_count" => count($active),
-                "can_register" => $offer !== null
+                "can_register" => !$pending && ($offer !== null
                     ? $root->offerOpen($mine["id"], $now)
-                    : $fifo && $unheld,
+                    : $fifo && $unheld),
                 "entry_id" => $mine["id"] ?? null,
                 "rank" => $index === false ? null : $index + 1,
                 ...($offer === null ? [] : [
@@ -129,6 +130,16 @@ final readonly class WaitlistSeatGuard
         $first = $root->firstInLine();
         $now = $this->clock->now();
         $offered = $mine !== null && $root->offerFor($mine["id"]) !== null;
+        if ($root->active() !== [] && $root->lotteryPending()) {
+            throw new ValidationException([
+                [
+                    "field" => "waitlist",
+                    "message" =>
+                        "This section's waitlist lottery has not been drawn. " .
+                        "Seats are allocated in lottery order after the draw.",
+                ],
+            ]);
+        }
         if ($bypass !== null) {
             $this->bypassAuthority($bypass);
             $this->bypassEntry($root, $section, $student, $bypass);
@@ -182,6 +193,7 @@ final readonly class WaitlistSeatGuard
         : $this->ledger->batchRead($claim->section, $claim->budget, $claim->batch);
         if (
             $root->playhead() !== $claim->version ||
+            ($root->active() !== [] && $root->lotteryPending()) ||
             ($claim->bypass === null && ($root->firstInLine()["id"] ?? null) !== $claim->entry &&
                 ($claim->entry === null || !$root->offerOpen($claim->entry, $this->clock->now())))
         ) {

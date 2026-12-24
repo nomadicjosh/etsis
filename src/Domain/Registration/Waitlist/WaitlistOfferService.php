@@ -36,6 +36,8 @@ final readonly class WaitlistOfferService
     "An open seat was offered to the next eligible accepted waitlist request under the section's timed offer policy.";
     private const string EXPIRED_REASON =
     "The waitlist seat offer deadline passed without registration; the seat passes to the next request.";
+    private const string LOTTERY_REASON =
+    "The section's lottery draw time passed; requests accepted before it were ordered by a recorded random draw.";
 
     public function __construct(
         private WaitlistLedger $ledger,
@@ -53,17 +55,32 @@ final readonly class WaitlistOfferService
     }
 
     /**
-     * Record expired offers, then offer open seats in accepted order. The caller holds the section lock and
-     * owns the transaction. Eligibility checks are previews: they read and record nothing.
+     * Record a due lottery draw, then expired offers, then offer open seats in policy order. The caller holds
+     * the section lock and owns the transaction. Eligibility checks are previews: they read and record nothing.
      *
-     * @return array{expired:int,offered:int,skipped:int}
+     * @return array{drawn:int,expired:int,offered:int,skipped:int}
      */
     public function refresh(EntityId $section, ?EntityId $actor = null): array
     {
         $actor ??= new EntityId(self::SYSTEM_ACTOR);
         $root = $this->ledger->load($section, WaitlistLedger::budget());
         $now = $this->clock->now();
-        $result = ["expired" => 0, "offered" => 0, "skipped" => 0];
+        $result = ["drawn" => 0, "expired" => 0, "offered" => 0, "skipped" => 0];
+        if ($root->lotteryDue($now)) {
+            $seed = bin2hex(random_bytes(32));
+            $operation = DerivedIdentity::from($section, "waitlist.lottery." . $root->playhead());
+            $this->ledger->appendLottery($section, $root, [
+                "operation_id" => $operation->value,
+                "policy_position" => $root->policyPosition(),
+                "lottery_draw_at" => $root->policy()["lottery_draw_at"],
+                "seed" => $seed,
+                "drawn_entry_ids" => SectionWaitlist::drawOrder($seed, $root->lotteryEntries()),
+            ], new EventContext($actor, $now, $operation, reason: self::LOTTERY_REASON));
+            $result["drawn"] = 1;
+        }
+        if ($root->lotteryPending()) {
+            return $result;
+        }
         $lapsed = array_filter(
             $root->offers(),
             static fn(string $entry): bool => !$root->offerOpen($entry, $now),
@@ -129,9 +146,10 @@ final readonly class WaitlistOfferService
     }
 
     /**
-     * Authorized staff issue due offers now for one section instead of waiting for the scheduled job.
+     * Authorized staff draw a due lottery and issue due offers now for one section instead of waiting for
+     * the scheduled job. Neither happens before its time.
      *
-     * @return array{expired:int,offered:int,skipped:int}
+     * @return array{drawn:int,expired:int,offered:int,skipped:int}
      */
     public function issue(EntityId $section): array
     {
@@ -151,14 +169,14 @@ final readonly class WaitlistOfferService
      * A bounded scheduled pass over sections with waiting requests. Each section commits separately, so a
      * rerun repeats nothing already recorded and one unavailable section never blocks the others.
      *
-     * @return array{sections:int,expired:int,offered:int,skipped:int,unavailable:int,more:bool}
+     * @return array{sections:int,drawn:int,expired:int,offered:int,skipped:int,unavailable:int,more:bool}
      */
     public function sweep(int $limit): array
     {
         $limit = max(1, min(self::MAXIMUM_SWEEP, $limit));
         $sections = $this->records->sectionsWithActiveRequests($limit + 1);
-        $result = ["sections" => 0, "expired" => 0, "offered" => 0, "skipped" => 0, "unavailable" => 0,
-            "more" => count($sections) > $limit];
+        $result = ["sections" => 0, "drawn" => 0, "expired" => 0, "offered" => 0, "skipped" => 0,
+            "unavailable" => 0, "more" => count($sections) > $limit];
         foreach (array_slice($sections, 0, $limit) as $id) {
             $section = new EntityId($id);
             try {
@@ -174,7 +192,7 @@ final readonly class WaitlistOfferService
                 continue;
             }
             ++$result["sections"];
-            foreach (["expired", "offered", "skipped"] as $key) {
+            foreach (["drawn", "expired", "offered", "skipped"] as $key) {
                 $result[$key] += $counts[$key];
             }
         }

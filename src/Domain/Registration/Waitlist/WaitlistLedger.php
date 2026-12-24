@@ -274,6 +274,43 @@ final readonly class WaitlistLedger
             $payload["action"] === "offered" ? "offered" : null,
         );
     }
+    /**
+     * Record the one lottery draw for a ranked section. The caller holds the section lock, owns the
+     * transaction and supplies trusted attribution; the aggregate reproduces the order from the seed.
+     */
+    public function appendLottery(
+        EntityId $section,
+        SectionWaitlist $root,
+        #[\SensitiveParameter] array $payload,
+        #[\SensitiveParameter] EventContext $context,
+    ): void {
+        if ($root->playhead() >= SectionWaitlist::MAX_EVENTS) {
+            throw new ValidationException([
+                [
+                    "field" => "waitlist",
+                    "message" =>
+                        "This waitlist reached its bounded history allowance. No partial decision was saved.",
+                ],
+            ]);
+        }
+        $payload["intent"] = SectionWaitlist::intent($payload, $context->reason ?? "");
+        $event = WaitlistLotteryWasDrawn::occur(new WaitlistId($section->value), $payload, [
+            "__aggregate_type" => "section_waitlist",
+        ])->withPlayhead($root->playhead() + 1);
+        $expected = $root->playhead();
+        $receipt = $this->history->append(
+            $this->stream($section),
+            new EntityId($payload["operation_id"]),
+            $expected,
+            $context,
+            [$event],
+        );
+        if ($receipt["last_version"] !== $expected + 1) {
+            throw new CorruptHistoryException();
+        }
+        $root->applyAccepted($event, $context);
+        $this->records->save($section, $expected, $root->projection(), null);
+    }
     private function stream(EntityId $section): StreamReference
     {
         return new StreamReference(new WaitlistId($section->value), "section_waitlist");
