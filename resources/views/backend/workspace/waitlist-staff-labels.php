@@ -141,6 +141,81 @@ return [
         '{state} waitlist requests · limit {limit} · first accepted, first offered · {hours}-hour seat offers. '
         . 'Existing requests retain their priority.'
     ),
+    'policy_summary_term' => trans(
+        '{state} waitlist requests · limit {limit} · first accepted, first offered · term seat offer windows. '
+        . 'Existing requests retain their priority.'
+    ),
+    'offer_window' => trans('Seat offer window'),
+    'window_term' => trans('Use term offer windows'),
+    'window_section' => trans('Set hours for this section'),
+    'window_help' => trans(
+        'Term windows follow the term’s current publication when each offer is issued. '
+        . 'Issued offers keep their recorded deadline.'
+    ),
+    'window_effective_section' => trans('Offers issued now last {hours} hours, set for this section.'),
+    'window_effective_term' => trans(
+        'Offers issued now last {hours} hours: term publication revision {version}, step {step}.'
+    ),
+    'window_unpublished' => trans(
+        'This term has no published seat offer windows, so no offers are issued. '
+        . 'Publish them from Academic catalog → Terms → Waitlist seat offers.'
+    ),
+    'window_cap' => trans(
+        'Deadlines never pass the close of registration ({date}). With less than an hour of registration left, '
+        . 'no offer is issued.'
+    ),
+    'term_windows_title' => trans('Waitlist seat offers'),
+    'term_windows_eyebrow' => trans('ACADEMIC TERM · STEPS → REVIEW → PUBLISH'),
+    'term_windows_help' => trans(
+        'Set how long a waitlist seat offer lasts for sections that use term offer windows. Add shorter steps as '
+        . 'the term approaches. A publication governs only offers issued after it; issued offers keep their '
+        . 'deadline. No deadline passes the close of registration.'
+    ),
+    'term_windows_times' => trans(
+        'Enter times in your browser time zone ({browser}). Exact UTC instants are kept, and students see deadlines '
+        . 'in the institution time zone ({institution}).'
+    ),
+    'term_windows_published' => trans(
+        'Published revision {version}. Offers issued now use step {step}: {hours} hours.'
+    ),
+    'term_windows_none' => trans(
+        'No seat offer windows are published for this term. Sections that use term offer windows issue no offers.'
+    ),
+    'term_windows_term' => trans('Term'),
+    'term_windows_zone' => trans('Institution time zone'),
+    'term_steps' => trans('Offer window steps'),
+    'term_steps_help' => trans(
+        'One to five steps. The first applies from the start; each later step applies from its start time, '
+        . 'which must be later than the step before it.'
+    ),
+    'term_steps_invalid' => trans('Give each later step a start time later than the step before it.'),
+    'term_step' => trans('Step {rank}'),
+    'term_step_hours' => trans('Offer window (hours)'),
+    'term_step_start' => trans('Starts'),
+    'term_step_from_start' => trans('Applies from the start.'),
+    'term_step_first' => trans('From the start: {hours}-hour offers'),
+    'term_step_from' => trans('From {date}: {hours}-hour offers'),
+    'term_step_add' => trans('Add step'),
+    'term_step_up' => trans('Move step up'),
+    'term_step_down' => trans('Move step down'),
+    'term_step_remove' => trans('Remove step'),
+    'term_step_moved' => trans('Step moved to position {rank}.'),
+    'term_step_removed' => trans('Step removed.'),
+    'term_windows_reason' => trans('Reason for publication'),
+    'term_windows_review' => trans('Review seat offer windows'),
+    'term_windows_review_title' => trans('Review seat offer windows'),
+    'term_windows_effect' => trans(
+        'Offers already issued keep their deadline. New offers follow these steps, capped at the close of registration.'
+    ),
+    'term_windows_revise' => trans('Revise'),
+    'term_windows_publish' => trans('Publish seat offer windows'),
+    'term_windows_history' => trans('Seat offer window history'),
+    'term_windows_history_empty' => trans('No published seat offer windows.'),
+    'term_windows_more' => trans('More history'),
+    'term_windows_revision' => trans('Revision {version}'),
+    'term_windows_recorded' => trans('Recorded {date}'),
+    'term_windows_back' => trans('Back to term'),
+    'term_windows_back_edit' => trans('Back to seat offer windows'),
     'offers_issue' => trans('Send due seat offers now'),
     'offers_issuing' => trans('Recording expired offers and offering open seats…'),
     'offers_issued' => trans('Due seat offers were recorded. The queue shows current offers.'),

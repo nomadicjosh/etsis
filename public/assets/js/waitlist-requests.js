@@ -65,8 +65,9 @@ window.createWaitlistRequests = function (ui) {
         && policy.maximum_active >= 1 && policy.maximum_active <= 100
         && (policy.ordering === 'accepted_fifo' ? policy.priority_groups === undefined && policy.within === undefined
             : policy.ordering === 'ranked' && validRanked(policy))
-        && (policy.allocation === 'oldest_may_register' ? policy.offer_hours === undefined
-            : policy.allocation === 'timed_offer' && integer(policy.offer_hours) && policy.offer_hours >= 1 && policy.offer_hours <= 336);
+        && (policy.allocation === 'oldest_may_register' ? policy.offer_hours === undefined && policy.offer_window === undefined
+            : policy.allocation === 'timed_offer' && (policy.offer_window === 'term' ? policy.offer_hours === undefined
+                : policy.offer_window === undefined && integer(policy.offer_hours) && policy.offer_hours >= 1 && policy.offer_hours <= 336));
     const validContext = (data, section, student) => data && data.student_id === student && data.section_id === section
         && text(data.section_code) && text(data.course_code)
         && validPolicy(data.policy) && integer(data.waiting_count) && data.waiting_count <= 100 && integer(data.seats_remaining)

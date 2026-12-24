@@ -1146,6 +1146,14 @@ return static function (Psr7Router $router): void {
             \Application\Http\Controller\SisRegistrationWindowController::class, $method,
         ])->name('sis.registration.window.' . $method);
     }
+    foreach (
+        ['show' => ['', 'GET'], 'review' => ['review/', 'POST'], 'receipt' => ['receipt/', 'POST'],
+        'publish' => ['publish/', 'POST'], 'page' => ['page/', 'POST']] as $method => [$suffix, $verb]
+    ) {
+        $router->map([$verb], '/sis/terms/{id}/waitlist-offer-windows/' . $suffix, [
+            \Application\Http\Controller\SisWaitlistOfferWindowController::class, $method,
+        ])->name('sis.waitlist.offer_windows.' . $method);
+    }
     $router
         ->map(["POST"], "/sis/courses/{id}/prerequisites/", [
             SisRegistrationController::class,

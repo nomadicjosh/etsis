@@ -75,6 +75,7 @@ final class EventClassMap
             \Domain\Registration\Waitlist\WaitlistPlaceWasChanged::class,
             \Domain\Registration\Waitlist\WaitlistOfferWasChanged::class,
             \Domain\Registration\Waitlist\WaitlistLotteryWasDrawn::class,
+            \Domain\Registration\Waitlist\WaitlistOfferWindowsWerePublished::class,
             \Domain\Student\Event\StandingProposalPolicyWasPublished::class,
             \Domain\Registration\Event\GraduateRegistrationPolicyWasPublished::class,
             \Domain\Registration\Event\GraduateCourseApprovalWasRecorded::class,

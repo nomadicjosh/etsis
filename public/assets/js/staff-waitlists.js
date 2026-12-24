@@ -27,15 +27,26 @@ window.createStaffWaitlists = function (ui) {
                 : policy.within === 'lottery' && drawTime(policy.lottery_draw_at));
     const validPolicy = policy => policy && typeof policy.enabled === 'boolean' && integer(policy.maximum_active, 100)
         && policy.maximum_active >= 1 && validOrdering(policy)
-        && (policy.allocation === 'oldest_may_register' ? policy.offer_hours === undefined
-            : policy.allocation === 'timed_offer' && integer(policy.offer_hours, 336) && policy.offer_hours >= 1);
+        && (policy.allocation === 'oldest_may_register' ? policy.offer_hours === undefined && policy.offer_window === undefined
+            : policy.allocation === 'timed_offer' && (policy.offer_window === 'term' ? policy.offer_hours === undefined
+                : policy.offer_window === undefined && integer(policy.offer_hours, 336) && policy.offer_hours >= 1));
+    const instant = value => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(value)
+        && Number.isFinite(Date.parse(value));
+    const validWindow = (view, policy) => view === undefined
+        || policy.allocation === 'timed_offer' && view && zone(view.timezone)
+            && (view.registration_closes_at === undefined || instant(view.registration_closes_at))
+            && (view.source === 'section' ? policy.offer_window === undefined && view.offer_hours === policy.offer_hours
+                : view.source === 'term' && policy.offer_window === 'term' && (view.published === false
+                    || view.published === true && id(view.publication_id) && integer(view.version, 999) && view.version >= 1
+                        && integer(view.step, 5) && view.step >= 1 && integer(view.offer_hours, 336) && view.offer_hours >= 1));
     const validLabels = labels => labels === undefined || labels && typeof labels === 'object' && !Array.isArray(labels)
         && Object.keys(labels).length <= 100 && Object.entries(labels).every(([key, value]) => id(key) && value
             && text(value.code) && text(value.title));
     const validLottery = (lottery, policy) => lottery === undefined ? policy.lottery_draw_at === undefined
         : lottery && lottery.draw_at === policy.lottery_draw_at && typeof lottery.drawn === 'boolean' && zone(lottery.timezone);
     const validContext = data => data && validPolicy(data.policy) && integer(data.version) && integer(data.waiting_count, 100)
-        && validLabels(data.program_labels) && validLottery(data.lottery, data.policy);
+        && validLabels(data.program_labels) && validLottery(data.lottery, data.policy)
+        && validWindow(data.offer_window, data.policy);
     const canonical = value => Array.isArray(value) ? value.map(canonical) : value && typeof value === 'object'
         ? Object.fromEntries(Object.keys(value).sort().map(key => [key, canonical(value[key])])) : value;
     const samePolicy = (left, right) => JSON.stringify(canonical(left)) === JSON.stringify(canonical(right));
@@ -43,7 +54,8 @@ window.createStaffWaitlists = function (ui) {
         day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short', ...(timeZone ? { timeZone } : {}) })
         .format(new Date(value));
     const policyText = policy => {
-        const base = (policy.allocation === 'timed_offer' ? t.policy_summary_timed : t.policy_summary)
+        const base = (policy.allocation !== 'timed_offer' ? t.policy_summary
+            : policy.offer_window === 'term' ? t.policy_summary_term : t.policy_summary_timed)
             .replace('{state}', policy.enabled ? t.allow : t.disable)
             .replace('{limit}', policy.maximum_active).replace('{hours}', policy.offer_hours);
         if (policy.ordering !== 'ranked') return base;
@@ -51,6 +63,16 @@ window.createStaffWaitlists = function (ui) {
         return [base, ...(groups.length ? [t.policy_summary_ranked.replace('{groups}', groups.join(', '))] : []),
             policy.within === 'lottery' ? t.policy_summary_lottery.replace('{date}', localDate(policy.lottery_draw_at))
                 : t.policy_summary_within_fifo].join(' ');
+    };
+    /** The window an offer issued now would receive, and its source; display only. */
+    const windowFacts = view => {
+        if (!view) return [];
+        const facts = [view.source === 'section' ? t.window_effective_section.replace('{hours}', view.offer_hours)
+            : view.published ? t.window_effective_term.replace('{hours}', view.offer_hours)
+                .replace('{version}', view.version).replace('{step}', view.step)
+            : t.window_unpublished];
+        if (view.registration_closes_at) facts.push(t.window_cap.replace('{date}', localDate(view.registration_closes_at, view.timezone)));
+        return facts.map(text => node('p', { class: 'form-text', 'data-offer-window': view.source }, text));
     };
     const zone = value => { try { return typeof value === 'string' && value.length <= 64
         && new Intl.DateTimeFormat(undefined, { timeZone: value }).resolvedOptions().timeZone.length > 0; } catch { return false; } };
@@ -324,10 +346,25 @@ window.createStaffWaitlists = function (ui) {
             const hours = node('input', { type: 'number', id: 'section-waitlist-offer-hours', class: 'form-control', min: 1, max: 336,
                 step: 1, required: true, 'aria-describedby': 'section-waitlist-offer-hours-help',
                 value: draft?.offer_hours ?? source.policy.offer_hours ?? 48 });
+            const termNow = (draft?.offer_window ?? (source.policy.offer_window === 'term' ? 'term' : 'section')) === 'term';
+            const windowTerm = node('input', { type: 'radio', name: 'section-waitlist-window', id: 'section-waitlist-window-term',
+                class: 'form-check-input', value: 'term', checked: termNow, 'aria-describedby': 'section-waitlist-window-help' });
+            const windowSection = node('input', { type: 'radio', name: 'section-waitlist-window', id: 'section-waitlist-window-section',
+                class: 'form-check-input', value: 'section', checked: !termNow });
             const hoursField = node('div', {}, node('label', { for: hours.id, class: 'form-label' }, t.offer_hours), hours,
                 node('p', { id: 'section-waitlist-offer-hours-help', class: 'form-text' }, t.offer_hours_help));
-            const syncAllocation = () => { hoursField.hidden = !timed.checked; hours.disabled = !timed.checked; };
-            oldest.addEventListener('change', syncAllocation); timed.addEventListener('change', syncAllocation);
+            const windowField = node('fieldset', { class: 'mt-2' }, node('legend', { class: 'h6' }, t.offer_window),
+                node('p', { id: 'section-waitlist-window-help', class: 'form-text' }, t.window_help),
+                node('div', { class: 'form-check' }, windowTerm, node('label', { for: windowTerm.id, class: 'form-check-label' }, t.window_term)),
+                node('div', { class: 'form-check' }, windowSection, node('label', { for: windowSection.id, class: 'form-check-label' }, t.window_section)),
+                hoursField, ...windowFacts(source.offer_window));
+            const syncAllocation = () => {
+                windowField.hidden = !timed.checked;
+                windowTerm.disabled = windowSection.disabled = !timed.checked;
+                hoursField.hidden = !timed.checked || windowTerm.checked;
+                hours.disabled = hoursField.hidden;
+            };
+            for (const control of [oldest, timed, windowTerm, windowSection]) control.addEventListener('change', syncAllocation);
             syncAllocation();
             const ordering = orderingEditor(source, draft, turn);
             const form = node('form', { class: 'record-form', 'aria-label': t.policy_title },
@@ -338,13 +375,13 @@ window.createStaffWaitlists = function (ui) {
                     node('p', { id: 'section-waitlist-allocation-help', class: 'form-text' }, t.allocation_help),
                     node('div', { class: 'form-check' }, oldest, node('label', { for: oldest.id, class: 'form-check-label' }, t.allocation_oldest)),
                     node('div', { class: 'form-check' }, timed, node('label', { for: timed.id, class: 'form-check-label' }, t.allocation_timed)),
-                    hoursField),
+                    windowField),
                 ordering.fieldset,
                 node('fieldset', { class: 'record-form-section' }, node('legend', { class: 'h6' }, t.policy_decision),
                     node('label', { for: reason.id, class: 'form-label' }, t.policy_reason), reason));
             const capture = () => ({ enabled: enabled.checked, maximum_active: limit.value, reason: reason.value,
                 allocation: timed.checked ? 'timed_offer' : 'oldest_may_register', offer_hours: hours.value,
-                ...ordering.capture() });
+                offer_window: windowTerm.checked ? 'term' : 'section', ...ordering.capture() });
             if (source.version < 1900) form.append(node('button', { type: 'submit', class: 'btn btn-primary mw-100 text-wrap' }, t.policy_review));
             else form.append(paragraph(t.policy_limit));
             s.root.replaceChildren(s.status, paragraph(t.explanation), paragraph(t.policy_existing.replace('{count}', source.waiting_count)),
@@ -544,7 +581,8 @@ window.createStaffWaitlists = function (ui) {
             const proposed = { enabled: draft.enabled, maximum_active: Number(draft.maximum_active),
                 ordering: draft.ordering === 'ranked' ? 'ranked' : 'accepted_fifo',
                 allocation: draft.allocation === 'timed_offer' ? 'timed_offer' : 'oldest_may_register',
-                ...(draft.allocation === 'timed_offer' ? { offer_hours: Number(draft.offer_hours) } : {}),
+                ...(draft.allocation !== 'timed_offer' ? {} : draft.offer_window === 'term' ? { offer_window: 'term' }
+                    : { offer_hours: Number(draft.offer_hours) }),
                 ...orderingPolicy(draft) };
             let source = null;
             return s.review({ label: t.policy_confirm,

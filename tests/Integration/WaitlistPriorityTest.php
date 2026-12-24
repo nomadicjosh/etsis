@@ -257,7 +257,7 @@ final class WaitlistPriorityTest extends TestCase
         $this->drop($s, $filler->id, $section->id);
         self::assertTrue($this->root($s, $section->id)->lotteryPending());
         self::assertSame(
-            ["drawn" => 0, "expired" => 0, "offered" => 0, "skipped" => 0],
+            ["drawn" => 0, "expired" => 0, "offered" => 0, "skipped" => 0, "closing" => 0],
             $s->transactions->run(function () use ($s, $section): array {
                 $s->registration->lockSection($section->id);
                 return $s->waitlistOffers()->refresh($section->id);

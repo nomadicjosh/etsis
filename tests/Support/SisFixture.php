@@ -2657,6 +2657,7 @@ final class SisFixture
             EventStoreFixture::history($this->connection->queryBuilder()),
             $this->waitlistOffers($audit),
             $priority ?? $this->waitlistPriorityFacts(),
+            $this->offerWindows($audit),
         );
     }
 
@@ -2675,6 +2676,22 @@ final class SisFixture
             new \Infrastructure\Persistence\Repository\SqlAccessRepository($this->sql),
             $audit ?? $this->audit,
             $this->clock,
+            $this->offerWindows($audit),
+            $this->windowPolicies(),
+        );
+    }
+
+    public function offerWindows(
+        ?\Domain\Audit\Repository\AuditTrail $audit = null,
+    ): \Domain\Registration\Waitlist\WaitlistOfferWindowService {
+        return new \Domain\Registration\Waitlist\WaitlistOfferWindowService(
+            new \Infrastructure\Persistence\Repository\SqlRegistrationWindowRepository($this->sql),
+            EventStoreFixture::history($this->connection->queryBuilder()),
+            $this->access,
+            $this->transactions,
+            $audit ?? $this->audit,
+            $this->clock,
+            $this->dropCipher,
         );
     }
 

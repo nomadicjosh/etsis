@@ -49,14 +49,16 @@ final readonly class WaitlistService
         private HistoricalEventEvidence $evidence,
         private WaitlistOfferService $offers,
         private WaitlistPriorityFacts $priority,
+        private WaitlistOfferWindowService $offerWindows,
     ) {
     }
     public function policy(EntityId $section): array
     {
         $actor = $this->policyAuthority();
-        $this->registration->section($section);
+        $offering = $this->registration->section($section);
         $root = $this->ledger->load($section, WaitlistLedger::budget());
         $labels = $this->programLabels($root->policy());
+        $window = $this->offerWindowView($root, $offering->termId);
         $this->policyAuthority($actor);
         return [
             "policy" => $root->policy(),
@@ -64,6 +66,7 @@ final readonly class WaitlistService
             "waiting_count" => count($root->active()),
             ...($labels === [] ? [] : ["program_labels" => $labels]),
             ...$this->lotteryView($root),
+            ...$window,
         ];
     }
     public function reviewPolicy(
@@ -271,6 +274,44 @@ final readonly class WaitlistService
             array_push($programs, ...($group["program_ids"] ?? []));
         }
         return $programs === [] ? [] : $this->priority->programLabels($programs);
+    }
+
+    /**
+     * The window an offer issued now would receive under a timed-offer policy, and its source: this section's
+     * hours, or the term's published step (or that the term has none, so no offers are issued). Display only;
+     * the offer decision rereads it under the section lock.
+     */
+    private function offerWindowView(SectionWaitlist $root, EntityId $term): array
+    {
+        $policy = WaitlistPolicy::from($root->policy());
+        if (!$policy->timedOffers()) {
+            return [];
+        }
+        try {
+            $closes = $this->registration->window($term)->dates->end
+                ?->setTimezone(new \DateTimeZone("UTC"))->format('Y-m-d\TH:i:s\Z');
+        } catch (RecordNotFoundException) {
+            $closes = null;
+        }
+        $view = ["timezone" => $this->clock->now()->getTimezone()->getName()]
+        + ($closes === null ? [] : ["registration_closes_at" => $closes]);
+        if (!$policy->termWindow()) {
+            return ["offer_window" => ["source" => "section", "offer_hours" => $policy->offerHours] + $view];
+        }
+        $published = $this->offerWindows->current($term);
+        if ($published === null) {
+            return ["offer_window" => ["source" => "term", "published" => false] + $view];
+        }
+        $step = TermOfferWindows::stepAt($published["definition"], $this->clock->now());
+        return ["offer_window" => [
+            "source" => "term",
+            "published" => true,
+            "publication_id" => $published["publication_id"],
+            "version" => $published["version"],
+            "steps" => $published["definition"]["steps"],
+            "step" => $step["step"],
+            "offer_hours" => $step["offer_hours"],
+        ] + $view];
     }
 
     /** The lottery state of a ranked lottery policy; absent otherwise. */

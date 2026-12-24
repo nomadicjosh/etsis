@@ -8,6 +8,8 @@ use Domain\Access\Repository\AccessRepository;
 use Domain\Admissions\Repository\AdmissionsRepository;
 use Domain\Audit\Repository\AuditTrail;
 use Domain\Registration\Repository\RegistrationRepository;
+use Domain\Registration\Section;
+use Domain\Registration\Service\RegistrationWindowService;
 use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\EventSourcing\EventContext;
 use Domain\Shared\EventSourcing\HistoryReadLimitException;
@@ -24,7 +26,9 @@ use Domain\Student\Service\StudentPrimaryProgramLedger;
 
 /**
  * Timed seat offers for sections whose retained waitlist policy selects them. Offers are issued to the next
- * eligible accepted requests for open seats, expire at their recorded deadline and pass the seat on.
+ * eligible accepted requests for open seats, expire at their recorded deadline and pass the seat on. The window
+ * is the section's hours or the term's published step at offer time; a deadline never outlives the term's
+ * registration window, and no offer is issued when less than an hour of registration would remain.
  */
 final readonly class WaitlistOfferService
 {
@@ -36,6 +40,9 @@ final readonly class WaitlistOfferService
     "An open seat was offered to the next eligible accepted waitlist request under the section's timed offer policy.";
     private const string EXPIRED_REASON =
     "The waitlist seat offer deadline passed without registration; the seat passes to the next request.";
+    private const string CAPPED_REASON =
+    "An open seat was offered to the next eligible accepted waitlist request under the section's timed offer policy; " .
+    "the deadline is the close of the term's registration window.";
     private const string LOTTERY_REASON =
     "The section's lottery draw time passed; requests accepted before it were ordered by a recorded random draw.";
 
@@ -51,6 +58,8 @@ final readonly class WaitlistOfferService
         private AccessRepository $roles,
         private AuditTrail $audit,
         private Clock $clock,
+        private WaitlistOfferWindowService $windows,
+        private RegistrationWindowService $registrationWindows,
     ) {
     }
 
@@ -58,14 +67,14 @@ final readonly class WaitlistOfferService
      * Record a due lottery draw, then expired offers, then offer open seats in policy order. The caller holds
      * the section lock and owns the transaction. Eligibility checks are previews: they read and record nothing.
      *
-     * @return array{drawn:int,expired:int,offered:int,skipped:int}
+     * @return array{drawn:int,expired:int,offered:int,skipped:int,closing:int}
      */
     public function refresh(EntityId $section, ?EntityId $actor = null): array
     {
         $actor ??= new EntityId(self::SYSTEM_ACTOR);
         $root = $this->ledger->load($section, WaitlistLedger::budget());
         $now = $this->clock->now();
-        $result = ["drawn" => 0, "expired" => 0, "offered" => 0, "skipped" => 0];
+        $result = ["drawn" => 0, "expired" => 0, "offered" => 0, "skipped" => 0, "closing" => 0];
         if ($root->lotteryDue($now)) {
             $seed = bin2hex(random_bytes(32));
             $operation = DerivedIdentity::from($section, "waitlist.lottery." . $root->playhead());
@@ -105,7 +114,7 @@ final readonly class WaitlistOfferService
             ++$result["expired"];
         }
         $policy = WaitlistPolicy::from($root->policy());
-        if (!$policy->timedOffers() || $policy->offerHours === null) {
+        if (!$policy->timedOffers()) {
             return $result;
         }
         $offering = $this->registration->section($section);
@@ -116,11 +125,22 @@ final readonly class WaitlistOfferService
         $slots = max(0, $offering->capacity - $this->registration->sectionCount($section))
         - $root->heldForOthers(null, $now);
         $checked = 0;
+        $window = false;
         foreach ($root->active() as $entry) {
             if ($slots <= 0 || $checked >= self::MAXIMUM_CHECKS) {
                 break;
             }
             if ($root->offerFor($entry["id"]) !== null) {
+                continue;
+            }
+            // Read the window once, only when a seat could be offered.
+            $window = $window === false ? $this->window($offering, $policy, $now) : $window;
+            if ($window === null) {
+                break;
+            }
+            if ($window === "closing") {
+                ++$result["closing"];
+                --$slots;
                 continue;
             }
             ++$checked;
@@ -136,9 +156,15 @@ final readonly class WaitlistOfferService
                 "student_id" => $entry["student_id"],
                 "person_id" => $entry["person_id"],
                 "policy_position" => $entry["policy_position"],
-                "expires_at" => SectionWaitlist::offerDeadline($now, $policy->offerHours),
-                "offer_hours" => $policy->offerHours,
-            ], new EventContext($actor, $now, $operation, reason: self::OFFERED_REASON));
+                "expires_at" => $window["expires_at"],
+                "offer_hours" => $window["offer_hours"],
+                "window" => $window["window"],
+            ], new EventContext(
+                $actor,
+                $now,
+                $operation,
+                reason: isset($window["window"]["closes_at"]) ? self::CAPPED_REASON : self::OFFERED_REASON,
+            ));
             ++$result["offered"];
             --$slots;
         }
@@ -149,7 +175,7 @@ final readonly class WaitlistOfferService
      * Authorized staff draw a due lottery and issue due offers now for one section instead of waiting for
      * the scheduled job. Neither happens before its time.
      *
-     * @return array{drawn:int,expired:int,offered:int,skipped:int}
+     * @return array{drawn:int,expired:int,offered:int,skipped:int,closing:int}
      */
     public function issue(EntityId $section): array
     {
@@ -169,13 +195,13 @@ final readonly class WaitlistOfferService
      * A bounded scheduled pass over sections with waiting requests. Each section commits separately, so a
      * rerun repeats nothing already recorded and one unavailable section never blocks the others.
      *
-     * @return array{sections:int,drawn:int,expired:int,offered:int,skipped:int,unavailable:int,more:bool}
+     * @return array{sections:int,drawn:int,expired:int,offered:int,skipped:int,closing:int,unavailable:int,more:bool}
      */
     public function sweep(int $limit): array
     {
         $limit = max(1, min(self::MAXIMUM_SWEEP, $limit));
         $sections = $this->records->sectionsWithActiveRequests($limit + 1);
-        $result = ["sections" => 0, "drawn" => 0, "expired" => 0, "offered" => 0, "skipped" => 0,
+        $result = ["sections" => 0, "drawn" => 0, "expired" => 0, "offered" => 0, "skipped" => 0, "closing" => 0,
             "unavailable" => 0, "more" => count($sections) > $limit];
         foreach (array_slice($sections, 0, $limit) as $id) {
             $section = new EntityId($id);
@@ -192,11 +218,53 @@ final readonly class WaitlistOfferService
                 continue;
             }
             ++$result["sections"];
-            foreach (["drawn", "expired", "offered", "skipped"] as $key) {
+            foreach (["drawn", "expired", "offered", "skipped", "closing"] as $key) {
                 $result[$key] += $counts[$key];
             }
         }
         return $result;
+    }
+
+    /**
+     * The window an offer issued now receives: hours, deadline and the recorded source. Null when the section
+     * follows term windows the term has not published; "closing" when less than an hour of the term's
+     * registration window remains, or none is configured. The caller holds the section lock; this reads the
+     * term's verified publications and locks the term after the section, as registration does.
+     *
+     * @return array{offer_hours:int,expires_at:string,window:array}|"closing"|null
+     */
+    private function window(Section $offering, WaitlistPolicy $policy, \DateTimeImmutable $now): array|string|null
+    {
+        if ($policy->termWindow()) {
+            $published = $this->windows->current($offering->termId);
+            if ($published === null) {
+                return null;
+            }
+            $step = TermOfferWindows::stepAt($published["definition"], $now);
+            $hours = $step["offer_hours"];
+            $source = ["source" => "term", "publication_id" => $published["publication_id"], "step" => $step["step"]];
+        } else {
+            $hours = $policy->offerHours ?? throw new CorruptHistoryException();
+            $source = ["source" => "section"];
+        }
+        try {
+            $registration = $this->registrationWindows->checked(
+                $offering->termId,
+                $this->registration->window($offering->termId),
+            );
+        } catch (RecordNotFoundException) {
+            return "closing";
+        }
+        $closes = $registration->dates->end?->setTimezone(new \DateTimeZone("UTC"))->format('Y-m-d\TH:i:s\Z')
+        ?? throw new CorruptHistoryException();
+        $deadline = SectionWaitlist::offerDeadline($now, $hours);
+        if ($closes >= $deadline) {
+            return ["offer_hours" => $hours, "expires_at" => $deadline, "window" => $source];
+        }
+        if ($closes < SectionWaitlist::offerDeadline($now, 1)) {
+            return "closing";
+        }
+        return ["offer_hours" => $hours, "expires_at" => $closes, "window" => $source + ["closes_at" => $closes]];
     }
 
     /** Preview only: the student is active, unrestricted and has no enrollment in this section. */

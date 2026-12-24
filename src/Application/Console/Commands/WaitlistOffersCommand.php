@@ -52,6 +52,7 @@ final class WaitlistOffersCommand extends ConsoleCommand
         }
         $this->terminalRaw('Applied: ' . $result['sections'] . ' sections checked; ' . $result['offered']
             . ' offered; ' . $result['expired'] . ' expired; ' . $result['skipped'] . ' ineligible skipped; '
+            . $result['closing'] . ' skipped as registration closes; '
             . $result['drawn'] . ' lotteries drawn; ' . $result['unavailable'] . ' unavailable'
             . ($result['more'] ? '; more sections remain.' : '.'));
         return $result['unavailable'] > 0 ? self::FAILURE : self::SUCCESS;

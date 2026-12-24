@@ -9,7 +9,8 @@ use Domain\Shared\ValueObject\EntityId;
 
 /**
  * A retained per-section decision. "oldest_may_register" is the original first-accepted allocation; a
- * "timed_offer" section holds an opened seat for the next eligible request until its offer deadline.
+ * "timed_offer" section holds an opened seat for the next eligible request until its offer deadline. Its window
+ * is either explicit hours for this section, or "term": the term's published seat offer windows at offer time.
  *
  * Ordering is "accepted_fifo" (the original first-accepted order) or "ranked": staff-ranked priority groups,
  * each an AND of student facts, followed by an implicit group for everyone else. Within each group the order
@@ -24,6 +25,8 @@ final readonly class WaitlistPolicy
     public const string RANKED = "ranked";
     public const string WITHIN_FIFO = "fifo";
     public const string WITHIN_LOTTERY = "lottery";
+    /** A timed-offer section that follows its term's published seat offer windows at offer time. */
+    public const string TERM_WINDOW = "term";
     public const int DEFAULT_OFFER_HOURS = 48;
     public const int MAXIMUM_OFFER_HOURS = 336;
     public const int MAXIMUM_GROUPS = 5;
@@ -50,6 +53,7 @@ final readonly class WaitlistPolicy
         public array $priorityGroups = [],
         public ?string $within = null,
         public ?string $lotteryDrawAt = null,
+        public ?string $offerWindow = null,
     ) {
         if ($maximumActive < 1 || $maximumActive > 100) {
             throw new ValidationException([
@@ -59,9 +63,12 @@ final readonly class WaitlistPolicy
                 ],
             ]);
         }
+        $termWindow = $offerWindow === self::TERM_WINDOW;
         if (
             !in_array($allocation, [self::OLDEST, self::TIMED_OFFER], true) ||
-            ($allocation === self::OLDEST) !== ($offerHours === null) ||
+            ($offerWindow !== null && !$termWindow) ||
+            ($allocation === self::OLDEST && ($offerHours !== null || $termWindow)) ||
+            ($allocation === self::TIMED_OFFER && ($offerHours === null) === !$termWindow) ||
             ($offerHours !== null && ($offerHours < 1 || $offerHours > self::MAXIMUM_OFFER_HOURS))
         ) {
             throw new ValidationException([
@@ -78,11 +85,12 @@ final readonly class WaitlistPolicy
         $keys = array_keys($data);
         sort($keys);
         $timed = ($data["allocation"] ?? null) === self::TIMED_OFFER;
+        $termWindow = $timed && array_key_exists("offer_window", $data);
         $ranked = ($data["ordering"] ?? null) === self::RANKED;
         $lottery = $ranked && ($data["within"] ?? null) === self::WITHIN_LOTTERY;
         $expected = ["allocation", "enabled", "maximum_active", "ordering"];
         if ($timed) {
-            $expected[] = "offer_hours";
+            $expected[] = $termWindow ? "offer_window" : "offer_hours";
         }
         if ($ranked) {
             array_push($expected, "priority_groups", "within");
@@ -97,7 +105,8 @@ final readonly class WaitlistPolicy
             !is_int($data["maximum_active"]) ||
             !in_array($data["ordering"], [self::FIFO, self::RANKED], true) ||
             !in_array($data["allocation"], [self::OLDEST, self::TIMED_OFFER], true) ||
-            ($timed && !is_int($data["offer_hours"])) ||
+            ($timed && !$termWindow && !is_int($data["offer_hours"])) ||
+            ($termWindow && $data["offer_window"] !== self::TERM_WINDOW) ||
             ($ranked && (!is_array($data["priority_groups"]) || !array_is_list($data["priority_groups"]))) ||
             ($ranked && !is_string($data["within"])) ||
             ($lottery && !is_string($data["lottery_draw_at"]))
@@ -115,16 +124,22 @@ final readonly class WaitlistPolicy
             $data["enabled"],
             $data["maximum_active"],
             $data["allocation"],
-            $timed ? $data["offer_hours"] : null,
+            $timed && !$termWindow ? $data["offer_hours"] : null,
             $data["ordering"],
             $ranked ? $data["priority_groups"] : [],
             $ranked ? $data["within"] : null,
             $lottery ? $data["lottery_draw_at"] : null,
+            $termWindow ? self::TERM_WINDOW : null,
         );
     }
     public function timedOffers(): bool
     {
         return $this->allocation === self::TIMED_OFFER;
+    }
+    /** Whether offers follow the term's published seat offer windows instead of this section's hours. */
+    public function termWindow(): bool
+    {
+        return $this->offerWindow === self::TERM_WINDOW;
     }
     public function ranked(): bool
     {
@@ -142,6 +157,7 @@ final readonly class WaitlistPolicy
             "ordering" => $this->ordering,
             "allocation" => $this->allocation,
         ] + ($this->offerHours === null ? [] : ["offer_hours" => $this->offerHours])
+        + ($this->offerWindow === null ? [] : ["offer_window" => $this->offerWindow])
         + (!$this->ranked() ? [] : [
                 "priority_groups" => array_map(self::group(...), $this->priorityGroups),
                 "within" => $this->within,

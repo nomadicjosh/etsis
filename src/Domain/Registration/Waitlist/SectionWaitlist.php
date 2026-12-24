@@ -149,6 +149,14 @@ final class SectionWaitlist extends EventSourcedAggregate
     public static function validateOffer(#[\SensitiveParameter] array $p): void
     {
         try {
+            $window = array_key_exists("window", $p);
+            if ($window) {
+                if (($p["action"] ?? null) !== "offered") {
+                    throw new CorruptHistoryException();
+                }
+                self::validateWindow($p["window"]);
+                unset($p["window"]);
+            }
             if (count($p) !== count(self::OFFER_FIELDS) || array_diff(array_keys($p), self::OFFER_FIELDS) !== []) {
                 throw new CorruptHistoryException();
             }
@@ -173,6 +181,35 @@ final class SectionWaitlist extends EventSourcedAggregate
             }
         } catch (\Throwable) {
             throw new CorruptHistoryException();
+        }
+    }
+    /**
+     * The recorded source of an offer's window: this section's hours, or a step of the term's published
+     * windows; "closes_at" is present only when registration closing capped the deadline.
+     */
+    private static function validateWindow(mixed $w): void
+    {
+        if (!is_array($w) || array_is_list($w) || !in_array($w["source"] ?? null, ["section", "term"], true)) {
+            throw new CorruptHistoryException();
+        }
+        $expected = $w["source"] === "term" ? ["publication_id", "source", "step"] : ["source"];
+        if (array_key_exists("closes_at", $w)) {
+            $expected[] = "closes_at";
+            if (WaitlistPolicy::drawTime($w["closes_at"]) === null) {
+                throw new CorruptHistoryException();
+            }
+        }
+        $keys = array_keys($w);
+        sort($keys);
+        sort($expected);
+        if ($keys !== $expected) {
+            throw new CorruptHistoryException();
+        }
+        if ($w["source"] === "term") {
+            new EntityId($w["publication_id"]);
+            if (!is_int($w["step"]) || $w["step"] < 1 || $w["step"] > TermOfferWindows::MAXIMUM_STEPS) {
+                throw new CorruptHistoryException();
+            }
         }
     }
     public static function validateLottery(#[\SensitiveParameter] array $p): void
@@ -446,12 +483,19 @@ final class SectionWaitlist extends EventSourcedAggregate
         }
         if ($p["action"] === "offered") {
             $policy = WaitlistPolicy::from($this->policy);
+            $window = $p["window"] ?? null;
+            $closes = $window["closes_at"] ?? null;
+            // An offer recorded before windows were recorded follows its section hours, uncapped.
+            $source = $window["source"] ?? "section";
+            $hoursMatch = $source === "term" ? $policy->termWindow() : $policy->offerHours === $p["offer_hours"];
+            $deadlineMatch = self::recordedDeadline($at, $p["offer_hours"], $p["expires_at"], $closes);
             if (
                 !$policy->timedOffers() ||
                 $this->lotteryPending() ||
-                $policy->offerHours !== $p["offer_hours"] ||
                 isset($this->offers[$p["entry_id"]]) ||
-                ($at !== null && self::offerDeadline($at, $p["offer_hours"]) !== $p["expires_at"])
+                ($source === "section" && $policy->termWindow()) ||
+                !$hoursMatch ||
+                !$deadlineMatch
             ) {
                 throw new CorruptHistoryException();
             }
@@ -473,6 +517,24 @@ final class SectionWaitlist extends EventSourcedAggregate
         $this->entries[$p["entry_id"]]["status"] = "expired";
         $this->entries[$p["entry_id"]]["enrollment_id"] = null;
         unset($this->offers[$p["entry_id"]]);
+    }
+    /**
+     * Whether a recorded deadline follows from its decision time: the window's end, or the close of registration
+     * when that came first and still left at least an hour. Without a decision time only the shape is checked.
+     */
+    private static function recordedDeadline(
+        ?\DateTimeImmutable $at,
+        int $hours,
+        string $expires,
+        ?string $closes,
+    ): bool {
+        if ($closes === null) {
+            return $at === null || self::offerDeadline($at, $hours) === $expires;
+        }
+        if ($closes !== $expires) {
+            return false;
+        }
+        return $at === null || (self::offerDeadline($at, $hours) > $closes && self::offerDeadline($at, 1) <= $closes);
     }
     /** Whether the offer held its seat when the event being applied was decided. */
     private function offerHeld(string $entry): bool

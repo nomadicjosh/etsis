@@ -251,6 +251,11 @@ final readonly class HistoricalSchemaRegistry
                 'root' => \Domain\Registration\Waitlist\SectionWaitlist::class,
                 'fields' => \Domain\Registration\Waitlist\SectionWaitlist::LOTTERY_FIELDS,
             ],
+            \Domain\Registration\Waitlist\WaitlistOfferWindowsWerePublished::class => [
+                'type' => 'term_waitlist_offer_windows',
+                'root' => \Domain\Registration\Waitlist\TermOfferWindows::class,
+                'fields' => \Domain\Registration\Waitlist\TermOfferWindows::FIELDS,
+            ],
             \Domain\Student\Event\StandingProposalPolicyWasPublished::class => [
                 'type' => 'standing_proposal_policy', 'root' => \Domain\Student\StandingProposalPolicy::class,
                 'fields' => \Domain\Student\StandingProposalPolicy::FIELDS,
@@ -1099,6 +1104,15 @@ final readonly class HistoricalSchemaRegistry
             }
             if ($class === \Domain\Registration\Waitlist\WaitlistOfferWasChanged::class) {
                 \Domain\Registration\Waitlist\SectionWaitlist::validateOffer($payload);
+                if (array_key_exists('window', $payload)) {
+                    $definition['fields'][] = 'window';
+                }
+            }
+            if ($class === \Domain\Registration\Waitlist\WaitlistOfferWindowsWerePublished::class) {
+                \Domain\Registration\Waitlist\TermOfferWindows::validate($payload);
+                if ($payload['definition']['term_id'] !== (string) $stream->aggregateId) {
+                    throw new CorruptHistoryException();
+                }
             }
             if ($class === \Domain\Registration\Waitlist\WaitlistLotteryWasDrawn::class) {
                 \Domain\Registration\Waitlist\SectionWaitlist::validateLottery($payload);
@@ -1682,6 +1696,7 @@ final readonly class HistoricalSchemaRegistry
                     \Domain\Registration\Waitlist\WaitlistPlaceWasChanged::class,
                     \Domain\Registration\Waitlist\WaitlistOfferWasChanged::class,
                     \Domain\Registration\Waitlist\WaitlistLotteryWasDrawn::class,
+                    \Domain\Registration\Waitlist\WaitlistOfferWindowsWerePublished::class,
                     \Domain\Student\Event\StandingProposalPolicyWasPublished::class,
                     \Domain\Registration\Event\GraduateRegistrationPolicyWasPublished::class,
                     \Domain\Registration\Event\GraduateCourseApprovalWasRecorded::class,
@@ -2668,6 +2683,7 @@ final readonly class HistoricalSchemaRegistry
             \Domain\Gradebook\ArchivedMarkAttribution::class => 'archived_mark_attribution',
             \Domain\Person\DirectoryPrivacy::class => 'directory_privacy',
             \Domain\Registration\Waitlist\SectionWaitlist::class => 'section_waitlist',
+            \Domain\Registration\Waitlist\TermOfferWindows::class => 'term_waitlist_offer_windows',
             \Domain\Student\StandingProposalPolicy::class => 'standing_proposal_policy',
             \Domain\Registration\GraduateRegistrationPolicy::class => 'graduate_registration_policy',
             \Domain\Registration\GraduateCourseApprovals::class => 'graduate_course_approvals',
@@ -2773,6 +2789,7 @@ final readonly class HistoricalSchemaRegistry
             'archived_mark_attribution' => new \Domain\Gradebook\ValueObject\ArchivedMarkAttributionId($id),
             'directory_privacy' => new \Domain\Person\ValueObject\DirectoryPrivacyId($id),
             'section_waitlist' => new \Domain\Registration\Waitlist\WaitlistId($id),
+            'term_waitlist_offer_windows' => new \Domain\Registration\Waitlist\TermOfferWindowsId($id),
             'standing_proposal_policy' => new \Domain\Student\ValueObject\StandingProposalPolicyId($id),
             'graduate_registration_policy' => new \Domain\Registration\ValueObject\GraduateRegistrationPolicyId($id),
             'graduate_course_approvals' => new \Domain\Registration\ValueObject\GraduateCourseApprovalsId($id),

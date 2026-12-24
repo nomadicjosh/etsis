@@ -2744,6 +2744,9 @@ window.createWorkspaceOperations = function (ui) {
             );
             panel.append(button("Registration policy", () => ui.batchRegistration().windowPolicy(row.id,
                 () => openRecord(sectionName, row))));
+            panel.append(button(JSON.parse(document.getElementById("workspace-config")?.textContent || "{}").waitlist_staff_labels?.term_windows_title
+                || "Waitlist seat offers",
+                () => ui.batchRegistration().offerWindows(row.id, () => openRecord(sectionName, row))));
         }
         if (sectionName === "courses" && can("sis:catalog:manage")) {
             const panel = section("Prerequisites");

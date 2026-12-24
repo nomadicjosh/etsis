@@ -46,6 +46,58 @@ if ($windowPublished->getStatusCode() !== 200 || $windowPublishedData['version']
     throw new RuntimeException('The reviewed registration policy did not publish through the provider.');
 }
 
+// Term waitlist seat offer windows: provider, CSRF browser posts, catalog duty, private replies.
+$offerBase = '/sis/terms/' . $sis->term->value . '/waitlist-offer-windows/';
+$offerShow = $app->router->match(
+    $get->withUri(new \Laminas\Diactoros\Uri('https://campus.example.invalid' . $offerBase))
+);
+$offerData = json_decode((string) $offerShow->getBody(), true, flags: JSON_THROW_ON_ERROR);
+if (
+    $offerShow->getStatusCode() !== 200 || $offerData['published'] !== false
+    || !str_contains($offerShow->getHeaderLine('Cache-Control'), 'no-store') || $offerShow->hasHeader('phpdebugbar-id')
+) {
+    throw new RuntimeException('The term offer-window provider lost its private unpublished state.');
+}
+$offerSteps = [['offer_hours' => 48], ['offer_hours' => 6, 'starts_at' => '2026-08-20T00:00:00+00:00']];
+$offerInvalid = $teachingPost($offerBase . 'review/', [
+    'steps' => [['offer_hours' => 48, 'starts_at' => '2026-08-20T00:00:00+00:00']],
+    'version' => 0,
+    'reason' => 'Fictional invalid offer windows.',
+]);
+if ($offerInvalid->getStatusCode() !== 422) {
+    throw new RuntimeException('A first offer-window step with a start time was accepted.');
+}
+$offerReviewResponse = $teachingPost($offerBase . 'review/', ['steps' => $offerSteps, 'version' => 0,
+    'reason' => 'Fictional HTTP offer windows.']);
+$offerReview = json_decode((string) $offerReviewResponse->getBody(), true, flags: JSON_THROW_ON_ERROR);
+if ($offerReviewResponse->getStatusCode() !== 200 || !isset($offerReview['review_token'])) {
+    throw new RuntimeException('The term offer-window HTTP review failed.');
+}
+$offerReference = ['publication_id' => $offerReview['publication_id']];
+if ($teachingPost($offerBase . 'receipt/', $offerReference)->getStatusCode() !== 404) {
+    throw new RuntimeException('An offer-window review returned an unaccepted publication.');
+}
+$sis->access->staff = false;
+$sis->access->grants = ['sis:registration:manage', 'sis:registration:waitlist'];
+if (
+    $teachingPost($offerBase . 'publish/', ['review_token' => $offerReview['review_token']])->getStatusCode() !== 403
+    || $teachingPost($offerBase . 'page/', [])->getStatusCode() !== 403
+) {
+    throw new RuntimeException('Offer windows were published or read without the catalog duty.');
+}
+$sis->access->staff = true;
+$offerPublished = $teachingPost($offerBase . 'publish/', ['review_token' => $offerReview['review_token']]);
+$offerPublishedData = json_decode((string) $offerPublished->getBody(), true, flags: JSON_THROW_ON_ERROR);
+if (
+    $offerPublished->getStatusCode() !== 200 || $offerPublishedData['version'] !== 1
+    || $offerPublishedData['definition']['steps'][1] != ['offer_hours' => 6, 'starts_at' => '2026-08-20T00:00:00Z']
+    || !str_contains($offerPublished->getHeaderLine('Cache-Control'), 'no-store')
+    || $teachingPost($offerBase . 'receipt/', $offerReference)->getStatusCode() !== 200
+    || $teachingPost($offerBase . 'page/', [])->getStatusCode() !== 200
+) {
+    throw new RuntimeException('The reviewed offer windows did not publish then read back through the provider.');
+}
+
 require_once __DIR__ . "/RegistrationScheduleFixture.php";
 $t = new \Tests\Support\RegistrationScheduleFixture($sis);
 $student = $sis->student();

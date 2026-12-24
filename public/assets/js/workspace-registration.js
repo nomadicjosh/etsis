@@ -18,6 +18,7 @@ window.createWorkspaceRegistration = function (ui) {
     const creditText = (key, fallback) => creditLabels[key] || fallback;
     const notificationLabels = configNode ? JSON.parse(configNode.textContent).notification_labels || {} : {};
     const waitlistLabels = configNode ? JSON.parse(configNode.textContent).waitlist_labels || {} : {};
+    const offerLabels = configNode ? JSON.parse(configNode.textContent).waitlist_staff_labels || {} : {};
     const openRegistration = (title, eyebrow, studentId = null) => {
         const body = node("div", { class: "registration-workbench" });
         openDrawer(title, eyebrow, { studentId }).append(body);
@@ -358,6 +359,184 @@ window.createWorkspaceRegistration = function (ui) {
                 receipts.confirm(result, button("Revise", edit), "Publish policy", matches);
             }, review);
         });
+        edit();
+    }
+    /** A term's waitlist seat offer windows: steps, reason, review, publish, receipts and history. */
+    async function offerWindows(term, back) {
+        const w = offerLabels;
+        const body = openRegistration(w.term_windows_title, w.term_windows_eyebrow);
+        const base = `/sis/terms/${term}/waitlist-offer-windows/`;
+        const saved = await request(base);
+        if (!body.isConnected) return;
+        const utc = value => typeof value === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(value)
+            && Number.isFinite(Date.parse(value));
+        const validSteps = steps => Array.isArray(steps) && steps.length >= 1 && steps.length <= 5
+            && steps.every((step, index) => step && Number.isInteger(step.offer_hours) && step.offer_hours >= 1
+                && step.offer_hours <= 336 && Object.keys(step).length === (index === 0 ? 1 : 2)
+                && (index === 0 || utc(step.starts_at) && (index === 1 || step.starts_at > steps[index - 1].starts_at)));
+        const validDefinition = d => d && d.term_id === term && typeof d.term_code === "string" && d.term_code.trim()
+            && typeof d.timezone === "string" && d.timezone.trim() && validSteps(d.steps);
+        const zoned = (value, zone) => {
+            try {
+                return new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short", timeZone: zone,
+                    timeZoneName: "short" }).format(new Date(value));
+            } catch {
+                return new Date(value).toLocaleString();
+            }
+        };
+        const local = value => {
+            const date = new Date(value), pad = number => String(number).padStart(2, "0");
+            return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+        };
+        const stepText = (step, index, zone) => (index === 0 ? w.term_step_first : w.term_step_from
+            .replace("{date}", zoned(step.starts_at, zone))).replace("{hours}", step.offer_hours);
+        const summary = definition => node("div", {},
+            recordSummary([[w.term_windows_term, definition.term_code], [w.term_windows_zone, definition.timezone]]),
+            node("ol", { class: "mt-2" }, ...definition.steps.map((step, index) =>
+                node("li", {}, stepText(step, index, definition.timezone)))));
+        const receipts = window.createRegistrationPolicyReceipts(ui, body, base,
+            ({ definition, version }) => version > 0 && validDefinition(definition),
+            receipt => summary(receipt.definition), () => offerWindows(term, back), {
+                sameDefinition: (first, second) => JSON.stringify(first) === JSON.stringify(second),
+            });
+        let view = 0;
+        const state = {
+            steps: (saved.definition?.steps || [{ offer_hours: 48 }]).map(step => ({
+                hours: String(step.offer_hours), start: step.starts_at ? local(step.starts_at) : "" })),
+            reason: "",
+        };
+        const status = node("p", { role: "status", class: "form-text" });
+        function edit(focus = null) {
+            const version = ++view;
+            const list = node("ol", { class: "list-unstyled", "aria-label": w.term_steps });
+            const add = node("button", { type: "button", class: "btn btn-outline-primary" }, w.term_step_add);
+            const render = (target = null) => {
+                list.replaceChildren(...state.steps.map((step, index) => {
+                    const prefix = `waitlist-offer-step-${index + 1}`;
+                    const hours = node("input", { id: `${prefix}-hours`, type: "number", class: "form-control", min: 1,
+                        max: 336, step: 1, required: true, value: step.hours, "aria-describedby": `${prefix}-hours-help` });
+                    hours.addEventListener("input", () => { step.hours = hours.value; });
+                    const start = node("input", { id: `${prefix}-start`, type: "datetime-local", class: "form-control",
+                        required: true, value: step.start });
+                    start.addEventListener("input", () => { step.start = start.value; });
+                    const move = (label, offset, key) => node("button", { type: "button", class: "btn btn-outline-secondary btn-sm",
+                        "data-step-action": key, disabled: index + offset < 0 || index + offset >= state.steps.length,
+                        onclick: () => {
+                            const [item] = state.steps.splice(index, 1);
+                            state.steps.splice(index + offset, 0, item);
+                            render(`#waitlist-offer-step-${index + offset + 1}-${key === "up" ? "up" : "down"}`);
+                            status.textContent = w.term_step_moved.replace("{rank}", index + offset + 1);
+                        } }, label);
+                    const up = move(w.term_step_up, -1, "up"), down = move(w.term_step_down, 1, "down");
+                    up.id = `${prefix}-up`; down.id = `${prefix}-down`;
+                    const remove = node("button", { type: "button", class: "btn btn-outline-danger btn-sm",
+                        disabled: state.steps.length === 1, onclick: () => {
+                            state.steps.splice(index, 1);
+                            render(`#waitlist-offer-step-${Math.max(1, index)}-hours`);
+                            status.textContent = w.term_step_removed;
+                        } }, w.term_step_remove);
+                    return node("li", { class: "border rounded p-3 mb-2" }, node("fieldset", {},
+                        node("legend", { class: "h6" }, w.term_step.replace("{rank}", index + 1)),
+                        node("label", { for: hours.id, class: "form-label" }, w.term_step_hours), hours,
+                        node("p", { id: `${prefix}-hours-help`, class: "form-text" }, w.offer_hours_help),
+                        index === 0 ? node("p", { class: "form-text" }, w.term_step_from_start)
+                            : node("div", {}, node("label", { for: start.id, class: "form-label" }, w.term_step_start), start),
+                        node("div", { class: "d-flex flex-wrap gap-2 mt-2" }, up, down, remove)));
+                }));
+                add.disabled = state.steps.length >= 5;
+                if (target) list.querySelector(target)?.focus({ preventScroll: true });
+            };
+            add.addEventListener("click", () => {
+                if (state.steps.length >= 5) return;
+                state.steps.push({ hours: "24", start: "" });
+                render(`#waitlist-offer-step-${state.steps.length}-hours`);
+            });
+            const reason = node("textarea", { id: "waitlist-offer-windows-reason", class: "form-control", rows: 3,
+                maxlength: 1000, required: true });
+            reason.value = state.reason;
+            reason.addEventListener("input", () => { state.reason = reason.value; });
+            const review = node("button", { type: "submit", class: "btn btn-primary" }, w.term_windows_review);
+            const form = node("form", { class: "record-form", "aria-label": w.term_windows_title },
+                node("fieldset", { class: "record-form-section" }, node("legend", { class: "h6" }, w.term_steps),
+                    node("p", { class: "form-text" }, w.term_steps_help), list, add),
+                node("fieldset", { class: "record-form-section" }, node("legend", { class: "h6" }, w.policy_decision),
+                    node("label", { for: reason.id, class: "form-label" }, w.term_windows_reason), reason),
+                node("div", { class: "record-form-actions" }, review));
+            render();
+            body.replaceChildren(
+                node("h3", { class: "h5" }, saved.term.code),
+                node("p", { class: "form-text" }, w.term_windows_help),
+                node("p", { class: "form-text" }, w.term_windows_times
+                    .replace("{browser}", Intl.DateTimeFormat().resolvedOptions().timeZone).replace("{institution}", saved.timezone)),
+                node("div", { class: "alert alert-info" }, saved.published
+                    ? w.term_windows_published.replace("{version}", saved.version)
+                        .replace("{step}", saved.current_step.step).replace("{hours}", saved.current_step.offer_hours)
+                    : w.term_windows_none),
+                ...(saved.published ? [summary(saved.definition)] : []),
+                form, status, receipts.finder(),
+                button(w.term_windows_history, history),
+                button(w.term_windows_back, () => { view++; return back(); }, "btn-link"),
+            );
+            if (focus) body.querySelector(focus)?.focus({ preventScroll: true });
+            form.addEventListener("submit", event => {
+                event.preventDefault();
+                task(async () => {
+                    if (!form.reportValidity() || version !== view) return;
+                    const sent = {
+                        steps: state.steps.map((step, index) => ({ offer_hours: Number(step.hours),
+                            ...(index === 0 ? {} : { starts_at: new Date(step.start).toISOString().replace(/\.\d{3}Z$/, "Z") }) })),
+                        reason: state.reason, version: saved.version,
+                    };
+                    if (!validSteps(sent.steps)) { status.textContent = w.term_steps_invalid; return; }
+                    const turn = ++view;
+                    const result = await receipts.guard(() => request(base + "review/", "POST", sent));
+                    if (!receipts.active() || view !== turn) return;
+                    const matches = ({ definition }) => validDefinition(definition)
+                        && JSON.stringify(definition.steps) === JSON.stringify(sent.steps);
+                    if (!receipts.reviewable(result) || result.version !== saved.version + 1 || !matches(result)) {
+                        status.textContent = notificationLabels.publication_missing;
+                        return;
+                    }
+                    body.replaceChildren(node("h3", {}, w.term_windows_review_title), summary(result.definition),
+                        node("p", {}, w.term_windows_effect), node("p", {}, `${w.term_windows_reason}: ${result.reason}`));
+                    receipts.confirm(result, button(w.term_windows_revise, () => edit()), w.term_windows_publish, matches);
+                }, review);
+            });
+        }
+        function history() {
+            const version = ++view;
+            const entries = node("div");
+            const notice = node("p", { role: "status", tabindex: "-1", class: "form-text" });
+            let cursor = null, through = null, last = 0;
+            const more = button(w.term_windows_more, load);
+            const retry = button(receipts.historyLabels.retry, load);
+            more.hidden = retry.hidden = true;
+            async function load() {
+                more.disabled = retry.disabled = true;
+                try {
+                    const page = await receipts.guard(async () => receipts.verifyHistory(
+                        await request(base + "page/", "POST", cursor === null ? {} : { cursor }),
+                        { term_id: term }, cursor, through, last));
+                    if (!receipts.active() || view !== version) return;
+                    for (const item of page.items) entries.append(node("section", { class: "border rounded p-3 mb-3" },
+                        node("h4", { class: "h6" }, w.term_windows_revision.replace("{version}", item.version)),
+                        summary(item.definition), node("p", {}, `${w.term_windows_reason}: ${item.reason ?? ""}`),
+                        node("p", { class: "form-text" }, w.term_windows_recorded.replace("{date}", item.recorded_at))));
+                    through = page.through_version; last += page.items.length; cursor = page.next_cursor;
+                    notice.textContent = last === 0 ? w.term_windows_history_empty : "";
+                    more.hidden = cursor === null; retry.hidden = true;
+                } catch {
+                    if (!receipts.active() || view !== version) return;
+                    notice.textContent = receipts.historyLabels.unavailable;
+                    more.hidden = true; retry.hidden = false; notice.focus();
+                } finally {
+                    more.disabled = retry.disabled = false;
+                }
+            }
+            body.replaceChildren(node("h3", {}, w.term_windows_history), notice, entries, more, retry,
+                button(w.term_windows_back_edit, () => edit()));
+            return load();
+        }
         edit();
     }
     async function policy(back = null) {
@@ -1297,7 +1476,7 @@ window.createWorkspaceRegistration = function (ui) {
         }),
     });
     const history = (...args) => reinstatement.history(...args);
-    return { single, plan, changeSection, findSectionChange, findSchedule, findSingle, policy, windowPolicy, start, history };
+    return { single, plan, changeSection, findSectionChange, findSchedule, findSingle, policy, windowPolicy, offerWindows, start, history };
 };
 
 // A missing reference can be corrected. A mismatched response retires the private task.
