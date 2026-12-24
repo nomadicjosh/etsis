@@ -1970,6 +1970,9 @@
                 );
                 cards.append(card);
             }
+            // The owner or advisor PDF of the same read covers the degree and every component in one file.
+            if (data.report_pdf_url && window.createCombinedDegreeAuditPdfLink)
+                container.append(window.createCombinedDegreeAuditPdfLink(data.report_pdf_url));
             container.append(button("Refresh progress", refresh));
             title.focus();
             return;

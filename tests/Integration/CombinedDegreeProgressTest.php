@@ -2127,4 +2127,196 @@ final class CombinedDegreeProgressTest extends TestCase
         self::assertSame($receipt, $records->confirm(...$args));
         self::assertSame($original, $records->show($f->student, $f->assignment, $args[2], "staff"));
     }
+    public function testStaffCombinedAndSpecializationPdfsMatchTheirScreensAndRecordNoHistory(): void
+    {
+        $f = $this->fixture("multiple_components");
+        $this->work($f, 0);
+        $s = $f->r->sis;
+        $captured = [];
+        $renderer = new class ($captured) implements \Domain\DegreeAudit\Service\DegreeAuditDocumentRenderer {
+            public function __construct(private array &$captured)
+            {
+            }
+            public function html(array $document): string
+            {
+                return new \Infrastructure\Documents\DegreeAuditPdfRenderer()->html($document);
+            }
+            public function pdf(array $document): string
+            {
+                $this->captured[] = $document;
+                return new \Infrastructure\Documents\DegreeAuditPdfRenderer()->pdf($document);
+            }
+        };
+        $documents = new \Domain\DegreeAudit\Service\DegreeAuditDocuments(
+            $s->admissions,
+            new \Domain\Transcript\ValueObject\TranscriptIssuer('Fictional College'),
+            $renderer,
+            $s->clock,
+        );
+        $id = new EntityId($f->choices["DATA"]["id"]);
+        $journal = static fn(): array => [
+            $s->sql->rows('sis_history_events'),
+            $s->sql->rows('sis_history_streams'),
+            $s->sql->rows('sis_history_operations'),
+        ];
+        $before = $journal();
+
+        $combined = new \Application\Http\Controller\SisAcademicWorkController($this->bus(
+            new \Domain\DegreeAudit\Query\CombinedDegreeProgressDocumentQueryHandler($this->service($f), $documents),
+        ));
+        $response = $combined->combinedDocument($f->student->value, $f->assignment->value);
+        self::assertSame('application/pdf', $response->getHeaderLine('Content-Type'));
+        self::assertSame('private, no-store', $response->getHeaderLine('Cache-Control'));
+        self::assertSame(
+            'attachment; filename="unofficial-combined-degree-audit.pdf"',
+            $response->getHeaderLine('Content-Disposition'),
+        );
+        self::assertStringStartsWith('%PDF', (string) $response->getBody());
+        $document = $captured[0];
+        self::assertSame('combined', $document['scope']);
+        self::assertFalse($document['test']);
+        $screen = new \Domain\DegreeAudit\Query\CombinedDegreeProgressQueryHandler($this->service($f))
+            ->handle(new \Domain\DegreeAudit\Query\CombinedDegreeProgressQuery($f->student, $f->assignment));
+        self::assertCount(2, $document['reports']);
+        foreach ($screen['components'] as $index => $component) {
+            $report = $document['reports'][$index];
+            unset($report['label']);
+            self::assertSame($component['progress']['report'], $report);
+        }
+        self::assertSame('Degree', $document['reports'][0]['label']);
+        self::assertStringContainsString('DATA · Fictional DATA', $document['reports'][1]['label']);
+        self::assertSame(array_column($document['reports'], 'label'), array_column($document['summary'], 'label'));
+        foreach ($document['summary'] as $row) {
+            self::assertContains($row['status'], ['completed', 'in_progress', 'not_started', 'review']);
+        }
+        $html = $renderer->html($document);
+        self::assertStringContainsString('Combined degree audit', $html);
+        self::assertStringContainsString('Summary by component', $html);
+        self::assertStringContainsString('class="component"', $html);
+        self::assertStringContainsString('Fictional DATA', $html);
+        self::assertStringContainsString('Unofficial', $html);
+
+        $handler = new \Domain\DegreeAudit\Query\SpecializationProgressDocumentQueryHandler($this->service($f), $documents);
+        $specialization = new \Application\Http\Controller\SisStudentSpecializationController(
+            new class implements \Codefy\CommandBus\CommandBus {
+                public function execute(\Codefy\CommandBus\Command $command): mixed
+                {
+                    throw new \LogicException('A progress document dispatches no command.');
+                }
+            },
+            $this->bus($handler),
+        );
+        $response = $specialization->progressDocument($f->student->value, $f->assignment->value, $id->value);
+        self::assertSame('application/pdf', $response->getHeaderLine('Content-Type'));
+        self::assertSame('private, no-store', $response->getHeaderLine('Cache-Control'));
+        self::assertSame(
+            'attachment; filename="unofficial-specialization-audit.pdf"',
+            $response->getHeaderLine('Content-Disposition'),
+        );
+        self::assertStringStartsWith('%PDF', (string) $response->getBody());
+        $document = $captured[1];
+        self::assertSame('specialization', $document['scope']);
+        self::assertSame('BSCS · Computer Science', $document['program']);
+        self::assertSame([], $document['summary']);
+        self::assertCount(1, $document['reports']);
+        self::assertStringContainsString('DATA · Fictional DATA', $document['reports'][0]['label']);
+        $screen = new \Domain\DegreeAudit\Query\SpecializationProgressQueryHandler($this->service($f))
+            ->handle(new \Domain\DegreeAudit\Query\SpecializationProgressQuery($f->student, $f->assignment, $id));
+        $report = $document['reports'][0];
+        unset($report['label']);
+        self::assertSame($screen['report'], $report);
+        $html = $renderer->html($document);
+        self::assertStringContainsString('Specialization audit', $html);
+        self::assertStringContainsString('Parent program', $html);
+        self::assertStringNotContainsString('Summary by component', $html);
+        self::assertSame($before, $journal());
+
+        $owner = $s->admissions->person($s->admissions->student($f->student)->personId)->ownerUserId;
+        self::assertNotNull($owner);
+        $s->access->staff = false;
+        $s->access->actor = $owner;
+        foreach (
+            [
+                fn() => $combined->combinedDocument($f->student->value, $f->assignment->value),
+                fn() => $handler->handle(new \Domain\DegreeAudit\Query\SpecializationProgressDocumentQuery(
+                    $f->student,
+                    $f->assignment,
+                    $id,
+                )),
+            ] as $read
+        ) {
+            try {
+                $read();
+                self::fail('A student must not download a staff progress document.');
+            } catch (AccessDeniedException) {
+                self::assertTrue(true);
+            }
+        }
+        self::assertCount(2, $captured);
+    }
+
+    public function testOwnerCombinedPdfSummarizesEachComponentFromTheSameOwnerRead(): void
+    {
+        $f = $this->fixture("multiple_components");
+        $this->work($f, 0);
+        $s = $f->r->sis;
+        $owner = $s->admissions->person($s->admissions->student($f->student)->personId)->ownerUserId;
+        self::assertNotNull($owner);
+        $s->access->staff = false;
+        $s->access->actor = $owner;
+        $portal = new \Domain\Portal\Service\StudentProgressService(
+            new \Infrastructure\Persistence\Repository\SqlCampusRepository(
+                $s->sql,
+                $s->clock,
+                new \Infrastructure\Portal\SymfonyContentMarkup(),
+            ),
+            new \Infrastructure\Persistence\Repository\SqlStudentRecordRepository($s->sql),
+            $this->service($f),
+            $s->access,
+        );
+        $captured = [];
+        $renderer = new class ($captured) implements \Domain\DegreeAudit\Service\DegreeAuditDocumentRenderer {
+            public function __construct(private array &$captured)
+            {
+            }
+            public function html(array $document): string
+            {
+                return new \Infrastructure\Documents\DegreeAuditPdfRenderer()->html($document);
+            }
+            public function pdf(array $document): string
+            {
+                $this->captured[] = $document;
+                return '%PDF-fictional';
+            }
+        };
+        $documents = new \Domain\DegreeAudit\Service\DegreeAuditDocuments(
+            $s->admissions,
+            new \Domain\Transcript\ValueObject\TranscriptIssuer('Fictional College'),
+            $renderer,
+            $s->clock,
+        );
+        new \Domain\Portal\Query\StudentDegreeAuditDocumentQueryHandler($portal, $documents)
+            ->handle(new \Domain\Portal\Query\StudentDegreeAuditDocumentQuery($f->student, $f->assignment));
+        $document = $captured[0];
+        self::assertNull($document['scope']);
+        self::assertCount(2, $document['summary']);
+        self::assertSame(array_column($document['reports'], 'label'), array_column($document['summary'], 'label'));
+        $html = $renderer->html($document);
+        self::assertStringContainsString('Summary by component', $html);
+        self::assertStringNotContainsString($f->assignment->value, $html);
+    }
+
+    private function bus(\Codefy\QueryBus\QueryHandler $handler): \Codefy\QueryBus\QueryBus
+    {
+        return new class ($handler) implements \Codefy\QueryBus\QueryBus {
+            public function __construct(private \Codefy\QueryBus\QueryHandler $handler)
+            {
+            }
+
+            public function execute(\Codefy\QueryBus\Query $query): mixed
+            {
+                return $this->handler->handle($query);
+            }
+        };
+    }
 }

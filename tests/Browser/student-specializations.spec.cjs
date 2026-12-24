@@ -16,6 +16,7 @@ async function fixture(
         rejectRequirements = false,
         assigned = false,
         progressStatus = "review",
+        auditReport = null,
     } = {},
 ) {
     const calls = [],
@@ -295,7 +296,8 @@ async function fixture(
         }
         if (path === requirementsPath + 'choices/') result.items = result.items.map(row => ({ ...row, schema_version: 4, specialization_id: offered[0].id, academic_year_code: '2024-2025', program_version_id: row.assignable ? id(10) : id(11) }));
         if (path === requirementsPath + 'review/') result.operation_id = id(90);
-        if (path === requirementsPath + 'progress/') result = { ...result, student_id: student, assignment_id: assignment, specialization_id: offered[0].id };
+        if (path === requirementsPath + 'progress/') result = { ...result, student_id: student, assignment_id: assignment, specialization_id: offered[0].id,
+            ...(auditReport && result.status === 'review' ? { report: structuredClone(auditReport) } : {}) };
         await route.fulfill({
             json: result,
             headers: { "Cache-Control": "private, no-store" },
@@ -1036,5 +1038,23 @@ test('retained incompatible choices block student selection review', async ({ pa
     await page.getByLabel('Reason for this selection change', { exact: true }).fill('Fictional compatible selection.');
     await review.click();
     expect(f.calls.filter(call => call.path.endsWith('/review/')).at(-1).data.specialization_ids).toEqual([f.offered[0].id]);
+    expect(f.errors).toEqual([]);
+});
+
+test("assigned specialization progress offers its own unofficial PDF from the same private read", async ({ page }) => {
+    const report = require("./support/degree-audit-report-sample.cjs");
+    const f = await fixture(page, { assigned: true, readOnly: true, auditReport: report });
+    await page.getByRole("button", { name: "Requirements for CHOICE.1", exact: true }).click();
+    await page.getByRole("button", { name: "Review specialization progress", exact: true }).click();
+    const review = page.getByRole("dialog", { name: "Specialization progress review", exact: true });
+    const audit = review.getByRole("region", { name: "Degree audit", exact: true });
+    await expect(audit).toBeVisible();
+    const link = audit.getByRole("link", { name: "Download PDF", exact: true });
+    await expect(link).toHaveAttribute("href", `${f.requirementsPath}progress/pdf/`);
+    await expect(audit.getByRole("button", { name: "Print", exact: true })).toBeVisible();
+    await page.setViewportSize({ width: 320, height: 800 });
+    const scan = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze();
+    expect(scan.violations.map((v) => ({ id: v.id, targets: v.nodes.map((n) => n.target) }))).toEqual([]);
+    expect(f.calls.filter((call) => call.path.endsWith("/pdf/"))).toEqual([]);
     expect(f.errors).toEqual([]);
 });

@@ -165,6 +165,8 @@
                         const reportPdf = `/portal/api/advising/students/${context.item.student_id}/programs/${context.item.pursuit_id}/progress/pdf/`;
                         for (const view of [data, ...(Array.isArray(data.components) ? data.components.map(item => item?.progress) : [])])
                             if (view?.report) view.report_pdf_url = reportPdf;
+                        // A combined review links the same PDF, which holds every component's report.
+                        if (Array.isArray(data.components) && data.components.some(item => item?.progress?.report)) data.report_pdf_url = reportPdf;
                         renderProgress(output, data, () => { if (selectedCurrent(context)) void readSelected(context, 'progress'); });
                         afterProgress?.(context.extra, context.item, { active: () => selectedCurrent(context), refresh: () => { if (selectedCurrent(context)) show(context.item); }, denied: () => { if (selectedCurrent(context)) deny(); } });
                     } else renderStanding(output, data);

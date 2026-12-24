@@ -835,6 +835,7 @@ async function fixture(page, options = {}) {
                             progress.work_summary.placement_established = false;
                             progress.work_summary.unused_completed_count = null;
                         }
+                        if (options.auditReport) progress.report = structuredClone(options.auditReport);
                         if (options.combinedSubgroup && kind === "degree")
                             progress.allocation.groups.push({...structuredClone(progress.allocation.groups[0]),
                                 id: id(82), name: "Humanities shared core"});

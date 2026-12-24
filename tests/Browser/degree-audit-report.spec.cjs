@@ -176,3 +176,25 @@ test('staff degree progress shows the same readable audit with a staff PDF route
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     if (shots) await audit.screenshot({ path: `${shots}/workspace-narrow.png` });
 });
+
+test('staff combined progress offers one combined PDF and each component keeps its readable audit', async ({ page }) => {
+    const f = await workspaceFixture(page, { assigned: true, readOnly: true, auditReport: report });
+    await page.getByRole('button', { name: 'Combined curriculum progress', exact: true }).click();
+    const studio = page.locator('dialog.degree-audit-studio');
+    await expect(studio.getByRole('heading', { name: 'Combined curriculum progress', exact: true })).toBeVisible();
+    const link = studio.getByRole('link', { name: 'Download combined PDF', exact: true });
+    await expect(link).toHaveAttribute('href', `${f.base}combined/pdf/`);
+    await expect(link).toHaveAccessibleDescription(
+        'Saves an unofficial copy of the degree and every selected specialization as one PDF file.');
+    await page.setViewportSize({ width: 320, height: 800 });
+    await workspaceAccessible(page);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await studio.getByRole('button', { name: /data component$/i }).click();
+    const audit = studio.getByRole('region', { name: 'Degree audit', exact: true });
+    await expect(audit).toBeVisible();
+    // A component inside the joint review has no separate PDF; the combined PDF covers it.
+    await expect(audit.getByRole('link', { name: 'Download PDF', exact: true })).toHaveCount(0);
+    await expect(audit.getByRole('button', { name: 'Print', exact: true })).toBeVisible();
+    expect(f.calls.filter(call => call.path.endsWith('/pdf/'))).toEqual([]);
+});

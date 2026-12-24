@@ -359,6 +359,23 @@
         return root;
     };
 
+    /**
+     * One unofficial PDF covering the degree and every selected specialization (combined progress overview).
+     * @param {string} url A private same-origin GET route that answers with the PDF.
+     * @returns {HTMLElement}
+     */
+    window.createCombinedDegreeAuditPdfLink = function (url) {
+        const t = labels();
+        const id = `degree-audit-${++sequence}-combined-pdf-help`;
+        return el('div', { class: 'degree-audit-actions', 'data-combined-degree-audit-pdf': '' },
+            el('a', { class: 'btn btn-primary', href: url, download: 'unofficial-combined-degree-audit.pdf',
+                'aria-describedby': id },
+            el('i', { class: 'bi bi-file-earmark-arrow-down', 'aria-hidden': 'true' }),
+            ` ${t.download_combined_pdf ?? 'Download combined PDF'}`),
+            el('span', { id, class: 'visually-hidden' }, t.download_combined_pdf_help
+                ?? 'Saves an unofficial copy of the degree and every selected specialization as one PDF file.'));
+    };
+
     /** Heading that separates the readable audit from the detailed calculation that follows it. */
     window.createDegreeAuditDetailsHeading = (level = 3) =>
         heading(level, { class: 'degree-audit-details-heading' }, labels().details_heading);

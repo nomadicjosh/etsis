@@ -52,27 +52,106 @@ final readonly class DegreeAuditDocuments
      */
     public function fromTrial(EntityId $student, #[\SensitiveParameter] array $review): string
     {
-        $reports = [];
-        if (($review['status'] ?? null) === 'review') {
-            $marked = DegreeAuditReport::attachToReview($review, true);
-            $view = new StudentDegreeProgress($review)->describe();
-            if (isset($marked['components']) && is_array($marked['components'])) {
-                foreach ($marked['components'] as $index => $component) {
-                    if (is_array($component['progress']['report'] ?? null)) {
-                        $reports[] = ['label' => (string) ($view['components'][$index]['label'] ?? '')]
-                        + $component['progress']['report'];
-                    }
-                }
-            } elseif (is_array($marked['report'] ?? null)) {
-                $reports[] = ['label' => null] + $marked['report'];
-            }
+        return $this->document($student, $this->reviewReports($review, true), true);
+    }
+
+    /**
+     * Staff combined progress: the degree and each selected specialization as titled sections, with a
+     * per-component summary first. Reports come from the same evaluated result the combined screen shows.
+     *
+     * @param array<string,mixed> $review A combined progress result in its internal staff shape.
+     */
+    public function fromCombined(EntityId $student, #[\SensitiveParameter] array $review): string
+    {
+        return $this->document($student, $this->reviewReports($review, false), false, 'combined');
+    }
+
+    /**
+     * Staff progress toward one assigned specialization, evaluated independently, naming its parent program.
+     *
+     * @param array<string,mixed> $review A specialization progress result in its internal staff shape.
+     */
+    public function fromSpecialization(EntityId $student, #[\SensitiveParameter] array $review): string
+    {
+        $context = is_array($review['context'] ?? null) ? $review['context'] : [];
+        $specialization = is_array($context['specialization'] ?? null) ? $context['specialization'] : null;
+        $reports = $this->reviewReports($review, false);
+        if ($specialization !== null && count($reports) === 1) {
+            $reports[0]['label'] = self::componentLabel($specialization);
         }
-        return $this->document($student, $reports, true);
+        $program = trim(implode(' · ', array_filter([
+            (string) ($context['program_code'] ?? ''),
+            (string) ($context['program_title'] ?? ''),
+        ], static fn(string $part): bool => $part !== '')));
+        return $this->document($student, $reports, false, 'specialization', $program !== '' ? $program : null);
+    }
+
+    /**
+     * Reports derived from an internal staff review, labelled like the student-safe description.
+     *
+     * @param array<string,mixed> $review
+     * @return list<array<string,mixed>>
+     */
+    private function reviewReports(#[\SensitiveParameter] array $review, bool $test): array
+    {
+        if (($review['status'] ?? null) !== 'review') {
+            return [];
+        }
+        $reports = [];
+        $marked = DegreeAuditReport::attachToReview($review, $test);
+        $view = new StudentDegreeProgress($review)->describe();
+        if (isset($marked['components']) && is_array($marked['components'])) {
+            foreach ($marked['components'] as $index => $component) {
+                if (is_array($component['progress']['report'] ?? null)) {
+                    $reports[] = ['label' => (string) ($view['components'][$index]['label'] ?? '')]
+                    + $component['progress']['report'];
+                }
+            }
+        } elseif (is_array($marked['report'] ?? null)) {
+            $reports[] = ['label' => null] + $marked['report'];
+        }
+        return $reports;
+    }
+
+    /** @param array<string,mixed> $specialization */
+    private static function componentLabel(array $specialization): string
+    {
+        $kind = is_string($specialization['kind'] ?? null)
+        ? \Domain\Catalog\ValueObject\CurriculumComponentKind::tryFrom($specialization['kind'])
+        : null;
+        return trim(($kind?->label() ?? 'Specialization') . ' ' . (string) ($specialization['code'] ?? '')
+            . ' · ' . (string) ($specialization['title'] ?? ''));
+    }
+
+    /**
+     * Overall status of one report for the summary: met only when an established placement meets every
+     * counted requirement; an unestablished placement or a review item needs review.
+     *
+     * @param array<string,mixed> $report
+     */
+    private static function overallStatus(array $report): string
+    {
+        $progress = $report['progress'];
+        return match (true) {
+            !in_array($report['outcome'], ['feasible', 'infeasible'], true) => 'review',
+            $report['placement_established'] && $progress['requirements_total'] > 0
+            && $progress['requirements_met'] === $progress['requirements_total'] => 'completed',
+            $progress['requirements_met'] > 0 || array_filter(
+                $report['groups'],
+                static fn(array $group): bool => ($group['status'] ?? null) !== DegreeAuditReport::NOT_STARTED,
+            ) !== [] => 'in_progress',
+            default => 'not_started',
+        };
     }
 
     /** @param list<array<string,mixed>> $reports */
-    private function document(EntityId $student, #[\SensitiveParameter] array $reports, bool $test): string
-    {
+    private function document(
+        EntityId $student,
+        #[\SensitiveParameter] array $reports,
+        bool $test,
+        ?string $scope = null,
+        ?string $program = null,
+    ): string {
         if ($reports === []) {
             throw new ValidationException([[
                 'field' => 'progress',
@@ -90,7 +169,18 @@ final readonly class DegreeAuditDocuments
                 'institutional_id' => $person->institutionalId->value,
             ],
             'as_of' => $this->clock->now()->format('Y-m-d'),
+            'generated_at' => $this->clock->now()->format('Y-m-d H:i T'),
             'test' => $test,
+            'scope' => $scope,
+            'program' => $program,
+            // Several components get a first-page summary and each their own section.
+            'summary' => count($reports) > 1 ? array_map(static fn(array $report): array => [
+                'label' => $report['label'],
+                'program' => $report['program']['name'],
+                'status' => self::overallStatus($report),
+                'requirements_met' => $report['progress']['requirements_met'],
+                'requirements_total' => $report['progress']['requirements_total'],
+            ], $reports) : [],
             'reports' => $reports,
         ]);
     }

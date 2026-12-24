@@ -3485,6 +3485,10 @@ window.createWorkspaceDegreeAudit = function (ui) {
             );
         });
         if (competition) body.append(competition);
+        // One unofficial PDF of the degree and every selected specialization from the same combined read.
+        if (!trial && window.createCombinedDegreeAuditPdfLink && data.components?.some((part) => part.progress?.report)
+            && /^\/sis\/students\/[0-7][0-9A-HJKMNP-TV-Z]{25}\/programs\/[0-7][0-9A-HJKMNP-TV-Z]{25}\/degree-requirements\/$/.test(base || ""))
+            body.append(window.createCombinedDegreeAuditPdfLink(`${base}combined/pdf/`));
         const cards = node("div", { class: "audit-library-grid" });
         for (const component of data.components) {
             const progress = component.progress,
@@ -3583,8 +3587,14 @@ window.createWorkspaceDegreeAudit = function (ui) {
         shell.append(layout);
         // Readable audit (degree-audit-report.js) for assigned, specialization, combined-component and runtime-test views.
         if (data.status === "review" && data.report && window.createDegreeAuditReport) {
-            const pdfUrl = !trial && !combined && !component && /^\/sis\/students\/[0-7][0-9A-HJKMNP-TV-Z]{25}\/programs\/[0-7][0-9A-HJKMNP-TV-Z]{25}\/degree-requirements\/$/.test(base || "")
-                ? `${base}audit/pdf/` : null;
+            const ulid = "[0-7][0-9A-HJKMNP-TV-Z]{25}";
+            const pdfUrl = trial || combined ? null
+                : !component && new RegExp(`^/sis/students/${ulid}/programs/${ulid}/degree-requirements/$`).test(base || "")
+                    ? `${base}audit/pdf/`
+                    // An assigned specialization reviewed on its own gets its own unofficial audit PDF.
+                    : data.mode === "assigned_specialization"
+                        && new RegExp(`^/sis/students/${ulid}/programs/${ulid}/specializations/${ulid}/requirements/$`).test(base || "")
+                        ? `${base}progress/pdf/` : null;
             body.append(window.createDegreeAuditReport({ report: data.report, pdfUrl, onDownload: trial?.pdf ?? null, level: 2 }),
                 window.createDegreeAuditDetailsHeading(2));
         }

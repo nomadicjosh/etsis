@@ -27,6 +27,13 @@ $courseColumns = array_intersect_key(
     array_flip(['course', 'title', 'term', 'grade', 'credits', 'status']),
 );
 $icons = ['completed' => '✓', 'in_progress' => '◐', 'not_started' => '○', 'review' => '!'];
+$scope = $document['scope'] ?? null;
+$title = !empty($document['test']) ? $labels['test_title'] : match ($scope) {
+    'combined' => $labels['combined_title'],
+    'specialization' => $labels['specialization_title'],
+    default => $labels['title'],
+};
+$summary = $document['summary'] ?? [];
 $rowStatus = static function (array $row) use ($labels, $credits, $fill): string {
     $status = $row['status'];
     $text = match ($status) {
@@ -45,7 +52,7 @@ $rowStatus = static function (array $row) use ($labels, $credits, $fill): string
 <html lang="en">
     <head>
         <meta charset="utf-8">
-        <title><?= $escape(!empty($document['test']) ? $labels['test_title'] : $labels['title']) ?></title>
+        <title><?= $escape($title) ?></title>
         <style>
             @page { margin: 0.55in; }
             body { font-family: "DejaVu Sans", sans-serif; font-size: 9.5pt; color: #1c3046; line-height: 1.4; }
@@ -70,15 +77,23 @@ $rowStatus = static function (array $row) use ($labels, $credits, $fill): string
             .muted { color: #4d5d6e; }
             .page-mark { position: fixed; bottom: -0.35in; left: 0; right: 0; text-align: center; font-size: 8pt; color: #4a2a00; }
             .test-note { border: 1.5pt solid #8a4b00; background: #fff4e0; color: #4a2a00; }
+            .page-foot { position: fixed; bottom: -0.35in; left: 0; right: 0; text-align: center; font-size: 7.5pt; color: #4d5d6e; }
+            .component { page-break-before: always; }
         </style>
     </head>
     <body>
         <?php if (!empty($document['test'])) : ?>
             <div class="page-mark"><?= $escape($labels['test_title']) ?> · <?= $escape($labels['test_notice']) ?></div>
+        <?php elseif (isset($document['generated_at'])) : ?>
+            <div class="page-foot">
+                <?= $escape($labels['unofficial_mark']) ?> · <?= $escape($title) ?> ·
+                <?= $escape($document['student']['name']) ?> · <?= $escape($document['student']['institutional_id']) ?> ·
+                <?= $escape($fill($labels['generated_at'], ['time' => $document['generated_at']])) ?>
+            </div>
         <?php endif; ?>
         <main>
             <h1><?= $escape($document['institution'] !== '' ? $document['institution'] : $labels['institution_unconfigured']) ?></h1>
-            <p class="muted"><?= $escape(!empty($document['test']) ? $labels['test_title'] : $labels['title']) ?> · <?= $escape($fill($labels['as_of'], ['date' => $document['as_of']])) ?></p>
+            <p class="muted"><?= $escape($title) ?> · <?= $escape($fill($labels['as_of'], ['date' => $document['as_of']])) ?></p>
             <?php if (!empty($document['test'])) : ?>
                 <p class="note test-note"><strong><?= $escape($labels['test_notice']) ?></strong></p>
             <?php else : ?>
@@ -89,10 +104,45 @@ $rowStatus = static function (array $row) use ($labels, $credits, $fill): string
                 <dd><?= $escape($document['student']['name']) ?></dd>
                 <dt><?= $escape($labels['student_id']) ?></dt>
                 <dd><?= $escape($document['student']['institutional_id']) ?></dd>
+                <?php if (($document['program'] ?? null) !== null) : ?>
+                    <dt><?= $escape($labels['parent_program']) ?></dt>
+                    <dd><?= $escape($document['program']) ?></dd>
+                <?php endif; ?>
             </dl>
+            <?php if ($summary !== []) : ?>
+                <h2><?= $escape($labels['summary_heading']) ?></h2>
+                <table>
+                    <caption class="muted" style="text-align: left"><?= $escape($labels['summary_caption']) ?></caption>
+                    <thead>
+                        <tr>
+                            <?php foreach ($labels['summary_columns'] as $column) : ?>
+                                <th scope="col"><?= $escape($column) ?></th>
+                            <?php endforeach; ?>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <?php foreach ($summary as $row) : ?>
+                            <tr>
+                                <td>
+                                    <?= $escape($row['label'] !== null && $row['label'] !== ''
+                                        ? $row['label'] . ' · ' . $row['program'] : $row['program']) ?>
+                                </td>
+                                <td><?= $escape($fill($labels['summary_requirements'], [
+                                    'met' => $row['requirements_met'],
+                                    'total' => $row['requirements_total'],
+                                ])) ?></td>
+                                <td class="status">
+                                    <?= $escape(($icons[$row['status']] ?? '') . ' ' . $labels['statuses'][$row['status']]) ?>
+                                </td>
+                            </tr>
+                        <?php endforeach; ?>
+                    </tbody>
+                </table>
+                <p class="muted"><?= $escape($labels['summary_note']) ?></p>
+            <?php endif; ?>
             <?php foreach ($document['reports'] as $report) : ?>
                 <?php $progress = $report['progress']; ?>
-                <h2>
+                <h2<?= $summary !== [] ? ' class="component"' : '' ?>>
                     <?= $escape($report['label'] !== null && $report['label'] !== ''
                         ? $report['label'] . ' · ' . $report['program']['name']
                         : $report['program']['name']) ?>

@@ -11,6 +11,7 @@ use Domain\DegreeAudit\Query\AcademicInputVerificationQuery;
 use Domain\DegreeAudit\Query\AcademicWorkPageQuery;
 use Domain\DegreeAudit\Query\CombinedDegreeProgressQuery;
 use Domain\DegreeAudit\Query\CourseGroupPlacementQuery;
+use Domain\DegreeAudit\Query\CombinedDegreeProgressDocumentQuery;
 use Domain\DegreeAudit\Query\DegreeAuditDocumentQuery;
 use Domain\DegreeAudit\Query\DegreeProgressPreviewQuery;
 use Domain\DegreeAudit\Query\RequirementMatchesQuery;
@@ -74,6 +75,20 @@ final readonly class SisAcademicWorkController
             'Cache-Control' => 'private, no-store',
             'X-Content-Type-Options' => 'nosniff',
             'Content-Disposition' => 'attachment; filename="unofficial-degree-audit.pdf"',
+            'Content-Security-Policy' => "default-src 'none'; sandbox",
+        ]);
+    }
+    /** One unofficial PDF of the degree and every selected specialization from the same combined read. */
+    public function combinedDocument(string $student, string $assignment): ResponseInterface
+    {
+        $bytes = $this->queries->execute(
+            new CombinedDegreeProgressDocumentQuery(new EntityId($student), new EntityId($assignment)),
+        );
+        return new TextResponse($bytes, 200, [
+            'Content-Type' => 'application/pdf',
+            'Cache-Control' => 'private, no-store',
+            'X-Content-Type-Options' => 'nosniff',
+            'Content-Disposition' => 'attachment; filename="unofficial-combined-degree-audit.pdf"',
             'Content-Security-Policy' => "default-src 'none'; sandbox",
         ]);
     }

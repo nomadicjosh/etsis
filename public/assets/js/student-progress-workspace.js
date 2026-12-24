@@ -201,6 +201,8 @@
                         const reportPdf = `/portal/api/students/${context.owner.student.id}/programs/${context.row.id}/degree-audit/pdf/`;
                         for (const view of [data, ...(Array.isArray(data.components) ? data.components.map(item => item?.progress) : [])])
                             if (view?.report) view.report_pdf_url = reportPdf;
+                        // A combined review links the same PDF, which holds every component's report.
+                        if (Array.isArray(data.components) && data.components.some(item => item?.progress?.report)) data.report_pdf_url = reportPdf;
                         renderProgress(panel.output, data, () => { if (current(context)) void read(context, kind); });
                         context.links = advisingLinks(context);
                         panel.output.after(context.links);

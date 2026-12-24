@@ -1388,6 +1388,8 @@ return static function (Psr7Router $router): void {
     $specializationRequirements = $studentSpecializationPath . '{specialization}/requirements/';
     $router->get($specializationRequirements, [$studentSpecializations, 'requirements']);
     $router->post($specializationRequirements . 'progress/', [$studentSpecializations, 'progress']);
+    // Unofficial specialization audit PDF from the same authorized, audited progress read.
+    $router->get($specializationRequirements . 'progress/pdf/', [$studentSpecializations, 'progressDocument']);
     $router->post($specializationRequirements . 'choices/', [$studentSpecializations, 'requirementChoices']);
     $router->post($specializationRequirements . 'review/', [$studentSpecializations, 'requirementReview']);
     $router->post($specializationRequirements . 'commit/', [$studentSpecializations, 'requirementCommit']);
@@ -2071,6 +2073,11 @@ return static function (Psr7Router $router): void {
     $router->get('/sis/students/{student}/programs/{assignment}/degree-requirements/audit/pdf/', [
         \Application\Http\Controller\SisAcademicWorkController::class,
         'document',
+    ]);
+    // One unofficial PDF of the degree and selected specializations from the same combined read.
+    $router->get('/sis/students/{student}/programs/{assignment}/degree-requirements/combined/pdf/', [
+        \Application\Http\Controller\SisAcademicWorkController::class,
+        'combinedDocument',
     ]);
     $router->post("/sis/students/{student}/programs/{assignment}/degree-requirements/combined/", [
         \Application\Http\Controller\SisAcademicWorkController::class,

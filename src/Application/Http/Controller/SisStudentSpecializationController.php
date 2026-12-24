@@ -7,6 +7,7 @@ namespace Application\Http\Controller;
 use Application\Http\FormInput;
 use Codefy\CommandBus\CommandBus;
 use Codefy\QueryBus\QueryBus;
+use Domain\DegreeAudit\Query\SpecializationProgressDocumentQuery;
 use Domain\DegreeAudit\Query\SpecializationProgressQuery;
 use Domain\Shared\ValueObject\EntityId;
 use Domain\Student\Command\AssignStudentSpecializationRequirementsCommand;
@@ -21,6 +22,7 @@ use Domain\Student\Query\StudentSpecializationReviewQuery;
 use Domain\Student\Query\StudentSpecializationSelectionQuery;
 use Domain\Student\Query\StudentSpecializationsQuery;
 use Laminas\Diactoros\Response\JsonResponse;
+use Laminas\Diactoros\Response\TextResponse;
 use Psr\Http\Message\ResponseInterface;
 use Qubus\Http\ServerRequest;
 
@@ -123,6 +125,23 @@ final readonly class SisStudentSpecializationController
         }
         return new JsonResponse($result + [
             'student_id' => $student, 'assignment_id' => $assignment, 'specialization_id' => $specialization,
+        ]);
+    }
+
+    /** An unofficial PDF from the same authorized, audited specialization progress read. */
+    public function progressDocument(string $student, string $assignment, string $specialization): ResponseInterface
+    {
+        $bytes = $this->queries->execute(new SpecializationProgressDocumentQuery(
+            new EntityId($student),
+            new EntityId($assignment),
+            new EntityId($specialization),
+        ));
+        return new TextResponse($bytes, 200, [
+            'Content-Type' => 'application/pdf',
+            'Cache-Control' => 'private, no-store',
+            'X-Content-Type-Options' => 'nosniff',
+            'Content-Disposition' => 'attachment; filename="unofficial-specialization-audit.pdf"',
+            'Content-Security-Policy' => "default-src 'none'; sandbox",
         ]);
     }
 

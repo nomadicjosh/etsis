@@ -153,6 +153,10 @@ async function fixture(page,options={}) {
             for (const name of extraGroups) degree.allocation.groups.push({...structuredClone(degree.allocation.groups[0]), name});
             const demand = 2 + extraGroups.length;
             specialization.context.name = "Data <b>fictional</b> requirements";
+            if (options.reports) {
+                degree.report = structuredClone(require('./support/degree-audit-report-sample.cjs'));
+                specialization.report = structuredClone(require('./support/degree-audit-report-sample.cjs'));
+            }
             specialization.context.kind = "specialization";
             if (options.combinedShortage) {
                 for (const progress of [degree, specialization]) {
@@ -1035,4 +1039,24 @@ test('minimums open separate contributing attempts and tied alternatives then re
     expect(f.calls).toHaveLength(reads);
     expect(f.errors).toEqual([]);
     await accessible(page);
+});
+
+test('owner combined progress offers one combined PDF of every component from the same private route', async ({ page }) => {
+    const f = await fixture(page, { combined: true, reports: true });
+    await page.getByRole('button', { name: 'Review progress · BSCS · 26/FA', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Your degree and specializations', exact: true })).toBeVisible();
+    const link = page.getByRole('link', { name: 'Download combined PDF', exact: true });
+    await expect(link).toHaveAttribute('href', `/portal/api/students/${student}/programs/${pursuit}/degree-audit/pdf/`);
+    await expect(link).toHaveAccessibleDescription(
+        'Saves an unofficial copy of the degree and every selected specialization as one PDF file.');
+    await link.focus();
+    await expect(link).toBeFocused();
+    await page.setViewportSize({ width: 320, height: 800 });
+    await accessible(page);
+    // A component drilldown keeps its own readable audit with the same whole-pursuit PDF.
+    await page.getByRole('button', { name: 'Review Specialization DATA', exact: true }).click();
+    await expect(page.getByRole('region', { name: 'Degree audit', exact: true }).getByRole('link', { name: 'Download PDF', exact: true }))
+        .toHaveAttribute('href', `/portal/api/students/${student}/programs/${pursuit}/degree-audit/pdf/`);
+    expect(f.calls.filter(c => c.path.endsWith('/pdf/'))).toEqual([]);
+    expect(f.errors).toEqual([]);
 });

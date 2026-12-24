@@ -52,7 +52,8 @@
 .degree-audit-legend { list-style: none; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: .4rem; }
 .degree-audit-filter { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; }
 .degree-audit-filter-label { font-weight: 600; margin-right: .25rem; }
-.degree-audit-report .btn-primary {
+.degree-audit-report .btn-primary,
+[data-combined-degree-audit-pdf] .btn-primary {
     --bs-btn-color: #fff; --bs-btn-bg: #1f4f7a; --bs-btn-border-color: #1f4f7a;
     --bs-btn-hover-color: #fff; --bs-btn-hover-bg: #173d5f; --bs-btn-hover-border-color: #173d5f;
     --bs-btn-active-color: #fff; --bs-btn-active-bg: #173d5f; --bs-btn-active-border-color: #173d5f;
@@ -139,4 +140,9 @@
 }
 /* Theme link colors must not override button text on the audit's action links. */
 .degree-audit-report a.btn-primary,
-.degree-audit-report a.btn-primary:is(:hover, :focus, :visited) { color: #fff; }
+.degree-audit-report a.btn-primary:is(:hover, :focus, :visited),
+[data-combined-degree-audit-pdf] a.btn-primary,
+[data-combined-degree-audit-pdf] a.btn-primary:is(:hover, :focus, :visited) { color: #fff; }
+/* The combined-progress PDF link sits beside the component cards, outside any single report. */
+[data-combined-degree-audit-pdf] { margin: 1rem 0; }
+[data-combined-degree-audit-pdf] a.btn-primary:focus-visible { outline: 3px solid #173d5f; outline-offset: 2px; }

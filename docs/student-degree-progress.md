@@ -37,6 +37,33 @@ existing audited progress read.
 Staff specialization progress and each component of combined progress show the same readable audit for that
 component.
 
+#### Specialization and combined progress PDFs
+
+Every PDF carries a footer on each page with **Unofficial**, the document title, the student's name and ID and the
+generation time in the institution's time zone. When a document holds more than one curriculum component, page one
+adds a **Summary by component** table (component, requirements met and overall status: Completed, In progress, Not
+started or Needs review) and each component starts its own titled section on a new page. A component is Completed only
+when an established placement meets every counted requirement.
+
+- **Staff combined progress.** **Combined curriculum progress** offers **Download combined PDF**
+  (`GET /sis/students/{student}/programs/{assignment}/degree-requirements/combined/pdf/`, file
+  `unofficial-combined-degree-audit.pdf`). It reruns the same authorized, audited combined read as the screen, so the
+  degree and each selected specialization appear exactly as the screen shows them. A component opened from the
+  combined review keeps **Print** but no separate PDF; the combined PDF covers it.
+- **Staff specialization progress.** **Specialization progress review** offers **Download PDF**
+  (`GET /sis/students/{student}/programs/{assignment}/specializations/{specialization}/requirements/progress/pdf/`, file
+  `unofficial-specialization-audit.pdf`), titled **Specialization audit** with the specialization and its **Parent
+  program**. It reuses the same authorized, audited independent specialization read.
+- **Students and advisors.** When a pursuit has selected specializations, the portal and advising progress screens
+  show the combined overview. It now offers **Download combined PDF**, which uses the existing owner or advisor PDF
+  route; that document already held every component and now opens with the summary. Each component drilldown keeps
+  **Download PDF** for the same whole-pursuit file. Neither surface has a separate specialization-only view, so there is
+  no specialization-only PDF for them.
+
+All of these responses are private and `no-store`, are sent as attachments with a non-identifying file name, run
+through the query bus with the same permission checks as their screens, and record no event; the reads keep the audit
+entry their screens already record. Saved degree progress records are unchanged.
+
 ### Degree audit tests
 
 Degree audit tests are staff-only. There is no student or advisor what-if screen: the portal has no test route, and the

@@ -145,4 +145,24 @@ return [
     'program' => trans('Program'),
     'catalog' => trans('Catalog'),
     'details_heading' => trans('How this review was calculated'),
+    'combined_title' => trans('Combined degree audit'),
+    'specialization_title' => trans('Specialization audit'),
+    'parent_program' => trans('Parent program'),
+    'summary_heading' => trans('Summary by component'),
+    'summary_caption' => trans('Overall status of each curriculum component'),
+    'summary_columns' => [
+        'component' => trans('Component'),
+        'requirements' => trans('Requirements met'),
+        'status' => trans('Overall status'),
+    ],
+    'summary_requirements' => trans('{met} of {total}'),
+    'summary_note' => trans(
+        'Each component keeps its own requirements. Earned credits and GPA are not added across components.'
+    ),
+    'generated_at' => trans('Generated {time}'),
+    'unofficial_mark' => trans('Unofficial'),
+    'download_combined_pdf' => trans('Download combined PDF'),
+    'download_combined_pdf_help' => trans(
+        'Saves an unofficial copy of the degree and every selected specialization as one PDF file.'
+    ),
 ];
