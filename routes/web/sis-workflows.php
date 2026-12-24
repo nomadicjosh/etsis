@@ -1201,6 +1201,8 @@ return static function (Psr7Router $router): void {
     $router->post('/sis/sections/{id}/waitlist/policy/review/', [$waitlists, 'reviewPolicy']);
     $router->post('/sis/sections/{id}/waitlist/policy/confirm/', [$waitlists, 'confirmPolicy']);
     $router->get('/sis/sections/{id}/waitlist/', [$waitlists, 'listing'])->name('sis.waitlist.queue');
+    // Timed seat offers: issue due offers now instead of waiting for the scheduled job.
+    $router->post('/sis/sections/{id}/waitlist/offers/', [$waitlists, 'issueOffers']);
     $router->post('/sis/sections/{id}/waitlist/context/', [$waitlists, 'staffView']);
     $router->post('/sis/sections/{id}/waitlist/review/', [$waitlists, 'staffReview']);
     $router->get('/sis/students/{student}/waitlist/receipts/{id}/', [$waitlists, 'staffRequestReceipt']);
@@ -2117,6 +2119,8 @@ return static function (Psr7Router $router): void {
     $router->get("/sis/degree-audits/{id}/", [SisDegreeAuditController::class, "view"]);
     $router->post("/sis/degree-audits/{id}/save/", [SisDegreeAuditController::class, "save"]);
     $router->post("/sis/degree-audits/{id}/test/", [SisDegreeAuditController::class, "test"]);
+    // A runtime test as a PDF marked "Test audit — not a student record"; the same authorized read, nothing saved.
+    $router->post("/sis/degree-audits/{id}/test/pdf/", [SisDegreeAuditController::class, "testDocument"]);
     $router->post("/sis/degree-audits/{id}/clone/", [SisDegreeAuditController::class, "clone"]);
     $router->post("/sis/degree-audits/{id}/review/", [SisDegreeAuditController::class, "review"]);
     $router->post("/sis/degree-audits/{id}/publish/", [SisDegreeAuditController::class, "publish"]);

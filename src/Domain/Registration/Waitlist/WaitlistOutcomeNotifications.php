@@ -11,7 +11,10 @@ use Domain\Registration\Repository\RegistrationUpdatesRepository;
 use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\ValueObject\EntityId;
 
-/** Called only for a new accepted event in the caller's authorized atomic transaction. */
+/**
+ * Called only for a new accepted event in the caller's authorized atomic transaction. One notice per request
+ * carries its latest outcome: an offer notice is replaced by the offer's registration, decline or expiry.
+ */
 final readonly class WaitlistOutcomeNotifications
 {
     public function __construct(
@@ -26,8 +29,15 @@ final readonly class WaitlistOutcomeNotifications
         int $version,
         array $entry,
         DateTimeImmutable $at,
+        ?string $offer = null,
+        bool $declinedOffer = false,
     ): void {
-        if (!in_array($entry["status"], ["registered", "removed"], true)) {
+        $status = $offer ?? $entry["status"];
+        if (
+            ($offer !== null && ($offer !== "offered" || $entry["status"] !== "active")) ||
+            (!in_array($status, ["registered", "removed", "expired", "offered"], true) &&
+                !($declinedOffer && $status === "cancelled"))
+        ) {
             return;
         }
         $student = $this->people->student(new EntityId($entry["student_id"]));
@@ -47,7 +57,7 @@ final readonly class WaitlistOutcomeNotifications
             "entry_id" => $entry["id"],
             "operation_id" => $operation->value,
             "revision" => $version,
-            "status" => $entry["status"],
+            "status" => $status,
             "recorded_at" => $at
                 ->setTimezone(new DateTimeZone("UTC"))
                 ->format("Y-m-d\TH:i:s.u\Z"),

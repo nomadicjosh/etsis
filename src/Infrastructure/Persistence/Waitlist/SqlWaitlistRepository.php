@@ -149,6 +149,19 @@ final readonly class SqlWaitlistRepository implements WaitlistRepository
             throw new ConcurrentModificationException("The waitlist request changed.");
         }
     }
+    public function sectionsWithActiveRequests(int $limit): array
+    {
+        $q = $this->sql->quote(...);
+        return array_map(
+            static fn(array $row): string => (new EntityId((string) $row["section_id"]))->value,
+            $this->sql->fetch(
+                "SELECT DISTINCT " . $q("section_id") . " FROM " . $q("sis_waitlist_entries") .
+                    " WHERE " . $q("status") . " = ? ORDER BY " . $q("section_id"),
+                ["active"],
+                max(1, min(501, $limit)),
+            ),
+        );
+    }
     public function mine(EntityId $student, ?EntityId $after = null): array
     {
         $q = $this->sql->quote(...);
@@ -183,7 +196,7 @@ final readonly class SqlWaitlistRepository implements WaitlistRepository
                 $row[$key] = $number;
             }
             if (
-                !in_array($row["status"], ["active", "cancelled", "removed", "registered"], true) ||
+                !in_array($row["status"], ["active", "cancelled", "removed", "registered", "expired"], true) ||
                 ($row["enrollment_id"] !== null) !== ($row["status"] === "registered")
             ) {
                 throw new CorruptHistoryException();

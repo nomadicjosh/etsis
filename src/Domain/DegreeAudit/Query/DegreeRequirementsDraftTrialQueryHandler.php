@@ -7,6 +7,7 @@ namespace Domain\DegreeAudit\Query;
 use Codefy\QueryBus\Query;
 use Codefy\QueryBus\QueryHandler;
 use Domain\DegreeAudit\Service\DegreeAuditTrialService;
+use Domain\DegreeAudit\ValueObject\DegreeAuditReport;
 
 /** The service authorizes the read and records nothing beyond its audit. */
 final readonly class DegreeRequirementsDraftTrialQueryHandler implements QueryHandler
@@ -18,7 +19,8 @@ final readonly class DegreeRequirementsDraftTrialQueryHandler implements QueryHa
     public function handle(DegreeRequirementsDraftTrialQuery|Query $query): array
     {
         /** @var DegreeRequirementsDraftTrialQuery $query */
-        return $this->trials->test(
+        // The readable test report is derived from the same runtime result; nothing is recalculated or kept.
+        return DegreeAuditReport::attachToReview($this->trials->test(
             $query->template,
             $query->student,
             $query->assignment,
@@ -26,6 +28,6 @@ final readonly class DegreeRequirementsDraftTrialQueryHandler implements QueryHa
             $query->useGroupDrafts,
             companions: $query->companions,
             sharing: $query->sharing,
-        );
+        ), test: true);
     }
 }

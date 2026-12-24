@@ -637,6 +637,46 @@ final class AdvisingTest extends TestCase
         );
     }
 
+    public function testAssignedAdvisorDownloadsAnUnofficialAuditPdfThroughTheAuditedReadOnly(): void
+    {
+        require_once dirname(__DIR__) . "/Support/StudentRequirementsFixture.php";
+        require_once dirname(__DIR__) . "/Support/DegreeProgressFixture.php";
+        $f = new \StudentRequirementsFixture();
+        $s = $f->f->sis;
+        $f->assign();
+        $advisor = $this->advisor($s);
+        $service = $this->service($s);
+        $this->confirm($service, $f->student, $f->assignment, [$this->row($advisor->id)]);
+        $requirements = $f->service(advisors: $service);
+        $reader = \DegreeProgressFixture::service(
+            $s,
+            $f->f->history,
+            $requirements,
+            $f->f->catalog->fixture->cipher,
+            specializations: $s->specializations($f->f->history, $service),
+        );
+        $handler = new \Domain\Advising\Query\AdvisedDegreeAuditDocumentQueryHandler(
+            $service,
+            $reader,
+            new \Domain\DegreeAudit\Service\DegreeAuditDocuments(
+                $s->admissions,
+                new \Domain\Transcript\ValueObject\TranscriptIssuer('Fictional College'),
+                new \Infrastructure\Documents\DegreeAuditPdfRenderer(),
+                $s->clock,
+            ),
+        );
+        $query = new \Domain\Advising\Query\AdvisedDegreeAuditDocumentQuery($f->student, $f->assignment);
+        $s->access->actor = $advisor->ownerUserId;
+        $s->access->staff = false;
+        $events = $s->sql->rows("sis_history_events");
+        self::assertStringStartsWith('%PDF', $handler->handle($query));
+        self::assertSame($events, $s->sql->rows("sis_history_events"));
+        $other = $this->advisor($s);
+        $s->access->actor = $other->ownerUserId;
+        $this->expectException(\Domain\Shared\Exception\AccessDeniedException::class);
+        $handler->handle($query);
+    }
+
     public function testAdvisingManagementRequiresItsOwnDutyAndStudentReadTogether(): void
     {
         $s = new SisFixture();

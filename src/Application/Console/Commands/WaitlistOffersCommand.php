@@ -1,0 +1,57 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Application\Console\Commands;
+
+use Codefy\Framework\Console\ConsoleCommand;
+use Domain\Registration\Waitlist\WaitlistOfferService;
+
+/**
+ * Records due expirations and issues timed seat offers for a bounded batch of sections. Each section
+ * commits separately under its seat lock, so a rerun repeats nothing already recorded. No student,
+ * section or offer details enter console output.
+ */
+final class WaitlistOffersCommand extends ConsoleCommand
+{
+    public const string NAME = 'sis:waitlists:offers';
+
+    protected string $name = self::NAME;
+    protected string $description = 'Expire passed waitlist seat offers and offer open seats to the next requests.';
+    protected array $options = [
+        ['apply', null, 'none', 'Record expirations and offers; otherwise show usage only.'],
+        ['limit', null, 'required', 'Maximum sections with waiting requests checked (1-500).', '100'],
+    ];
+
+    protected function configure(): void
+    {
+        parent::configure();
+        $this->getDefinition()->getOption('limit')->setDefault('100');
+    }
+
+    public function handle(): int
+    {
+        $limit = $this->getOptions('limit');
+        if (
+            !is_string($limit) || preg_match('/^[1-9][0-9]{0,2}$/D', $limit) !== 1
+            || (int) $limit > WaitlistOfferService::MAXIMUM_SWEEP
+        ) {
+            $this->terminalError('Use --limit=1..500.');
+            return self::INVALID;
+        }
+        if ($this->getOptions('apply') !== true) {
+            $this->terminalRaw('Preview only: use --apply to expire passed seat offers and offer open seats.');
+            return self::SUCCESS;
+        }
+        try {
+            $result = $this->codefy->make(WaitlistOfferService::class)->sweep((int) $limit);
+        } catch (\Throwable) {
+            $this->terminalError('Waitlist seat offers could not run. No partial section decision was saved.');
+            return self::FAILURE;
+        }
+        $this->terminalRaw('Applied: ' . $result['sections'] . ' sections checked; ' . $result['offered']
+            . ' offered; ' . $result['expired'] . ' expired; ' . $result['skipped'] . ' ineligible skipped; '
+            . $result['unavailable'] . ' unavailable' . ($result['more'] ? '; more sections remain.' : '.'));
+        return $result['unavailable'] > 0 ? self::FAILURE : self::SUCCESS;
+    }
+}

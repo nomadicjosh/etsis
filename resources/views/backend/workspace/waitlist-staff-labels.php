@@ -124,4 +124,25 @@ return [
     'saved' => trans('The original waitlist decision was saved. Its result is retained.'),
     'history_retry' => trans('Retry bypass history page'),
     'history_failed' => trans('This bypass history page could not be read. Retry the same history page.'),
+    'offer_until' => trans('Seat offered until {date}'),
+    'offer_lapsed' => trans('Seat offer deadline passed; the next offer run records its expiry'),
+    'register_offer' => trans('Review registration for offered seat'),
+    'seats_held' => trans('{count} open seats are held by active seat offers.'),
+    'allocation' => trans('Seat allocation'),
+    'allocation_oldest' => trans('Oldest request may register'),
+    'allocation_timed' => trans('Offer open seats with a deadline'),
+    'allocation_help' => trans(
+        'Timed offers hold each open seat for the next eligible request until its deadline. '
+        . 'An expired or declined offer passes the seat to the next request.'
+    ),
+    'offer_hours' => trans('Seat offer window (hours)'),
+    'offer_hours_help' => trans('From 1 through 336 hours. The suggested window is 48 hours.'),
+    'policy_summary_timed' => trans(
+        '{state} waitlist requests · limit {limit} · first accepted, first offered · {hours}-hour seat offers. '
+        . 'Existing requests retain their priority.'
+    ),
+    'offers_issue' => trans('Send due seat offers now'),
+    'offers_issuing' => trans('Recording expired offers and offering open seats…'),
+    'offers_issued' => trans('Due seat offers were recorded. The queue shows current offers.'),
+    'offers_failed' => trans('Seat offers could not be sent. Refresh the waitlist and try again.'),
 ];

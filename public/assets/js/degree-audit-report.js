@@ -92,7 +92,8 @@
                 icon(rowIconStatus(row)), el('span', {}, rowStatus(row))));
             body.append(tr);
         }
-        return el('div', { class: 'degree-audit-table-wrap' },
+        // Focusable labelled region so a horizontally scrolled table stays reachable by keyboard (WCAG 2.1.1).
+        return el('div', { class: 'degree-audit-table-wrap', tabindex: '0', role: 'group', 'aria-label': caption },
             el('table', { class: 'degree-audit-table' },
                 el('caption', { class: 'visually-hidden' }, caption),
                 el('thead', {}, el('tr', {}, ...keys.map(key => el('th', { scope: 'col' }, columns[key])))),
@@ -146,11 +147,13 @@
     }
 
     /**
-     * @param {{report: object, pdfUrl?: string|null, level?: number}} options
+     * @param {{report: object, pdfUrl?: string|null, onDownload?: (function(): Promise<void>)|null, level?: number}} options
+     *   onDownload replaces the link when the PDF needs a private POST (runtime tests).
      * @returns {HTMLElement}
      */
-    window.createDegreeAuditReport = function ({ report, pdfUrl = null, level = 2 }) {
+    window.createDegreeAuditReport = function ({ report, pdfUrl = null, onDownload = null, level = 2 }) {
         const t = labels();
+        const test = report.test && typeof report.test === 'object' ? report.test : null;
         const prefix = `degree-audit-${++sequence}`;
         const program = report.program || {};
         const root = el('section', { class: 'degree-audit-report', 'aria-labelledby': `${prefix}-title`,
@@ -168,26 +171,57 @@
             window.addEventListener('afterprint', done);
             window.print();
         });
+        const pdfHelp = test ? t.test_download_pdf_help : t.download_pdf_help;
+        const downloadStatus = el('span', { class: 'visually-hidden', role: 'status', 'aria-live': 'polite' });
+        let downloadButton = null;
+        if (!pdfUrl && typeof onDownload === 'function') {
+            downloadButton = el('button', { type: 'button', class: 'btn btn-primary', 'aria-describedby': `${prefix}-pdf-help`,
+                'data-degree-audit-pdf': '' },
+            el('i', { class: 'bi bi-file-earmark-arrow-down', 'aria-hidden': 'true' }), ` ${t.download_pdf}`);
+            downloadButton.addEventListener('click', async () => {
+                if (downloadButton.disabled) return;
+                downloadButton.disabled = true;
+                downloadStatus.textContent = t.download_preparing ?? '';
+                try {
+                    await onDownload();
+                    downloadStatus.textContent = t.download_ready ?? '';
+                } catch (error) {
+                    downloadStatus.textContent = error?.message || t.download_failed || '';
+                } finally {
+                    downloadButton.disabled = false;
+                }
+            });
+        }
         const actions = el('div', { class: 'degree-audit-actions' }, printButton,
             pdfUrl ? el('a', { class: 'btn btn-primary', href: pdfUrl, download: 'unofficial-degree-audit.pdf',
                 'aria-describedby': `${prefix}-pdf-help`, 'data-degree-audit-pdf': '' },
-                el('i', { class: 'bi bi-file-earmark-arrow-down', 'aria-hidden': 'true' }), ` ${t.download_pdf}`) : null,
-            pdfUrl ? el('span', { id: `${prefix}-pdf-help`, class: 'visually-hidden' }, t.download_pdf_help) : null);
+                el('i', { class: 'bi bi-file-earmark-arrow-down', 'aria-hidden': 'true' }), ` ${t.download_pdf}`) : downloadButton,
+            pdfUrl || downloadButton ? el('span', { id: `${prefix}-pdf-help`, class: 'visually-hidden' }, pdfHelp) : null,
+            downloadButton ? downloadStatus : null);
         const today = new Date();
         const asOf = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
         root.append(el('header', { class: 'degree-audit-header' },
             el('div', {},
-                el('p', { class: 'degree-audit-eyebrow' }, t.eyebrow),
-                heading(level, { id: `${prefix}-title`, tabindex: '-1' }, t.title),
+                el('p', { class: 'degree-audit-eyebrow' }, test ? t.test_eyebrow : t.eyebrow),
+                heading(level, { id: `${prefix}-title`, tabindex: '-1' }, test ? t.test_title : t.title),
                 el('p', { class: 'degree-audit-program' }, program.name),
                 el('p', { class: 'degree-audit-meta' }, [
-                    program.academic_year_code ? fill(t.program_version, { year: program.academic_year_code,
+                    test ? fill(test.source === 'publication' ? t.test_source_publication : t.test_source_draft, {
+                        year: test.academic_year_code ?? program.academic_year_code ?? '', version: test.version ?? '',
+                    }) : program.academic_year_code ? fill(t.program_version, { year: program.academic_year_code,
                         version: program.version ?? '' }) : null,
                     fill(t.as_of, { date: asOf }),
                 ].filter(Boolean).join(' · '))),
             actions));
-        root.append(el('p', { class: 'degree-audit-note' }, el('i', { class: 'bi bi-info-circle', 'aria-hidden': 'true' }),
-            ` ${t.unofficial}`));
+        if (test) {
+            root.classList.add('degree-audit-report--test');
+            root.append(el('p', { class: 'degree-audit-note degree-audit-note--test', 'data-degree-audit-test': '' },
+                el('i', { class: 'bi bi-exclamation-diamond', 'aria-hidden': 'true' }),
+                ' ', el('strong', {}, t.test_notice), ' ', test.exceptions_applied ? t.test_exceptions : t.test_no_exceptions));
+        } else {
+            root.append(el('p', { class: 'degree-audit-note' }, el('i', { class: 'bi bi-info-circle', 'aria-hidden': 'true' }),
+                ` ${t.unofficial}`));
+        }
         if (report.history_gaps) root.append(el('p', { class: 'degree-audit-note' }, t.history_gaps));
 
         const progress = report.progress || {};
@@ -215,7 +249,7 @@
         }
         const needed = report.still_needed || [];
         const neededBox = el('section', { class: 'degree-audit-panel degree-audit-needed', 'aria-labelledby': `${prefix}-needed` },
-            heading(level + 1, { id: `${prefix}-needed` }, t.still_needed_heading));
+            heading(level + 1, { id: `${prefix}-needed` }, test ? t.test_still_needed_heading : t.still_needed_heading));
         if (!needed.length) neededBox.append(el('p', { class: 'degree-audit-all-met' }, icon('completed'), ` ${t.still_needed_none}`));
         else neededBox.append(el('ul', {}, ...needed.map(item => el('li', {},
             el('span', {}, stillNeededText(item)),
@@ -314,7 +348,8 @@
             });
             root.append(el('section', { class: 'degree-audit-panel degree-audit-extra', 'aria-labelledby': `${prefix}-adjustments` },
                 heading(level + 1, { id: `${prefix}-adjustments` }, t.adjustments_heading),
-                el('div', { class: 'degree-audit-table-wrap' }, el('table', { class: 'degree-audit-table' },
+                el('div', { class: 'degree-audit-table-wrap', tabindex: '0', role: 'group', 'aria-label': t.adjustments_caption },
+                    el('table', { class: 'degree-audit-table' },
                     el('caption', { class: 'visually-hidden' }, t.adjustments_caption),
                     el('thead', {}, el('tr', {}, ...['group', 'kind', 'required', 'used'].map(key =>
                         el('th', { scope: 'col' }, columns[key])))),

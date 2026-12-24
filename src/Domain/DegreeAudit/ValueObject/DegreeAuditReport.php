@@ -48,6 +48,56 @@ final readonly class DegreeAuditReport
     }
 
     /**
+     * Adds readable reports to a staff-shaped evaluated review (single or combined) without changing
+     * anything else in it. Reports come from the same student-safe description the portal uses.
+     *
+     * @param array<string,mixed> $review An evaluated review in its internal staff shape.
+     * @param bool $test Marks each report as a runtime test of its own tested source, not a record.
+     * @return array<string,mixed>
+     */
+    public static function attachToReview(#[\SensitiveParameter] array $review, bool $test = false): array
+    {
+        if (($review['status'] ?? null) !== 'review') {
+            return $review;
+        }
+        $view = self::attach(new \Domain\Portal\ValueObject\StudentDegreeProgress($review)->describe());
+        $mark = static fn(array $report, array $part): array => $test
+            ? $report + ['test' => self::testMarker(is_array($part['context'] ?? null) ? $part['context'] : [])]
+            : $report;
+        if (isset($review['components']) && is_array($review['components'])) {
+            foreach ($review['components'] as $index => $component) {
+                $report = $view['components'][$index]['progress']['report'] ?? null;
+                if (is_array($report) && is_array($component['progress'] ?? null)) {
+                    $review['components'][$index]['progress']['report'] = $mark($report, $component['progress']);
+                }
+            }
+            return $review;
+        }
+        if (is_array($view['report'] ?? null)) {
+            $review['report'] = $mark($view['report'], $review);
+        }
+        return $review;
+    }
+
+    /**
+     * Test markers carried on a runtime trial report: the tested source and catalog year only.
+     *
+     * @param array<string,mixed> $context
+     * @return array<string,mixed>
+     */
+    public static function testMarker(array $context): array
+    {
+        $source = ($context['test_source'] ?? $context['source'] ?? null) === 'publication' ? 'publication' : 'draft';
+        return [
+            'source' => $source,
+            'academic_year_code' => isset($context['academic_year_code'])
+                ? (string) $context['academic_year_code'] : null,
+            'version' => $source === 'publication' ? self::int($context['version'] ?? null) : null,
+            'exceptions_applied' => ($context['exceptions_applied'] ?? false) === true,
+        ];
+    }
+
+    /**
      * @param array<string,mixed> $view A single-curriculum StudentDegreeProgress description.
      * @return array<string,mixed>|null
      */

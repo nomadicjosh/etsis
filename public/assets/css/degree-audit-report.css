@@ -29,6 +29,8 @@
 .degree-audit-meta { color: var(--da-muted); margin: .2rem 0 0; }
 .degree-audit-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
 .degree-audit-note { background: #fff; border: 1px solid var(--da-line); border-left: 4px solid #245d96; border-radius: .6rem; padding: .6rem .8rem; margin-block: .9rem; }
+/* Runtime test marker: dark text on warm tint (contrast > 7:1), never colour alone (icon + "Test audit" text). */
+.degree-audit-note--test { background: #fff4e0; border-color: #b8742a; border-left: 6px solid #8a4b00; color: #3d2400; }
 .degree-audit-overview { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr)); gap: 1rem; margin-block: 1rem; }
 .degree-audit-panel { background: #fff; border: 1px solid var(--da-line); border-radius: .9rem; padding: 1rem 1.15rem; min-width: 0; box-shadow: 0 .25rem .9rem #1f4f7a14; }
 .degree-audit-panel :is(h3, h4, h5) { font-size: 1.1rem; }
@@ -87,6 +89,7 @@
 .degree-audit-group-body { padding: .25rem 1rem .75rem; }
 .degree-audit-empty, .degree-audit-help { color: var(--da-muted); margin-block: .5rem; }
 .degree-audit-table-wrap { overflow-x: auto; }
+.degree-audit-table-wrap:focus-visible { outline: 3px solid #245d96; outline-offset: 2px; }
 .degree-audit-table { width: 100%; border-collapse: collapse; margin-block: .5rem; }
 .degree-audit-table :is(th, td) { padding: .5rem .55rem; border-bottom: 1px solid #d3dfeb; vertical-align: top; text-align: left; }
 .degree-audit-table thead th { font-size: .85rem; text-transform: uppercase; letter-spacing: .04em; color: var(--da-muted); border-bottom: 2px solid var(--da-line); }

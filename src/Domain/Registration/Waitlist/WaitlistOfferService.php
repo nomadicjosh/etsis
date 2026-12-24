@@ -1,0 +1,216 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Domain\Registration\Waitlist;
+
+use Domain\Access\Repository\AccessRepository;
+use Domain\Admissions\Repository\AdmissionsRepository;
+use Domain\Audit\Repository\AuditTrail;
+use Domain\Registration\Repository\RegistrationRepository;
+use Domain\Shared\EventSourcing\CorruptHistoryException;
+use Domain\Shared\EventSourcing\EventContext;
+use Domain\Shared\EventSourcing\HistoryReadLimitException;
+use Domain\Shared\Exception\AccessDeniedException;
+use Domain\Shared\Exception\ConcurrentModificationException;
+use Domain\Shared\Exception\RecordNotFoundException;
+use Domain\Shared\Persistence\UnitOfWork;
+use Domain\Shared\Security\StudentAccess;
+use Domain\Shared\Service\Clock;
+use Domain\Shared\ValueObject\DerivedIdentity;
+use Domain\Shared\ValueObject\EntityId;
+use Domain\Student\Service\StudentActivityLedger;
+use Domain\Student\Service\StudentPrimaryProgramLedger;
+
+/**
+ * Timed seat offers for sections whose retained waitlist policy selects them. Offers are issued to the next
+ * eligible accepted requests for open seats, expire at their recorded deadline and pass the seat on.
+ */
+final readonly class WaitlistOfferService
+{
+    /** The attributed actor of scheduled and automatic offer decisions; it holds no sign-in or permission. */
+    public const string SYSTEM_ACTOR = "0000000000000000WA1T0FFERS";
+    public const int MAXIMUM_CHECKS = 25;
+    public const int MAXIMUM_SWEEP = 500;
+    private const string OFFERED_REASON =
+    "An open seat was offered to the next eligible accepted waitlist request under the section's timed offer policy.";
+    private const string EXPIRED_REASON =
+    "The waitlist seat offer deadline passed without registration; the seat passes to the next request.";
+
+    public function __construct(
+        private WaitlistLedger $ledger,
+        private WaitlistRepository $records,
+        private RegistrationRepository $registration,
+        private AdmissionsRepository $admissions,
+        private StudentActivityLedger $activity,
+        private StudentPrimaryProgramLedger $programs,
+        private UnitOfWork $transactions,
+        private StudentAccess $access,
+        private AccessRepository $roles,
+        private AuditTrail $audit,
+        private Clock $clock,
+    ) {
+    }
+
+    /**
+     * Record expired offers, then offer open seats in accepted order. The caller holds the section lock and
+     * owns the transaction. Eligibility checks are previews: they read and record nothing.
+     *
+     * @return array{expired:int,offered:int,skipped:int}
+     */
+    public function refresh(EntityId $section, ?EntityId $actor = null): array
+    {
+        $actor ??= new EntityId(self::SYSTEM_ACTOR);
+        $root = $this->ledger->load($section, WaitlistLedger::budget());
+        $now = $this->clock->now();
+        $result = ["expired" => 0, "offered" => 0, "skipped" => 0];
+        $lapsed = array_filter(
+            $root->offers(),
+            static fn(string $entry): bool => !$root->offerOpen($entry, $now),
+            ARRAY_FILTER_USE_KEY,
+        );
+        foreach ($lapsed as $id => $offer) {
+            $entry = $root->entries()[$id] ?? throw new CorruptHistoryException();
+            $operation = DerivedIdentity::from(
+                new EntityId($id),
+                "waitlist.offer_expired." . $offer["offered_position"],
+            );
+            $this->ledger->appendOffer($section, $root, [
+                "operation_id" => $operation->value,
+                "action" => "expired",
+                "entry_id" => $id,
+                "student_id" => $entry["student_id"],
+                "person_id" => $entry["person_id"],
+                "policy_position" => $entry["policy_position"],
+                "expires_at" => $offer["expires_at"],
+                "offer_hours" => $offer["offer_hours"],
+            ], new EventContext($actor, $now, $operation, reason: self::EXPIRED_REASON));
+            ++$result["expired"];
+        }
+        $policy = WaitlistPolicy::from($root->policy());
+        if (!$policy->timedOffers() || $policy->offerHours === null) {
+            return $result;
+        }
+        $offering = $this->registration->section($section);
+        $course = $this->registration->courseForSection($offering);
+        if (!$offering->active || !$course->active) {
+            return $result;
+        }
+        $slots = max(0, $offering->capacity - $this->registration->sectionCount($section))
+        - $root->heldForOthers(null, $now);
+        $checked = 0;
+        foreach ($root->active() as $entry) {
+            if ($slots <= 0 || $checked >= self::MAXIMUM_CHECKS) {
+                break;
+            }
+            if ($root->offerFor($entry["id"]) !== null) {
+                continue;
+            }
+            ++$checked;
+            if (!$this->eligible($entry, $section, $now)) {
+                ++$result["skipped"];
+                continue;
+            }
+            $operation = DerivedIdentity::from(new EntityId($entry["id"]), "waitlist.offer." . $root->playhead());
+            $this->ledger->appendOffer($section, $root, [
+                "operation_id" => $operation->value,
+                "action" => "offered",
+                "entry_id" => $entry["id"],
+                "student_id" => $entry["student_id"],
+                "person_id" => $entry["person_id"],
+                "policy_position" => $entry["policy_position"],
+                "expires_at" => SectionWaitlist::offerDeadline($now, $policy->offerHours),
+                "offer_hours" => $policy->offerHours,
+            ], new EventContext($actor, $now, $operation, reason: self::OFFERED_REASON));
+            ++$result["offered"];
+            --$slots;
+        }
+        return $result;
+    }
+
+    /**
+     * Authorized staff issue due offers now for one section instead of waiting for the scheduled job.
+     *
+     * @return array{expired:int,offered:int,skipped:int}
+     */
+    public function issue(EntityId $section): array
+    {
+        $actor = $this->staff();
+        return $this->transactions->run(function () use ($section, $actor): array {
+            $this->roles->lock();
+            $this->registration->lockSection($section);
+            $this->staff($actor);
+            $result = $this->refresh($section, $actor);
+            $this->audit->record($actor, "waitlist.offers_issued", $section);
+            $this->staff($actor);
+            return $result;
+        });
+    }
+
+    /**
+     * A bounded scheduled pass over sections with waiting requests. Each section commits separately, so a
+     * rerun repeats nothing already recorded and one unavailable section never blocks the others.
+     *
+     * @return array{sections:int,expired:int,offered:int,skipped:int,unavailable:int,more:bool}
+     */
+    public function sweep(int $limit): array
+    {
+        $limit = max(1, min(self::MAXIMUM_SWEEP, $limit));
+        $sections = $this->records->sectionsWithActiveRequests($limit + 1);
+        $result = ["sections" => 0, "expired" => 0, "offered" => 0, "skipped" => 0, "unavailable" => 0,
+            "more" => count($sections) > $limit];
+        foreach (array_slice($sections, 0, $limit) as $id) {
+            $section = new EntityId($id);
+            try {
+                $counts = $this->transactions->run(function () use ($section): array {
+                    $this->registration->lockSection($section);
+                    return $this->refresh($section);
+                });
+            } catch (
+                CorruptHistoryException | ConcurrentModificationException | HistoryReadLimitException
+                | RecordNotFoundException | \Domain\Shared\Exception\ValidationException
+            ) {
+                ++$result["unavailable"];
+                continue;
+            }
+            ++$result["sections"];
+            foreach (["expired", "offered", "skipped"] as $key) {
+                $result[$key] += $counts[$key];
+            }
+        }
+        return $result;
+    }
+
+    /** Preview only: the student is active, unrestricted and has no enrollment in this section. */
+    private function eligible(array $entry, EntityId $section, \DateTimeImmutable $now): bool
+    {
+        try {
+            $student = new EntityId($entry["student_id"]);
+            $learner = $this->admissions->student($student);
+            if ($learner->personId->value !== $entry["person_id"] || !$learner->active) {
+                return false;
+            }
+            $this->activity->verify($learner);
+            $this->programs->verify($learner);
+            return $this->registration->enrollment($student, $section) === null &&
+            $this->registration->blockingRestriction($learner->personId, $now, false) === null;
+        } catch (
+            CorruptHistoryException | RecordNotFoundException | ConcurrentModificationException
+            | HistoryReadLimitException
+        ) {
+            return false;
+        }
+    }
+
+    private function staff(?EntityId $expected = null): EntityId
+    {
+        $actor = $this->access->requirePermission(WaitlistService::DUTY);
+        if (
+            $this->access->requirePermission("sis:registration:manage")->value !== $actor->value ||
+            ($expected !== null && $expected->value !== $actor->value)
+        ) {
+            throw new AccessDeniedException();
+        }
+        return $actor;
+    }
+}

@@ -154,6 +154,7 @@ async function ownerFixture(page, variable = false, options = {}) {
                               status: "active",
                               requested_at: "2026-08-10T10:00:00-07:00",
                               rank: 1,
+                              ...(options.offer ? { offer: options.offer } : {}),
                           },
                       ]
                     : [],
@@ -196,8 +197,10 @@ async function ownerFixture(page, variable = false, options = {}) {
                 section_code: "HIST 101.A",
                 course_code: "HIST 101",
                 ...(variable ? { student_selectable_credits: true, credits_milli: active ? chosenCredits : 3000, credit_policy: { minimum_milli: 1000, maximum_milli: 6000, increment_milli: 500 } } : {}),
-                policy: { ...defaults(), enabled: true, maximum_active: options.maximumActive ?? 50 },
+                policy: { ...defaults(), enabled: true, maximum_active: options.maximumActive ?? 50, ...options.policy },
                 waiting_count: active ? 1 : options.waitingCount ?? 0,
+                ...(active && options.offer ? { offer: options.offer } : {}),
+                ...(options.seatsHeld ? { seats_held: options.seatsHeld } : {}),
                 ...(options.requestHistoryLimit ? { request_history_limit_reached: true } : {}),
                 entry_id: active ? options.contextEntry || entry : null,
                 rank: active ? 1 : null,
@@ -1053,4 +1056,88 @@ test('registration opened from a waitlist request refuses a replacement request'
     await expect(page.getByRole('button', { name: 'Confirm registration', exact: true })).toBeDisabled();
     expect(f.calls.some(call => call.path === '/portal/api/register/')).toBe(false);
     expect(f.errors).toEqual([]);
+});
+
+test('an offered seat shows its institution-time deadline with accept and decline reviews', async ({ page }) => {
+    const offer = { expires_at: '2026-08-12T17:00:00Z', open: true, timezone: 'America/Los_Angeles' };
+    const f = await ownerFixture(page, false, { offer, policy: { allocation: 'timed_offer', offer_hours: 48 } });
+    await page.goto('/portal/student/registration/');
+    await page.getByRole('button', { name: 'Waitlist options', exact: true }).click();
+    await page.getByRole('button', { name: 'View waitlist options', exact: true }).click();
+    await page.getByRole('button', { name: 'Join section waitlist', exact: true }).click();
+    await page.getByRole('button', { name: 'Confirm waitlist change', exact: true }).click();
+    f.seat();
+    await page.getByRole('button', { name: 'View current waitlist', exact: true }).click();
+    const body = page.locator('#campus-dialog-body');
+    await expect(body).toContainText('A seat is held for you.');
+    const deadline = body.locator('time[datetime="2026-08-12T17:00:00Z"]');
+    await expect(deadline).toContainText(/10:00/);
+    await expect(deadline).toContainText(/PDT|GMT-7/);
+    await expect(page.getByRole('button', { name: 'Accept seat offer: review registration and fees', exact: true })).toBeVisible();
+    await page.setViewportSize({ width: 320, height: 812 });
+    await accessible(page);
+    await page.getByRole('button', { name: 'Decline seat offer', exact: true }).click();
+    await expect(page.getByText('Review declining this seat offer', { exact: true })).toBeVisible();
+    await expect(body).toContainText('The seat is offered to the next request.');
+    expect(f.calls.at(-1).data.action).toBe('cancelled');
+    expect(f.calls.at(-1).data.entry_id).toBe(entry);
+    await accessible(page);
+    expect(f.errors).toEqual([]);
+});
+test('a lapsed offer and seats held for others hide registration until the queue moves on', async ({ page }) => {
+    const offer = { expires_at: '2026-08-12T17:00:00Z', open: false, timezone: 'America/Los_Angeles' };
+    const f = await ownerFixture(page, false, { offer, policy: { allocation: 'timed_offer', offer_hours: 48 } });
+    await page.goto('/portal/student/registration/');
+    await page.getByRole('button', { name: 'Waitlist options', exact: true }).click();
+    await page.getByRole('button', { name: 'View waitlist options', exact: true }).click();
+    await page.getByRole('button', { name: 'Join section waitlist', exact: true }).click();
+    await page.getByRole('button', { name: 'Confirm waitlist change', exact: true }).click();
+    f.seat();
+    await page.getByRole('button', { name: 'View current waitlist', exact: true }).click();
+    await expect(page.locator('#campus-dialog-body')).toContainText('Your seat offer deadline has passed.');
+    await expect(page.getByRole('button', { name: /Review registration and fees/ })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Withdraw waitlist request', exact: true })).toBeVisible();
+    expect(f.errors).toEqual([]);
+});
+test('staff choose a timed offer policy and see held offers with a send-now action', async ({ page }) => {
+    const offer = { expires_at: '2026-08-12T17:00:00Z', open: true, timezone: 'America/Los_Angeles' };
+    let queue = null;
+    const { calls, errors } = await staffFixture(page, {
+        result: (result, path) => {
+            if (path.endsWith('/waitlist/') && result.items) {
+                queue = { ...result, policy: { ...defaults(), enabled: true, allocation: 'timed_offer', offer_hours: 72 },
+                    seats_remaining: 1, seats_held: 1, items: result.items.map(item => ({ ...item, offer })) };
+                return queue;
+            }
+            if (path.endsWith('/waitlist/offers/')) return queue;
+            return result;
+        },
+    });
+    await page.getByRole('button', { name: 'Waitlist policy', exact: true }).click();
+    await page.getByLabel('Allow waitlisting for this section', { exact: true }).check();
+    await expect(page.getByLabel('Seat offer window (hours)')).toBeHidden();
+    await page.getByLabel('Offer open seats with a deadline', { exact: true }).check();
+    await expect(page.getByLabel('Seat offer window (hours)')).toHaveValue('48');
+    await page.getByLabel('Seat offer window (hours)').fill('72');
+    await page.getByLabel('Reason for this section policy').fill('Fictional timed offer approval.');
+    await page.getByRole('button', { name: 'Review waitlist policy', exact: true }).click();
+    await expect(page.getByText(/72-hour seat offers/).first()).toBeVisible();
+    await page.getByRole('button', { name: 'Confirm waitlist policy', exact: true }).click();
+    await expect(page.getByText('Section waitlist policy recorded.', { exact: true })).toBeVisible();
+    expect(calls.at(-1).data.policy).toEqual({ ...defaults(), enabled: true, allocation: 'timed_offer', offer_hours: 72 });
+    await page.getByRole('button', { name: 'Back to section', exact: true }).click();
+    await page.getByRole('button', { name: 'Section waitlist', exact: true }).click();
+    const region = page.getByRole('region', { name: 'Accepted waitlist order', exact: true });
+    await expect(region).toContainText('Seat offered until');
+    await expect(region).toContainText(/10:00/);
+    await expect(page.getByText('1 open seats are held by active seat offers.', { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Review registration for offered seat', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Review registration for oldest request', exact: true })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Send due seat offers now', exact: true }).click();
+    await expect(page.getByText('Due seat offers were recorded. The queue shows current offers.', { exact: true })).toBeVisible();
+    expect(calls.filter(c => c.path.endsWith('/waitlist/offers/'))).toHaveLength(1);
+    expect(calls.every(c => c.csrf === 'fictional-test-token')).toBe(true);
+    await page.setViewportSize({ width: 320, height: 812 });
+    await accessible(page);
+    expect(errors).toEqual([]);
 });

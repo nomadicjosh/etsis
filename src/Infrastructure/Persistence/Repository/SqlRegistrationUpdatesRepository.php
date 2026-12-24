@@ -16,8 +16,30 @@ final readonly class SqlRegistrationUpdatesRepository implements RegistrationUpd
 
     public function record(array $reference): void
     {
+        $emails = new SqlNotificationEmailRepository($this->sql);
+        $earlier = $this->sql->rows('sis_registration_updates', ['entry_id' => $reference['entry_id']], 2);
+        if (count($earlier) > 1) {
+            throw new \Domain\Shared\EventSourcing\CorruptHistoryException();
+        }
+        $earlier = $earlier[0] ?? null;
+        if ($earlier !== null && $earlier['owner_user_id'] === $reference['owner_user_id']) {
+            // One notice per request: a seat offer notice is replaced by that offer's later outcome.
+            $emails->forget('waitlist', new EntityId($earlier['id']));
+            $this->sql->update('sis_registration_updates', [
+                'operation_id' => $reference['operation_id'],
+                'revision' => $reference['revision'],
+                'status' => $reference['status'],
+                'recorded_at' => $reference['recorded_at'],
+                'read_at' => null,
+            ], ['id' => $earlier['id'], 'entry_id' => $reference['entry_id']]);
+            $emails->enqueue('waitlist', ['id' => $earlier['id']] + $reference);
+            return;
+        }
+        if ($earlier !== null) {
+            return; // A notice stays pinned to its original account and is never transferred or replaced.
+        }
         $this->sql->insert('sis_registration_updates', $reference);
-        (new SqlNotificationEmailRepository($this->sql))->enqueue('waitlist', $reference);
+        $emails->enqueue('waitlist', $reference);
     }
 
     private function from(): string
@@ -30,7 +52,8 @@ final readonly class SqlRegistrationUpdatesRepository implements RegistrationUpd
         . ' AND e.' . $q('section_id') . ' = n.' . $q('section_id')
         . ' AND e.' . $q('student_id') . ' = n.' . $q('student_id')
         . ' AND e.' . $q('person_id') . ' = n.' . $q('person_id')
-        . ' AND e.' . $q('status') . ' = n.' . $q('status')
+        . ' AND (e.' . $q('status') . ' = n.' . $q('status') . ' OR (n.' . $q('status')
+        . " = 'offered' AND e." . $q('status') . " = 'active'))"
         . ' JOIN ' . $q('sis_sections') . ' c ON c.' . $q('id') . ' = n.' . $q('section_id')
         . ' JOIN ' . $q('sis_courses') . ' g ON g.' . $q('id') . ' = c.' . $q('course_id')
         . ' JOIN ' . $q('sis_terms') . ' t ON t.' . $q('id') . ' = c.' . $q('term_id');

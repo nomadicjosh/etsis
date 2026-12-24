@@ -13,6 +13,7 @@ use Domain\DegreeAudit\Command\OpenDegreeRequirementsCommand;
 use Domain\DegreeAudit\Command\PublishDegreeRequirementsCommand;
 use Domain\DegreeAudit\Command\ReuseDegreeRequirementGroupsCommand;
 use Domain\DegreeAudit\Command\SaveDegreeRequirementsCommand;
+use Domain\DegreeAudit\Query\DegreeAuditTrialDocumentQuery;
 use Domain\DegreeAudit\Query\DegreeRequirementsDraftQuery;
 use Domain\DegreeAudit\Query\DegreeRequirementsDraftTrialQuery;
 use Domain\DegreeAudit\Query\DegreeRequirementsPageQuery;
@@ -27,6 +28,7 @@ use Domain\Shared\Exception\ValidationException;
 use Domain\Shared\ValueObject\EntityId;
 use JsonException;
 use Laminas\Diactoros\Response\JsonResponse;
+use Laminas\Diactoros\Response\TextResponse;
 use Psr\Http\Message\ResponseInterface;
 use Qubus\Http\ServerRequest;
 
@@ -103,6 +105,30 @@ final readonly class SisDegreeAuditController
      */
     public function test(ServerRequest $request, string $id): ResponseInterface
     {
+        [$query, $scope] = $this->trial($request, $id);
+        return new JsonResponse($this->queries->execute($query) + $scope);
+    }
+
+    /** The same authorized runtime test, as a PDF marked as a test; nothing is saved. */
+    public function testDocument(ServerRequest $request, string $id): ResponseInterface
+    {
+        [$query] = $this->trial($request, $id);
+        $bytes = $this->queries->execute(new DegreeAuditTrialDocumentQuery($query));
+        return new TextResponse($bytes, 200, [
+            'Content-Type' => 'application/pdf',
+            'Cache-Control' => 'private, no-store',
+            'X-Content-Type-Options' => 'nosniff',
+            'Content-Disposition' => 'attachment; filename="test-degree-audit.pdf"',
+            'Content-Security-Policy' => "default-src 'none'; sandbox",
+        ]);
+    }
+
+    /**
+     * @return array{0: DegreeRequirementsDraftTrialQuery|DegreeRequirementsPublicationTrialQuery,
+     *     1: array<string,mixed>}
+     */
+    private function trial(ServerRequest $request, string $id): array
+    {
         $body = $request->getParsedBody();
         if (!is_array($body)) {
             throw new \InvalidArgumentException("Choose the audit source to test.");
@@ -141,32 +167,28 @@ final readonly class SisDegreeAuditController
             if (array_key_exists("definition", $body) || array_key_exists("use_group_drafts", $body)) {
                 throw new \InvalidArgumentException("A published audit test cannot override its retained definitions.");
             }
-            return new JsonResponse(
-                $this->queries->execute(new DegreeRequirementsPublicationTrialQuery(
-                    $template,
-                    $version,
-                    $student,
-                    $assignment,
-                    $companions,
-                    $sharing,
-                    $includeExceptions,
-                )) + $scope,
-            );
+            return [new DegreeRequirementsPublicationTrialQuery(
+                $template,
+                $version,
+                $student,
+                $assignment,
+                $companions,
+                $sharing,
+                $includeExceptions,
+            ), $scope];
         }
         if ($source !== "draft" || !is_array($body["definition"] ?? null) || array_key_exists("version_id", $body)) {
             throw new \InvalidArgumentException("Provide a working draft or an exact published audit version.");
         }
-        return new JsonResponse(
-            $this->queries->execute(new DegreeRequirementsDraftTrialQuery(
-                $template,
-                $student,
-                $assignment,
-                new AuditRequirementsV3($body["definition"]),
-                $input->boolean("use_group_drafts"),
-                $companions,
-                $sharing,
-            )) + $scope,
-        );
+        return [new DegreeRequirementsDraftTrialQuery(
+            $template,
+            $student,
+            $assignment,
+            new AuditRequirementsV3($body["definition"]),
+            $input->boolean("use_group_drafts"),
+            $companions,
+            $sharing,
+        ), $scope];
     }
     public function clone(ServerRequest $request, string $id): ResponseInterface
     {

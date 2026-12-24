@@ -111,7 +111,8 @@ final readonly class RegistrationUpdatesService
             $row['person_id'] !== $person->value || $receipt === null || $entry === null
             || $receipt['version'] !== (int) $row['revision'] || $receipt['entry_id'] !== $row['entry_id']
             || $receipt['action'] !== $row['status'] || $entry['student_id'] !== $row['student_id']
-            || $entry['person_id'] !== $person->value || $entry['status'] !== $row['status']
+            || $entry['person_id'] !== $person->value
+            || $entry['status'] !== ($row['status'] === 'offered' ? 'active' : $row['status'])
         ) {
             throw new CorruptHistoryException();
         }

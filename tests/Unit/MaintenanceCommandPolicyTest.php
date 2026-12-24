@@ -79,7 +79,7 @@ final class MaintenanceCommandPolicyTest extends TestCase
             'sis:notifications:email --apply --limit=1',
             'sis:accounts:email-verification --prune --send --apply',
             'sis:admissions:documents --apply', 'sis:reports:export --apply', 'sis:reports:prune --apply',
-            'sis:moodle:sync', 'sis:moodle:provision', 'queue:run', 'schedule:run', 'migrate:fresh',
+            'sis:waitlists:offers --apply', 'sis:moodle:sync', 'sis:moodle:provision', 'queue:run', 'schedule:run', 'migrate:fresh',
             'sis:comm:send --apply', 'sis:accounts:prune --apply', 'sis:communications:send -- --help'] as $command
         ) {
             self::assertFalse(MaintenanceCommandPolicy::permits(new StringInput($command)), $command);

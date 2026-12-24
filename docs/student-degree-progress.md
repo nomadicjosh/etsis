@@ -30,7 +30,32 @@ anything:
 same sections. The student route (`/portal/api/students/{student}/programs/{assignment}/degree-audit/pdf/`) reuses the
 owner-verified portal read. The staff route (`/sis/students/{student}/programs/{assignment}/degree-requirements/audit/pdf/`)
 reuses the same authorized, audited preview as the staff screen. Both responses are private and `no-store`, and
-neither records an event. Advisors can print the audit, but have no PDF route.
+neither records an event. Advisors download the same unofficial PDF from
+`/portal/api/advising/students/{student}/programs/{pursuit}/progress/pdf/`, which repeats the advisor checks and the
+existing audited progress read.
+
+Staff specialization progress and each component of combined progress show the same readable audit for that
+component.
+
+### Degree audit tests
+
+Degree audit tests are staff-only. There is no student or advisor what-if screen: the portal has no test route, and the
+only test endpoint is `POST /sis/degree-audits/{id}/test/`, which requires `sis:catalog:manage` and `sis:student:read`.
+Every way in opens the same test workspace:
+
+- **Programs → *program* → Degree audit requirements → Test *year* audit** (one button per academic year; each year's
+  requirements are a separate saved audit with its own published versions).
+- **Programs → *program* → Degree audit requirements → Edit *year* requirements → Test with a student**, which can test
+  unsaved editor settings.
+- **Programs → *program* → Degree audit requirements → Published requirements → Test version *n* with a student**.
+- The same three paths under a program's specializations test specialization audits, alone or combined with the degree.
+
+The result now opens with the readable audit, titled **Test degree audit** and marked **Test audit — not a student
+record**, with the tested academic year and its working draft or published version, and whether approved exceptions
+were applied. **What the student would still need** replaces the student wording. **Download PDF** posts the same test
+inputs to `POST /sis/degree-audits/{id}/test/pdf/`, which reruns the same authorized runtime test and returns a PDF
+marked as a test on every page. Like the screen, it saves no result and records no event. A combined test offers one
+PDF covering every component.
 
 The report holds only course labels, terms, grades and credits; it has no person, record or source identifiers. The
 detailed calculation that follows it, under "How this review was calculated", is unchanged.

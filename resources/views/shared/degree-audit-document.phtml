@@ -21,6 +21,11 @@ $fill = static function (string $template, array $values): string {
         array_map('strval', array_values($values)),
     ));
 };
+// Course tables have six cells; the requirement label belongs to the minimums table only.
+$courseColumns = array_intersect_key(
+    $labels['columns'],
+    array_flip(['course', 'title', 'term', 'grade', 'credits', 'status']),
+);
 $icons = ['completed' => '✓', 'in_progress' => '◐', 'not_started' => '○', 'review' => '!'];
 $rowStatus = static function (array $row) use ($labels, $credits, $fill): string {
     $status = $row['status'];
@@ -40,7 +45,7 @@ $rowStatus = static function (array $row) use ($labels, $credits, $fill): string
 <html lang="en">
     <head>
         <meta charset="utf-8">
-        <title><?= $escape($labels['title']) ?></title>
+        <title><?= $escape(!empty($document['test']) ? $labels['test_title'] : $labels['title']) ?></title>
         <style>
             @page { margin: 0.55in; }
             body { font-family: "DejaVu Sans", sans-serif; font-size: 9.5pt; color: #1c3046; line-height: 1.4; }
@@ -63,13 +68,22 @@ $rowStatus = static function (array $row) use ($labels, $credits, $fill): string
             .bar span { display: block; height: 8pt; background: #2f6f3e; }
             ul { margin: 3pt 0 3pt 14pt; padding: 0; }
             .muted { color: #4d5d6e; }
+            .page-mark { position: fixed; bottom: -0.35in; left: 0; right: 0; text-align: center; font-size: 8pt; color: #4a2a00; }
+            .test-note { border: 1.5pt solid #8a4b00; background: #fff4e0; color: #4a2a00; }
         </style>
     </head>
     <body>
+        <?php if (!empty($document['test'])) : ?>
+            <div class="page-mark"><?= $escape($labels['test_title']) ?> · <?= $escape($labels['test_notice']) ?></div>
+        <?php endif; ?>
         <main>
             <h1><?= $escape($document['institution'] !== '' ? $document['institution'] : $labels['institution_unconfigured']) ?></h1>
-            <p class="muted"><?= $escape($labels['title']) ?> · <?= $escape($fill($labels['as_of'], ['date' => $document['as_of']])) ?></p>
-            <p class="note"><?= $escape($labels['unofficial']) ?></p>
+            <p class="muted"><?= $escape(!empty($document['test']) ? $labels['test_title'] : $labels['title']) ?> · <?= $escape($fill($labels['as_of'], ['date' => $document['as_of']])) ?></p>
+            <?php if (!empty($document['test'])) : ?>
+                <p class="note test-note"><strong><?= $escape($labels['test_notice']) ?></strong></p>
+            <?php else : ?>
+                <p class="note"><?= $escape($labels['unofficial']) ?></p>
+            <?php endif; ?>
             <dl class="meta">
                 <dt><?= $escape($labels['student']) ?></dt>
                 <dd><?= $escape($document['student']['name']) ?></dd>
@@ -83,7 +97,18 @@ $rowStatus = static function (array $row) use ($labels, $credits, $fill): string
                         ? $report['label'] . ' · ' . $report['program']['name']
                         : $report['program']['name']) ?>
                 </h2>
-                <?php if ($report['program']['academic_year_code'] !== null) : ?>
+                <?php if (is_array($report['test'] ?? null)) : ?>
+                    <p class="muted"><?= $escape($labels['catalog']) ?>: <?= $escape($report['test']['source'] === 'publication'
+                        ? $fill($labels['test_source_publication'], [
+                            'year' => (string) ($report['test']['academic_year_code'] ?? ''),
+                            'version' => (string) ($report['test']['version'] ?? ''),
+                        ])
+                        : $fill($labels['test_source_draft'], [
+                            'year' => (string) ($report['test']['academic_year_code'] ?? ''),
+                        ])) ?></p>
+                    <p class="muted"><?= $escape($report['test']['exceptions_applied']
+                        ? $labels['test_exceptions'] : $labels['test_no_exceptions']) ?></p>
+                <?php elseif ($report['program']['academic_year_code'] !== null) : ?>
                     <p class="muted"><?= $escape($labels['catalog']) ?>: <?= $escape($fill($labels['program_version'], [
                         'year' => $report['program']['academic_year_code'],
                         'version' => (string) ($report['program']['version'] ?? ''),
@@ -123,7 +148,8 @@ $rowStatus = static function (array $row) use ($labels, $credits, $fill): string
                     <div class="bar"><span style="width: <?= (int) $progress['credits_percent'] ?>%"></span></div>
                 <?php endif; ?>
 
-                <h3 style="margin-top: 8pt"><?= $escape($labels['still_needed_heading']) ?></h3>
+                <h3 style="margin-top: 8pt"><?= $escape(is_array($report['test'] ?? null)
+                    ? $labels['test_still_needed_heading'] : $labels['still_needed_heading']) ?></h3>
                 <?php if ($report['still_needed'] === []) : ?>
                     <p><?= $escape($labels['still_needed_none']) ?></p>
                 <?php else : ?>
@@ -252,7 +278,7 @@ $rowStatus = static function (array $row) use ($labels, $credits, $fill): string
                             <table>
                                 <thead>
                                     <tr>
-                                        <?php foreach ($labels['columns'] as $column) : ?>
+                                        <?php foreach ($courseColumns as $column) : ?>
                                             <th scope="col"><?= $escape($column) ?></th>
                                         <?php endforeach; ?>
                                     </tr>
@@ -280,7 +306,7 @@ $rowStatus = static function (array $row) use ($labels, $credits, $fill): string
                     <table>
                         <thead>
                             <tr>
-                                <?php foreach ($labels['columns'] as $column) : ?>
+                                <?php foreach ($courseColumns as $column) : ?>
                                     <th scope="col"><?= $escape($column) ?></th>
                                 <?php endforeach; ?>
                             </tr>
@@ -337,7 +363,7 @@ $rowStatus = static function (array $row) use ($labels, $credits, $fill): string
                     <p class="note"><?= $escape($labels['truncated']) ?></p>
                 <?php endif; ?>
             <?php endforeach; ?>
-            <p class="note"><?= $escape($labels['unofficial']) ?></p>
+            <p class="note"><?= $escape(!empty($document['test']) ? $labels['test_notice'] : $labels['unofficial']) ?></p>
         </main>
     </body>
 </html>

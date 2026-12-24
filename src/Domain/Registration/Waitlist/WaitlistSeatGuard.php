@@ -42,6 +42,7 @@ final readonly class WaitlistSeatGuard
     ): array {
         $root = $this->ledger->load($section, $budget ?? WaitlistLedger::budget());
         $active = $root->active();
+        $now = $this->clock->now();
         $selected = array_fill_keys(array_map(static fn(EntityId $id): string => $id->value, $students), true);
         $predecessors = [];
         $included = true;
@@ -57,12 +58,22 @@ final readonly class WaitlistSeatGuard
             ? false
             : array_search($mine["id"], array_column($active, "id"), true);
             $inOrder = $coordinated && ($predecessors[$student->value] ?? $included);
+            $offer = $mine === null ? null : $root->offerFor($mine["id"]);
+            $fifo = $active === [] || $active[0]["student_id"] === $student->value || $inOrder;
             $results[$student->value] = [
                 "enabled" => $root->policy()["enabled"],
                 "waiting_count" => count($active),
-                "can_register" => $active === [] || $active[0]["student_id"] === $student->value || $inOrder,
+                "can_register" => $offer !== null
+                    ? $root->offerOpen($mine["id"], $now)
+                    : $fifo && $root->heldForOthers(null, $now) === 0,
                 "entry_id" => $mine["id"] ?? null,
                 "rank" => $index === false ? null : $index + 1,
+                ...($offer === null ? [] : [
+                    "offer" => [
+                        "expires_at" => $offer["expires_at"],
+                        "open" => $root->offerOpen($mine["id"], $now),
+                    ],
+                ]),
                 ...(isset($mine["student_credit_choice"]) ? [
                     "credits_milli" => $mine["student_credit_choice"]["credits_milli"],
                 ] : []),
@@ -105,10 +116,28 @@ final readonly class WaitlistSeatGuard
             );
         }
         $first = $root->active()[0] ?? null;
+        $now = $this->clock->now();
+        $offered = $mine !== null && $root->offerFor($mine["id"]) !== null;
         if ($bypass !== null) {
             $this->bypassAuthority($bypass);
             $this->bypassEntry($root, $section, $student, $bypass);
-        } elseif ($first !== null && $first["student_id"] !== $student->value) {
+        } elseif ($offered && !$root->offerOpen($mine["id"], $now)) {
+            throw new ValidationException([
+                [
+                    "field" => "waitlist",
+                    "message" => "This waitlist seat offer has expired. The seat passes to the next request.",
+                ],
+            ]);
+        } elseif (!$offered && $root->heldForOthers(null, $now) > 0) {
+            throw new ValidationException([
+                [
+                    "field" => "waitlist",
+                    "message" =>
+                        "Open seats are held for waitlist requests with active seat offers. " .
+                        "Try again after those offers are accepted, declined or expired.",
+                ],
+            ]);
+        } elseif (!$offered && $first !== null && $first["student_id"] !== $student->value) {
             throw new ValidationException([
                 [
                     "field" => "waitlist",
@@ -122,7 +151,7 @@ final readonly class WaitlistSeatGuard
             $section,
             $student,
             $root->playhead(),
-            $bypass?->entry->value ?? $first["id"] ?? null,
+            $bypass?->entry->value ?? ($offered ? $mine["id"] : $first["id"] ?? null),
             $budget,
             $bypass,
             $mine["student_credit_choice"]["credits_milli"] ?? null,
@@ -142,7 +171,8 @@ final readonly class WaitlistSeatGuard
         : $this->ledger->batchRead($claim->section, $claim->budget, $claim->batch);
         if (
             $root->playhead() !== $claim->version ||
-            ($claim->bypass === null && ($root->active()[0]["id"] ?? null) !== $claim->entry)
+            ($claim->bypass === null && ($root->active()[0]["id"] ?? null) !== $claim->entry &&
+                ($claim->entry === null || !$root->offerOpen($claim->entry, $this->clock->now())))
         ) {
             throw new ConcurrentModificationException(
                 "The waitlist changed during registration. Review again.",
@@ -184,8 +214,9 @@ final readonly class WaitlistSeatGuard
                 $this->clock->now(),
                 $operation,
                 causation: $enrollment->id,
-                reason: $bypass?->reason ??
-                    "Oldest accepted waitlist request completed by genuine course registration.",
+                reason: $bypass?->reason ?? ($root->offerFor($entry["id"]) !== null
+                    ? "Timed waitlist seat offer accepted by genuine course registration."
+                    : "Oldest accepted waitlist request completed by genuine course registration."),
             ),
         );
         if ($claim->batch !== null) {

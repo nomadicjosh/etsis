@@ -11,14 +11,25 @@ window.createWaitlistRequests = function (ui) {
     const credits = value => value == null || integer(value) && value <= 999999;
     const date = value => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:Z|[+-]\d{2}:\d{2})$/.test(value)
         && Number.isFinite(Date.parse(value));
+    const zone = value => { try { return typeof value === 'string' && value.length <= 64
+        && new Intl.DateTimeFormat(undefined, { timeZone: value }).resolvedOptions().timeZone.length > 0; } catch { return false; } };
+    const validOffer = offer => offer === undefined || offer && date(offer.expires_at) && typeof offer.open === 'boolean'
+        && zone(offer.timezone) && Object.keys(offer).length === 3;
     const validEntry = item => item && id(item.entry_id) && id(item.section_id) && text(item.course_code) && text(item.section_code)
-        && ['active', 'cancelled', 'removed', 'registered'].includes(item.status) && credits(item.credits_milli)
-        && date(item.requested_at)
+        && ['active', 'cancelled', 'removed', 'registered', 'expired'].includes(item.status) && credits(item.credits_milli)
+        && date(item.requested_at) && validOffer(item.offer) && (item.offer === undefined || item.status === 'active')
         && (item.status === 'active' ? integer(item.rank) && item.rank >= 1 && item.rank <= 100 : item.rank === null);
     const formatter = new Intl.DateTimeFormat(undefined, {
         year:'numeric', month:'short', day:'numeric', hour:'numeric', minute:'2-digit', timeZoneName:'short',
     });
     const time = value => node('time', {datetime:value}, formatter.format(new Date(value)));
+    // Offer deadlines are shown in the institution's time zone, as recorded by the server.
+    const deadline = offer => node('time', { datetime: offer.expires_at }, new Intl.DateTimeFormat(undefined, {
+        year:'numeric', month:'short', day:'numeric', hour:'numeric', minute:'2-digit', timeZoneName:'short',
+        timeZone: offer.timezone }).format(new Date(offer.expires_at)));
+    const offerFacts = offer => offer === undefined ? [] : offer.open
+        ? [node('p', { class: 'fw-semibold' }, t.offer_open), node('p', {}, t.offer_deadline + ' ', deadline(offer))]
+        : [node('p', { class: 'fw-semibold' }, t.offer_lapsed)];
     const validRequest = (result, student, entry) => validEntry(result) && result.student_id === student
         && result.entry_id === entry && date(result.status_at) && Date.parse(result.status_at) >= Date.parse(result.requested_at)
         && (result.status === 'registered'
@@ -28,6 +39,7 @@ window.createWaitlistRequests = function (ui) {
         node('p', { class: 'text-break fw-semibold' }, `${result.course_code} · ${result.section_code}`),
         node('p', {}, t.current_labels),
         node('p', {}, result.status === 'active' ? t.waiting.replace('{rank}', result.rank) : t[result.status]),
+        ...offerFacts(result.offer),
         node('dl', { class: 'detail-list' }, node('dt', {}, t.requested_at), node('dd', {}, time(result.requested_at)),
             ...(result.status === 'active' ? [] : [node('dt', {}, t.status_at), node('dd', {}, time(result.status_at))])),
         ...(result.credits_milli == null ? [] : [node('p', {}, `${creditLabel}: ${result.credits_milli / 1000}`)]),
@@ -35,7 +47,9 @@ window.createWaitlistRequests = function (ui) {
         ...(result.status === 'removed' ? [node('p', {}, t.outcome_removed)] : []),
     ];
     const validPolicy = policy => policy && typeof policy.enabled === 'boolean' && integer(policy.maximum_active)
-        && policy.maximum_active >= 1 && policy.maximum_active <= 100 && policy.ordering === 'accepted_fifo' && policy.allocation === 'oldest_may_register';
+        && policy.maximum_active >= 1 && policy.maximum_active <= 100 && policy.ordering === 'accepted_fifo'
+        && (policy.allocation === 'oldest_may_register' ? policy.offer_hours === undefined
+            : policy.allocation === 'timed_offer' && integer(policy.offer_hours) && policy.offer_hours >= 1 && policy.offer_hours <= 336);
     const validContext = (data, section, student) => data && data.student_id === student && data.section_id === section
         && text(data.section_code) && text(data.course_code)
         && validPolicy(data.policy) && integer(data.waiting_count) && data.waiting_count <= 100 && integer(data.seats_remaining)
@@ -43,6 +57,8 @@ window.createWaitlistRequests = function (ui) {
         && ['open', 'inactive', 'enrolled', 'prior_enrollment', 'unverified'].includes(data.student_access)
         && (data.request_history_limit_reached === undefined || data.request_history_limit_reached === true)
         && (data.entry_id === null || id(data.entry_id)) && (data.entry_id === null ? data.rank === null : integer(data.rank) && data.rank >= 1 && data.rank <= data.waiting_count)
+        && validOffer(data.offer) && (data.offer === undefined || data.entry_id !== null)
+        && (data.seats_held === undefined || integer(data.seats_held) && data.seats_held >= 1 && data.seats_held <= 100)
         && credits(data.credits_milli) && (data.student_selectable_credits === undefined || typeof data.student_selectable_credits === 'boolean')
         && (!data.student_selectable_credits || data.credit_policy && ['minimum_milli', 'maximum_milli', 'increment_milli'].every(key => integer(data.credit_policy[key]))
             && data.credit_policy.increment_milli > 0 && data.credit_policy.maximum_milli <= 999999 && data.credit_policy.minimum_milli <= data.credit_policy.maximum_milli);
@@ -176,6 +192,7 @@ window.createWaitlistRequests = function (ui) {
                             'aria-labelledby':`${prefix} ${prefix}-state ${prefix}-date` }, heading,
                             node('p',{id:`${prefix}-state`},item.status === 'active' ? t.waiting.replace('{rank}',item.rank) : t[item.status]),
                             node('p',{id:`${prefix}-date`},t.requested_at + ' · ',time(item.requested_at)),
+                            ...offerFacts(item.offer),
                             ...(item.credits_milli == null ? [] : [message(`${creditLabel}: ${item.credits_milli / 1000}`)]),
                             s.button(t.view_request, () => {
                                 if (s.current(turn)) showRequest(item, frozen);
@@ -232,7 +249,7 @@ window.createWaitlistRequests = function (ui) {
                     if (!validRequest(result, student, item.entry_id)
                         || (item.section_id && result.section_id !== item.section_id)
                         || (item.receipt && !matchesReceiptRequest(result, item.receipt, item.section_id))
-                        || (item.savedOutcome && !['registered', 'removed'].includes(result.status))) {
+                        || (item.savedOutcome && !['registered', 'removed', 'expired', 'cancelled'].includes(result.status))) {
                         s.deny(); return;
                     }
                     const verified = item.savedOutcome ? { ...item, section_id: result.section_id } : item;
@@ -309,9 +326,15 @@ window.createWaitlistRequests = function (ui) {
                         ? t.place.replace('{rank}', context.rank).replace('{count}', context.waiting_count).replace('{seats}', context.seats_remaining)
                         : queueStatus.replace('{count}', context.waiting_count)), s.status,
                     ...(credit ? [credit.card] : []),
+                    ...offerFacts(context.offer),
                     ...(context.entry_id && context.credits_milli != null ? [message(`${creditLabel}: ${context.credits_milli / 1000}`)] : []), actions, refresh, s.button(returnTo === leave ? backLabel : t.revise, returnTo));
-                    const priority = context.rank === 1 || context.waiting_count === 0;
-                    if (context.entry_id) actions.append(s.button(t.withdraw, () => review('cancelled', context.entry_id, null)));
+                    const offered = context.offer?.open === true;
+                    const held = context.seats_held ?? 0;
+                    const priority = offered || context.offer === undefined && held === 0
+                        && (context.rank === 1 || context.waiting_count === 0);
+                    if (context.entry_id) actions.append(s.button(offered ? t.decline_offer : t.withdraw,
+                        () => review('cancelled', context.entry_id, null, offered)));
+                    if (!offered && held > 0 && context.seats_remaining > 0) actions.append(message(t.seats_held));
                     if (context.student_access !== 'open') actions.append(message(t['student_' + context.student_access]));
                     if (context.section_access !== 'open') actions.append(message(t['section_' + context.section_access]));
                     else if (canJoin)
@@ -321,8 +344,8 @@ window.createWaitlistRequests = function (ui) {
                     else if (open && (context.entry_id || context.seats_remaining > 0))
                         actions.append(message(context.seats_remaining === 0 ? t.seat_waiting
                             : priority ? t.available : t.seat_earlier_priority));
-                    if (open && ui.register && context.seats_remaining > 0 && priority)
-                        actions.append(s.button(t.register, () => { if (s.current(turn) && s.beforeLeave()) { s.dispose(); return ui.register(student, section, returnTo, context.entry_id, context.section_code); } }, true));
+                    if (open && ui.register && (offered || context.seats_remaining > held && priority))
+                        actions.append(s.button(offered ? t.accept_offer : t.register, () => { if (s.current(turn) && s.beforeLeave()) { s.dispose(); return ui.register(student, section, returnTo, context.entry_id, context.section_code); } }, true));
                     s.announce('');
                 } catch (error) {
                     if (!s.current(turn)) return;
@@ -330,7 +353,7 @@ window.createWaitlistRequests = function (ui) {
                     else { retry.hidden = false; s.announce(t.options_failed, true); }
                 } finally { if (s.current(turn)) reading = false; }
             }
-            function review(action, entry, chosen) {
+            function review(action, entry, chosen, declining = false) {
                 if (!s.current(turn)) return;
                 if (chosen !== null) draft = chosen;
                 return s.review({ label: t.confirm, returns: [[t.revise, () => showPlace(section, returnTo, owner, undefined, expectedEntry)]],
@@ -350,8 +373,9 @@ window.createWaitlistRequests = function (ui) {
                         && (data.credits_milli ?? null) === chosen,
                     command: data => ({ operation_id: data.operation_id, entry_id: data.entry_id, revision: data.revision,
                         action, review_token: data.review_token, student_id: student, credits_milli: chosen }),
-                    present: data => [node('h3', { class: 'h5' }, action === 'requested' ? t.review_join : t.review_withdraw),
-                        explanation(), message(action === 'requested' ? t.join_effect : t.withdraw_effect),
+                    present: data => [node('h3', { class: 'h5' }, action === 'requested' ? t.review_join
+                        : declining ? t.review_decline : t.review_withdraw),
+                        explanation(), message(action === 'requested' ? t.join_effect : declining ? t.decline_effect : t.withdraw_effect),
                         ...(chosen === null ? [] : [message(`${creditLabel}: ${chosen / 1000}`)]),
                         node('section', { 'aria-label': t.change_reference },
                             node('h3', { class: 'h6' }, t.change_reference), node('p', { class: 'text-break' }, node('code', {}, data.operation_id)),
@@ -394,7 +418,7 @@ window.createWaitlistRequests = function (ui) {
                 const result = await request(`/portal/api/waitlists/${target.student_id}/requests/${target.entry_id}/`);
                 if (!current() || turn !== generation) return;
                 if (!validRequest(result, target.student_id, target.entry_id)
-                    || !['registered', 'removed'].includes(result.status)) deny();
+                    || !['registered', 'removed', 'expired', 'cancelled'].includes(result.status)) deny();
                 const facts = node('div', { tabindex: '-1' }, ...outcomeFacts(result));
                 const enrollment = result.status === 'registered' ? node('a', {
                     href: `/portal/student/${result.student_id}/enrollments/${result.enrollment_id}/`,

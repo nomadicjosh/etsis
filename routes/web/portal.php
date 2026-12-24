@@ -472,6 +472,11 @@ return static function (Psr7Router $router): void {
         '/portal/api/advising/students/{student}/programs/{pursuit}/progress/',
         [$advising, 'progress']
     )->name('portal.advising.progress');
+    // Advisor PDF of the same advisor-checked, audited progress read; records nothing else.
+    $router->get(
+        '/portal/api/advising/students/{student}/programs/{pursuit}/progress/pdf/',
+        [$advising, 'progressDocument']
+    )->name('portal.advising.progress_document');
     $router->map(
         ['POST'],
         '/portal/api/students/{student}/programs/{pursuit}/advisors/',

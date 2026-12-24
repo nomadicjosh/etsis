@@ -2379,6 +2379,9 @@ window.createWorkspaceDegreeAudit = function (ui) {
                 setup: restore,
                 run,
                 student: `${student.given_name} ${student.family_name} · ${student.institutional_id}`,
+                // Same authorized test as a PDF marked "Test audit — not a student record"; nothing is saved.
+                pdf: ui.requestFile ? () => ui.requestFile(`/sis/degree-audits/${saved.id}/test/pdf/`, command,
+                    "test-degree-audit.pdf", { type: "application/pdf", maximum: 8 * 1024 * 1024 }) : null,
             };
             if (data.mode === "runtime_combined_test") renderCombinedProgress(null, restore, data, trial);
             else renderDegreeProgress(null, restore, data, null, trial);
@@ -3401,6 +3404,11 @@ window.createWorkspaceDegreeAudit = function (ui) {
             ),
         );
         if (trial) body.append(node("p", { class: "audit-status" }, trial.student));
+        // One PDF covers every tested component; it is marked as a test and saves nothing.
+        if (trial?.pdf && data.status === "review" && data.components?.some((part) => part.progress?.report))
+            body.append(node("p", { class: "degree-audit-note degree-audit-note--test", "data-degree-audit-test": "" },
+                node("strong", {}, ui.degreeAuditLabels?.test_notice ?? "Test audit — not a student record."),
+                " ", button(ui.degreeAuditLabels?.download_pdf ?? "Download PDF", async () => trial.pdf(), "btn-sm btn-primary ms-2")));
         if (data.status !== "review") {
             const issues = {
                 cohort_changed:
@@ -3573,10 +3581,11 @@ window.createWorkspaceDegreeAudit = function (ui) {
         );
         layout.append(body);
         shell.append(layout);
-        if (data.status === "review" && data.report && !trial && !combined && !component && window.createDegreeAuditReport) {
-            const pdfUrl = /^\/sis\/students\/[0-7][0-9A-HJKMNP-TV-Z]{25}\/programs\/[0-7][0-9A-HJKMNP-TV-Z]{25}\/degree-requirements\/$/.test(base || "")
+        // Readable audit (degree-audit-report.js) for assigned, specialization, combined-component and runtime-test views.
+        if (data.status === "review" && data.report && window.createDegreeAuditReport) {
+            const pdfUrl = !trial && !combined && !component && /^\/sis\/students\/[0-7][0-9A-HJKMNP-TV-Z]{25}\/programs\/[0-7][0-9A-HJKMNP-TV-Z]{25}\/degree-requirements\/$/.test(base || "")
                 ? `${base}audit/pdf/` : null;
-            body.append(window.createDegreeAuditReport({ report: data.report, pdfUrl, level: 2 }),
+            body.append(window.createDegreeAuditReport({ report: data.report, pdfUrl, onDownload: trial?.pdf ?? null, level: 2 }),
                 window.createDegreeAuditDetailsHeading(2));
         }
         const restore = () => renderDegreeProgress(base, back, data, state, trial);

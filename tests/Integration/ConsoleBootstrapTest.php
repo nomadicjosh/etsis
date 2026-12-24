@@ -266,6 +266,15 @@ final class ConsoleBootstrapTest extends TestCase
         self::assertSame(0, $process->getExitCode(), $process->getErrorOutput());
     }
 
+    public function testWaitlistOffersAreRegisteredPreviewOnlyByDefaultBoundedAndRerunnable(): void
+    {
+        $process = new Process([PHP_BINARY, '-d', 'memory_limit=128M',
+            dirname(__DIR__) . '/Support/ConsoleStatusSmoke.php', 'check-waitlist-offers']);
+        $process->setTimeout(20);
+        $process->run();
+        self::assertSame(0, $process->getExitCode(), $process->getErrorOutput());
+    }
+
     public function testSessionRetentionIsRegisteredPreviewOnlyByDefaultAndBounded(): void
     {
         $process = new Process([PHP_BINARY, '-d', 'memory_limit=96M',

@@ -67,7 +67,8 @@ window.readRegistrationOutcomeNotice = async (request, item, kind = 'registratio
     const stale = () => Object.assign(new Error(), { status: 409 });
     const enrollment = kind === 'enrollment';
     if (!enrollment && kind !== 'registration') throw stale();
-    const allowed = enrollment ? ['registered', 'dropped', 'withdrawn', 'reinstated'] : ['registered', 'removed'];
+    const allowed = enrollment ? ['registered', 'dropped', 'withdrawn', 'reinstated']
+        : ['registered', 'removed', 'offered', 'expired', 'cancelled'];
     if (!id(item.id) || !Number.isInteger(item.revision) || item.revision < 1
         || item.revision > (enrollment ? 2147483647 : 2000) || !allowed.includes(item.status)) throw stale();
     const read = await request(`/portal/api/${kind}-updates/${item.id}/read/`, 'POST', { revision: item.revision });
@@ -105,6 +106,8 @@ window.createStudentUpdates = ({ node, request, labels = {}, notify, kind = 'reg
         registration_refresh: 'Refresh registration updates', registration_pages: 'Registration update pages',
         registration_previous: 'Previous updates', registration_more: 'More updates',
         registration_registered: 'Registered from waitlist', registration_removed: 'Waitlist request removed',
+        registration_offered: 'Waitlist seat offered', registration_expired: 'Waitlist seat offer expired',
+        registration_cancelled: 'Waitlist seat offer declined',
         registration_mark: 'Mark as read', registration_delete: 'Delete update',
         registration_loaded: 'Registration updates loaded. Course, section and term labels are current.',
         registration_failed: 'Registration updates could not load. Use Refresh to try again.',
@@ -166,7 +169,7 @@ window.createStudentUpdates = ({ node, request, labels = {}, notify, kind = 'reg
             for (const item of result.items) {
                 if (transcript && (!window.validTranscriptRequestTime(item?.requested_at)
                     || !['pickup', 'electronic'].includes(item.delivery))) throw new Error('Invalid transcript request.');
-                if (!admissions && !(graduation ? ['eligibility', 'confer', 'correct', 'revoke'] : standing ? ['recorded', 'corrected'] : advising ? ['open', 'closed', 'cancelled'] : academic ? ['posted', 'corrected'] : transcript ? ['ready', 'fulfilled'] : ['registered', 'removed']).includes(item.status)) throw new Error('Invalid registration outcome.');
+                if (!admissions && !(graduation ? ['eligibility', 'confer', 'correct', 'revoke'] : standing ? ['recorded', 'corrected'] : advising ? ['open', 'closed', 'cancelled'] : academic ? ['posted', 'corrected'] : transcript ? ['ready', 'fulfilled'] : ['registered', 'removed', 'offered', 'expired', 'cancelled']).includes(item.status)) throw new Error('Invalid registration outcome.');
                 const card = node('li', { class: 'registration-update-card border rounded mb-3 text-start' },
                     node('h3', { class: 'h6' }, text(admissions ? 'registration_updated' : `registration_${item.status}`)),
                     node('p', { class: 'fw-semibold text-break mb-1' }, transcript ? text(`transcript_${item.delivery}`) : admissions ? `${item.program_code} · ${item.term_code}` : advising || standing || graduation ? item.program_code : `${item.course_code} · ${item.section_code} · ${item.term_code}`),

@@ -161,6 +161,10 @@
                     if (!isCurrent()) return;
                     if (!validRead(data, kind, context.item)) { deny(); return; }
                     if (progress) {
+                        // Advisor PDF of the same audited read (degree-audit-report.js shows the link).
+                        const reportPdf = `/portal/api/advising/students/${context.item.student_id}/programs/${context.item.pursuit_id}/progress/pdf/`;
+                        for (const view of [data, ...(Array.isArray(data.components) ? data.components.map(item => item?.progress) : [])])
+                            if (view?.report) view.report_pdf_url = reportPdf;
                         renderProgress(output, data, () => { if (selectedCurrent(context)) void readSelected(context, 'progress'); });
                         afterProgress?.(context.extra, context.item, { active: () => selectedCurrent(context), refresh: () => { if (selectedCurrent(context)) show(context.item); }, denied: () => { if (selectedCurrent(context)) deny(); } });
                     } else renderStanding(output, data);

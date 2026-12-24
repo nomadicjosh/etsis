@@ -147,4 +147,16 @@ return [
     'reference' => trans('Reference: '),
     'credits' => trans('Academic credits for this registration'),
     'return_failed' => trans('The waitlist change was saved. View the current waitlist to refresh your options.'),
+    'expired' => trans('Seat offer expired'),
+    'offer_open' => trans('A seat is held for you. Register before the offer deadline to keep it.'),
+    'offer_lapsed' => trans('Your seat offer deadline has passed. The seat passes to the next request.'),
+    'offer_deadline' => trans('Register by'),
+    'accept_offer' => trans('Accept seat offer: review registration and fees'),
+    'decline_offer' => trans('Decline seat offer'),
+    'review_decline' => trans('Review declining this seat offer'),
+    'decline_effect' => trans(
+        'This declines the held seat and closes your waiting request. The seat is offered to the next request. '
+        . 'Its history is preserved.'
+    ),
+    'seats_held' => trans('Open seats are held for students with active seat offers. Refresh after those offers end.'),
 ];

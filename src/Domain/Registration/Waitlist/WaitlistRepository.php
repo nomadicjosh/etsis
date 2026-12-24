@@ -23,4 +23,6 @@ interface WaitlistRepository
     public function active(EntityId $section): array;
     public function save(EntityId $section, int $expected, array $projection, ?array $entry): void;
     public function mine(EntityId $student, ?EntityId $after = null): array;
+    /** @return list<string> Sections with at least one waiting request, in identity order, at most $limit. */
+    public function sectionsWithActiveRequests(int $limit): array;
 }

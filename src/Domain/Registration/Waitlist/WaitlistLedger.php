@@ -207,6 +207,7 @@ final readonly class WaitlistLedger
         if ($receipt["last_version"] !== $expected + 1) {
             throw new CorruptHistoryException();
         }
+        $offered = !$policy && $root->offerFor($payload["entry_id"]) !== null;
         $root->applyAccepted($event, $context);
         $entry = $policy ? null : $root->entries()[$payload["entry_id"]];
         $this->records->save($section, $expected, $root->projection(), $entry);
@@ -216,9 +217,62 @@ final readonly class WaitlistLedger
                 new EntityId($payload['operation_id']),
                 $expected + 1,
                 $entry,
-                $context->effectiveAt ?? throw new CorruptHistoryException()
+                $context->effectiveAt ?? throw new CorruptHistoryException(),
+                declinedOffer: $offered && $entry["status"] === "cancelled",
             );
         }
+    }
+
+    /**
+     * Issue or expire one timed seat offer. The caller holds the section lock, owns the transaction and
+     * supplies trusted attribution; the aggregate verifies the policy window and deadline on append and replay.
+     */
+    public function appendOffer(
+        EntityId $section,
+        SectionWaitlist $root,
+        #[\SensitiveParameter] array $payload,
+        #[\SensitiveParameter] EventContext $context,
+    ): void {
+        if ($root->playhead() >= SectionWaitlist::MAX_EVENTS) {
+            throw new ValidationException([
+                [
+                    "field" => "waitlist",
+                    "message" =>
+                        "This waitlist reached its bounded history allowance. No partial decision was saved.",
+                ],
+            ]);
+        }
+        $payload["intent"] = SectionWaitlist::intent($payload, $context->reason ?? "");
+        $event = WaitlistOfferWasChanged::occur(new WaitlistId($section->value), $payload, [
+            "__aggregate_type" => "section_waitlist",
+        ])->withPlayhead($root->playhead() + 1);
+        $expected = $root->playhead();
+        $receipt = $this->history->append(
+            $this->stream($section),
+            new EntityId($payload["operation_id"]),
+            $expected,
+            $context,
+            [$event],
+        );
+        if ($receipt["last_version"] !== $expected + 1) {
+            throw new CorruptHistoryException();
+        }
+        $root->applyAccepted($event, $context);
+        $entry = $root->entries()[$payload["entry_id"]];
+        $this->records->save(
+            $section,
+            $expected,
+            $root->projection(),
+            $payload["action"] === "expired" ? $entry : null,
+        );
+        $this->notifications->record(
+            $section,
+            new EntityId($payload["operation_id"]),
+            $expected + 1,
+            $entry,
+            $context->effectiveAt ?? throw new CorruptHistoryException(),
+            $payload["action"] === "offered" ? "offered" : null,
+        );
     }
     private function stream(EntityId $section): StreamReference
     {

@@ -193,6 +193,77 @@ final class DraftDegreeAuditTest extends TestCase
         self::assertNull($f->service->view($f->student, $f->assignment)['selection']);
     }
 
+    public function testTrialResultsCarryAReadableReportMarkedAsATestWithoutWriting(): void
+    {
+        $f = new StudentRequirementsFixture();
+        $this->work($f);
+        [$template, $definition] = $this->draft($f);
+        $before = $this->digest($f);
+        $draft = new \Domain\DegreeAudit\Query\DegreeRequirementsDraftTrialQueryHandler($this->service($f))->handle(
+            new \Domain\DegreeAudit\Query\DegreeRequirementsDraftTrialQuery(
+                $template, $f->student, $f->assignment, $definition, false, [], null,
+            ),
+        );
+        self::assertSame('runtime_test', $draft['mode']);
+        $report = $draft['report'];
+        self::assertSame(['source' => 'draft', 'academic_year_code' => $draft['context']['academic_year_code'],
+            'version' => null, 'exceptions_applied' => false], $report['test']);
+        self::assertSame('completed', $report['groups'][0]['status']);
+        self::assertSame('Fictional trial group', $report['groups'][0]['name']);
+        self::assertNotSame([], $report['groups'][0]['rows']);
+        self::assertStringNotContainsString($f->student->value, json_encode($report, JSON_THROW_ON_ERROR));
+        $published = new \Domain\DegreeAudit\Query\DegreeRequirementsPublicationTrialQueryHandler($this->service($f))
+            ->handle(new \Domain\DegreeAudit\Query\DegreeRequirementsPublicationTrialQuery(
+                $f->f->degree, $f->version, $f->student, $f->assignment, [], null, false,
+            ));
+        self::assertSame('publication', $published['report']['test']['source']);
+        self::assertSame($published['context']['version'], $published['report']['test']['version']);
+        self::assertSame($before, $this->digest($f));
+    }
+
+    public function testTrialPdfIsMarkedAsATestAndReusesTheTrialAuthorization(): void
+    {
+        $f = new StudentRequirementsFixture();
+        $this->work($f);
+        [$template, $definition] = $this->draft($f);
+        $s = $f->f->sis;
+        $documents = new \Domain\DegreeAudit\Service\DegreeAuditDocuments(
+            $s->admissions,
+            new \Domain\Transcript\ValueObject\TranscriptIssuer('Fictional College'),
+            new \Infrastructure\Documents\DegreeAuditPdfRenderer(),
+            $s->clock,
+        );
+        $handler = new \Domain\DegreeAudit\Query\DegreeAuditTrialDocumentQueryHandler($this->service($f), $documents);
+        $query = new \Domain\DegreeAudit\Query\DegreeAuditTrialDocumentQuery(
+            new \Domain\DegreeAudit\Query\DegreeRequirementsDraftTrialQuery(
+                $template, $f->student, $f->assignment, $definition, false, [], null,
+            ),
+        );
+        $before = $this->digest($f);
+        self::assertStringStartsWith('%PDF', $handler->handle($query));
+        $review = $this->service($f)->test($template, $f->student, $f->assignment, $definition);
+        $report = \Domain\DegreeAudit\ValueObject\DegreeAuditReport::attachToReview($review, true)['report'];
+        $html = new \Infrastructure\Documents\DegreeAuditPdfRenderer()->html([
+            'institution' => 'Fictional College',
+            'student' => ['name' => 'Fictional Learner', 'institutional_id' => 'FIX-0001'],
+            'as_of' => '2026-12-23',
+            'test' => true,
+            'reports' => [['label' => null] + $report],
+        ]);
+        self::assertStringContainsString('Test audit — not a student record', $html);
+        self::assertStringContainsString('working draft', $html);
+        self::assertStringNotContainsString('Unofficial degree audit. It does not confirm', $html);
+        self::assertSame($before, $this->digest($f));
+        $s->access->staff = false;
+        $s->access->grants = ['sis:catalog:manage'];
+        try {
+            $handler->handle($query);
+            self::fail('A trial PDF read student data without student-read permission.');
+        } catch (AccessDeniedException) {
+            self::assertSame($before, $this->digest($f));
+        }
+    }
+
     public function testApprovedExceptionsRequireAnExplicitExactAssignedPublicationAndRemainRuntimeOnly(): void
     {
         $f = new StudentRequirementsFixture();
@@ -304,6 +375,13 @@ final class DraftDegreeAuditTest extends TestCase
         foreach ($result['components'] as $component) {
             self::assertTrue($component['progress']['context']['exceptions_applied']);
             self::assertSame('publication', $component['progress']['sources'][0]['source']);
+        }
+        $marked = \Domain\DegreeAudit\ValueObject\DegreeAuditReport::attachToReview($result, true);
+        foreach ($marked['components'] as $index => $component) {
+            self::assertSame('publication', $component['progress']['report']['test']['source']);
+            self::assertTrue($component['progress']['report']['test']['exceptions_applied']);
+            self::assertSame($result['components'][$index]['progress']['allocation'],
+                $component['progress']['allocation']);
         }
         self::assertSame($before, $this->digest($f));
         foreach ([

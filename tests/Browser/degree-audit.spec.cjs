@@ -157,6 +157,10 @@ async function fixture(page, options = {}) {
             ? { ...entry.versions.find((x) => x.version_id === v), group_id: g, course_details: resolvedCourseDetails(entry.versions.find(x=>x.version_id===v).definition) }
             : { ...entry, course_details: resolvedCourseDetails(entry.definition), grade_point_scale: scale };
     }
+    function secondYearRow() {
+        return { ...row(), id: id(300), academic_year_id: id(301),
+            context: { ...context, academic_year_id: id(301), academic_year_code: "2026-2027" } };
+    }
     function row() {
         return {
             id: template,
@@ -356,10 +360,16 @@ async function fixture(page, options = {}) {
             response = {items:[{id:id(210),academic_year_id:year}],next_after:null};
         else if (path.endsWith("/degree-audits/page/"))
             response = {
-                items: opened ? [{ ...row(), academic_year_code: context.academic_year_code }] : [],
+                items: opened ? [{ ...row(), academic_year_code: context.academic_year_code },
+                    ...(options.secondYear ? [{ ...secondYearRow(), academic_year_code: "2026-2027" }] : [])] : [],
                 specialization,
                 next_after: null,
             };
+        else if (options.secondYear && path === `/sis/degree-audits/${id(300)}/`) response = secondYearRow();
+        else if (options.trialReport && /^\/sis\/degree-audits\/[^/]+\/test\/pdf\/$/.test(path))
+            return route.fulfill({ status: 200, body: "%PDF-1.7 fictional test", headers: {
+                "Content-Type": "application/pdf", "Cache-Control": "private, no-store",
+                "Content-Disposition": 'attachment; filename="test-degree-audit.pdf"' } });
         else if (path.endsWith("/degree-audits/open/")) {
             opened = true;
             response = row();
@@ -390,7 +400,8 @@ async function fixture(page, options = {}) {
         };
         else if (options.combinedTrials && path === `/sis/degree-audits/${id(210)}/versions/`)
             response = {items:[{version_id:id(211),version:2}],next_cursor:null};
-        else if (path === `/sis/degree-audits/${template}/test/`) {
+        else if (path === `/sis/degree-audits/${template}/test/` || (options.secondYear && path === `/sis/degree-audits/${id(300)}/test/`)) {
+            const testedYear = path.includes(id(300)) ? "2026-2027" : context.academic_year_code;
             if (options.trialGate) await options.trialGate();
             if (options.trialFailure) return route.fulfill({status:503,json:{error:"The temporary test could not be completed. No changes were saved."}});
             const selected = body.source === "publication" ? publishedDefinition : body.definition;
@@ -456,7 +467,17 @@ async function fixture(page, options = {}) {
                     for (const component of response.components) component.progress.context.exceptions_applied = true;
                 } else if (response.context) response.context.exceptions_applied = true;
             }
-            response.trial_scope = { template_id: template, student_id: body.student_id,
+            if (response.context) response.context.academic_year_code = testedYear;
+            if (options.trialReport && response.status === "review") {
+                const marker = (ctx) => ({ source: ctx.test_source || ctx.source || body.source, academic_year_code: testedYear,
+                    version: (ctx.test_source || ctx.source || body.source) === "publication" ? ctx.version : null,
+                    exceptions_applied: !!ctx.exceptions_applied });
+                const sample = (ctx) => ({ ...structuredClone(require("./support/degree-audit-report-sample.cjs")),
+                    program: { name: ctx.name, academic_year_code: testedYear, version: ctx.version, kind: "degree" }, test: marker(ctx) });
+                if (response.components) for (const part of response.components) part.progress.report = sample(part.progress.context);
+                else response.report = sample(response.context);
+            }
+            response.trial_scope = { template_id: path.includes(id(300)) ? id(300) : template, student_id: body.student_id,
                 assignment_id: options.foreignTrial ? id(92) : body.assignment_id, source: body.source,
                 version_id: body.version_id ?? null, include_exceptions: !!body.include_exceptions };
 
@@ -2362,5 +2383,51 @@ test('program scale lookup checks the exact program and reference without changi
     await expect(reason).toHaveCount(0);
     await expect(dialog).not.toContainText(operation);
     expect(f.calls.filter(item => item.path.endsWith('grading-scale/commit/'))).toHaveLength(0);
+    expect(f.errors).toEqual([]);
+});
+
+test("program degree audit tests for two academic years show the readable report marked as a test", async ({ page }) => {
+    const f = await fixture(page, { existing: true, secondYear: true, trialReport: true });
+    const shots = process.env.ETSIS_DEGREE_AUDIT_SHOTS || null;
+    await openDegree(page);
+    for (const year of ["2026-2027", "2027-2028"]) {
+        await page.setViewportSize({ width: 1280, height: 900 });
+        await page.getByRole("button", { name: `Test ${year} audit`, exact: true }).click();
+        await expect(page.getByRole("heading", { name: "Test a degree audit", exact: true })).toBeVisible();
+        const lookup = page.getByLabel("Find a student by name or assigned ID", { exact: true });
+        await lookup.fill("Example");
+        await lookup.press("Enter");
+        await page.getByRole("button", { name: "Fictional Learner <b>example</b> · S-EXAMPLE", exact: true }).click();
+        await page.getByRole("button", { name: "Computing · 27/FA · active", exact: true }).click();
+        await page.getByRole("button", { name: "Run temporary audit", exact: true }).click();
+        const audit = page.getByRole("region", { name: "Test degree audit", exact: true });
+        await expect(audit).toBeVisible();
+        await expect(audit.locator("[data-degree-audit-test]")).toContainText("Test audit — not a student record");
+        await expect(audit.locator("[data-degree-audit-test]")).toContainText("Student-specific exceptions are not applied.");
+        await expect(audit).toContainText(`${year} working draft`);
+        await expect(audit).not.toContainText("Unofficial degree audit. It does not confirm");
+        await expect(audit.getByRole("heading", { name: "What the student would still need", exact: true })).toBeVisible();
+        await expect(audit.locator(".degree-audit-badge--in_progress").first()).toBeVisible();
+        await expect(audit.locator("b")).toHaveCount(0);
+        await audit.getByRole("button", { name: "Not completed", exact: true }).click();
+        await expect(audit.getByRole("button", { name: "Not completed", exact: true })).toHaveAttribute("aria-pressed", "true");
+        await audit.getByRole("button", { name: "All", exact: true }).click();
+        const download = page.waitForEvent("download");
+        await audit.getByRole("button", { name: "Download PDF", exact: true }).click();
+        expect((await download).suggestedFilename()).toBe("test-degree-audit.pdf");
+        const pdf = f.calls.filter(c => c.path.endsWith("/test/pdf/")).at(-1);
+        expect(pdf).toMatchObject({ csrf: "fictional-test-token", body: { source: "draft", student_id: id(90), assignment_id: id(91) } });
+        expect(pdf.path).toBe(`/sis/degree-audits/${year === "2026-2027" ? id(300) : id(3)}/test/pdf/`);
+        await accessible(page);
+        if (shots) await page.screenshot({ path: `${shots}/trial-${year}-desktop.png`, fullPage: true });
+        await page.setViewportSize({ width: 375, height: 812 });
+        await accessible(page);
+        if (shots) await page.screenshot({ path: `${shots}/trial-${year}-narrow.png`, fullPage: true });
+        await page.setViewportSize({ width: 1280, height: 900 });
+        await page.getByRole("button", { name: "Back to test setup", exact: true }).click();
+        await page.getByRole("button", { name: "Choose another degree audit", exact: true }).click();
+    }
+    expect(f.calls.some(c => /\/(save|publish|review|assign)\/$/.test(c.path))).toBe(false);
+    expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0);
     expect(f.errors).toEqual([]);
 });

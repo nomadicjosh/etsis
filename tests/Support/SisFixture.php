@@ -2610,6 +2610,25 @@ final class SisFixture
             $this->activityLedger(),
             $this->primaryProgramLedger(),
             EventStoreFixture::history($this->connection->queryBuilder()),
+            $this->waitlistOffers($audit),
+        );
+    }
+
+    public function waitlistOffers(
+        ?\Domain\Audit\Repository\AuditTrail $audit = null,
+    ): \Domain\Registration\Waitlist\WaitlistOfferService {
+        return new \Domain\Registration\Waitlist\WaitlistOfferService(
+            $this->waitlistLedger(),
+            new \Infrastructure\Persistence\Waitlist\SqlWaitlistRepository($this->sql, $this->dropCipher),
+            $this->registration,
+            $this->admissions,
+            $this->activityLedger(),
+            $this->primaryProgramLedger(),
+            $this->transactions,
+            $this->access,
+            new \Infrastructure\Persistence\Repository\SqlAccessRepository($this->sql),
+            $audit ?? $this->audit,
+            $this->clock,
         );
     }
 

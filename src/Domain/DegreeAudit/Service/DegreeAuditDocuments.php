@@ -42,11 +42,44 @@ final readonly class DegreeAuditDocuments
         } elseif (is_array($view['report'] ?? null)) {
             $reports[] = ['label' => null] + $view['report'];
         }
+        return $this->document($student, $reports, false);
+    }
+
+    /**
+     * A staff runtime test: marked as a test on every page and never presented as a student record.
+     *
+     * @param array<string,mixed> $review A runtime trial result in its internal staff shape.
+     */
+    public function fromTrial(EntityId $student, #[\SensitiveParameter] array $review): string
+    {
+        $reports = [];
+        if (($review['status'] ?? null) === 'review') {
+            $marked = DegreeAuditReport::attachToReview($review, true);
+            $view = new StudentDegreeProgress($review)->describe();
+            if (isset($marked['components']) && is_array($marked['components'])) {
+                foreach ($marked['components'] as $index => $component) {
+                    if (is_array($component['progress']['report'] ?? null)) {
+                        $reports[] = ['label' => (string) ($view['components'][$index]['label'] ?? '')]
+                        + $component['progress']['report'];
+                    }
+                }
+            } elseif (is_array($marked['report'] ?? null)) {
+                $reports[] = ['label' => null] + $marked['report'];
+            }
+        }
+        return $this->document($student, $reports, true);
+    }
+
+    /** @param list<array<string,mixed>> $reports */
+    private function document(EntityId $student, #[\SensitiveParameter] array $reports, bool $test): string
+    {
         if ($reports === []) {
             throw new ValidationException([[
                 'field' => 'progress',
-                'message' => 'This degree progress review is not ready for a printable audit. '
-                    . 'Contact your registrar or advisor.',
+                'message' => $test
+                    ? 'This test result is not ready for a printable audit. Review the result first.'
+                    : 'This degree progress review is not ready for a printable audit. '
+                        . 'Contact your registrar or advisor.',
             ]]);
         }
         $person = $this->people->person($this->people->student($student)->personId);
@@ -57,6 +90,7 @@ final readonly class DegreeAuditDocuments
                 'institutional_id' => $person->institutionalId->value,
             ],
             'as_of' => $this->clock->now()->format('Y-m-d'),
+            'test' => $test,
             'reports' => $reports,
         ]);
     }

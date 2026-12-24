@@ -9,11 +9,22 @@ window.createStaffWaitlists = function (ui) {
     const token = value => typeof value === 'string' && value.length > 0 && value.length <= 8192;
     const trim = value => value.replace(/^[ \t\n\r\v\0]+|[ \t\n\r\v\0]+$/g, '');
     const validPolicy = policy => policy && typeof policy.enabled === 'boolean' && integer(policy.maximum_active, 100)
-        && policy.maximum_active >= 1 && policy.ordering === 'accepted_fifo' && policy.allocation === 'oldest_may_register';
+        && policy.maximum_active >= 1 && policy.ordering === 'accepted_fifo'
+        && (policy.allocation === 'oldest_may_register' ? policy.offer_hours === undefined
+            : policy.allocation === 'timed_offer' && integer(policy.offer_hours, 336) && policy.offer_hours >= 1);
     const validContext = data => data && validPolicy(data.policy) && integer(data.version) && integer(data.waiting_count, 100);
-    const samePolicy = (left, right) => ['enabled', 'maximum_active', 'ordering', 'allocation'].every(key => left[key] === right[key]);
-    const policyText = policy => t.policy_summary.replace('{state}', policy.enabled ? t.allow : t.disable)
-        .replace('{limit}', policy.maximum_active);
+    const samePolicy = (left, right) => ['enabled', 'maximum_active', 'ordering', 'allocation', 'offer_hours']
+        .every(key => left[key] === right[key]);
+    const policyText = policy => (policy.allocation === 'timed_offer' ? t.policy_summary_timed : t.policy_summary)
+        .replace('{state}', policy.enabled ? t.allow : t.disable)
+        .replace('{limit}', policy.maximum_active).replace('{hours}', policy.offer_hours);
+    const zone = value => { try { return typeof value === 'string' && value.length <= 64
+        && new Intl.DateTimeFormat(undefined, { timeZone: value }).resolvedOptions().timeZone.length > 0; } catch { return false; } };
+    const validOffer = offer => offer === undefined || offer && typeof offer.expires_at === 'string'
+        && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(offer.expires_at) && Number.isFinite(Date.parse(offer.expires_at))
+        && typeof offer.open === 'boolean' && zone(offer.timezone) && Object.keys(offer).length === 3;
+    const offerDate = offer => new Intl.DateTimeFormat(undefined, { year: 'numeric', month: 'short', day: 'numeric',
+        hour: 'numeric', minute: '2-digit', timeZoneName: 'short', timeZone: offer.timezone }).format(new Date(offer.expires_at));
     const paragraph = value => node('p', { class: 'text-break' }, value);
     let session = null;
     const bypass = window.createWaitlistBypass({ ...ui, open: ui.open, labels: b });
@@ -75,6 +86,7 @@ window.createStaffWaitlists = function (ui) {
             valid: data => {
                 if (!data || data.section_id !== section.id || data.after !== after || !text(data.section_code) || !validPolicy(data.policy)
                     || !integer(data.waiting_count, 100) || !integer(data.seats_remaining, 2000000000)
+                    || data.seats_held !== undefined && (!integer(data.seats_held, 100) || data.seats_held < 1)
                     || !integer(data.active_before_page, Math.min(after, data.waiting_count))
                     || !Array.isArray(data.items) || data.items.length > 20 || data.items.length + data.active_before_page > data.waiting_count
                     || new Set(data.items.map(item => item?.entry_id)).size !== data.items.length
@@ -83,7 +95,8 @@ window.createStaffWaitlists = function (ui) {
                 for (const item of data.items) {
                     if (!item || !id(item.entry_id) || !id(item.student_id) || !text(item.current_name) || !text(item.current_institutional_id)
                         || !integer(item.accepted_position) || item.accepted_position <= position || !integer(item.rank, data.waiting_count)
-                        || item.rank !== rank + 1 || item.credits_milli !== undefined && !integer(item.credits_milli, 2000000000)) return false;
+                        || item.rank !== rank + 1 || item.credits_milli !== undefined && !integer(item.credits_milli, 2000000000)
+                        || !validOffer(item.offer)) return false;
                     position = item.accepted_position; rank = item.rank;
                 }
                 return rank === data.waiting_count ? data.next_after === null
@@ -98,9 +111,14 @@ window.createStaffWaitlists = function (ui) {
                         actions.append(privacyButton(s, turn, item.student_id, t.back_queue,
                             () => returnHere(item.entry_id)));
                     }
-                    if (item.rank === 1 && data.seats_remaining > 0) actions.append(button(s, turn, t.register_oldest,
+                    const held = data.seats_held ?? 0;
+                    if (item.offer) actions.append(node('span', {}, item.offer.open
+                        ? t.offer_until.replace('{date}', offerDate(item.offer)) : t.offer_lapsed));
+                    if (item.offer?.open) actions.append(button(s, turn, t.register_offer,
                         () => handoff(s, () => ui.register(item.student_id, section.id, () => returnHere(item.entry_id), item.entry_id, data.section_code)), true));
-                    else actions.append(node('span', {}, item.rank === 1 ? t.waiting_seat : t.earlier_priority));
+                    else if (!item.offer && item.rank === 1 && data.seats_remaining > held) actions.append(button(s, turn, t.register_oldest,
+                        () => handoff(s, () => ui.register(item.student_id, section.id, () => returnHere(item.entry_id), item.entry_id, data.section_code)), true));
+                    else if (!item.offer) actions.append(node('span', {}, item.rank === 1 ? t.waiting_seat : t.earlier_priority));
                     if (item.rank > 1 && data.seats_remaining > 0 && ui.can?.('sis:registration:waitlist:bypass'))
                         actions.append(button(s, turn, b.open, () => handoff(s, () => bypass.start(section, item, () => returnHere(item.entry_id)))));
                     actions.append(button(s, turn, t.remove, () => removal(section, item, () => returnHere(item.entry_id))));
@@ -114,7 +132,8 @@ window.createStaffWaitlists = function (ui) {
                 });
                 const content = [node('h3', { class: 'text-break' }, data.section_code), paragraph(t.explanation),
                     paragraph(t.queue_summary.replace('{state}', data.policy.enabled ? t.allowed : t.disabled)
-                        .replace('{count}', data.waiting_count).replace('{seats}', data.seats_remaining))];
+                        .replace('{count}', data.waiting_count).replace('{seats}', data.seats_remaining)),
+                    ...(data.seats_held ? [paragraph(t.seats_held.replace('{count}', data.seats_held))] : [])];
                 if (after === 0 && ui.registerGroup && ui.can?.('sis:registration:manage') && data.items[0]?.rank === 1 && data.seats_remaining > 0)
                     content.push(allocation(s, turn, section, data, () => returnHere(null)));
                 content.push(node('div', { class: 'table-responsive', tabindex: '0', role: 'region', 'aria-label': t.order },
@@ -134,6 +153,21 @@ window.createStaffWaitlists = function (ui) {
                         () => bypass.find(section, () => returnHere('bypass-lookup'))));
                     findBypass.setAttribute('data-bypass-lookup', '');
                     controls.append(findBypass, button(s, turn, b.history, () => history(section, () => returnHere(focus))));
+                }
+                if (data.policy.allocation === 'timed_offer' && ui.can?.('sis:registration:manage')) {
+                    controls.append(button(s, turn, t.offers_issue, async () => {
+                        s.announce(t.offers_issuing);
+                        try {
+                            const page = await request(`/sis/sections/${section.id}/waitlist/offers/`, 'POST', {});
+                            if (!s.current(turn)) return;
+                            if (page?.section_id !== section.id) { s.deny(); return; }
+                            await queuePage(s, section, back, 0, []);
+                            s.announce(t.offers_issued);
+                        } catch (error) {
+                            if (!s.current(turn)) return;
+                            if ([401, 403].includes(error.status)) s.deny(); else s.announce(t.offers_failed, true);
+                        }
+                    }));
                 }
                 if (ui.can?.('sis:registration:policy')) controls.append(button(s, turn, t.policy, () => policy(section, () => returnHere(focus))));
                 content.push(controls); return content;
@@ -231,13 +265,32 @@ window.createStaffWaitlists = function (ui) {
                 value: draft?.maximum_active ?? source.policy.maximum_active });
             const reason = node('textarea', { id: 'section-waitlist-reason', class: 'form-control', maxlength: 1000, required: true, rows: 4 });
             reason.value = draft?.reason ?? '';
+            const timedNow = (draft?.allocation ?? source.policy.allocation) === 'timed_offer';
+            const oldest = node('input', { type: 'radio', name: 'section-waitlist-allocation', id: 'section-waitlist-oldest',
+                class: 'form-check-input', value: 'oldest_may_register', checked: !timedNow });
+            const timed = node('input', { type: 'radio', name: 'section-waitlist-allocation', id: 'section-waitlist-timed',
+                class: 'form-check-input', value: 'timed_offer', checked: timedNow, 'aria-describedby': 'section-waitlist-allocation-help' });
+            const hours = node('input', { type: 'number', id: 'section-waitlist-offer-hours', class: 'form-control', min: 1, max: 336,
+                step: 1, required: true, 'aria-describedby': 'section-waitlist-offer-hours-help',
+                value: draft?.offer_hours ?? source.policy.offer_hours ?? 48 });
+            const hoursField = node('div', {}, node('label', { for: hours.id, class: 'form-label' }, t.offer_hours), hours,
+                node('p', { id: 'section-waitlist-offer-hours-help', class: 'form-text' }, t.offer_hours_help));
+            const syncAllocation = () => { hoursField.hidden = !timed.checked; hours.disabled = !timed.checked; };
+            oldest.addEventListener('change', syncAllocation); timed.addEventListener('change', syncAllocation);
+            syncAllocation();
             const form = node('form', { class: 'record-form', 'aria-label': t.policy_title },
                 node('fieldset', { class: 'record-form-section' }, node('legend', { class: 'h6' }, t.availability),
                     node('div', { class: 'form-check' }, enabled, node('label', { for: enabled.id, class: 'form-check-label' }, t.enabled)),
                     node('label', { for: limit.id, class: 'form-label' }, t.maximum), limit),
+                node('fieldset', { class: 'record-form-section' }, node('legend', { class: 'h6' }, t.allocation),
+                    node('p', { id: 'section-waitlist-allocation-help', class: 'form-text' }, t.allocation_help),
+                    node('div', { class: 'form-check' }, oldest, node('label', { for: oldest.id, class: 'form-check-label' }, t.allocation_oldest)),
+                    node('div', { class: 'form-check' }, timed, node('label', { for: timed.id, class: 'form-check-label' }, t.allocation_timed)),
+                    hoursField),
                 node('fieldset', { class: 'record-form-section' }, node('legend', { class: 'h6' }, t.policy_decision),
                     node('label', { for: reason.id, class: 'form-label' }, t.policy_reason), reason));
-            const capture = () => ({ enabled: enabled.checked, maximum_active: limit.value, reason: reason.value });
+            const capture = () => ({ enabled: enabled.checked, maximum_active: limit.value, reason: reason.value,
+                allocation: timed.checked ? 'timed_offer' : 'oldest_may_register', offer_hours: hours.value });
             if (source.version < 1900) form.append(node('button', { type: 'submit', class: 'btn btn-primary mw-100 text-wrap' }, t.policy_review));
             else form.append(paragraph(t.policy_limit));
             s.root.replaceChildren(s.status, paragraph(t.explanation), paragraph(t.policy_existing.replace('{count}', source.waiting_count)),
@@ -251,7 +304,9 @@ window.createStaffWaitlists = function (ui) {
             });
         }
         function compare(draft) {
-            const proposed = { enabled: draft.enabled, maximum_active: Number(draft.maximum_active), ordering: 'accepted_fifo', allocation: 'oldest_may_register' };
+            const proposed = { enabled: draft.enabled, maximum_active: Number(draft.maximum_active), ordering: 'accepted_fifo',
+                allocation: draft.allocation === 'timed_offer' ? 'timed_offer' : 'oldest_may_register',
+                ...(draft.allocation === 'timed_offer' ? { offer_hours: Number(draft.offer_hours) } : {}) };
             let source = null;
             return s.review({ label: t.policy_confirm,
                 read: async guard => {

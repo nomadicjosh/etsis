@@ -47,6 +47,7 @@ final readonly class WaitlistService
         private StudentActivityLedger $activity,
         private StudentPrimaryProgramLedger $programs,
         private HistoricalEventEvidence $evidence,
+        private WaitlistOfferService $offers,
     ) {
     }
     public function policy(EntityId $section): array
@@ -336,6 +337,8 @@ final readonly class WaitlistService
             "waiting_count" => count($root->active()),
             "entry_id" => $mine["id"] ?? null,
             "rank" => $rank,
+            ...($mine === null ? [] : $this->offerView($root, $mine["id"])),
+            ...$this->heldView($root, $mine["id"] ?? null),
             'section_access' => $sectionAccess,
             'student_access' => $studentAccess,
             ...($root->playhead() >= SectionWaitlist::MAX_REQUEST_EVENT_POSITION ? [
@@ -410,6 +413,7 @@ final readonly class WaitlistService
                     "credits_milli" => $entry["student_credit_choice"]["credits_milli"],
                 ] : []),
                 "rank" => array_search($entry["id"], $entryIds, true) + 1,
+                ...$this->offerView($root, $entry["id"]),
             ];
         }
         return [
@@ -421,6 +425,7 @@ final readonly class WaitlistService
             "waiting_count" => count($active),
             "seats_remaining" => max(0, $s->capacity - $this->registration->sectionCount($section)),
             "items" => $items,
+            ...$this->heldView($root, null),
             "next_after" => count($rows) > 20 ? $items[19]["accepted_position"] : null,
         ];
     }
@@ -576,6 +581,7 @@ final readonly class WaitlistService
             "rank" => $entry["status"] === "active"
                 ? array_search($entry["id"], array_column($root->active(), "id"), true) + 1
                 : null,
+            ...$this->offerView($root, $entry["id"]),
         ];
     }
     public function review(
@@ -756,6 +762,10 @@ final readonly class WaitlistService
                 false,
                 new EventContext($actor, $this->clock->now(), $operation, reason: $reason),
             );
+            if ($action !== "requested" && $this->offersApply($fresh)) {
+                // A declined offer or closed request passes its seat on in the same transaction.
+                $this->offers->refresh($section);
+            }
             $this->authorize($student, $staff, $actor);
             $this->proofs->validate(
                 $token,
@@ -973,6 +983,26 @@ final readonly class WaitlistService
             $payload,
             WaitlistPolicy::hash([$section->value, $payload, $setup, $staff, $reason]),
         ];
+    }
+    private function offersApply(SectionWaitlist $root): bool
+    {
+        return $root->offers() !== [] || WaitlistPolicy::from($root->policy())->timedOffers();
+    }
+    /** The read-only offer view at this instant; a passed deadline shows as no longer holding the seat. */
+    private function offerView(SectionWaitlist $root, string $entry): array
+    {
+        $offer = $root->offerFor($entry);
+        return $offer === null ? [] : ["offer" => [
+            "expires_at" => $offer["expires_at"],
+            "open" => $root->offerOpen($entry, $this->clock->now()),
+            "timezone" => $this->clock->now()->getTimezone()->getName(),
+        ]];
+    }
+    /** Seats held by other open offers, shown only when any are held. */
+    private function heldView(SectionWaitlist $root, ?string $entry): array
+    {
+        $held = $root->heldForOthers($entry, $this->clock->now());
+        return $held === 0 ? [] : ["seats_held" => $held];
     }
     private function lock(EntityId $student, EntityId $section): void
     {

@@ -1261,6 +1261,9 @@ try {
         } elseif (($argv[1] ?? '') === 'check-report-retention') {
             require __DIR__ . '/ReportRetentionBootChecks.php';
             $status = 0;
+        } elseif (($argv[1] ?? '') === 'check-waitlist-offers') {
+            require __DIR__ . '/WaitlistOfferBootChecks.php';
+            $status = 0;
         } elseif (($argv[1] ?? '') === 'check-session-retention') {
             require __DIR__ . '/SessionRetentionBootChecks.php';
             $status = 0;

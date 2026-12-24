@@ -8,6 +8,7 @@ use Application\Http\FormInput;
 use Codefy\CommandBus\CommandBus;
 use Codefy\QueryBus\QueryBus;
 use Domain\Advising\Command\AssignStudentAdvisorsCommand;
+use Domain\Advising\Query\AdvisedDegreeAuditDocumentQuery;
 use Domain\Advising\Query\AdvisedDegreeProgressQuery;
 use Domain\Advising\Query\AdvisedDirectoryPrivacyQuery;
 use Domain\Advising\Query\AdvisedStudentsQuery;
@@ -20,6 +21,7 @@ use Domain\Advising\Query\OwnStudentAdvisorsQuery;
 use Domain\Advising\Query\StudentAdvisorsQuery;
 use Domain\Shared\ValueObject\EntityId;
 use Laminas\Diactoros\Response\JsonResponse;
+use Laminas\Diactoros\Response\TextResponse;
 use Psr\Http\Message\ResponseInterface;
 use Qubus\Http\ServerRequest;
 
@@ -114,6 +116,19 @@ final readonly class SisAdvisingController
         return new JsonResponse($this->queries->execute(
             new AdvisedDegreeProgressQuery(new EntityId($student), new EntityId($pursuit)),
         ));
+    }
+    public function progressDocument(string $student, string $pursuit): ResponseInterface
+    {
+        $bytes = $this->queries->execute(
+            new AdvisedDegreeAuditDocumentQuery(new EntityId($student), new EntityId($pursuit)),
+        );
+        return new TextResponse($bytes, 200, [
+            'Content-Type' => 'application/pdf',
+            'Cache-Control' => 'private, no-store',
+            'X-Content-Type-Options' => 'nosniff',
+            'Content-Disposition' => 'attachment; filename="unofficial-degree-audit.pdf"',
+            'Content-Security-Policy' => "default-src 'none'; sandbox",
+        ]);
     }
     public function directoryPrivacy(string $student, string $pursuit): ResponseInterface
     {

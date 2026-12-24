@@ -8,6 +8,7 @@ use Application\Http\FormInput;
 use Codefy\CommandBus\CommandBus;
 use Codefy\QueryBus\QueryBus;
 use Domain\Registration\Command\ChangeWaitlistPlaceCommand;
+use Domain\Registration\Command\IssueWaitlistOffersCommand;
 use Domain\Registration\Command\SetWaitlistPolicyCommand;
 use Domain\Registration\Query\OwnWaitlistRequestQuery;
 use Domain\Registration\Query\OwnWaitlistRequestsQuery;
@@ -84,6 +85,14 @@ final readonly class SisWaitlistController
             new EntityId($id),
             new FormInput($request->getQueryParams())->optionalInteger("after") ?? 0,
         )));
+    }
+
+    /** Issue due timed seat offers now, then read back the first queue page with its offer states. */
+    public function issueOffers(string $id): ResponseInterface
+    {
+        $section = new EntityId($id);
+        $this->commands->execute(new IssueWaitlistOffersCommand($section));
+        return new JsonResponse($this->queries->execute(new WaitlistQueueQuery($section, 0)));
     }
 
     public function staffView(ServerRequest $request, string $id): ResponseInterface
