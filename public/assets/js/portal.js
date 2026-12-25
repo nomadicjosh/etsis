@@ -611,7 +611,9 @@
     // Read-only summary of existing owner screens; each item links to the page that resolves it.
     function nextSteps() {
         const t = config.next_steps_labels;
-        const areas = ['applications', 'holds', 'waitlists', 'registration', 'accounts', 'agreements'];
+        const areas = ['applications', 'holds', 'waitlists', 'registration', 'accounts', 'fees', 'agreements', 'advising'];
+        // Links stay on the signed-in person's own portal pages; a fee link may name that fee to open.
+        const ownLink = /^\/portal\/(student\/[a-z]+\/|apply\/)(\?fee=[0-7][0-9A-HJKMNP-TV-Z]{25})?$/;
         const priorities = ['deadline', 'action', 'info'];
         const fill = (template, values) => template.replace(/\{([a-z_]+)\}/g, (match, key) =>
             Object.hasOwn(values, key) ? String(values[key]) : match);
@@ -627,7 +629,7 @@
             && Number.isSafeInteger(data.more) && data.more >= 0 && typeof data.timezone === 'string' && typeof data.students === 'boolean'
             && data.items.every(item => item && areas.includes(item.area) && priorities.includes(item.priority)
                 && typeof item.code === 'string' && Object.hasOwn(t, item.code)
-                && typeof item.link === 'string' && item.link.startsWith('/portal/student/')
+                && typeof item.link === 'string' && ownLink.test(item.link)
                 && item.params && typeof item.params === 'object' && !Object.hasOwn(item.params, 'reason')
                 && (item.due === null || (item.due && (typeof item.due.at === 'string' || typeof item.due.on === 'string'))));
         const clock = window.campusTime;
@@ -637,7 +639,7 @@
         const sentence = item => {
             if (item.code === 'unavailable') return fill(t.unavailable, { area: t[`area_${item.area}`] });
             const values = { ...item.params };
-            if (item.code === 'balance_due') values.amount = amount(item.params.amount_minor, item.params.currency);
+            if (Number.isSafeInteger(item.params.amount_minor)) values.amount = amount(item.params.amount_minor, item.params.currency);
             return fill(t[item.code], values);
         };
         // Midnight in the institution's zone ends the previous day there, said with the zone; the student's own time
@@ -647,12 +649,14 @@
             const local = clock.yourTime(at, timezone, t.your_time);
             return local === null ? null : el('span', { class: 'campus-next-step-local' }, ` ${local}`);
         };
-        const dueLabel = (item, ended) => item.code === 'registration_opens' ? t.opens_on
+        // Starts and draws are moments, not deadlines: they never read as the end of a day.
+        const moments = { registration_opens: 'opens_on', waitlist_lottery: 'drawn_on', advising_appointment: 'starts_on' };
+        const dueLabel = (item, ended) => Object.hasOwn(moments, item.code) ? t[moments[item.code]]
             : item.code === 'registration_open' ? (ended ? t.closes_end_of : t.closes_on)
                 : (typeof item.due.on === 'string' ? t.due_on : (ended ? t.due_end_of : t.due_by));
         let rows = 0;
         const row = (item, timezone) => {
-            const ended = item.due && typeof item.due.at === 'string' && item.code !== 'registration_opens'
+            const ended = item.due && typeof item.due.at === 'string' && !Object.hasOwn(moments, item.code)
                 ? endOfDay(item.due.at, timezone) : null;
             const parts = item.due ? fill(dueLabel(item, ended), { date: '\u0000' }).split('\u0000') : [];
             const sentenceId = `campus-next-step-${++rows}`;
@@ -664,7 +668,8 @@
                     ? el('time', { datetime: item.due.at }, ended)
                     : when(item.due, timezone), parts[1] ?? '',
                 typeof item.due.at === 'string' ? yourTime(item.due.at, timezone) : null) : null,
-                item.code === 'unavailable' ? null : el('a', { href: item.link, 'aria-describedby': sentenceId }, t[`go_${item.area}`]));
+                item.code === 'unavailable' ? null : el('a', { href: item.link, 'aria-describedby': sentenceId },
+                    item.link.startsWith('/portal/apply/') ? t.go_apply : t[`go_${item.area}`]));
         };
         const empty = data => el('div', {},
             el('p', { class: 'fw-semibold mb-1' }, t.empty),

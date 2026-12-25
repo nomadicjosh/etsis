@@ -106,6 +106,33 @@ final readonly class AdvisingCheckInService
         $this->students->lock($student);
     }
 
+    /**
+     * The owner's own check-ins awaiting their reply for one pursuit, for the portal's next steps: due date only,
+     * never the advisor's next step text, private note or replies. First page only; nothing is recorded, because
+     * the summary repeats what the owner's check-in list already shows them.
+     *
+     * @return list<array{id:string,due_on:?string}>
+     */
+    public function ownerAwaitingReply(EntityId $student, EntityId $pursuit): array
+    {
+        $actor = $this->authorize($student, $pursuit, 'owner');
+        if ($this->students->assignment($pursuit)->studentId->value !== $student->value) {
+            throw new RecordNotFoundException('Student program not found.');
+        }
+        $items = [];
+        foreach (array_slice($this->records->page($student, $pursuit, $actor, false, null), 0, 10) as $row) {
+            $data = $row->facts();
+            if ($data['owner_user_id'] !== $actor->value) {
+                throw new AccessDeniedException();
+            }
+            if ($data['status'] === 'open') {
+                $items[] = ['id' => $data['id'], 'due_on' => $data['due_on'] ?? null];
+            }
+        }
+        $this->authorize($student, $pursuit, 'owner', $actor);
+        return $items;
+    }
+
     public function listing(
         EntityId $student,
         EntityId $pursuit,

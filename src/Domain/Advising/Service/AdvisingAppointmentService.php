@@ -118,6 +118,37 @@ final readonly class AdvisingAppointmentService
         }
     }
 
+    /**
+     * The owner's own upcoming scheduled appointments for one pursuit, for the portal's next steps: start time and
+     * advisor name only, never the message, history or other students' schedules. First page only; nothing is
+     * recorded, because the summary repeats what the owner's appointment list already shows them.
+     *
+     * @return list<array{id:string,starts_at:string,host_name:string}>
+     */
+    public function ownerUpcoming(EntityId $student, EntityId $pursuit): array
+    {
+        $actor = $this->authorize($student, $pursuit, 'owner');
+        if ($this->students->assignment($pursuit)->studentId->value !== $student->value) {
+            throw new RecordNotFoundException(trans('Student program not found.'));
+        }
+        $now = $this->now();
+        $items = [];
+        foreach (array_slice($this->records->page($student, $pursuit, $actor, false, null), 0, 10) as $item) {
+            $data = $item->facts();
+            if ($data['owner_user_id'] !== $actor->value) {
+                throw new AccessDeniedException();
+            }
+            if ($data['status'] !== 'scheduled' || $data['time']['starts_at'] <= $now) {
+                continue;
+            }
+            $host = $this->admissions->person(new EntityId($data['host_person_id']));
+            $items[] = ['id' => $data['id'], 'starts_at' => $data['time']['starts_at'],
+                'host_name' => trim($host->givenName . ' ' . $host->familyName)];
+        }
+        $this->authorize($student, $pursuit, 'owner', $actor);
+        return $items;
+    }
+
     public function listing(
         EntityId $student,
         EntityId $pursuit,

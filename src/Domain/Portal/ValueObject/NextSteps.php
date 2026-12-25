@@ -17,9 +17,13 @@ final readonly class NextSteps
     public const string INFO = 'info';
     public const int SHOWN = 10;
     /** Areas in the order the portal lists them when priority and deadline tie. */
-    public const array AREAS = ['applications', 'holds', 'waitlists', 'registration', 'accounts', 'agreements'];
+    public const array AREAS = [
+        'applications', 'holds', 'waitlists', 'registration', 'accounts', 'fees', 'agreements', 'advising',
+    ];
     private const string INSTANT = '/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(Z|[+-]\d{2}:\d{2})$/D';
     private const string DATE = '/^\d{4}-\d{2}-\d{2}$/D';
+    /** A portal page of the signed-in person's own, optionally naming one of their fees to open. */
+    private const string OWN_LINK = '~^/portal/(student/[a-z]+/|apply/)(\?fee=[0-7][0-9A-HJKMNP-TV-Z]{25})?$~D';
     private const array RANK = [self::DEADLINE => 0, self::ACTION => 1, self::INFO => 2];
     private const array LINKS = [
         'applications' => '/portal/student/applications/',
@@ -28,6 +32,8 @@ final readonly class NextSteps
         'registration' => '/portal/student/registration/',
         'accounts' => '/portal/student/accounts/',
         'agreements' => '/portal/student/agreements/',
+        'fees' => '/portal/student/transcripts/',
+        'advising' => '/portal/student/progress/',
     ];
 
     /**
@@ -48,6 +54,7 @@ final readonly class NextSteps
             !isset(self::LINKS[$area]) || !isset(self::RANK[$priority])
             || preg_match('/^[a-z][a-z_]{1,47}$/D', $code) !== 1
             || ($priority === self::DEADLINE && $due === null)
+            || ($link !== null && preg_match(self::OWN_LINK, $link) !== 1)
         ) {
             throw new InvalidArgumentException('Invalid next step.');
         }

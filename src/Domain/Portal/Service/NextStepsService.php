@@ -18,7 +18,7 @@ use Domain\Shared\ValueObject\EntityId;
 
 /**
  * The signed-in person's next steps across their own applications, holds, waitlists, registration windows,
- * accounts and agreements. Every source is an existing owner read; this only gathers and orders them. A
+ * accounts, fees, agreements and advising. Every source is an existing owner read; this only gathers and orders them. A
  * source that cannot be verified right now becomes an "unavailable" item instead of hiding the others.
  * Reads only: nothing is recorded.
  */
@@ -34,6 +34,8 @@ final readonly class NextStepsService
         private RegistrationNextSteps $registration,
         private BalanceNextSteps $balances,
         private AgreementNextSteps $agreements,
+        private FeeNextSteps $fees,
+        private AdvisingNextSteps $advising,
     ) {
     }
 
@@ -54,7 +56,9 @@ final readonly class NextStepsService
             'waitlists' => fn(): array => $this->waitlists->collect($context),
             'registration' => fn(): array => $this->registration->collect($context),
             'accounts' => fn(): array => $this->balances->collect($context),
+            'fees' => fn(): array => $this->fees->collect($context),
             'agreements' => fn(): array => $this->agreements->collect($context),
+            'advising' => fn(): array => $this->advising->collect($context),
         ]);
         $this->verify($actor, $person, $expectedPerson);
         return [

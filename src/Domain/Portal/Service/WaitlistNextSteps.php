@@ -8,7 +8,11 @@ use Domain\Portal\ValueObject\NextStepContext;
 use Domain\Portal\ValueObject\NextSteps;
 use Domain\Registration\Waitlist\WaitlistService;
 
-/** Open seat offers to accept before their deadline, and active waiting places, from the owner's waitlist read. */
+/**
+ * Open seat offers to accept before their deadline, upcoming lottery draws and active waiting places, from the
+ * owner's waitlist read. Before a lottery is drawn a waiting place is not yet decided, so the draw time is shown
+ * instead of a place number.
+ */
 final readonly class WaitlistNextSteps
 {
     public function __construct(private WaitlistService $waitlists)
@@ -32,6 +36,10 @@ final readonly class WaitlistNextSteps
                 if (($entry['offer']['open'] ?? false) === true) {
                     $items[] = NextSteps::item('waitlists', 'waitlist_offer', NextSteps::DEADLINE, $params, [
                         'at' => $entry['offer']['expires_at'],
+                    ]);
+                } elseif (($entry['lottery']['drawn'] ?? true) === false) {
+                    $items[] = NextSteps::item('waitlists', 'waitlist_lottery', NextSteps::INFO, $params, [
+                        'at' => (string) $entry['lottery']['draw_at'],
                     ]);
                 } elseif (is_int($entry['rank'] ?? null)) {
                     $items[] = NextSteps::item('waitlists', 'waitlist_place', NextSteps::INFO, $params + [

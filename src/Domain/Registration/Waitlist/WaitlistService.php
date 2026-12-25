@@ -705,6 +705,8 @@ final readonly class WaitlistService
                 ? array_search($entry["id"], array_column($root->active(), "id"), true) + 1
                 : null,
             ...$this->offerView($root, $entry["id"]),
+            // A waiting request shows its section's lottery draw time, as the owner's waitlist view already does.
+            ...($entry["status"] === "active" ? $this->lotteryView($root) : []),
         ];
     }
     public function review(

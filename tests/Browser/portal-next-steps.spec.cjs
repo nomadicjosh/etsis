@@ -19,7 +19,8 @@ function me(students) {
 function step(area, code, priority, params = {}, due = null, link = null) {
     const links = { applications: '/portal/student/applications/', holds: '/portal/student/grades/',
         waitlists: '/portal/student/registration/', registration: '/portal/student/registration/',
-        accounts: '/portal/student/accounts/', agreements: '/portal/student/agreements/' };
+        accounts: '/portal/student/accounts/', agreements: '/portal/student/agreements/',
+        fees: '/portal/student/transcripts/', advising: '/portal/student/progress/' };
     return { area, code, priority, params, due, link: link ?? links[area] };
 }
 
@@ -31,6 +32,18 @@ const studentSteps = [
     step('registration', 'registration_open', 'info', { term: '2026FA' }, { at: '2026-08-31T07:00:00Z' }),
     step('waitlists', 'waitlist_place', 'info', { course: 'CHEM-201', section: '01', rank: 3 }),
     step('agreements', 'unavailable', 'info'),
+];
+
+const feeId = id(70), applicationFeeId = id(71);
+const moreSteps = [
+    step('advising', 'advising_checkin', 'deadline', { program: 'PSY-AA' }, { on: '2026-08-20' }),
+    step('fees', 'fee_transcript_unpaid', 'action', { program: 'Fictional Psychology', amount_minor: 2500, currency: 'USD' },
+        null, `/portal/student/transcripts/?fee=${feeId}`),
+    step('fees', 'fee_application_ready', 'action', { program: 'Fictional Nursing' }, null, `/portal/apply/?fee=${applicationFeeId}`),
+    step('waitlists', 'waitlist_lottery', 'info', { course: 'HIST-101', section: '01' }, { at: '2026-08-15T07:00:00Z' }),
+    step('advising', 'advising_appointment', 'info', { program: 'PSY-AA', advisor: 'Avery Fictional' },
+        { at: '2026-08-12T16:00:00Z' }),
+    step('fees', 'unavailable', 'info'),
 ];
 
 const applicantSteps = [
@@ -184,4 +197,64 @@ test('a response for another person or with private keys is never shown', async 
     expect(reads).toBe(2);
     await expect(list(page)).not.toContainText('Fictional private hold reason.');
     await expect(list(page).locator('ol > li')).toHaveCount(0);
+});
+
+test('advising, lottery and fee steps name the program, amount and moment, and link to the page that resolves them', async ({ page }) => {
+    await mock(page, { steps: moreSteps });
+    await page.goto(home);
+    const items = list(page).locator('ol > li');
+    await expect(items).toHaveCount(6);
+    await expect(items.nth(0)).toContainText('Your advisor asked you to reply to a check-in for PSY-AA.');
+    await expect(items.nth(0)).toContainText('Due Aug 20, 2026');
+    await expect(items.nth(0).getByRole('link')).toHaveText('Go to Degree progress & advising');
+    await expect(items.nth(0).getByRole('link')).toHaveAttribute('href', '/portal/student/progress/');
+    await expect(items.nth(1)).toContainText('Pay the official transcript fee: $25.00 remaining.');
+    await expect(items.nth(1).getByRole('link')).toHaveText('Go to Transcripts');
+    await expect(items.nth(1).getByRole('link')).toHaveAttribute('href', `/portal/student/transcripts/?fee=${feeId}`);
+    await expect(items.nth(2)).toContainText('Your application fee for Fictional Nursing is settled. Finish and submit your application.');
+    await expect(items.nth(2).getByRole('link')).toHaveText('Go to your application');
+    await expect(items.nth(2).getByRole('link')).toHaveAttribute('href', `/portal/apply/?fee=${applicationFeeId}`);
+    await expect(items.nth(2).getByRole('link')).toHaveAccessibleDescription(
+        'Your application fee for Fictional Nursing is settled. Finish and submit your application.');
+    // A lottery drawn at midnight is a moment, not the end of a day.
+    await expect(items.nth(3)).toContainText('You are in the waitlist lottery for HIST-101 01. Your place is set when the lottery is drawn.');
+    await expect(items.nth(3)).toContainText(/Drawn Aug 15, 2026, 12:00\sAM\sPDT/);
+    await expect(items.nth(3)).not.toContainText('end of');
+    await expect(items.nth(4)).toContainText('You have an advising appointment with Avery Fictional for PSY-AA.');
+    await expect(items.nth(4)).toContainText(/Starts Aug 12, 2026, 9:00\sAM\sPDT/);
+    await expect(items.nth(4).locator('time')).toHaveAttribute('datetime', '2026-08-12T16:00:00Z');
+    await expect(list(page)).not.toContainText('your time');
+    await expect(items.nth(5)).toContainText('We couldn’t check fees right now.');
+    await expect(items.nth(5).getByRole('link')).toHaveCount(0);
+    await page.setViewportSize({ width: 320, height: 900 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
+    await accessible(page);
+    if (shots) await list(page).screenshot({ path: `${shots}/more-next-steps.png` });
+});
+
+test.describe('advising and lottery moments on a device in another time zone', () => {
+    test.use({ timezoneId: 'Asia/Tokyo' });
+    test('also show the student\'s own time', async ({ page }) => {
+        await mock(page, { steps: moreSteps });
+        await page.goto(home);
+        const items = list(page).locator('ol > li');
+        await expect(items).toHaveCount(6);
+        // 16:00 UTC is 9:00 AM in Los Angeles and 1:00 AM the next day in Tokyo.
+        await expect(items.nth(4)).toContainText(/Starts Aug 12, 2026, 9:00\sAM\sPDT \(Aug 13, 2026, 1:00\sAM\sGMT\+9 your time\)/);
+        await expect(items.nth(3)).toContainText(/\(Aug 15, 2026, 4:00\sPM\sGMT\+9 your time\)/);
+        // A calendar due date is not converted.
+        await expect(items.nth(0)).not.toContainText('your time');
+        await accessible(page);
+    });
+});
+
+test('a next step linking outside the owner portal is never shown', async ({ page }) => {
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    await mock(page, { steps: [step('fees', 'fee_transcript_ready', 'action', { program: 'Fictional Psychology' }, null,
+        'https://example.test/pay')] });
+    await page.goto(home);
+    await expect(list(page).getByRole('status')).toContainText('We couldn’t check your next steps');
+    await expect(list(page).locator('a[href^="https://"]')).toHaveCount(0);
+    expect(errors).toEqual([]);
 });

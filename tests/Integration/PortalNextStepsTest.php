@@ -7,26 +7,45 @@ namespace Tests\Integration;
 use CampusFixture;
 use DateTimeImmutable;
 use Domain\Admissions\Service\AdmissionCaseworkService;
+use Domain\Advising\Service\AdvisingAppointmentService;
+use Domain\Advising\Service\AdvisingCheckInNotifications;
+use Domain\Advising\Service\AdvisingCheckInService;
+use Domain\DegreeAudit\Service\DegreeProgressReader;
 use Domain\Portal\Query\NextStepsQuery;
 use Domain\Portal\Query\NextStepsQueryHandler;
+use Domain\Portal\Service\AdvisingNextSteps;
 use Domain\Portal\Service\AgreementNextSteps;
 use Domain\Portal\Service\ApplicationNextSteps;
 use Domain\Portal\Service\BalanceNextSteps;
+use Domain\Portal\Service\FeeNextSteps;
 use Domain\Portal\Service\HoldNextSteps;
 use Domain\Portal\Service\NextStepsService;
 use Domain\Portal\Service\RegistrationNextSteps;
+use Domain\Portal\Service\StudentProgressService;
 use Domain\Portal\Service\WaitlistNextSteps;
 use Domain\Portal\ValueObject\NextSteps;
 use Domain\Registration\Repository\RegistrationRepository;
 use Domain\Registration\Waitlist\WaitlistPolicy;
+use Domain\ServiceFee\Repository\ServiceFeeRepository;
+use Domain\ServiceFee\Service\ServiceFeeService;
+use Domain\Shared\EventSourcing\CorruptHistoryException;
+use Domain\Shared\EventSourcing\HistoryReadLimitException;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\ValueObject\DateRange;
 use Domain\Shared\ValueObject\EntityId;
+use Domain\Student\Repository\StudentRecordRepository;
 use Domain\Student\Restriction;
 use EventStoreFixture;
+use Infrastructure\Persistence\Repository\SqlAccessRepository;
+use Infrastructure\Persistence\Repository\SqlAdvisingAppointmentRepository;
+use Infrastructure\Persistence\Repository\SqlAdvisingCheckInRepository;
+use Infrastructure\Persistence\Repository\SqlAdvisingUpdatesRepository;
+use Infrastructure\Persistence\Repository\SqlPersonProfileRepository;
+use Infrastructure\Persistence\Repository\SqlStudentRecordRepository;
 use PHPUnit\Framework\TestCase;
 use SisFixture;
 use Tests\Support\AdmissionChangeRequestFixture;
+use Tests\Support\AdvisingAppointmentsFixture;
 
 /** The portal's read-only next steps: fictional applicants, students, sections and deadlines only. */
 final class PortalNextStepsTest extends TestCase
@@ -293,10 +312,153 @@ final class PortalNextStepsTest extends TestCase
         }
     }
 
+    public function testStudentSeesLotteryAdvisingAndFeeStepsWithoutPrivateDetails(): void
+    {
+        require_once dirname(__DIR__) . '/Support/AdvisingAppointmentsFixture.php';
+        $s = new SisFixture();
+        $advising = new AdvisingAppointmentsFixture($s);
+        $campus = new CampusFixture($s);
+        $student = $advising->student;
+        $person = $s->admissions->student($student)->personId;
+        $drawAt = $this->lotteryWaitlist($s, $student);
+        $advising->schedule(time: $advising->time('2026-08-12T09:00', '2026-08-12T09:30'));
+        $this->checkIns($s)->record(
+            $student,
+            $advising->pursuit,
+            'staff',
+            EntityId::generate(),
+            '2026-08-10',
+            '2026-08-20',
+            'Fictional advisor next step text.',
+            'Fictional private advising note.',
+        );
+        $fees = $s->fees();
+        $fees->savePolicy('transcript', 0, 2500, 'USD', true);
+        $unpaid = $fees->prepare($person, 'transcript', ['student_id' => $student->value], 'staff');
+        $s->access->actor = $advising->owner;
+        $s->access->staff = false;
+        $facts = $this->facts($s);
+
+        $result = $this->service($campus)->forOwner($person);
+
+        self::assertSame($facts, $this->facts($s));
+        $steps = array_map(
+            static fn(array $item): array => [$item['area'], $item['code'], $item['priority'], $item['due']],
+            $result['items'],
+        );
+        self::assertContains(['advising', 'advising_checkin', NextSteps::DEADLINE, ['on' => '2026-08-20']], $steps);
+        $appointment = ['at' => '2026-08-12T16:00:00Z'];
+        self::assertContains(['advising', 'advising_appointment', NextSteps::INFO, $appointment], $steps);
+        self::assertContains(['waitlists', 'waitlist_lottery', NextSteps::INFO, ['at' => $drawAt]], $steps);
+        self::assertContains(['fees', 'fee_transcript_unpaid', NextSteps::ACTION, null], $steps);
+        self::assertNotContains('waitlist_place', array_column($result['items'], 'code'));
+        $byCode = array_column($result['items'], null, 'code');
+        self::assertSame('Fictional Advisor', $byCode['advising_appointment']['params']['advisor']);
+        self::assertSame('/portal/student/progress/', $byCode['advising_checkin']['link']);
+        $fee = $byCode['fee_transcript_unpaid']['params'];
+        self::assertSame(['program', 'amount_minor', 'currency'], array_keys($fee));
+        self::assertSame(2500, $fee['amount_minor']);
+        self::assertSame(
+            '/portal/student/transcripts/?fee=' . $unpaid['fee_id'],
+            $byCode['fee_transcript_unpaid']['link'],
+        );
+        $json = json_encode($result, JSON_THROW_ON_ERROR);
+        $hidden = ['Fictional advisor next step text.', 'Fictional private advising note.',
+            'Fictional meeting instructions.', $advising->host->value, $advising->pursuit->value];
+        foreach ($hidden as $text) {
+            self::assertStringNotContainsString($text, $json);
+        }
+        self::assertNoReasonKeys($result);
+    }
+
+    public function testASettledUnsubmittedFeeAsksForTheRequestAndAnAppliedFeeIsGone(): void
+    {
+        $s = new SisFixture();
+        $campus = new CampusFixture($s);
+        $owner = $s->access->actor;
+        $student = $s->student();
+        $fees = $s->fees();
+        $fees->savePolicy('transcript', 0, 2500, 'USD', true);
+        $target = ['student_id' => $student->id->value];
+        $paid = new EntityId($fees->prepare($student->personId, 'transcript', $target, 'staff')['fee_id']);
+        $this->payFee($s, $paid);
+        $s->access->actor = $owner;
+        $s->access->staff = false;
+
+        $ready = $this->service($campus)->forOwner($student->personId);
+        $campus->service->requestTranscript($paid, $student->id, 'pickup', '');
+        $used = $this->service($campus)->forOwner($student->personId);
+
+        $fee = array_values(array_filter($ready['items'], static fn(array $item): bool => $item['area'] === 'fees'));
+        self::assertSame(['fee_transcript_ready'], array_column($fee, 'code'));
+        self::assertArrayNotHasKey('amount_minor', $fee[0]['params']);
+        self::assertSame([], array_filter($used['items'], static fn(array $item): bool => $item['area'] === 'fees'));
+    }
+
+    public function testFailingAdvisingAndFeeSourcesAreEachReportedOnceWithoutHidingOthers(): void
+    {
+        $s = new SisFixture();
+        $campus = new CampusFixture($s);
+        $student = $s->student();
+        $s->service->register($student->id, $s->section()->id, true);
+        $fees = $this->createStub(ServiceFeeRepository::class);
+        $fees->method('page')->willThrowException(new HistoryReadLimitException());
+        $programs = $this->createStub(StudentRecordRepository::class);
+        $programs->method('assignments')->willThrowException(new CorruptHistoryException());
+
+        $failing = self::rebuilt($s->fees(), 'records', $fees);
+        $result = $this->service($campus, fees: $failing, progress: new StudentProgressService(
+            $campus->repository,
+            $programs,
+            $this->createStub(DegreeProgressReader::class),
+            $s->access,
+        ))->forOwner();
+
+        self::assertSame(
+            [['balance_due', 'accounts'], ['unavailable', 'fees'], ['unavailable', 'advising']],
+            array_map(static fn(array $item): array => [$item['code'], $item['area']], $result['items']),
+        );
+        $denied = $this->createStub(ServiceFeeRepository::class);
+        $denied->method('page')->willThrowException(new AccessDeniedException());
+        $this->expectException(AccessDeniedException::class);
+        $this->service($campus, fees: self::rebuilt($s->fees(), 'records', $denied))->forOwner();
+    }
+
+    /** The same service with one constructor dependency replaced, for a source that fails on purpose. */
+    private static function rebuilt(object $service, string $name, object $replacement): object
+    {
+        $class = new \ReflectionClass($service);
+        $arguments = [];
+        foreach ($class->getConstructor()->getParameters() as $parameter) {
+            $arguments[] = $parameter->getName() === $name
+            ? $replacement
+            : $class->getProperty($parameter->getName())->getValue($service);
+        }
+        return $class->newInstanceArgs($arguments);
+    }
+
+    public function testNextStepLinksStayOnTheOwnersPortalPages(): void
+    {
+        $outside = ['https://example.test/', '/portal/student/../admin/', '/sis/fees/', '/portal/apply/?fee=x'];
+        foreach ($outside as $link) {
+            try {
+                NextSteps::item('fees', 'fee_transcript_ready', NextSteps::ACTION, [], null, $link);
+                self::fail('A next step accepted a link outside the owner portal.');
+            } catch (\InvalidArgumentException) {
+                self::assertTrue(true);
+            }
+        }
+        $link = '/portal/apply/?fee=' . EntityId::generate()->value;
+        $item = NextSteps::item('fees', 'fee_application_ready', NextSteps::ACTION, [], null, $link);
+        self::assertSame($link, $item['link']);
+    }
+
     private function service(
         CampusFixture $campus,
         ?AdmissionCaseworkService $casework = null,
         ?RegistrationRepository $holds = null,
+        ?ServiceFeeService $fees = null,
+        ?StudentProgressService $progress = null,
     ): NextStepsService {
         $s = $campus->sis;
         $names = new \Domain\Portal\Service\TermNames(
@@ -316,6 +478,111 @@ final class PortalNextStepsTest extends TestCase
             new RegistrationNextSteps($campus->repository, $s->admissions, $s->windowPolicies(), $names),
             new BalanceNextSteps($campus->service),
             new AgreementNextSteps($s->agreements()),
+            new FeeNextSteps($fees ?? $s->fees()),
+            new AdvisingNextSteps(
+                $progress ?? new StudentProgressService(
+                    $campus->repository,
+                    new SqlStudentRecordRepository($s->sql),
+                    $this->createStub(DegreeProgressReader::class),
+                    $s->access,
+                ),
+                $this->appointments($s),
+                $this->checkIns($s),
+            ),
+        );
+    }
+
+    private function appointments(SisFixture $s): AdvisingAppointmentService
+    {
+        require_once dirname(__DIR__) . '/Support/AdvisingAppointmentsFixture.php';
+        $records = new SqlAdvisingAppointmentRepository(
+            $s->sql,
+            $s->dropCipher,
+            $s->transactions,
+        );
+        $fixture = (new \ReflectionClass(AdvisingAppointmentsFixture::class))->newInstanceWithoutConstructor();
+        $fixture->sis = $s;
+        $fixture->records = $records;
+        return $fixture->service();
+    }
+
+    private function checkIns(SisFixture $s): AdvisingCheckInService
+    {
+        return new AdvisingCheckInService(
+            new SqlAdvisingCheckInRepository($s->sql, $s->dropCipher, $s->transactions),
+            $s->admissions,
+            new SqlStudentRecordRepository($s->sql),
+            new SqlPersonProfileRepository($s->sql),
+            $s->programStatusLedger(),
+            $s->primaryProgramLedger(),
+            $s->advisors(),
+            $s->access,
+            new SqlAccessRepository($s->sql),
+            $s->transactions,
+            $s->audit,
+            $s->clock,
+            new AdvisingCheckInNotifications(
+                new SqlAdvisingUpdatesRepository($s->sql),
+                $s->admissions,
+            ),
+        );
+    }
+
+    /** A full one-seat section with a ranked lottery drawn later; the student waits for the draw. */
+    private function lotteryWaitlist(SisFixture $s, EntityId $student): string
+    {
+        $drawAt = $s->clock->now()->modify('+2 hours')->setTimezone(new \DateTimeZone('UTC'))->format('Y-m-d\TH:i:s\Z');
+        $section = $s->section(capacity: 1);
+        $s->service->register($s->student($s->user())->id, $section->id, true);
+        $waitlists = $s->waitlists();
+        $policy = new WaitlistPolicy(true, 50, WaitlistPolicy::TIMED_OFFER, 48, WaitlistPolicy::RANKED, [
+            ['label' => 'Fictional majors', 'program_ids' => [EntityId::generate()->value]],
+        ], WaitlistPolicy::WITHIN_LOTTERY, $drawAt);
+        $r = $waitlists->reviewPolicy(
+            $section->id,
+            $policy->describe(),
+            $waitlists->policy($section->id)['version'],
+            'Fictional approval.',
+        );
+        $waitlists->confirmPolicy(
+            $section->id,
+            new EntityId($r['operation_id']),
+            $r['policy'],
+            $r['version'],
+            $r['reason'],
+            $r['review_token'],
+        );
+        $r = $s->waitlists()->review($student, $section->id, 'requested', true, null);
+        $s->waitlists()->confirm(
+            $student,
+            $section->id,
+            new EntityId($r['operation_id']),
+            $r['action'],
+            true,
+            $r['revision'],
+            $r['review_token'],
+            $r['reason'],
+        );
+        return $drawAt;
+    }
+
+    private function payFee(SisFixture $s, EntityId $fee): void
+    {
+        $fees = $s->fees();
+        $r = $fees->review(
+            $fee,
+            'payment',
+            ['minor' => 2500, 'method' => 'cash', 'reference' => 'Fictional receipt'],
+            'Fictional cash received.',
+        );
+        $fees->confirm(
+            $fee,
+            new EntityId($r['operation_id']),
+            $r['action'],
+            $r['details'],
+            $r['reason'],
+            $r['revision'],
+            $r['review_token'],
         );
     }
 
@@ -334,7 +601,7 @@ final class PortalNextStepsTest extends TestCase
             $s->transactions,
             $s->audit,
             $s->clock,
-            new \Infrastructure\Persistence\Repository\SqlAccessRepository($s->sql),
+            new SqlAccessRepository($s->sql),
             new \Infrastructure\Persistence\Repository\SqlAdmissionUpdatesRepository($s->sql),
             $s->admissionPolicy(),
             $s->decisionLedger(),
