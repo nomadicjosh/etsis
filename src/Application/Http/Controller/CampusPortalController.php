@@ -27,6 +27,7 @@ use Domain\Portal\Query\CampusPublicDataQuery;
 use Domain\Portal\Query\CourseworkChoicesQuery;
 use Domain\Portal\Query\CourseworkOverviewQuery;
 use Domain\Portal\Query\GradeContextQuery;
+use Domain\Portal\Query\NextStepsQuery;
 use Domain\Portal\Query\OwnAccountOverviewQuery;
 use Domain\Portal\Query\OwnAccountStatementQuery;
 use Domain\Portal\Query\OwnApplicationsQuery;
@@ -588,6 +589,11 @@ final readonly class CampusPortalController
     public function studentLinks(ServerRequest $request): ResponseInterface
     {
         return new JsonResponse($this->queries->execute(new StudentLinksQuery(FormInput::profileOwner($request))));
+    }
+
+    public function nextSteps(ServerRequest $request): ResponseInterface
+    {
+        return new JsonResponse($this->queries->execute(new NextStepsQuery(FormInput::profileOwner($request))));
     }
 
     public function registrationContext(ServerRequest $request): ResponseInterface

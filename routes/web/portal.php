@@ -606,6 +606,7 @@ return static function (Psr7Router $router): void {
         ->name("portal.transcript.request");
     $router->get('/portal/api/student-links/', [Portal::class, 'studentLinks'])
         ->name('portal.student.links');
+    $router->get('/portal/api/next-steps/', [Portal::class, 'nextSteps'])->name('portal.next_steps');
     $router->get('/portal/api/registration-context/', [Portal::class, 'registrationContext'])
         ->name('portal.registration.context');
     $router->post('/portal/api/registered-sections/', [Portal::class, 'registeredSections'])

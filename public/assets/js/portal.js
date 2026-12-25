@@ -529,6 +529,7 @@
             `Welcome back, ${firstName}.`;
         one('#campus-service-intro').textContent =
             'Your next steps, your important details, and a little breathing room.';
+        container.append(nextSteps());
         container.append(
             surface(
                 'Your campus identity',
@@ -605,6 +606,94 @@
         const latest = el('div');
         container.append(latest);
         updates(latest, true);
+    }
+
+    // Read-only summary of existing owner screens; each item links to the page that resolves it.
+    function nextSteps() {
+        const t = config.next_steps_labels;
+        const areas = ['applications', 'holds', 'waitlists', 'registration', 'accounts', 'agreements'];
+        const priorities = ['deadline', 'action', 'info'];
+        const fill = (template, values) => template.replace(/\{([a-z_]+)\}/g, (match, key) =>
+            Object.hasOwn(values, key) ? String(values[key]) : match);
+        const status = el('p', { role: 'status', 'aria-live': 'polite', class: 'form-text mb-2' });
+        const list = el('div');
+        const refresh = el('button', { type: 'button', class: 'btn campus-button-outline btn-sm' }, icon('arrow-clockwise'), ' ', t.refresh);
+        const heading = el('h2', { class: 'mb-1', id: 'campus-next-steps-title', tabindex: '-1' }, t.title);
+        const section = el('section', { class: 'campus-surface campus-next-steps', 'aria-labelledby': 'campus-next-steps-title' },
+            el('div', { class: 'd-flex flex-wrap justify-content-between align-items-start gap-2' },
+                el('div', {}, heading, el('p', { class: 'campus-muted mb-2' }, t.intro)), refresh),
+            status, list);
+        const valid = data => data && data.person_id === me.person.id && Array.isArray(data.items) && data.items.length <= 10
+            && Number.isSafeInteger(data.more) && data.more >= 0 && typeof data.timezone === 'string' && typeof data.students === 'boolean'
+            && data.items.every(item => item && areas.includes(item.area) && priorities.includes(item.priority)
+                && typeof item.code === 'string' && Object.hasOwn(t, item.code)
+                && typeof item.link === 'string' && item.link.startsWith('/portal/student/')
+                && item.params && typeof item.params === 'object' && !Object.hasOwn(item.params, 'reason')
+                && (item.due === null || (item.due && (typeof item.due.at === 'string' || typeof item.due.on === 'string'))));
+        const zone = value => { try { return new Intl.DateTimeFormat(undefined, { timeZone: value }).resolvedOptions().timeZone; } catch { return 'UTC'; } };
+        const when = (due, timezone) => {
+            if (typeof due.on === 'string') {
+                return el('time', { datetime: due.on }, new Date(`${due.on}T12:00:00Z`).toLocaleDateString(undefined, {
+                    timeZone: 'UTC', year: 'numeric', month: 'short', day: 'numeric' }));
+            }
+            return el('time', { datetime: due.at }, new Date(due.at).toLocaleString(undefined, {
+                timeZone: zone(timezone), year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' }));
+        };
+        const sentence = item => {
+            if (item.code === 'unavailable') return fill(t.unavailable, { area: t[`area_${item.area}`] });
+            const values = { ...item.params };
+            if (item.code === 'balance_due') values.amount = amount(item.params.amount_minor, item.params.currency);
+            return fill(t[item.code], values);
+        };
+        const dueLabel = item => item.code === 'registration_opens' ? t.opens_on
+            : item.code === 'registration_open' ? t.closes_on : (typeof item.due.on === 'string' ? t.due_on : t.due_by);
+        let rows = 0;
+        const row = (item, timezone) => {
+            const parts = item.due ? fill(dueLabel(item), { date: '\u0000' }).split('\u0000') : [];
+            const sentenceId = `campus-next-step-${++rows}`;
+            return el('li', { class: `campus-next-step campus-next-step-${item.priority}` },
+                el('p', { class: 'campus-next-step-priority mb-1' }, t[`priority_${item.priority}`]),
+                el('p', { class: 'mb-1 fw-semibold', id: sentenceId }, sentence(item)),
+                item.code === 'unavailable' ? el('p', { class: 'form-text mb-1' }, t.unavailable_help) : null,
+                item.due ? el('p', { class: 'mb-1' }, parts[0], when(item.due, timezone), parts[1] ?? '') : null,
+                item.code === 'unavailable' ? null : el('a', { href: item.link, 'aria-describedby': sentenceId }, t[`go_${item.area}`]));
+        };
+        const empty = data => el('div', {},
+            el('p', { class: 'fw-semibold mb-1' }, t.empty),
+            el('p', { class: 'mb-1' }, t.empty_help),
+            el('ul', { class: 'campus-next-steps-links' },
+                [['applications', t.link_applications],
+                    ...(data.students ? [['registration', t.link_registration], ['progress', t.link_progress], ['advising', t.link_advising],
+                        ['accounts', t.link_accounts], ['transcripts', t.link_transcripts]] : [])]
+                    .map(([path, label]) => el('li', {}, el('a', { href: `/portal/student/${path}/` }, label)))));
+        let controller = null;
+        const load = async (announce = false) => {
+            controller?.abort();
+            controller = new AbortController();
+            const signal = controller.signal;
+            section.setAttribute('aria-busy', 'true');
+            status.textContent = t.loading;
+            try {
+                const data = await request('/portal/api/next-steps/', 'GET', undefined, signal);
+                if (signal.aborted) return;
+                if (!valid(data)) throw new Error(t.failed);
+                list.replaceChildren(data.items.length === 0 ? empty(data)
+                    : el('ol', { class: 'campus-next-steps-list list-unstyled mb-0' }, data.items.map(item => row(item, data.timezone))),
+                    ...(data.more > 0 ? [el('p', { class: 'form-text mt-2 mb-0' }, fill(t.more, { count: data.more }))] : []));
+                status.textContent = announce ? t.loaded : '';
+            } catch (error) {
+                if (signal.aborted) return;
+                list.replaceChildren();
+                status.textContent = t.failed;
+            } finally {
+                if (!signal.aborted) {
+                    section.removeAttribute('aria-busy');
+                }
+            }
+        };
+        refresh.addEventListener('click', () => load(true));
+        load();
+        return section;
     }
 
     function profileRequest(owner) {

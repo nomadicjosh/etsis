@@ -43,6 +43,7 @@ Each workspace starts with the records it uses. The server derives the person fr
 | Workspace | GET endpoint | Initial data |
 | --- | --- | --- |
 | Home | `/portal/api/me/` | Institutional identity, student references and preferred name. |
+| Home next steps | `/portal/api/next-steps/` | Person reference, institution time zone, whether a student record exists, and up to ten prioritized next-step items with the count of the rest. |
 | Personal information | `/portal/api/profile-context/` | Institutional identity, student references and current contact details. |
 | Campus updates | `/portal/api/campus-news/` | Current person reference, announcement references, titles, excerpts and the next page boundary. |
 | Degree progress and advising | `/portal/api/student-links/` | Student references for the signed-in person. Assigned advisees require separate access. |
@@ -72,6 +73,30 @@ and internal policy references. The timetable link resolves current access for t
 and its GET response omits student and enrollment references.
 
 A temporary failure can be retried from the affected grades, registration, advising or progress page. Denied reads clear the affected private view. A missing recovery receipt requires a separate ownership check before the browser offers another attempt.
+
+## Next steps on My campus
+
+The **Next steps** list at the top of My campus shows what needs attention, most urgent first. Each item links to the page that resolves it. `GET /portal/api/next-steps/` builds the list from the signed-in person's own records. It reuses the owner reads those pages already use and does not apply its own eligibility rules.
+
+| Area | Shown when | Priority |
+| --- | --- | --- |
+| Applications (up to three submitted or accepted) | An admission offer is awaiting a response, a requested checklist item is still pending, Admissions has replied to a request or is still reviewing one, or the application is in review | A response date or checklist due date makes it an action with a deadline. Replies and review status are information only. |
+| Holds | An active hold blocks registration | Action required. The list says only that a hold prevents registration and names the student services office, as registration review does. Hold codes stay on the Grades page. |
+| Waitlists | A seat offer is open, or the student holds an active waiting place | An open offer is an action with a deadline. A waiting place is information only. |
+| Registration | A published self-service window for a current or upcoming term is open, or opens within 60 days | Information only, with the closing or opening time |
+| Accounts | A student account balance is due (one total per currency) | Action required |
+| Enrollment agreements | An agreement is awaiting a decision or its deadline has passed | A signing deadline makes it an action with a deadline |
+
+Deadlines are listed first, soonest first, followed by other actions and then information. The list shows up to ten items, then the number of others. Each item prints its priority as text. Times are shown in the institution's time zone, and due dates as calendar dates. If one area cannot be verified, for example because its history is unavailable or over its read budget, that area shows "We couldn't check … right now" and the other areas still show. An ownership refusal stops the whole read. **Refresh next steps** re-reads the list and announces the result in a polite live region. When nothing needs attention, the list says "You're all set for now" and links to the main pages.
+
+The read records nothing: no journal events, audit entries, observations or projection changes. Responses contain codes, plain display values (program, term, course and section codes, checklist labels the applicant can already see, amounts, agreement titles) and dates. They never include reasons, private notes, restriction codes, other people's records or internal identifiers beyond the person reference.
+
+These are not included yet:
+
+- **Application fees**: applicant guidance only links to the fee assessment and does not say whether it is paid.
+- **Lottery status**: the owner waitlist read does not report it.
+- **Advising appointments and transcript requests**: they have their own pages.
+- **Degree progress**: a full audit took about 11 ms (20 ms at most) for one small fictional pursuit, compared with about 1 ms for the whole list. The cost grows with each pursuit and its history, so the list links to Degree progress instead of calculating it.
 
 ## Degree progress
 

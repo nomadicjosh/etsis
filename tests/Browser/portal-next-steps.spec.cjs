@@ -1,0 +1,162 @@
+const { test, expect } = require('@playwright/test');
+const AxeBuilder = require('@axe-core/playwright').default;
+
+// Fictional people, programs and deadlines only; every portal read is mocked.
+const id = n => `01K${String(n).padStart(23, '0')}`;
+const person = id(1), student = id(2);
+const shots = process.env.NEXT_STEPS_SCREENSHOTS;
+const home = '/portal/student/';
+const list = page => page.locator('.campus-next-steps');
+
+function me(students) {
+    return { person: { id: person, given_name: 'Jordan', family_name: 'Rivera', institutional_id: 'S-FICTION' },
+        contact: { preferred_name: 'Jordan', phone: '', address: '', version: 0 },
+        students: students ? [{ id: student }] : [] };
+}
+
+function step(area, code, priority, params = {}, due = null, link = null) {
+    const links = { applications: '/portal/student/applications/', holds: '/portal/student/grades/',
+        waitlists: '/portal/student/registration/', registration: '/portal/student/registration/',
+        accounts: '/portal/student/accounts/', agreements: '/portal/student/agreements/' };
+    return { area, code, priority, params, due, link: link ?? links[area] };
+}
+
+const studentSteps = [
+    step('waitlists', 'waitlist_offer', 'deadline', { course: 'BIO-110', section: '02' }, { at: '2026-08-12T17:00:00Z' }),
+    step('agreements', 'agreement_decide', 'deadline', { title: 'Fall housing terms', term: 'Fall 2026' }, { on: '2026-08-20' }),
+    step('holds', 'hold_blocks_registration', 'action'),
+    step('accounts', 'balance_due', 'action', { amount_minor: 125000, currency: 'USD' }),
+    step('registration', 'registration_open', 'info', { term: '2026FA' }, { at: '2026-08-31T07:00:00Z' }),
+    step('waitlists', 'waitlist_place', 'info', { course: 'CHEM-201', section: '01', rank: 3 }),
+    step('agreements', 'unavailable', 'info'),
+];
+
+const applicantSteps = [
+    step('applications', 'application_item', 'deadline', { program: 'BSN', term: '2027SP', item: 'Previous transcript' },
+        { on: '2026-09-01' }),
+    step('applications', 'application_item', 'action', { program: 'BSN', term: '2027SP', item: 'Personal statement' }),
+    step('applications', 'application_request_pending', 'info', { program: 'BSN', term: '2027SP' }),
+];
+
+async function mock(page, { students = true, steps = [], more = 0, read = null } = {}) {
+    const seen = [];
+    await page.route(/\/portal\/api\//, async route => {
+        const path = new URL(route.request().url()).pathname;
+        seen.push(path);
+        if (path === '/portal/api/me/') return route.fulfill({ json: me(students) });
+        if (path === '/portal/api/campus-news/') return route.fulfill({ json: { person_id: person, items: [], next_after: null } });
+        if (path === '/portal/api/next-steps/') {
+            if (read) return read(route);
+            return route.fulfill({ json: { person_id: person, timezone: 'America/Los_Angeles', students, items: steps, more } });
+        }
+        return route.fulfill({ status: 404, json: {} });
+    });
+    return seen;
+}
+
+async function accessible(page) {
+    const scan = await new AxeBuilder({ page }).include('#campus-service-content')
+        .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze();
+    expect(scan.violations.map(item => ({ id: item.id, nodes: item.nodes.map(node => node.target) }))).toEqual([]);
+}
+
+test('a student sees prioritized next steps with text priorities, institution-time deadlines and links', async ({ page }) => {
+    const seen = await mock(page, { steps: studentSteps, more: 2 });
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    await page.goto(home);
+    await expect(list(page).getByRole('heading', { name: 'Next steps', exact: true })).toBeVisible();
+    const items = list(page).locator('ol > li');
+    await expect(items).toHaveCount(7);
+    await expect(items.nth(0)).toContainText('Action required by a deadline');
+    await expect(items.nth(0)).toContainText('A seat is offered in BIO-110 02. Accept it before the offer ends.');
+    await expect(items.nth(0).locator('time')).toHaveAttribute('datetime', '2026-08-12T17:00:00Z');
+    await expect(items.nth(0).locator('time')).toContainText(/10:00\sAM\sPDT/);
+    await expect(items.nth(1)).toContainText('Review and respond to “Fall housing terms” (Fall 2026).');
+    await expect(items.nth(1)).toContainText('Due Aug 20, 2026');
+    await expect(items.nth(2)).toContainText('Action required');
+    await expect(items.nth(2)).toContainText('A hold prevents registration.');
+    await expect(items.nth(3)).toContainText('You have a balance of $1,250.00 due.');
+    await expect(items.nth(4)).toContainText('For your information');
+    await expect(items.nth(4)).toContainText('Closes Aug 31, 2026');
+    await expect(items.nth(5)).toContainText('You are number 3 on the waitlist for CHEM-201 01.');
+    await expect(items.nth(6)).toContainText('We couldn’t check enrollment agreements right now.');
+    await expect(items.nth(6).getByRole('link')).toHaveCount(0);
+    await expect(list(page)).toContainText('2 more in the pages below.');
+    const offer = items.nth(0).getByRole('link', { name: 'Go to Registration', exact: true });
+    await expect(offer).toHaveAttribute('href', '/portal/student/registration/');
+    await expect(offer).toHaveAccessibleDescription('A seat is offered in BIO-110 02. Accept it before the offer ends.');
+    await expect(items.nth(2).getByRole('link')).toHaveText('Go to Grades & academic status');
+    await accessible(page);
+    if (shots) await page.screenshot({ path: `${shots}/student-next-steps.png`, fullPage: true });
+    expect(seen.filter(path => path === '/portal/api/next-steps/')).toHaveLength(1);
+    expect(errors).toEqual([]);
+});
+
+test('an applicant sees requested checklist items first and the list reflows at 320 pixels', async ({ page }) => {
+    await mock(page, { students: false, steps: applicantSteps });
+    await page.setViewportSize({ width: 320, height: 900 });
+    await page.goto(home);
+    const items = list(page).locator('ol > li');
+    await expect(items).toHaveCount(3);
+    await expect(items.nth(0)).toContainText('Send “Previous transcript” for your BSN application (2027SP).');
+    await expect(items.nth(0)).toContainText('Due Sep 1, 2026');
+    await expect(items.nth(2)).toContainText('Admissions is reviewing your request about your BSN application.');
+    await expect(list(page)).not.toContainText('null');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
+    if (shots) await list(page).screenshot({ path: `${shots}/applicant-next-steps.png` });
+    await page.locator('html').evaluate(el => el.style.setProperty('font-size', '200%', 'important'));
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
+    await accessible(page);
+});
+
+test('nothing outstanding shows the all-set message with useful links', async ({ page }) => {
+    await mock(page, { students: true, steps: [] });
+    await page.goto(home);
+    await expect(list(page)).toContainText('You’re all set for now.');
+    for (const [name, href] of [['Applications', 'applications'], ['Registration', 'registration'],
+        ['Degree progress', 'progress'], ['Advising', 'advising'], ['Accounts', 'accounts'], ['Transcripts', 'transcripts']]) {
+        await expect(list(page).getByRole('link', { name, exact: true })).toHaveAttribute('href', `/portal/student/${href}/`);
+    }
+    await accessible(page);
+});
+
+test('a failed read keeps the rest of My campus, and refresh by keyboard announces the result', async ({ page }) => {
+    let reads = 0;
+    await mock(page, { read: route => ++reads === 1
+        ? route.fulfill({ status: 503, json: { error: 'Fictional private upstream detail.' } })
+        : route.fulfill({ json: { person_id: person, timezone: 'America/Los_Angeles', students: true,
+            items: [studentSteps[3]], more: 0 } }) });
+    await page.goto(home);
+    const status = list(page).getByRole('status');
+    await expect(status).toHaveText('We couldn’t check your next steps right now. Try again in a moment.');
+    await expect(page.locator('#campus-service-content')).toContainText('Your campus identity');
+    await expect(page.locator('#campus-service-content')).not.toContainText('Fictional private upstream detail.');
+    const refresh = list(page).getByRole('button', { name: 'Refresh next steps', exact: true });
+    await refresh.focus();
+    await expect(refresh).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(status).toHaveText('Next steps updated.');
+    await expect(list(page).locator('ol > li')).toHaveCount(1);
+    await expect(refresh).toBeFocused();
+    await page.keyboard.press('Shift+Tab');
+    await expect(page.locator(':focus')).not.toHaveCount(0);
+});
+
+test('a response for another person or with private keys is never shown', async ({ page }) => {
+    let reads = 0;
+    await mock(page, { read: route => route.fulfill({ json: ++reads === 1
+        ? { person_id: id(9), timezone: 'UTC', students: true, items: [studentSteps[2]], more: 0 }
+        : { person_id: person, timezone: 'UTC', students: true, more: 0,
+            items: [{ ...studentSteps[2], params: { reason: 'Fictional private hold reason.' } }] } }) });
+    await page.goto(home);
+    await expect(list(page).getByRole('status')).toContainText('We couldn’t check your next steps');
+    await expect(list(page).locator('ol > li')).toHaveCount(0);
+    const second = page.waitForResponse(response => response.url().endsWith('/portal/api/next-steps/'));
+    await list(page).getByRole('button', { name: 'Refresh next steps', exact: true }).click();
+    await second;
+    await expect(list(page).getByRole('status')).toContainText('We couldn’t check your next steps');
+    expect(reads).toBe(2);
+    await expect(list(page)).not.toContainText('Fictional private hold reason.');
+    await expect(list(page).locator('ol > li')).toHaveCount(0);
+});

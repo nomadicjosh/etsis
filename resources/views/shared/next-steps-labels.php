@@ -1,0 +1,62 @@
+<?php
+
+declare(strict_types=1);
+
+use function Codefy\Framework\Helpers\trans;
+
+/* Sentences use {name} placeholders the portal fills with plain text from the next-steps read. */
+return [
+    'title' => trans('Next steps'),
+    'intro' => trans('What needs your attention, with the most urgent first.'),
+    'loading' => trans('Checking your next steps…'),
+    'loaded' => trans('Next steps updated.'),
+    'refresh' => trans('Refresh next steps'),
+    'failed' => trans('We couldn’t check your next steps right now. Try again in a moment.'),
+    'empty' => trans('You’re all set for now.'),
+    'empty_help' => trans('Nothing needs your attention right now. These pages are still here when you need them:'),
+    'more' => trans('{count} more in the pages below.'),
+    'go_applications' => trans('Go to Applications'),
+    'go_holds' => trans('Go to Grades & academic status'),
+    'go_waitlists' => trans('Go to Registration'),
+    'go_registration' => trans('Go to Registration'),
+    'go_accounts' => trans('Go to Accounts'),
+    'go_agreements' => trans('Go to Enrollment agreements'),
+    'due_by' => trans('Due by {date}'),
+    'due_on' => trans('Due {date}'),
+    'opens_on' => trans('Opens {date}'),
+    'closes_on' => trans('Closes {date}'),
+    'priority_deadline' => trans('Action required by a deadline'),
+    'priority_action' => trans('Action required'),
+    'priority_info' => trans('For your information'),
+    'area_applications' => trans('applications'),
+    'area_holds' => trans('holds'),
+    'area_waitlists' => trans('waitlists'),
+    'area_registration' => trans('registration'),
+    'area_accounts' => trans('account balances'),
+    'area_agreements' => trans('enrollment agreements'),
+    'unavailable' => trans('We couldn’t check {area} right now.'),
+    'unavailable_help' => trans('Your other next steps are still current. Refresh to try again.'),
+    'application_unverified' => trans('Your {program} application for {term} is being checked.'),
+    'application_offer' => trans('Respond to your admission offer for {program} ({term}).'),
+    'application_offer_expired' => trans('The response date for your {program} offer has passed. Contact admissions.'),
+    'application_reply' => trans('Admissions has replied to a request about your {program} application.'),
+    'application_item' => trans('Send “{item}” for your {program} application ({term}).'),
+    'application_request_pending' => trans('Admissions is reviewing your request about your {program} application.'),
+    'application_in_review' => trans('Your {program} application for {term} is in review.'),
+    'hold_blocks_registration' => trans(
+        'A hold prevents registration. Contact the student services office to resolve it.'
+    ),
+    'waitlist_offer' => trans('A seat is offered in {course} {section}. Accept it before the offer ends.'),
+    'waitlist_place' => trans('You are number {rank} on the waitlist for {course} {section}.'),
+    'registration_open' => trans('Registration for {term} is open.'),
+    'registration_opens' => trans('Registration for {term} opens soon.'),
+    'balance_due' => trans('You have a balance of {amount} due.'),
+    'agreement_decide' => trans('Review and respond to “{title}” ({term}).'),
+    'agreement_deadline_passed' => trans('The signing deadline for “{title}” has passed. Contact the institution.'),
+    'link_applications' => trans('Applications'),
+    'link_registration' => trans('Registration'),
+    'link_accounts' => trans('Accounts'),
+    'link_progress' => trans('Degree progress'),
+    'link_advising' => trans('Advising'),
+    'link_transcripts' => trans('Transcripts'),
+];
