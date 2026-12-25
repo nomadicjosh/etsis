@@ -19,6 +19,31 @@ window.createRegistrationSchedule = function (ui) {
         institutional: 'Institutional work only', transfer: 'Transfer work only',
         scope: 'This rule does not change earned credits or decide which work counts toward a degree.' };
     const originText = key => originLabels[key] || originDefaults[key];
+    const windowLabels = { window: 'Registration window:', through: 'through', through_end: 'through the end of',
+        course_limit: 'Maximum {count} courses.', published: 'Published policy verified.',
+        earlier: 'Earlier setup; no publication recorded.', midnight_of: '{date} (midnight {zone})',
+        your_time: '({time} your time)',
+        ...(configElement ? JSON.parse(configElement.textContent).registration_window_labels : null) };
+    // The window is shown in the institution's time zone, named; a close at midnight there ends the previous day, and
+    // the student's own time is added when their device is set to another zone (campus-time.js).
+    const windowTimes = (range) => {
+        // A window without readable instants shows only its limit rather than an invalid time.
+        if (!Number.isFinite(Date.parse(range.opens_at)) || !Number.isFinite(Date.parse(range.closes_at))) return [];
+        const clock = typeof globalThis.window === 'object' ? globalThis.window.campusTime : undefined;
+        if (!clock) {
+            return [`${windowLabels.window} ${new Date(range.opens_at).toLocaleString()} ${windowLabels.through} `
+                + `${new Date(range.closes_at).toLocaleString()}. `];
+        }
+        const yours = (at) => {
+            const local = clock.yourTime(at, range.timezone, windowLabels.your_time);
+            return local === null ? [] : [node('span', { class: 'registration-window-local' }, ` ${local}`)];
+        };
+        const ended = clock.endOfDay(range.closes_at, range.timezone, windowLabels.midnight_of);
+        return [`${windowLabels.window} `, node('time', { datetime: range.opens_at }, clock.instant(range.opens_at, range.timezone)),
+            ...yours(range.opens_at), ` ${ended === null ? windowLabels.through : windowLabels.through_end} `,
+            node('time', { datetime: range.closes_at }, ended ?? clock.instant(range.closes_at, range.timezone)),
+            ...yours(range.closes_at), '. '];
+    };
 
     const text = (value) => {
         if (!value?.status || value.status === "not_recorded") return "Timetable check not recorded";
@@ -281,11 +306,9 @@ window.createRegistrationSchedule = function (ui) {
                 ? node(
                       "p",
                       { class: "form-text" },
-                      `Registration window: ${new Date(review.section.registration_window.opens_at).toLocaleString()} through ${new Date(review.section.registration_window.closes_at).toLocaleString()}. ` +
-                          `Maximum ${review.section.registration_window.course_limit} courses. ` +
-                          (review.section.registration_window.published
-                              ? "Published policy verified."
-                              : "Earlier setup; no publication recorded."),
+                      ...windowTimes(review.section.registration_window),
+                      windowLabels.course_limit.replace('{count}', String(review.section.registration_window.course_limit)) + ' ' +
+                          (review.section.registration_window.published ? windowLabels.published : windowLabels.earlier),
                   )
                 : null,
             typeof review.section.web_registration === "boolean"

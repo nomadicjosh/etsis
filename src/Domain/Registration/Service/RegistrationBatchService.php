@@ -1421,7 +1421,10 @@ final readonly class RegistrationBatchService
                 "course_id" => $course->id->value,
                 "course_code" => $course->code,
                 "course_title" => $course->title,
-                'registration_window' => $window->summary(),
+                // The institution's time zone lets the review name it beside the window's opening and closing.
+                'registration_window' => $window->summary() + [
+                    'timezone' => $this->clock->now()->getTimezone()->getName(),
+                ],
                 "prerequisite_courses" => $prerequisiteCourses,
                 'corequisite_courses' => array_map(static fn(string $id): array =>
                     $corequisiteLabels[$id] ?? ['code' => null, 'title' => null], $corequired),

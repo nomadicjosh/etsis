@@ -151,6 +151,7 @@ return [
     'offer_open' => trans('A seat is held for you. Register before the offer deadline to keep it.'),
     'offer_lapsed' => trans('Your seat offer deadline has passed. The seat passes to the next request.'),
     'offer_deadline' => trans('Register by'),
+    'offer_deadline_end' => trans('Register by the end of'),
     'accept_offer' => trans('Accept seat offer: review registration and fees'),
     'decline_offer' => trans('Decline seat offer'),
     'review_decline' => trans('Review declining this seat offer'),
@@ -171,4 +172,4 @@ return [
     'seats_held' => trans(
         'Every open seat is held for a student with an active seat offer. Refresh after those offers end.'
     ),
-];
+] + require __DIR__ . '/campus-time-labels.php';

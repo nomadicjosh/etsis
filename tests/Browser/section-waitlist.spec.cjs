@@ -1116,6 +1116,57 @@ test('an offered seat shows its institution-time deadline with accept and declin
     await accessible(page);
     expect(f.errors).toEqual([]);
 });
+// Midnight at the institution is a different moment for a student studying from another time zone.
+const openOwnWaitlist = async (page, options) => {
+    const f = await ownerFixture(page, false, options);
+    await page.goto('/portal/student/registration/');
+    await page.getByRole('button', { name: 'Waitlist options', exact: true }).click();
+    await page.getByRole('button', { name: 'View waitlist options', exact: true }).click();
+    await page.getByRole('button', { name: 'Join section waitlist', exact: true }).click();
+    await page.getByRole('button', { name: 'Confirm waitlist change', exact: true }).click();
+    f.seat();
+    await page.getByRole('button', { name: 'View current waitlist', exact: true }).click();
+    return { f, body: page.locator('#campus-dialog-body') };
+};
+const timedOffer = expires => ({ offer: { expires_at: expires, open: true, timezone: 'America/Los_Angeles' },
+    policy: { allocation: 'timed_offer', offer_hours: 48 } });
+test.describe('waitlist times on a device in the institution time zone', () => {
+    test.use({ timezoneId: 'America/Los_Angeles' });
+    test('a midnight offer deadline ends the previous day with the zone named and no second time', async ({ page }) => {
+        const { f, body } = await openOwnWaitlist(page, timedOffer('2026-08-31T07:00:00Z'));
+        await expect(body).toContainText('Register by the end of Aug 30, 2026 (midnight PDT)');
+        await expect(body.locator('time[datetime="2026-08-31T07:00:00Z"]')).toHaveText('Aug 30, 2026 (midnight PDT)');
+        await expect(body).not.toContainText('your time');
+        expect(f.errors).toEqual([]);
+    });
+});
+test.describe('waitlist times on a device in another time zone', () => {
+    test.use({ timezoneId: 'Asia/Tokyo' });
+    test('an offer deadline adds the student\'s own time beside the institution time', async ({ page }) => {
+        const { f, body } = await openOwnWaitlist(page, timedOffer('2026-08-12T17:00:00Z'));
+        await expect(body.locator('time[datetime="2026-08-12T17:00:00Z"]')).toContainText(/10:00\sAM\sPDT/);
+        await expect(body).toContainText(/PDT \(Aug 13, 2026, 2:00\sAM\sGMT\+9 your time\)/);
+        await page.setViewportSize({ width: 320, height: 812 });
+        await accessible(page);
+        expect(f.errors).toEqual([]);
+    });
+    test('a midnight offer deadline names the institution zone and the student\'s own time', async ({ page }) => {
+        const { f, body } = await openOwnWaitlist(page, timedOffer('2026-08-31T07:00:00Z'));
+        await expect(body).toContainText(/Register by the end of Aug 30, 2026 \(midnight PDT\) \(Aug 31, 2026, 4:00\sPM\sGMT\+9 your time\)/);
+        expect(f.errors).toEqual([]);
+    });
+    test('a lottery draw time adds the student\'s own time', async ({ page }) => {
+        const lottery = { draw_at: '2027-01-15T17:30:00Z', drawn: false, timezone: 'America/Los_Angeles' };
+        const { f, body } = await openOwnWaitlist(page, { lottery, priorityGroup: { rank: 1, of: 3, label: 'Psychology majors' },
+            policy: { ordering: 'ranked', within: 'lottery', lottery_draw_at: lottery.draw_at, priority_groups: [
+                { label: 'Psychology majors', program_ids: [id(41)] },
+                { label: 'Sixty credits', minimum_earned_credits_milli: 60000 }] } });
+        await expect(body.locator('time[datetime="2027-01-15T17:30:00Z"]')).toContainText(/9:30\sAM\sPST/);
+        await expect(body).toContainText(/PST \(Jan 16, 2027, 2:30\sAM\sGMT\+9 your time\)/);
+        await accessible(page);
+        expect(f.errors).toEqual([]);
+    });
+});
 test('a lapsed offer and seats held for others hide registration until the queue moves on', async ({ page }) => {
     const offer = { expires_at: '2026-08-12T17:00:00Z', open: false, timezone: 'America/Los_Angeles' };
     const f = await ownerFixture(page, false, { offer, policy: { allocation: 'timed_offer', offer_hours: 48 } });

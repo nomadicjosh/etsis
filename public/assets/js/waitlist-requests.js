@@ -23,22 +23,31 @@ window.createWaitlistRequests = function (ui) {
         year:'numeric', month:'short', day:'numeric', hour:'numeric', minute:'2-digit', timeZoneName:'short',
     });
     const time = value => node('time', {datetime:value}, formatter.format(new Date(value)));
-    // Offer deadlines are shown in the institution's time zone, as recorded by the server.
-    const deadline = offer => node('time', { datetime: offer.expires_at }, new Intl.DateTimeFormat(undefined, {
-        year:'numeric', month:'short', day:'numeric', hour:'numeric', minute:'2-digit', timeZoneName:'short',
-        timeZone: offer.timezone }).format(new Date(offer.expires_at)));
-    const drawDate = lottery => node('time', { datetime: lottery.draw_at }, new Intl.DateTimeFormat(undefined, {
-        year:'numeric', month:'short', day:'numeric', hour:'numeric', minute:'2-digit', timeZoneName:'short',
-        timeZone: lottery.timezone }).format(new Date(lottery.draw_at)));
+    // Instants are shown in the institution's time zone as recorded by the server, with the student's own time
+    // added when their device is set to another zone (campus-time.js).
+    const clock = window.campusTime;
+    const yours = (at, timezone) => {
+        const local = clock.yourTime(at, timezone, t.your_time);
+        return local === null ? [] : [node('span', { class: 'waitlist-local-time' }, ` ${local}`)];
+    };
+    const instant = (at, timezone) => [node('time', { datetime: at }, clock.instant(at, timezone)), ...yours(at, timezone)];
+    // An offer that ends at midnight there ends the previous day, said with the zone named.
+    const deadline = offer => {
+        const ended = clock.endOfDay(offer.expires_at, offer.timezone, t.midnight_of);
+        return ended === null ? [t.offer_deadline + ' ', ...instant(offer.expires_at, offer.timezone)]
+            : [t.offer_deadline_end + ' ', node('time', { datetime: offer.expires_at }, ended),
+                ...yours(offer.expires_at, offer.timezone)];
+    };
+    const drawDate = lottery => instant(lottery.draw_at, lottery.timezone);
     const lotteryPending = context => context.lottery !== undefined && !context.lottery.drawn && context.waiting_count > 0;
     const priorityFacts = context => [
         ...(context.priority_group ? [node('p', {}, t.priority_group.replace('{label}',
             context.priority_group.label ?? t.everyone_else))] : []),
         ...(context.lottery === undefined ? [] : [node('p', {}, ...(context.lottery.drawn ? [t.lottery_drawn]
-            : [t.lottery_pending + ' ', drawDate(context.lottery)]))]),
+            : [t.lottery_pending + ' ', ...drawDate(context.lottery)]))]),
     ];
     const offerFacts = offer => offer === undefined ? [] : offer.open
-        ? [node('p', { class: 'fw-semibold' }, t.offer_open), node('p', {}, t.offer_deadline + ' ', deadline(offer))]
+        ? [node('p', { class: 'fw-semibold' }, t.offer_open), node('p', {}, ...deadline(offer))]
         : [node('p', { class: 'fw-semibold' }, t.offer_lapsed)];
     const validRequest = (result, student, entry) => validEntry(result) && result.student_id === student
         && result.entry_id === entry && date(result.status_at) && Date.parse(result.status_at) >= Date.parse(result.requested_at)

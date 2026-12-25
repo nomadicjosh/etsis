@@ -27,8 +27,6 @@ return [
     'closes_on' => trans('Closes {date}'),
     'closes_end_of' => trans('Closes at the end of {date}'),
     'due_end_of' => trans('Due by the end of {date}'),
-    'midnight_of' => trans('{date} (midnight {zone})'),
-    'your_time' => trans('({time} your time)'),
     'priority_deadline' => trans('Action required by a deadline'),
     'priority_action' => trans('Action required'),
     'priority_info' => trans('For your information'),
@@ -66,4 +64,4 @@ return [
     'link_progress' => trans('Degree progress'),
     'link_advising' => trans('Advising'),
     'link_transcripts' => trans('Transcripts'),
-];
+] + require __DIR__ . '/campus-time-labels.php';

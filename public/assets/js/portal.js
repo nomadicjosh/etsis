@@ -630,40 +630,22 @@
                 && typeof item.link === 'string' && item.link.startsWith('/portal/student/')
                 && item.params && typeof item.params === 'object' && !Object.hasOwn(item.params, 'reason')
                 && (item.due === null || (item.due && (typeof item.due.at === 'string' || typeof item.due.on === 'string'))));
-        const zone = value => { try { return new Intl.DateTimeFormat(undefined, { timeZone: value }).resolvedOptions().timeZone; } catch { return 'UTC'; } };
-        const when = (due, timezone) => {
-            if (typeof due.on === 'string') {
-                return el('time', { datetime: due.on }, new Date(`${due.on}T12:00:00Z`).toLocaleDateString(undefined, {
-                    timeZone: 'UTC', year: 'numeric', month: 'short', day: 'numeric' }));
-            }
-            return el('time', { datetime: due.at }, new Date(due.at).toLocaleString(undefined, {
-                timeZone: zone(timezone), year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' }));
-        };
+        const clock = window.campusTime;
+        const when = (due, timezone) => typeof due.on === 'string'
+            ? el('time', { datetime: due.on }, clock.day(due.on))
+            : el('time', { datetime: due.at }, clock.instant(due.at, timezone));
         const sentence = item => {
             if (item.code === 'unavailable') return fill(t.unavailable, { area: t[`area_${item.area}`] });
             const values = { ...item.params };
             if (item.code === 'balance_due') values.amount = amount(item.params.amount_minor, item.params.currency);
             return fill(t[item.code], values);
         };
-        // A deadline at exactly midnight in the institution's time zone ends the previous day there. Say so with the
-        // zone named, because midnight is a different moment for a student studying from another time zone.
-        const endOfDay = (at, timezone) => {
-            const parts = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: zone(timezone), hourCycle: 'h23',
-                year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit',
-                timeZoneName: 'short' }).formatToParts(new Date(at)).map(part => [part.type, part.value]));
-            if (parts.hour !== '00' || parts.minute !== '00' || parts.second !== '00') return null;
-            const day = new Date(Date.UTC(+parts.year, +parts.month - 1, +parts.day) - 86400000);
-            return fill(t.midnight_of, { date: day.toLocaleDateString(undefined, { timeZone: 'UTC', year: 'numeric',
-                month: 'short', day: 'numeric' }), zone: parts.timeZoneName });
-        };
-        // The same instant on the student's device, shown only when the device is set to a different time zone.
-        const device = (() => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone; } catch { return null; } })();
+        // Midnight in the institution's zone ends the previous day there, said with the zone; the student's own time
+        // is added when the device is set to another zone (campus-time.js).
+        const endOfDay = (at, timezone) => clock.endOfDay(at, timezone, t.midnight_of);
         const yourTime = (at, timezone) => {
-            if (!device || device === zone(timezone)) return null;
-            const same = value => new Date(at).toLocaleString('en-US', { timeZone: value, hour12: false });
-            if (same(device) === same(zone(timezone))) return null;
-            return el('span', { class: 'campus-next-step-local' }, ` ${fill(t.your_time, { time: new Date(at).toLocaleString(undefined, {
-                timeZone: device, year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' }) })}`);
+            const local = clock.yourTime(at, timezone, t.your_time);
+            return local === null ? null : el('span', { class: 'campus-next-step-local' }, ` ${local}`);
         };
         const dueLabel = (item, ended) => item.code === 'registration_opens' ? t.opens_on
             : item.code === 'registration_open' ? (ended ? t.closes_end_of : t.closes_on)

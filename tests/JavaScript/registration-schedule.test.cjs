@@ -8,7 +8,8 @@ const operation = '3'.padStart(26, '0'), revision = 'a'.repeat(64), sectionId = 
 const studentId = "00000000000000000000000002";
 const { workflows, messages } = require('./support/workflows.cjs');
 const { document } = workflows({});
-const presentation = fs.readFileSync("public/assets/js/review-guidance.js", "utf8") + "\n"
+const presentation = fs.readFileSync("public/assets/js/campus-time.js", "utf8") + "\n"
+    + fs.readFileSync("public/assets/js/review-guidance.js", "utf8") + "\n"
     + fs.readFileSync("public/assets/js/registration-schedule.js", "utf8") + "\n"
     + fs.readFileSync("public/assets/js/private-workflow-actions.js", "utf8") + "\n"
     + fs.readFileSync("public/assets/js/registration-pursuit-choices.js", "utf8");
@@ -513,10 +514,11 @@ test("co-requisite readiness distinguishes prior completion from selected and mi
 test("readiness explains the accepted window and distinguishes published self-registration from earlier setup", () => {
     const review = registrationReview({ status: "clear", blocked: false });
     review.section.registration_window = {
-        opens_at: "2026-08-01T00:00:00Z",
-        closes_at: "2026-08-31T23:59:00Z",
+        opens_at: "2026-08-01T16:00:00+00:00",
+        closes_at: "2026-08-31T07:00:00+00:00",
         course_limit: 6,
         published: true,
+        timezone: "America/Los_Angeles",
     };
     review.section.web_registration = false;
     review.section.self_registration_recorded = true;
@@ -524,6 +526,15 @@ test("readiness explains the accepted window and distinguishes published self-re
     const details = p.registration(review, (minor, currency) => `${minor} ${currency}`).textContent;
     assert.match(details, /Maximum 6 courses/);
     assert.match(details, /Published policy verified/);
+    // The window names the institution's zone; a midnight close ends the previous day there.
+    assert.match(details, /Registration window: Aug 1, 2026, 9:00\sAM PDT/);
+    assert.match(details, /through the end of Aug 30, 2026 \(midnight PDT\)/);
+    if (Intl.DateTimeFormat().resolvedOptions().timeZone === "Asia/Tokyo") {
+        assert.match(details, /PDT \(Aug 2, 2026, 1:00\sAM GMT\+9 your time\)/);
+        assert.match(details, /PDT\) \(Aug 31, 2026, 4:00\sPM GMT\+9 your time\)/);
+    } else if (Intl.DateTimeFormat().resolvedOptions().timeZone === "America/Los_Angeles") {
+        assert.doesNotMatch(details, /your time/);
+    }
     assert.match(details, /Staff registration only/);
 });
 
