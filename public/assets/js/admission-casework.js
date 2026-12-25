@@ -486,6 +486,7 @@
                 || (deadline !== undefined && (!['pending', 'expired'].includes(data.offer_status)
                     || typeof deadline !== 'string' || !date(deadline.slice(0, 10))
                     || !/^.{10}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d[+-](?:0\d|1[0-4]):[0-5]\d$/.test(deadline)))
+                || (data?.timezone !== undefined && (typeof data.timezone !== 'string' || data.timezone.length > 64))
                 || (data.withdrawal_pending !== undefined && (data.withdrawal_pending !== true
                     || !['submitted', 'accepted'].includes(data.application_status)))
                 || (data.withdrawal_contact_office !== undefined
@@ -506,6 +507,19 @@
                 throw Object.assign(new Error(L.guidance_denied), { status: 403 });
             }
             const text = (key, value) => L[key].replace('{value}', () => value);
+            // The deadline in the institution's zone, named; a date-only deadline reads as the end of that day there,
+            // with the applicant's own time added when their device is set to another zone (campus-time.js).
+            const responseDeadline = at => {
+                const clock = window.campusTime;
+                if (!clock) return [node('time', { datetime: at }, text('guidance_response_deadline', at))];
+                const where = typeof data.timezone === 'string' && data.timezone ? clock.zone(data.timezone) : clock.institution();
+                const ended = clock.endOfDay(at, where, clock.labels.midnight_of ?? '{date}');
+                const [before, after = ''] = L[ended === null ? 'guidance_response_deadline' : 'guidance_response_deadline_end']
+                    .split('{value}');
+                const local = typeof clock.labels.your_time === 'string' ? clock.yourTime(at, where, clock.labels.your_time) : null;
+                return [before, node('time', { datetime: at }, ended ?? clock.instant(at, where)), after,
+                    ...(local === null ? [] : [node('span', { class: 'campus-local-time' }, ` ${local}`)])];
+            };
             const state = data.application_status;
             const matchesTerm = typeof entryTerm === 'string' && /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(entryTerm)
                 && data.registration_term_id === entryTerm;
@@ -556,9 +570,7 @@
                     node('h4', { class: 'h6' }, L.guidance_stage_title),
                     node('p', { class: 'fw-semibold' }, L[`guidance_stage_${state}`]),
                     advice ? node('p', {}, advice) : null,
-                    deadline && !data.withdrawal_pending ? node('p', {},
-                        node('time', { datetime: deadline }, text('guidance_response_deadline',
-                            deadline.slice(0, 19).replace('T', ' ') + ' UTC' + deadline.slice(19)))) : null,
+                    deadline && !data.withdrawal_pending ? node('p', {}, ...responseDeadline(deadline)) : null,
                     state === 'matriculated' && matchesTerm ? node('a', { href: '/portal/student/registration/?' + new URLSearchParams({ term: entryTerm }),
                         class: 'btn btn-outline-primary', referrerpolicy: 'no-referrer' }, L.guidance_registration) : null),
                 data.correction_pending ? node('p', {}, L.guidance_correction_pending) : null,

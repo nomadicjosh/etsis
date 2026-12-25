@@ -707,11 +707,13 @@ for (const [state, deadline] of [
         const f = await fixture(page);
         const current = { application_id: id(1), program_id: id(3), entry_term_id: id(4),
             application_status: 'accepted', offer_status: 'pending', offer_respond_by: '2027-02-28T23:59:59-05:00',
-            next_step: 'Fictional private guidance', office: 'Admissions', items: [] };
+            timezone: 'America/New_York', next_step: 'Fictional private guidance', office: 'Admissions', items: [] };
         await page.route('**/next-steps/', route => route.fulfill({ json: current }));
         await page.getByRole('button', { name: /^Next steps/ }).first().press('Enter');
         const region = page.getByRole('region', { name: 'Application next steps', exact: true });
-        await expect(region).toContainText('Offer response deadline · 2027-02-28 23:59:59 UTC-05:00');
+        // A date-only deadline reads as the end of that day in the zone it was chosen in, named.
+        await expect(region).toContainText(/Offer response deadline · end of Feb 28, 2027 \(11:59\sPM EST\)/);
+        await expect(region.locator('time')).toHaveAttribute('datetime', '2027-02-28T23:59:59-05:00');
         current.offer_status = state;
         current.offer_respond_by = deadline;
         await region.getByRole('button', { name: 'Reload next steps' }).press('Enter');

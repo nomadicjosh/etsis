@@ -11,4 +11,5 @@ use function Codefy\Framework\Helpers\trans;
 return [
     'midnight_of' => trans('{date} (midnight {zone})'),
     'your_time' => trans('({time} your time)'),
+    'end_of_day_at' => trans('{date} ({time})'),
 ];

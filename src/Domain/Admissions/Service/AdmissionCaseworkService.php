@@ -187,6 +187,8 @@ final readonly class AdmissionCaseworkService
             $result['offer_status'] = $progress['offer_status'];
             if ($progress['offer_respond_by'] !== null) {
                 $result['offer_respond_by'] = $progress['offer_respond_by'];
+                // The institution's zone, so the deadline is shown in the zone it was chosen in.
+                $result['timezone'] = $this->clock->now()->getTimezone()->getName();
             }
         }
         $fee = $this->fees->applicationFeeId($application, $actor, $progress['fee'], $progress['submission']);

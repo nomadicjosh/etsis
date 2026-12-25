@@ -238,7 +238,8 @@ test('next steps explains an elapsed response deadline while preserving the offe
     const status = page.getByRole('region', { name: 'Current application status', exact: true });
     await expect(status).toContainText('Open your current offer to check its response deadline and available actions.');
     await expect(status.locator('time')).toHaveAttribute('datetime', original.offer.respond_by);
-    await expect(status).toContainText('Offer response deadline · 2026-08-12 23:59:59 UTC');
+    // The deadline was chosen as a date, so it reads as the end of that day in the institution's zone, named.
+    await expect(status).toContainText(/Offer response deadline · end of Aug 12, 2026 \(11:59\sPM (UTC|GMT[+-]?\d*)\)/);
     const before = await facts(page);
     expect((await page.request.post('/fixture/advance/?phase=withdrawal')).ok()).toBe(true);
     await page.getByRole('button', { name: 'Reload next steps', exact: true }).click();

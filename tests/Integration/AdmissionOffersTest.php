@@ -173,6 +173,10 @@ final class AdmissionOffersTest extends TestCase
                 );
                 $deadline = $f->clock->now()->setTime(23, 59, 59)->format(DATE_ATOM);
                 self::assertSame($deadline, $progress()['offer_respond_by']);
+                // The letter carries the zone its date-only deadline was chosen in, so the screen names it.
+                $letter = $s->current($id, true);
+                self::assertSame($deadline, $letter['offer']['respond_by']);
+                self::assertSame($f->clock->now()->getTimezone()->getName(), $letter['timezone']);
                 $f->clock->time = $f->clock->now()->modify('+1 day');
                 self::assertSame('expired', $progress()['offer_status']);
                 self::assertSame($deadline, $progress()['offer_respond_by']);

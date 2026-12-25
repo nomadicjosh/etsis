@@ -64,6 +64,8 @@ final readonly class AdmissionOfferService
                 'offer' => $offer, 'application_status' => $a->status->value,
                 'policy' => $this->policy->offers(), 'entry_review_required' => $entryReviewRequired,
                 'withdrawal_pending' => $withdrawalPending,
+                // The institution's zone, so a response deadline is shown in the zone it was chosen in.
+                'timezone' => $this->clock->now()->getTimezone()->getName(),
                 'response_open' => !$entryReviewRequired && !$withdrawalPending && $offer !== null
                     && $a->status === ApplicationStatus::Accepted && $this->open($offer)];
             $this->authorize($a, $actor, $mine, false);

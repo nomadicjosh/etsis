@@ -12,6 +12,7 @@ return [
     'required' => trans('Applicant acceptance is required before matriculation.'),
     'optional' => trans('Applicant acceptance is optional under this offer’s policy.'),
     'deadline' => trans('Respond by: {date}'),
+    'deadline_end' => trans('Respond by the end of {date}'),
     'reference' => trans('Offer confirmation reference'),
     'lookup' => trans('Find a saved offer confirmation'),
     'check' => trans('Check saved offer confirmation'),

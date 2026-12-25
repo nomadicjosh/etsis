@@ -39,12 +39,23 @@
                 input.value = value; input.addEventListener('input', () => { dirty = true; });
                 form.append(node('div', { class: 'mb-3' }, node('label', { for: identity, class: 'form-label' }, text), input)); return input;
             };
-            const summary = (target, offer) => {
+            // The response deadline in the institution's zone, named: a date-only deadline reads as the end of that
+            // day there, with the viewer's own time added when their device is set to another zone (campus-time.js).
+            const deadline = (at, timezone) => {
+                const clock = window.campusTime;
+                if (!clock) return [L.deadline.replace('{date}', () => at)];
+                const where = typeof timezone === 'string' && timezone ? clock.zone(timezone) : clock.institution(), ended = clock.endOfDay(at, where, clock.labels.midnight_of ?? '{date}');
+                const [before, after = ''] = L[ended === null ? 'deadline' : 'deadline_end'].split('{date}');
+                const local = typeof clock.labels.your_time === 'string' ? clock.yourTime(at, where, clock.labels.your_time) : null;
+                return [before, node('time', { datetime: at }, ended ?? clock.instant(at, where)), after,
+                    ...(local === null ? [] : [node('span', { class: 'campus-local-time' }, ` ${local}`)])];
+            };
+            const summary = (target, offer, timezone = null) => {
                 target.append(node('h3', { class: 'h5 text-break' }, offer.title),
                     node('p', { class: 'badge text-bg-light' }, L.offer_status.replace('{status}', offer.status)),
                     node('p', { class: 'private-text text-break', style: 'white-space: pre-wrap' }, offer.message),
                     node('p', { class: 'form-text' }, offer.require_acceptance ? L.required : L.optional));
-                if (offer.respond_by) target.append(node('p', { class: 'form-text' }, L.deadline.replace('{date}', offer.respond_by)));
+                if (offer.respond_by) target.append(node('p', { class: 'form-text' }, ...deadline(offer.respond_by, timezone)));
             };
             const channel = staff ? 'staff' : 'owner';
             const validId = value => typeof value === 'string' && /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(value);
@@ -80,6 +91,7 @@
                         || typeof letter.message !== 'string' || !letter.message.trim() || typeof letter.require_acceptance !== 'boolean'
                         || !['pending', 'accepted', 'declined', 'cancelled'].includes(letter.status)
                         || (letter.respond_by !== null && !Number.isFinite(Date.parse(letter.respond_by)))))
+                    || (data.timezone !== undefined && (typeof data.timezone !== 'string' || data.timezone.length > 64))
                     || (data.response_open && (data.application_status !== 'accepted' || letter?.status !== 'pending'
                         || data.entry_review_required || data.withdrawal_pending))) invalid();
                 return data;
@@ -107,7 +119,7 @@
                 dirty = false; needsRefresh = false; policyPanel = null; capture = () => null;
                 body.replaceChildren(node('h2', { class: 'h5', tabindex: '-1' }, L.title));
                 const present = node('div'); body.append(present);
-                if (data.offer) summary(present, data.offer);
+                if (data.offer) summary(present, data.offer, data.timezone);
                 else present.append(node('p', {}, data.application_status === 'accepted' ? L.no_offer : L.not_accepted));
                 if (data.entry_review_required) present.append(node('p', { class: 'alert alert-info' }, L.entry_review));
                 if (data.withdrawal_pending) present.append(node('p', { class: 'alert alert-info' }, L.withdrawal));

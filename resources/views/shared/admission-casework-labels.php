@@ -166,6 +166,7 @@ return [
         'Your offer response is recorded. The admissions office must complete matriculation before registration.'
     ),
     'guidance_response_deadline' => trans('Offer response deadline · {value}'),
+    'guidance_response_deadline_end' => trans('Offer response deadline · end of {value}'),
     'guidance_offer_pending' => trans('Open your current offer to check its response deadline and available actions.'),
     'guidance_offer_expired' => trans('The response deadline has passed. Contact admissions to discuss your options.'),
     'guidance_offer_declined' => trans('You declined the current offer. Contact admissions to discuss your options.'),

@@ -56,3 +56,14 @@ test('a payload zone takes precedence over the page, and a page without config u
     assert.equal(bare.institution(), 'Europe/Berlin');
     assert.match(bare.recordText('2026-08-10T17:00:00Z'), /^Aug 10, 2026, 7:00\sPM GMT\+2$/);
 });
+
+test('a deadline at the last second of a day reads as the end of that day, and midnight as the end of the one before', () => {
+    const clock = load('America/Los_Angeles', { timezone: 'America/Los_Angeles',
+        labels: { ...labels, end_of_day_at: '{date} ({time})' } });
+    assert.match(clock.endOfDay('2026-08-12T23:59:59-07:00', 'America/Los_Angeles', labels.midnight_of),
+        /^Aug 12, 2026 \(11:59\sPM PDT\)$/);
+    assert.equal(clock.endOfDay('2026-08-31T07:00:00Z', 'America/Los_Angeles', labels.midnight_of), 'Aug 30, 2026 (midnight PDT)');
+    assert.equal(clock.endOfDay('2026-08-12T17:00:00Z', 'America/Los_Angeles', labels.midnight_of), null);
+    // Without the page's label the last second keeps its exact time.
+    assert.equal(load('America/Los_Angeles').endOfDay('2026-08-12T23:59:59-07:00', 'America/Los_Angeles', labels.midnight_of), null);
+});
