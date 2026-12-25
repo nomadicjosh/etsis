@@ -25,6 +25,8 @@ return [
     'due_on' => trans('Due {date}'),
     'opens_on' => trans('Opens {date}'),
     'closes_on' => trans('Closes {date}'),
+    'closes_end_of' => trans('Closes at the end of {date}'),
+    'due_end_of' => trans('Due by the end of {date}'),
     'priority_deadline' => trans('Action required by a deadline'),
     'priority_action' => trans('Action required'),
     'priority_info' => trans('For your information'),
@@ -43,6 +45,9 @@ return [
     'application_item' => trans('Send “{item}” for your {program} application ({term}).'),
     'application_request_pending' => trans('Admissions is reviewing your request about your {program} application.'),
     'application_in_review' => trans('Your {program} application for {term} is in review.'),
+    'hold_blocks_registration_office' => trans(
+        'A hold prevents registration. Contact {office} to resolve it.'
+    ),
     'hold_blocks_registration' => trans(
         'A hold prevents registration. Contact the student services office to resolve it.'
     ),

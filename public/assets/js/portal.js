@@ -645,17 +645,30 @@
             if (item.code === 'balance_due') values.amount = amount(item.params.amount_minor, item.params.currency);
             return fill(t[item.code], values);
         };
-        const dueLabel = item => item.code === 'registration_opens' ? t.opens_on
-            : item.code === 'registration_open' ? t.closes_on : (typeof item.due.on === 'string' ? t.due_on : t.due_by);
+        // A deadline at exactly midnight ends the previous day; say "the end of" that day instead of "12:00 AM".
+        const endOfDay = (at, timezone) => {
+            const parts = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: zone(timezone), hourCycle: 'h23',
+                year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' })
+                .formatToParts(new Date(at)).map(part => [part.type, part.value]));
+            if (parts.hour !== '00' || parts.minute !== '00' || parts.second !== '00') return null;
+            return new Date(Date.UTC(+parts.year, +parts.month - 1, +parts.day) - 86400000).toISOString().slice(0, 10);
+        };
+        const dueLabel = (item, ended) => item.code === 'registration_opens' ? t.opens_on
+            : item.code === 'registration_open' ? (ended ? t.closes_end_of : t.closes_on)
+                : (typeof item.due.on === 'string' ? t.due_on : (ended ? t.due_end_of : t.due_by));
         let rows = 0;
         const row = (item, timezone) => {
-            const parts = item.due ? fill(dueLabel(item), { date: '\u0000' }).split('\u0000') : [];
+            const ended = item.due && typeof item.due.at === 'string' && item.code !== 'registration_opens'
+                ? endOfDay(item.due.at, timezone) : null;
+            const parts = item.due ? fill(dueLabel(item, ended), { date: '\u0000' }).split('\u0000') : [];
             const sentenceId = `campus-next-step-${++rows}`;
             return el('li', { class: `campus-next-step campus-next-step-${item.priority}` },
                 el('p', { class: 'campus-next-step-priority mb-1' }, t[`priority_${item.priority}`]),
                 el('p', { class: 'mb-1 fw-semibold', id: sentenceId }, sentence(item)),
                 item.code === 'unavailable' ? el('p', { class: 'form-text mb-1' }, t.unavailable_help) : null,
-                item.due ? el('p', { class: 'mb-1' }, parts[0], when(item.due, timezone), parts[1] ?? '') : null,
+                item.due ? el('p', { class: 'mb-1' }, parts[0], ended
+                    ? el('time', { datetime: item.due.at }, when({ on: ended }, timezone).textContent)
+                    : when(item.due, timezone), parts[1] ?? '') : null,
                 item.code === 'unavailable' ? null : el('a', { href: item.link, 'aria-describedby': sentenceId }, t[`go_${item.area}`]));
         };
         const empty = data => el('div', {},

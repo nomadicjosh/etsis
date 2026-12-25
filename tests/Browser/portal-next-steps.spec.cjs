@@ -24,7 +24,7 @@ function step(area, code, priority, params = {}, due = null, link = null) {
 const studentSteps = [
     step('waitlists', 'waitlist_offer', 'deadline', { course: 'BIO-110', section: '02' }, { at: '2026-08-12T17:00:00Z' }),
     step('agreements', 'agreement_decide', 'deadline', { title: 'Fall housing terms', term: 'Fall 2026' }, { on: '2026-08-20' }),
-    step('holds', 'hold_blocks_registration', 'action'),
+    step('holds', 'hold_blocks_registration_office', 'action', { office: 'Fictional Records Office' }),
     step('accounts', 'balance_due', 'action', { amount_minor: 125000, currency: 'USD' }),
     step('registration', 'registration_open', 'info', { term: '2026FA' }, { at: '2026-08-31T07:00:00Z' }),
     step('waitlists', 'waitlist_place', 'info', { course: 'CHEM-201', section: '01', rank: 3 }),
@@ -75,10 +75,13 @@ test('a student sees prioritized next steps with text priorities, institution-ti
     await expect(items.nth(1)).toContainText('Review and respond to “Fall housing terms” (Fall 2026).');
     await expect(items.nth(1)).toContainText('Due Aug 20, 2026');
     await expect(items.nth(2)).toContainText('Action required');
-    await expect(items.nth(2)).toContainText('A hold prevents registration.');
+    await expect(items.nth(2)).toContainText('A hold prevents registration. Contact Fictional Records Office to resolve it.');
     await expect(items.nth(3)).toContainText('You have a balance of $1,250.00 due.');
     await expect(items.nth(4)).toContainText('For your information');
-    await expect(items.nth(4)).toContainText('Closes Aug 31, 2026');
+    // 07:00 UTC is midnight in Los Angeles: the window ends with Aug 30, not at "Aug 31, 12:00 AM".
+    await expect(items.nth(4)).toContainText('Closes at the end of Aug 30, 2026');
+    await expect(items.nth(4)).not.toContainText('12:00 AM');
+    await expect(items.nth(4).locator('time')).toHaveAttribute('datetime', '2026-08-31T07:00:00Z');
     await expect(items.nth(5)).toContainText('You are number 3 on the waitlist for CHEM-201 01.');
     await expect(items.nth(6)).toContainText('We couldn’t check enrollment agreements right now.');
     await expect(items.nth(6).getByRole('link')).toHaveCount(0);

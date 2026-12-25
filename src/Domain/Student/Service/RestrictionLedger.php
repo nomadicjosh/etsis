@@ -97,6 +97,13 @@ final readonly class RestrictionLedger
         return $this->load($person)['root']->playhead();
     }
 
+    /** The recorded current office of one hold, for owner guidance. Returns no notes, codes or history. */
+    public function currentOffice(EntityId $person, EntityId $hold, HistoryReadBudget $budget): ?EntityId
+    {
+        $office = $this->load($person, budget: $budget)['root']->offices()[$hold->value] ?? null;
+        return $office === null ? null : new EntityId($office);
+    }
+
     /** Internal privacy notice; never returns office details, notes or raw history. */
     public function directorySnapshot(EntityId $person, DateTimeImmutable $on, HistoryReadBudget $budget): array
     {

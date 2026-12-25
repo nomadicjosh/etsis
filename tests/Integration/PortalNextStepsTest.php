@@ -251,6 +251,40 @@ final class PortalNextStepsTest extends TestCase
         }
     }
 
+    public function testAHoldNamesItsRecordedOfficeWithoutItsCodeOrNote(): void
+    {
+        $s = new SisFixture();
+        $campus = new CampusFixture($s);
+        $owner = $s->access->actor;
+        $student = $s->student();
+        $s->restrictions()->create(new Restriction(
+            EntityId::generate(),
+            $student->personId,
+            'OFFICEHOLD',
+            99,
+            new DateRange(new DateTimeImmutable('2026-01-01')),
+            true,
+        ), 'Fictional private hold note.', $s->office);
+        $s->access->actor = $owner;
+        $s->access->staff = false;
+        $facts = $this->facts($s);
+
+        $result = $this->service($campus)->forOwner($student->personId);
+
+        self::assertSame($facts, $this->facts($s));
+        $holds = array_values(array_filter(
+            $result['items'],
+            static fn(array $item): bool => $item['area'] === 'holds',
+        ));
+        self::assertCount(1, $holds);
+        self::assertSame('hold_blocks_registration_office', $holds[0]['code']);
+        self::assertSame(['office' => 'Fictional Registrar'], $holds[0]['params']);
+        $json = json_encode($result, JSON_THROW_ON_ERROR);
+        foreach (['OFFICEHOLD', 'Fictional private hold note.', $s->office->value] as $text) {
+            self::assertStringNotContainsString($text, $json);
+        }
+    }
+
     private function service(
         CampusFixture $campus,
         ?AdmissionCaseworkService $casework = null,
@@ -262,7 +296,11 @@ final class PortalNextStepsTest extends TestCase
             $s->access,
             $s->clock,
             new ApplicationNextSteps($campus->repository, $casework ?? self::casework($s)),
-            new HoldNextSteps($holds ?? $s->registration),
+            new HoldNextSteps(
+                $holds ?? $s->registration,
+                $s->restrictionLedger(),
+                new \Infrastructure\Persistence\Repository\SqlOfficeRepository($s->sql),
+            ),
             new WaitlistNextSteps($s->waitlists()),
             new RegistrationNextSteps($campus->repository, $s->admissions, $s->windowPolicies()),
             new BalanceNextSteps($campus->service),
