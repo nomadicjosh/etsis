@@ -602,6 +602,9 @@ for (const mismatch of [null, 'student_id', 'person_id', 'assignment_id', 'opera
             if (mismatch) receipt[mismatch] = id(802);
             await route.fulfill({ json: { receipt } });
         });
+        // The first history page moves focus to its status when it loads; open the finder after that, or the
+        // focus move can take the Enter key from the summary.
+        await expect(page.getByRole('status').filter({ hasText: 'Decisions on this page' })).toBeFocused();
         await page.locator('summary').filter({ hasText: 'Find a specialization receipt' }).press('Enter');
         await page.getByLabel('Specialization decision reference', { exact: true }).fill(operation);
         await b(page, 'Find a specialization receipt').press('Enter');

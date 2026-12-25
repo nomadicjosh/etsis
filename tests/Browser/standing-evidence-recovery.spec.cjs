@@ -63,12 +63,15 @@ for (const stage of ['standing_view', 'terms', 'loads', 'calculate', 'standing_r
 test('posting-term query and cursor recover independently from retained-load pages and keep raw search drafts', async ({ page }) => {
     const state = await prepared(page);
     await click(page, 'Choose proposal term'); await click(page, 'More posting terms');
+    // Faults apply to the next request the fixture receives, so wait until each continuation page has loaded.
+    await expect(page.getByRole('button', { name: 'Previous posting terms', exact: true })).toBeVisible();
     const input = page.getByLabel('Find a posting term', { exact: true }); await input.fill('  TERM.22  ');
     state.faults.terms = 503; await click(page, 'Search posting terms');
     await expect(input).toHaveValue('  TERM.22  '); await click(page, 'Retry standing evidence read');
     await expect(page.getByRole('button', { name: 'Use this posting term', exact: true })).toHaveCount(1);
     await click(page, 'Back to academic standing'); await draft(page);
     await loadPage(page); await click(page, 'More determinations');
+    await expect(page.getByRole('button', { name: 'Previous determinations', exact: true })).toBeVisible();
     const before = state.requests.filter(call => call.stage === 'loads').at(-1).data;
     state.faults.loads = 503; await click(page, 'Refresh these determinations'); await click(page, 'Retry standing evidence read');
     expect(state.requests.filter(call => call.stage === 'loads').at(-1).data).toEqual(before);

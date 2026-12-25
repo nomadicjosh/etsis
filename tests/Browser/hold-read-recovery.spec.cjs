@@ -83,7 +83,7 @@ test('failed next note page preserves the accepted page and retries the exact cu
     ).toEqual([id(4951), id(4951)]);
     await b(page, 'Previous note page').click();
     await expect(notes(page).locator('article')).toHaveCount(50);
-    expect(reads(f, 'notes').at(-1).data.after).toBe('');
+    await expect.poll(() => reads(f, 'notes').at(-1)?.data.after).toBe('');
 });
 test('initial note failure has a local retry and leaves independently read hold facts available', async ({
     page,
@@ -130,9 +130,9 @@ test('note and history accepted pages survive a deliberate return with fresh aut
     ).toHaveCount(20);
     await b(page, 'Back to restriction').click();
     await expect(notes(page).locator('article')).toHaveCount(1);
-    expect(reads(f, 'notes').at(-1).data.after).toBe(id(4951));
+    await expect.poll(() => reads(f, 'notes').at(-1)?.data.after).toBe(id(4951));
     await history(page);
-    expect(reads(f, 'history').at(-1).data.cursor).toBe(
+    await expect.poll(() => reads(f, 'history').at(-1)?.data.cursor).toBe(
         'fictional-cursor-41-20',
     );
 });
@@ -184,13 +184,13 @@ test('failed history continuation retries the same opaque cutoff cursor and firs
     f.appendHistory();
     await b(page, 'Back to restriction').click();
     await history(page);
-    expect(reads(f, 'history').at(-1).data.cursor).toBe(
+    await expect.poll(() => reads(f, 'history').at(-1)?.data.cursor).toBe(
         'fictional-cursor-41-20',
     );
     await b(page, 'First history page').click();
-    expect(reads(f, 'history').at(-1).data.cursor).toBe('');
+    await expect.poll(() => reads(f, 'history').at(-1)?.data.cursor).toBe('');
     await b(page, 'Next history page').click();
-    expect(reads(f, 'history').at(-1).data.cursor).toBe(
+    await expect.poll(() => reads(f, 'history').at(-1)?.data.cursor).toBe(
         'fictional-cursor-42-20',
     );
 });
@@ -207,7 +207,7 @@ for (const status of [400, 409, 410, 422])
             'This page or cursor is unavailable',
         );
         await b(page, 'First history page').click();
-        expect(reads(f, 'history').at(-1).data.cursor).toBe('');
+        await expect.poll(() => reads(f, 'history').at(-1)?.data.cursor).toBe('');
     });
 for (const [name, change] of [
     ['hold', (r) => ({ ...r, id: id(99) })],
@@ -448,7 +448,7 @@ test('fifty sparse history pages stop with an explicit bound and first-page disc
     expect(reads(f, 'history')).toHaveLength(50);
     await b(page, 'First history page').click();
     await expect(b(page, 'Next history page')).toBeEnabled();
-    expect(reads(f, 'history').at(-1).data.cursor).toBe('');
+    await expect.poll(() => reads(f, 'history').at(-1)?.data.cursor).toBe('');
 });
 test('closing a hold clears saved note/history cursors before the next opening', async ({
     page,
@@ -462,10 +462,10 @@ test('closing a hold clears saved note/history cursors before the next opening',
     await expect(page.locator('#record-drawer')).not.toHaveClass(/show/);
     await b(page, 'Review hold').click();
     await expect(notes(page).locator('article')).toHaveCount(50);
-    expect(reads(f, 'notes').at(-1).data.after).toBe('');
+    await expect.poll(() => reads(f, 'notes').at(-1)?.data.after).toBe('');
     await history(page);
     await expect(b(page, 'Next history page')).toBeEnabled();
-    expect(reads(f, 'history').at(-1).data.cursor).toBe('');
+    await expect.poll(() => reads(f, 'history').at(-1)?.data.cursor).toBe('');
 });
 
 test('handoff reference lookup retires edited replies and retries only the selected read', async ({ page }) => {

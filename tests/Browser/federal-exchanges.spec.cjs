@@ -586,19 +586,25 @@ test('Federal exchange staff prepare handoff download transfer and independently
 
 test('Federal exchange preserves exact accepted receipts through lost replies and failed saved-status retrieval', async ({ page }) => {
     const s = await fixture(page); await prepare(page);
-    await page.getByRole('button', { name: 'Review federal action', exact: true }).click(); s.uncertain = true;
-    await page.getByRole('button', { name: 'Confirm federal action', exact: true }).click();
+    const confirm = page.getByRole('button', { name: 'Confirm federal action', exact: true });
+    // Faults apply to the next matching request, so arm them only after the review has returned, and read the
+    // retried requests only after the retry has been sent.
+    await page.getByRole('button', { name: 'Review federal action', exact: true }).click();
+    await expect(confirm).toBeVisible(); s.uncertain = true;
+    await confirm.click();
     await expect(page.getByRole('button', { name: 'Edit federal action', exact: true })).toHaveCount(0);
     await page.getByRole('button', { name: 'Retry exact confirmation', exact: true }).click();
+    const preparations = () => s.calls.filter(c => c.path.endsWith('/prepare/confirm/'));
+    await expect.poll(() => preparations().length).toBe(2);
     expect(s.files).toHaveLength(1); expect(s.version).toBe(2);
-    const preparations = s.calls.filter(c => c.path.endsWith('/prepare/confirm/'));
-    expect(preparations[0].input).toEqual(preparations[1].input);
+    expect(preparations()[0].input).toEqual(preparations()[1].input);
     await evidence(page, 'Review private SAIG handoff'); await page.getByRole('button', { name: 'Review federal action', exact: true }).click();
-    s.reloadFail = true; await page.getByRole('button', { name: 'Confirm federal action', exact: true }).click();
+    await expect(confirm).toBeVisible(); s.reloadFail = true; await confirm.click();
     await page.getByRole('button', { name: 'Retry exact confirmation', exact: true }).click();
+    const handoffs = () => s.calls.filter(c => c.path.endsWith(`/${id(50)}/confirm/`));
+    await expect.poll(() => handoffs().length).toBe(2);
     expect(s.files[0].version).toBe(2);
-    const handoffs = s.calls.filter(c => c.path.endsWith(`/${id(50)}/confirm/`));
-    expect(handoffs[0].input).toEqual(handoffs[1].input); expect(s.errors).toEqual([]);
+    expect(handoffs()[0].input).toEqual(handoffs()[1].input); expect(s.errors).toEqual([]);
 });
 
 test('Federal exchange edits invalidate qualifications and ignore delayed reviews of older drafts', async ({ page }) => {

@@ -719,10 +719,12 @@ test("degree composer selects pinned blocks, keeps unsaved fields while editing 
     const f = await fixture(page, { linkedProgram: true });
     await openDegree(page);
     await page.getByRole("button", { name: "Set up an academic year", exact: true }).click();
-    expect(f.calls.find((c) => c.path === "/sis/academic-years/").body).toEqual({});
+    // The academic-year read starts after the click returns; wait for the request rather than its timing.
+    const yearReads = () => f.calls.filter((c) => c.path === "/sis/academic-years/");
+    await expect.poll(() => yearReads()[0]?.body).toEqual({});
     await page.getByLabel("Academic year search", { exact: true }).fill("  2027  ");
     await page.getByRole("dialog").getByRole("button", { name: "Search", exact: true }).click();
-    expect(f.calls.filter((c) => c.path === "/sis/academic-years/").at(-1).body).toEqual({ search: "2027" });
+    await expect.poll(() => yearReads().at(-1)?.body).toEqual({ search: "2027" });
     await page.getByLabel("Academic year search", { exact: true }).fill("  ");
     await page.getByRole("dialog").getByRole("button", { name: "Search", exact: true }).click();
     await page.getByRole("button", { name: "Use 2027-2028", exact: true }).click();

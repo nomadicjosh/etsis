@@ -149,11 +149,15 @@ test('edits invalidate proof and stale confirmation keeps the draft until access
     await page.getByLabel('Tuition', { exact: true }).fill('501');
     await expect(page.getByRole('button', { name: 'Confirm attendance budget', exact: true })).toHaveCount(0);
     await page.getByLabel('Individual adjustment evidence reference', { exact: true }).fill('FICTIONAL.REVIEW');
-    await page.getByRole('button', { name: 'Review attendance budget', exact: true }).click(); s.stale = true;
+    await page.getByRole('button', { name: 'Review attendance budget', exact: true }).click();
+    // Change the source only after the review has returned its proof, so the review itself is unaffected.
+    await expect(page.getByRole('button', { name: 'Confirm attendance budget', exact: true })).toBeVisible(); s.stale = true;
     await page.getByRole('button', { name: 'Confirm attendance budget', exact: true }).click();
     await expect(page.getByLabel('Tuition', { exact: true })).toHaveValue('501');
     await expect(page.getByRole('button', { name: 'Confirm attendance budget', exact: true })).toHaveCount(0);
-    await page.getByRole('button', { name: 'Review attendance budget', exact: true }).click(); s.denied = true;
+    await page.getByRole('button', { name: 'Review attendance budget', exact: true }).click();
+    // Change the source only after the review has returned its proof, so the review itself is unaffected.
+    await expect(page.getByRole('button', { name: 'Confirm attendance budget', exact: true })).toBeVisible(); s.denied = true;
     await page.getByRole('button', { name: 'Confirm attendance budget', exact: true }).click();
     await expect(page.getByText('This attendance budget is no longer available to your account.')).toBeVisible();
     await expect(page.getByLabel('Tuition', { exact: true })).toHaveCount(0); expect(s.errors).toEqual([]);

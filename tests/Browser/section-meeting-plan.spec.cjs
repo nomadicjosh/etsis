@@ -1,6 +1,8 @@
 const { test, expect } = require('@playwright/test');
 const AxeBuilder = require('@axe-core/playwright').default;
 const id = n => String(n).padStart(26, '0');
+// The workspace polls import and Moodle grade-import notices on its own timer; they are not meeting-plan requests.
+const workflowCalls = state => state.calls.filter(call => !call.path.endsWith('/notices/'));
 
 async function fixture(page, { pending = false, empty = false, faculty = null, office = false, published = false, setupFailure = 0 } = {}) {
     const state = { calls: [], errors: [], published: null, pending, empty, delay: false, release: null,
@@ -167,7 +169,7 @@ test('faculty warning needs acknowledgement before publishing and retains its re
 test('meeting guidance keeps an unfinished reason and focuses existing details without requests', async ({ page }) => {
     const state = await fixture(page, { faculty: 'warn' });
     await page.getByLabel('Reason for publication').fill('Fictional unsaved reason');
-    const count = state.calls.length;
+    const count = workflowCalls(state).length;
     await page.locator('[data-review-guide] > summary').click();
     await expect(page.locator('[data-review-guide]')).toContainText('Acknowledge faculty warnings');
     await page.getByRole('button', { name: 'Show faculty review', exact: true }).click();
@@ -175,7 +177,7 @@ test('meeting guidance keeps an unfinished reason and focuses existing details w
     await page.getByRole('button', { name: 'Show meeting times', exact: true }).click();
     await expect(page.getByRole('region', { name: 'Approved working meetings', exact: true })).toBeFocused();
     await expect(page.getByLabel('Reason for publication')).toHaveValue('Fictional unsaved reason');
-    expect(state.calls.length).toBe(count);
+    expect(workflowCalls(state).length).toBe(count);
     await page.setViewportSize({ width: 320, height: 900 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     expect((await new AxeBuilder({ page }).include('#record-drawer').analyze()).violations).toEqual([]);
