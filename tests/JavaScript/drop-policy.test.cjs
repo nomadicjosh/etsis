@@ -25,8 +25,10 @@ async function fixture({ changed = false, interrupted = false, legacy = false, r
                 if (interrupted && ++commits === 1) throw Error('Fictional connection interruption');
                 return { publication_id, version: 1 };
             }
-            if (path.includes('history/')) return { items: [{ definition, version: 0, recorded_at: '2026-08-10',
-                observed_previous_policy: { windows: [{ through: null, grade_code: '<img>' }] } }], next_cursor: null };
+            // A history page names its scope, cursor and stable end, as the service returns it.
+            if (path.includes('history/')) return { term_id: definition.term_id, section_id: null, cursor: null,
+                through_version: 1, items: [{ publication_id, position: 1, definition, version: 0, recorded_at: '2026-08-10',
+                    observed_previous_policy: { windows: [{ through: null, grade_code: '<img>' }] } }], next_cursor: null };
             return catalog;
         },
         openDrawer: () => body, notify: message => messages.push(message), task: run => run(),

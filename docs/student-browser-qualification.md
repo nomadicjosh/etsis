@@ -1643,6 +1643,8 @@ Resolve the PHP interpreter configured for this project in PhpStorm, then run fr
 ETSIS_TEST_PHP=/path/to/configured/php npm run test:student-workflows
 ```
 
+Run `npm run test:js` for the browser-free JavaScript checks in `tests/JavaScript`. Their fixtures answer with the same response shape as the services they stand in for, so a stricter screen check fails there first.
+
 For bounded sequential batches, append `-- --shard=1/3` to that command, wait for it to complete, then run `-- --shard=2/3` and `-- --shard=3/3` sequentially. Shards may contain different counts because complete files stay together. Overlapping focused reruns are not additional cases.
 
 The dedicated configuration starts a loopback server on port 8128 and runs one browser worker. The ordinary view-fixture browser configuration excludes these specifications, so they cannot accidentally run against canned APIs. Every case receives its own randomly named private fixture directory, database and fictional encryption keys. The runner removes these directories when its owning process exits. If the runner is forcibly killed, remove only its abandoned `etsis-student-browser-*` temporary directory after confirming that its server has stopped.

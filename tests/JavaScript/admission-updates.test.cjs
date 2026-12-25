@@ -55,8 +55,14 @@ function fixture(request, search = '') {
         createAdmissionChangeRequests: () => ({ mount: () => ({ beforeLeave: () => true }) }),
     };
     vm.runInNewContext(source, { window, URLSearchParams }, { timeout: 500, filename: 'admission-casework.js' });
+    // The list endpoint echoes the filter and cursor it answered; the feed refuses a page that does not.
+    const echo = (url, data) => {
+        if (!url.startsWith('/portal/api/admissions-updates/?') || !data || typeof data !== 'object') return data;
+        const query = new URLSearchParams(url.slice(url.indexOf('?') + 1)), at = query.get('after_at');
+        return { include_read: query.get('include_read') === '1', after: at ? { at, id: query.get('after') } : null, ...data };
+    };
     window.createAdmissionCasework({ node, task, notify() {}, request: async (...args) => {
-        calls.push(args); return request(...args);
+        calls.push(args); return echo(args[0], await request(...args));
     } }).updates(root);
     const descendants = element => [element, ...element.children.flatMap(descendants)];
     const button = name => {
