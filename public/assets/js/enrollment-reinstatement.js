@@ -187,7 +187,7 @@ window.createEnrollmentReinstatement = function (ui) {
                 valid: plan => validReview(plan, student, record, reason), blocked: plan => !plan.can_confirm,
                 present: plan => { reviewedReason = plan.reason;
                     return [node('h3', { class: 'text-break' }, `${plan.section.code} · ${plan.student.given_name} ${plan.student.family_name}`),
-                        paragraph(labels.guidance), paragraph(format('restoration', { when: plan.withdrawn_at,
+                        paragraph(labels.guidance), paragraph(format('restoration', { when: window.campusTime ? window.campusTime.recordText(plan.withdrawn_at) : plan.withdrawn_at,
                             origin: plan.restored_status === 'A' ? labels.staff_origin : labels.self_origin, credits: plan.attempted_milli / 1000 })),
                         ...plan.registered_credit_restoration ? [paragraph(format('quantity', {
                             current: plan.registered_credit_restoration.registered_milli / 1000, count: plan.registered_credit_restoration.correction_count,

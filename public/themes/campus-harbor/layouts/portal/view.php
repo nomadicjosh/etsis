@@ -233,6 +233,11 @@ foreach (['primary', 'secondary', 'footer'] as $menuSlot) {
         <script defer src="/assets/js/transcript-copies.js"></script>
         <script defer src="/assets/js/owner-directory-privacy.js"></script>
         <script defer src="/assets/js/booking-updates.js"></script>
+        <script id="campus-time-config" type="application/json"><?= json_encode(
+            ['timezone' => (string) \Codefy\Framework\Helpers\config('app.timezone', 'UTC'),
+                'labels' => require dirname(__DIR__, 5) . '/resources/views/shared/campus-time-labels.php'],
+            JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_THROW_ON_ERROR
+        ); ?></script>
         <script defer src="/assets/js/campus-time.js"></script>
         <script defer src="/assets/js/portal.js"></script>
     </head>

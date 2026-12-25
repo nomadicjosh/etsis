@@ -19,10 +19,8 @@ window.createWaitlistRequests = function (ui) {
         && ['active', 'cancelled', 'removed', 'registered', 'expired'].includes(item.status) && credits(item.credits_milli)
         && date(item.requested_at) && validOffer(item.offer) && (item.offer === undefined || item.status === 'active')
         && (item.status === 'active' ? integer(item.rank) && item.rank >= 1 && item.rank <= 100 : item.rank === null);
-    const formatter = new Intl.DateTimeFormat(undefined, {
-        year:'numeric', month:'short', day:'numeric', hour:'numeric', minute:'2-digit', timeZoneName:'short',
-    });
-    const time = value => node('time', {datetime:value}, formatter.format(new Date(value)));
+    // A recorded moment, such as when the request was made, in the institution's zone with the student's own time.
+    const time = value => node('span', {}, ...window.campusTime.record(node, value));
     // Instants are shown in the institution's time zone as recorded by the server, with the student's own time
     // added when their device is set to another zone (campus-time.js).
     const clock = window.campusTime;

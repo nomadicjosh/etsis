@@ -3,6 +3,10 @@
  * A deadline at exactly midnight there is the end of the previous day, said with the zone. When the device is set
  * to another time zone, the same instant is added in the student's own time: midnight at the institution is a
  * different moment for a student studying from another time zone or country. Calendar dates are never converted.
+ *
+ * Recorded moments (when something was registered, withdrawn, prepared or delivered) read the same way, without the
+ * midnight wording: they happened at an exact time. A page gives the institution's zone and the two labels in a
+ * <script id="campus-time-config" type="application/json"> element; payloads that name a zone take precedence.
  */
 window.campusTime = (function () {
     'use strict';
@@ -47,5 +51,33 @@ window.campusTime = (function () {
         if (same(device) === same(zone(timezone))) return null;
         return fill(yourLabel, { time: new Date(at).toLocaleString(undefined, { ...options, timeZone: device }) });
     };
-    return Object.freeze({ fill, zone, instant, day, endOfDay, yourTime });
+    const page = (() => {
+        try {
+            const element = typeof document === 'object' ? document.getElementById('campus-time-config') : null;
+            const value = element ? JSON.parse(element.textContent) : null;
+            return value && typeof value === 'object' ? value : {};
+        } catch {
+            return {};
+        }
+    })();
+    const labels = page.labels && typeof page.labels === 'object' ? page.labels : {};
+    /** The institution's zone from the page, else the device's zone, else UTC. */
+    const institution = () => typeof page.timezone === 'string' && page.timezone ? zone(page.timezone) : (device ?? 'UTC');
+    /**
+     * A recorded moment as nodes: <time> in the institution's zone, named, then the student's own time when their
+     * device differs. `make` is the caller's element factory, (tag, attributes, ...children).
+     */
+    const record = (make, at, timezone = null) => {
+        const where = typeof timezone === 'string' && timezone ? timezone : institution();
+        const local = typeof labels.your_time === 'string' ? yourTime(at, where, labels.your_time) : null;
+        return [make('time', { datetime: at }, instant(at, where)),
+            ...(local === null ? [] : [make('span', { class: 'campus-local-time' }, ` ${local}`)])];
+    };
+    /** The same recorded moment as plain text, for table cells and sentences. */
+    const recordText = (at, timezone = null) => {
+        const where = typeof timezone === 'string' && timezone ? timezone : institution();
+        const local = typeof labels.your_time === 'string' ? yourTime(at, where, labels.your_time) : null;
+        return local === null ? instant(at, where) : `${instant(at, where)} ${local}`;
+    };
+    return Object.freeze({ fill, zone, instant, day, endOfDay, yourTime, institution, labels, record, recordText });
 }());

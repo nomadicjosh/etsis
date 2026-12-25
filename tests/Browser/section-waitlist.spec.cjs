@@ -1155,6 +1155,18 @@ test.describe('waitlist times on a device in another time zone', () => {
         await expect(body).toContainText(/Register by the end of Aug 30, 2026 \(midnight PDT\) \(Aug 31, 2026, 4:00\sPM\sGMT\+9 your time\)/);
         expect(f.errors).toEqual([]);
     });
+    test('the recorded request time names the institution zone and adds the student\'s own time', async ({ page }) => {
+        const f = await ownerFixture(page, true, { historyPage: requestPage });
+        await page.goto('/portal/student/registration/');
+        await page.getByRole('button', { name: 'Your waitlist requests', exact: true }).click();
+        const row = page.locator(`[data-waitlist-entry="${id(600)}"]`);
+        // The page gives the institution's zone; 10:00 AM in Los Angeles is 2:00 AM the next day in Tokyo.
+        expect(JSON.parse(await page.locator('#campus-time-config').textContent()).timezone).toBe('America/Los_Angeles');
+        await expect(row.locator('time[datetime="2026-08-10T10:00:00-07:00"]')).toContainText(/Aug 10, 2026, 10:00\sAM\sPDT/);
+        await expect(row).toContainText(/PDT \(Aug 11, 2026, 2:00\sAM\sGMT\+9 your time\)/);
+        await accessible(page);
+        expect(f.errors).toEqual([]);
+    });
     test('a lottery draw time adds the student\'s own time', async ({ page }) => {
         const lottery = { draw_at: '2027-01-15T17:30:00Z', drawn: false, timezone: 'America/Los_Angeles' };
         const { f, body } = await openOwnWaitlist(page, { lottery, priorityGroup: { rank: 1, of: 3, label: 'Psychology majors' },

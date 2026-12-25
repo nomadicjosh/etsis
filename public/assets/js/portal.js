@@ -4093,10 +4093,8 @@
                     el('p', { class: 'form-text' }, t('enrollment_labels_' + data.label_source)),
                     el('dl', { class: 'record-summary record-summary-paired' },
                         el('div', {}, el('dt', {}, t('enrollment_current_status')), el('dd', {}, t(`enrollment_${data.status}`))),
-                        el('div', {}, el('dt', {}, t('enrollment_effective')), el('dd', {}, el('time', { datetime: data.effective_at },
-                            new Date(data.effective_at).toLocaleString(undefined, {
-                                year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short',
-                            }))))), ...(originalDecision ? [originalDecision()] : []),
+                        el('div', {}, el('dt', {}, t('enrollment_effective')), el('dd', {},
+                            ...window.campusTime.record(el, data.effective_at)))), ...(originalDecision ? [originalDecision()] : []),
                     ...(!originalDecision && data.label_source !== 'observed' && ['dropped', 'withdrawn'].includes(data.status)
                         ? [closureCharge(data, api)] : []),
                     ...(!fromWaitlist && data.waitlist_entry_id ? [el('p', {}, el('a', {
@@ -4225,9 +4223,10 @@
                         const title = el('h2', { class: 'h5', tabindex: '-1' }, t('standing_saved_title'));
                         root.replaceChildren(el('section', { 'aria-label': t('standing_saved_title') }, title,
                             el('p', { class: 'text-break' }, t('standing_saved_number').replace('{reference}', () => reference)),
-                            data.recorded_at ? el('p', {}, t('standing_saved_recorded_at').replace('{date}', () =>
-                                new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'long' })
-                                    .format(new Date(data.recorded_at)))) : null,
+                            data.recorded_at ? el('p', {}, ...(() => {
+                                const [before, after = ''] = t('standing_saved_recorded_at').split('{date}');
+                                return [before, ...window.campusTime.record(el, data.recorded_at), after];
+                            })()) : null,
                             el('p', {}, t('standing_saved_context')),
                             data.items.length ? periods(el, t, data.items) : el('p', {}, t('standing_no_periods'))),
                             back());
@@ -4356,10 +4355,7 @@
                 for (const field of ['prepared_at', 'delivered_at']) {
                     if (!Object.hasOwn(record, field)) continue;
                     const value = record[field];
-                    const timestamp = new Intl.DateTimeFormat(undefined, {
-                        dateStyle: 'medium', timeStyle: 'short',
-                    }).format(new Date(value));
-                    fields.push([field, el('time', { datetime: value }, timestamp)]);
+                    fields.push([field, el('span', {}, ...window.campusTime.record(el, value))]);
                 }
                 const facts = el('dl', { class: 'record-summary record-summary-paired', tabindex: '-1' },
                     ...fields.map(([key, value]) => el('div', {}, el('dt', {}, t[`transcript_${key}`]), el('dd', {}, value))));

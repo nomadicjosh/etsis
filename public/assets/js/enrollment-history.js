@@ -4,6 +4,8 @@ window.createEnrollmentHistory = function (ui) {
     const { node, request, labels: t, start, id, text, integer, instant, bounded, validChanges } = ui;
     const format = (key, values = {}) => t[key].replace(/\{(\w+)\}/g, (_, key) => String(values[key]));
     const paragraph = value => node('p', { class: 'form-text text-break' }, value);
+    // Recorded moments in the institution's zone, named, with the viewer's own time when their device differs.
+    const stamp = value => window.campusTime ? window.campusTime.recordText(value) : new Date(value).toLocaleString();
     const closure = item => ['early_drop', 'late_drop'].includes(item.action);
     const date = value => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)
         && Number.isFinite(Date.parse(`${value}T12:00:00Z`))
@@ -210,7 +212,7 @@ window.createEnrollmentHistory = function (ui) {
                                 || !Number.isSafeInteger(receipt.current_version) || receipt.current_version < receipt.version
                                 || typeof receipt.recorded_at !== 'string' || !Number.isFinite(Date.parse(receipt.recorded_at))) return s.deny();
                             status.textContent = receipt.status === 'attributed' ? t.marks_original_attributed : t.marks_original_voided;
-                            output.append(attributionReference(reference), paragraph(new Date(receipt.recorded_at).toLocaleString()));
+                            output.append(attributionReference(reference), paragraph(stamp(receipt.recorded_at)));
                             if (receipt.current_version > receipt.version) output.append(paragraph(t.marks_later_attribution));
                         } catch (error) {
                             if (!current() || !attribution.contains(form)) return;
@@ -639,7 +641,8 @@ window.createEnrollmentHistory = function (ui) {
                 host.append(node('div', { class: 'table-responsive', tabindex: '0', role: 'region', 'aria-label': t.decisions },
                     ui.table([t.decision, t.order, t.effective, t.recorded_column], items.map(item => [
                         closure(item) ? node('div', {}, t[item.action], closureEvidence(item)) : t[item.action],
-                        item.section_sequence ?? t.unknown, item.effective_at ?? t.unknown, item.recorded_at,
+                        item.section_sequence ?? t.unknown, item.effective_at ? stamp(item.effective_at) : t.unknown,
+                        stamp(item.recorded_at),
                     ]), t.decisions)));
                 for (const item of items) {
                     if (item.offering_changes?.length) host.append(ui.changes(item.offering_changes, item.recorded_at));
@@ -698,7 +701,7 @@ window.createEnrollmentHistory = function (ui) {
                     if (record.selected_credits_milli != null) panel.append(paragraph(format('selected_credits', { credits: record.selected_credits_milli / 1000 })));
                     const window = record.registration_window;
                     if (window?.opens_at) panel.append(paragraph(format('accepted_window', {
-                        opens: new Date(window.opens_at).toLocaleString(), closes: new Date(window.closes_at).toLocaleString(), limit: window.course_limit,
+                        opens: stamp(window.opens_at), closes: stamp(window.closes_at), limit: window.course_limit,
                         publication: window.status === 'published' ? format('window_version', { version: window.version }) : t.unknown_window,
                     })));
                     if (window?.courses_before !== undefined) panel.append(paragraph(format('accepted_course_count', {
