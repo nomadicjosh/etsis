@@ -25,6 +25,7 @@ final readonly class ApplicationNextSteps
     public function __construct(
         private CampusRepository $repository,
         private AdmissionCaseworkService $casework,
+        private TermNames $names,
     ) {
     }
 
@@ -55,7 +56,10 @@ final readonly class ApplicationNextSteps
         }
         $params = [
             'program' => (string) ($row['program_code'] ?? ''),
-            'term' => (string) ($row['term_code'] ?? ''),
+            'term' => $this->names->label(
+                isset($row['entry_term_id']) ? (string) $row['entry_term_id'] : null,
+                (string) ($row['term_code'] ?? ''),
+            ),
         ];
         $status = $view['application_status'];
         if ($status === 'unverified') {

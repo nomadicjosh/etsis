@@ -7,6 +7,8 @@ const person = id(1), student = id(2);
 const shots = process.env.NEXT_STEPS_SCREENSHOTS;
 const home = '/portal/student/';
 const list = page => page.locator('.campus-next-steps');
+// The device matches the institution's zone unless a test says otherwise, so no second time is shown.
+test.use({ timezoneId: 'America/Los_Angeles' });
 
 function me(students) {
     return { person: { id: person, given_name: 'Jordan', family_name: 'Rivera', institutional_id: 'S-FICTION' },
@@ -78,9 +80,10 @@ test('a student sees prioritized next steps with text priorities, institution-ti
     await expect(items.nth(2)).toContainText('A hold prevents registration. Contact Fictional Records Office to resolve it.');
     await expect(items.nth(3)).toContainText('You have a balance of $1,250.00 due.');
     await expect(items.nth(4)).toContainText('For your information');
-    // 07:00 UTC is midnight in Los Angeles: the window ends with Aug 30, not at "Aug 31, 12:00 AM".
-    await expect(items.nth(4)).toContainText('Closes at the end of Aug 30, 2026');
+    // 07:00 UTC is midnight in Los Angeles: the window ends with Aug 30 there, and the zone is named.
+    await expect(items.nth(4)).toContainText(/Closes at the end of Aug 30, 2026 \(midnight PDT\)/);
     await expect(items.nth(4)).not.toContainText('12:00 AM');
+    await expect(list(page)).not.toContainText('your time');
     await expect(items.nth(4).locator('time')).toHaveAttribute('datetime', '2026-08-31T07:00:00Z');
     await expect(items.nth(5)).toContainText('You are number 3 on the waitlist for CHEM-201 01.');
     await expect(items.nth(6)).toContainText('We couldn’t check enrollment agreements right now.');
@@ -94,6 +97,25 @@ test('a student sees prioritized next steps with text priorities, institution-ti
     if (shots) await page.screenshot({ path: `${shots}/student-next-steps.png`, fullPage: true });
     expect(seen.filter(path => path === '/portal/api/next-steps/')).toHaveLength(1);
     expect(errors).toEqual([]);
+});
+
+test.describe('a student whose device is in another time zone', () => {
+    test.use({ timezoneId: 'Asia/Tokyo' });
+    test('also sees each deadline in their own time', async ({ page }) => {
+        await mock(page, { steps: studentSteps, more: 2 });
+        await page.goto(home);
+        const items = list(page).locator('ol > li');
+        await expect(items).toHaveCount(7);
+        // 17:00 UTC is 10:00 AM in Los Angeles and 2:00 AM the next day in Tokyo.
+        await expect(items.nth(0)).toContainText(/10:00\sAM\sPDT/);
+        await expect(items.nth(0)).toContainText(/\(Aug 13, 2026, 2:00\sAM\sGMT\+9 your time\)/);
+        // Midnight in Los Angeles is 4:00 PM in Tokyo on Aug 31.
+        await expect(items.nth(4)).toContainText(/Closes at the end of Aug 30, 2026 \(midnight PDT\)/);
+        await expect(items.nth(4)).toContainText(/\(Aug 31, 2026, 4:00\sPM\sGMT\+9 your time\)/);
+        // A calendar due date has no time of day, so it is not converted.
+        await expect(items.nth(1)).not.toContainText('your time');
+        await accessible(page);
+    });
 });
 
 test('an applicant sees requested checklist items first and the list reflows at 320 pixels', async ({ page }) => {

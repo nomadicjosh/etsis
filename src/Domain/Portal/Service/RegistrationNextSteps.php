@@ -25,6 +25,7 @@ final readonly class RegistrationNextSteps
         private CampusRepository $repository,
         private AdmissionsRepository $admissions,
         private RegistrationWindowService $windows,
+        private TermNames $names,
     ) {
     }
 
@@ -61,7 +62,7 @@ final readonly class RegistrationNextSteps
             $definition = $published['definition'];
             $opens = self::utc($definition['opens_at']);
             $closes = self::utc($definition['closes_at']);
-            $params = ['term' => (string) $definition['term_code']];
+            $params = ['term' => $this->names->label((string) $term['id'], (string) $definition['term_code'])];
             if ($opens <= $context->now && $context->now < $closes) {
                 $items[] = NextSteps::item('registration', 'registration_open', NextSteps::INFO, $params, [
                     'at' => $closes->format('Y-m-d\\TH:i:s\\Z'),

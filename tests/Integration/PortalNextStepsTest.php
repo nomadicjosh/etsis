@@ -103,6 +103,13 @@ final class PortalNextStepsTest extends TestCase
         $s->windowPolicies()->publish($s->term, $pending['review_token']);
         $this->hold($s, $student->personId);
         $this->hold($s, $other->personId);
+        $calendar = $s->sql->rows('sis_term_calendar', ['id' => $s->term->value], 1)[0] ?? null;
+        if ($calendar === null) {
+            $s->sql->insert('sis_term_calendar', ['id' => $s->term->value, 'kind' => 'standard',
+                'name' => 'Fictional Fall 2026', 'version' => 0]);
+        } else {
+            $s->sql->update('sis_term_calendar', ['name' => 'Fictional Fall 2026'], ['id' => $s->term->value]);
+        }
         $s->access->actor = $owner;
         $s->access->staff = false;
         $facts = $this->facts($s);
@@ -129,6 +136,7 @@ final class PortalNextStepsTest extends TestCase
         self::assertSame($section->code, $offer['params']['section']);
         self::assertSame(['amount_minor' => 10000, 'currency' => 'USD'], $result['items'][2]['params']);
         self::assertSame(['at' => '2026-08-31T07:00:00Z'], $result['items'][3]['due']);
+        self::assertSame(['term' => 'Fictional Fall 2026'], $result['items'][3]['params']);
         self::assertSame([], $result['items'][1]['params']);
         $json = json_encode($result, JSON_THROW_ON_ERROR);
         foreach (['NEXTHOLD', $other->id->value, $other->personId->value, $student->id->value] as $text) {
@@ -291,18 +299,21 @@ final class PortalNextStepsTest extends TestCase
         ?RegistrationRepository $holds = null,
     ): NextStepsService {
         $s = $campus->sis;
+        $names = new \Domain\Portal\Service\TermNames(
+            new \Infrastructure\Persistence\Repository\SqlAcademicCalendarRepository($s->sql),
+        );
         return new NextStepsService(
             $campus->repository,
             $s->access,
             $s->clock,
-            new ApplicationNextSteps($campus->repository, $casework ?? self::casework($s)),
+            new ApplicationNextSteps($campus->repository, $casework ?? self::casework($s), $names),
             new HoldNextSteps(
                 $holds ?? $s->registration,
                 $s->restrictionLedger(),
                 new \Infrastructure\Persistence\Repository\SqlOfficeRepository($s->sql),
             ),
             new WaitlistNextSteps($s->waitlists()),
-            new RegistrationNextSteps($campus->repository, $s->admissions, $s->windowPolicies()),
+            new RegistrationNextSteps($campus->repository, $s->admissions, $s->windowPolicies(), $names),
             new BalanceNextSteps($campus->service),
             new AgreementNextSteps($s->agreements()),
         );
