@@ -1187,6 +1187,9 @@ final readonly class HistoricalSchemaRegistry
             }
             if ($class === \Domain\DegreeAudit\Event\DegreeProgressWasRecorded::class) {
                 \Domain\DegreeAudit\RecordedDegreeProgress::validate($payload);
+                if (array_key_exists(\Domain\DegreeAudit\RecordedDegreeProgress::EXPLANATIONS, $payload)) {
+                    $definition['fields'][] = \Domain\DegreeAudit\RecordedDegreeProgress::EXPLANATIONS;
+                }
                 if ($payload['operation_id'] !== (string) $stream->aggregateId) {
                     throw new CorruptHistoryException();
                 }

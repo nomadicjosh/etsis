@@ -182,6 +182,9 @@ final class GraduationEvaluationTest extends TestCase
             GraduationSchema::hash($review['summary']['progress']),
             GraduationSchema::hash($result['summary']),
         );
+        // The evaluation keeps the readable audit frozen when eligibility was recorded.
+        self::assertSame('recorded', $result['summary']['explanations']['status']);
+        self::assertNotEmpty($result['summary']['explanations']['components']);
         self::assertTrue($result['eligible']);
         self::assertSame(GraduationSchema::hash($f->proposal), GraduationSchema::hash($result['proposal']));
         self::assertSame(1, $result['version']);

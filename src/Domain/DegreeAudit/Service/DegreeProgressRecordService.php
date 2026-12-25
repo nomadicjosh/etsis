@@ -10,6 +10,8 @@ use Domain\DegreeAudit\Event\DegreeProgressWasRecorded;
 use Domain\DegreeAudit\Repository\DegreeProgressRecordRepository;
 use Domain\DegreeAudit\ValueObject\DegreeProgressRecordId;
 use Domain\DegreeAudit\ValueObject\DegreeProgressSnapshot;
+use Domain\DegreeAudit\ValueObject\SavedAuditExplanations;
+use Domain\DegreeAudit\RecordedDegreeProgress;
 use Domain\Finance\ValueObject\LedgerSchema;
 use Domain\Shared\EventSourcing\EventContext;
 use Domain\Shared\EventSourcing\HistoricalEventStore;
@@ -72,7 +74,10 @@ final readonly class DegreeProgressRecordService
                 "operation_id" => $operation->value,
                 "revision" => $revision,
                 "reason" => trim($reason),
-                "summary" => $snapshot->summary(),
+                // The preview shows the explanations this review would keep.
+                "summary" => $snapshot->summary() + [
+                    "explanations" => SavedAuditExplanations::view(SavedAuditExplanations::capture($snapshot)),
+                ],
                 "review_token" => $this->proofs->issue(
                     "degree-progress-record",
                     "record",
@@ -179,6 +184,8 @@ final readonly class DegreeProgressRecordService
                         "operation_id" => $operation->value,
                         "snapshot" => $snapshot->data,
                         "intent" => $intent,
+                        // Frozen now, from the snapshot being saved; later reads never rebuild it.
+                        RecordedDegreeProgress::EXPLANATIONS => SavedAuditExplanations::capture($snapshot),
                     ],
                     ["__aggregate_type" => "recorded_degree_progress"],
                 )->withPlayhead(1);
@@ -294,7 +301,11 @@ final readonly class DegreeProgressRecordService
                 "student_id" => $student->value,
                 "pursuit_id" => $pursuit->value,
                 "recorded_at" => $verified->context->effectiveAt->format(DATE_ATOM),
-                "summary" => new DegreeProgressSnapshot($verified->event->payload()["snapshot"])->summary(),
+                "summary" => new DegreeProgressSnapshot($verified->event->payload()["snapshot"])->summary() + [
+                    "explanations" => SavedAuditExplanations::view(
+                        $verified->event->payload()[RecordedDegreeProgress::EXPLANATIONS] ?? null,
+                    ),
+                ],
             ];
         });
     }

@@ -10,6 +10,11 @@ return [
     'program_version' => trans('{year} catalog · Version {version}'),
     'as_of' => trans('As of {date}'),
     'unofficial' => trans('Unofficial degree audit. It does not confirm graduation eligibility or an awarded degree.'),
+    'saved_eyebrow' => trans('Saved review · as it was then'),
+    'saved_notice' => trans('Saved degree audit. These explanations were kept when this review was saved; later '
+        . 'grades, courses and catalog changes do not change them.'),
+    'in_progress_not_listed_one' => trans('1 in-progress course at this review is not listed individually.'),
+    'in_progress_not_listed' => trans('{count} in-progress courses at this review are not listed individually.'),
     'test_title' => trans('Test degree audit'),
     'test_eyebrow' => trans('Runtime test · not saved'),
     'test_notice' => trans('Test audit — not a student record. It saves nothing and does not change the student\'s '

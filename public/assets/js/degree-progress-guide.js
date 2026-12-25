@@ -1350,15 +1350,24 @@ window.renderRecordedDegreeProgress = function ({ node, labels = {} }, data) {
         coverage: "{courses} courses / {credits} credits in the recorded placement.",
         no_coverage: "Placement not established.",
         explanations_not_recorded: "Explanations were not recorded for this saved review. The current degree audit explains why each course counts or does not.",
+        help_saved: "A progress review does not certify graduation or award a credential. Courses in progress at this review are not listed individually.",
+        explanations_omitted: "Explanations were not kept for this saved review because the audit was too large to store with it.",
         ...labels
     };
     const format = (template, values) => template.replace(/\{(\w+)\}/g, (_, key) => String(values[key]));
     const amount = n => n == null ? t.needs_review : String(n / 1000);
+    // Explanations frozen when the review was saved; earlier reviews have none and are never rebuilt.
+    const explanations = data.explanations;
+    const frozen = explanations?.status === "recorded" && Array.isArray(explanations.components)
+        && typeof window.createDegreeAuditReport === "function";
     const box = node("section", { class: "text-break", "aria-label": t.title }, node("h3", {}, t.title),
         node("p", {}, format(t.date, { date: data.as_of_date, count: data.current_record_count })),
-        node("p", {}, data.outcome === "feasible" ? t.feasible : t.incomplete), node("p", {}, t.help),
-        // Saved reviews keep their original frozen result; per-course explanations are never recomputed for them.
-        node("p", { "data-explanations-not-recorded": "" }, t.explanations_not_recorded));
+        node("p", {}, data.outcome === "feasible" ? t.feasible : t.incomplete), node("p", {}, frozen ? t.help_saved : t.help));
+    if (!frozen) {
+        box.append(explanations?.status === "omitted_size"
+            ? node("p", { "data-explanations-omitted": "" }, t.explanations_omitted)
+            : node("p", { "data-explanations-not-recorded": "" }, t.explanations_not_recorded));
+    }
     const unmet = window.renderRecordedUnmetRequirements(node, data.unmet, { ...t, ...(t.exceptions?.unmet || {}) }, amount, format);
     if (unmet) box.append(unmet);
     for (const component of data.components) {
@@ -1428,6 +1437,9 @@ window.renderRecordedDegreeProgress = function ({ node, labels = {} }, data) {
             }
         }
         box.append(card);
+        // The readable audit exactly as saved with this review (in-progress courses are only counted).
+        const saved = frozen ? explanations.components[data.components.indexOf(component)]?.report : null;
+        if (saved) box.append(window.createDegreeAuditReport({ report: saved, level: 4, saved: { date: data.as_of_date } }));
     }
     return box;
 };

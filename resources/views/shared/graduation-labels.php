@@ -149,6 +149,14 @@ return [
         'history_gaps' => trans('Earlier history was unknown for some work at this review.'),
         'gpa' => trans('Cumulative GPA: {cumulative}. Overall GPA: {overall}.'),
         'explanations_not_recorded' => trans('Explanations were not recorded for this saved review.'),
+        'help_saved' => trans(
+            'This is the original eligibility evidence, separate from the current credential and current degree '
+            . 'progress. Courses in progress at this review are not listed individually, and protected staff '
+            . 'reasons are withheld.',
+        ),
+        'explanations_omitted' => trans(
+            'Explanations were not kept for this saved review because the audit was too large to store with it.',
+        ),
         'courses' => trans('{count} required courses'),
         'credits' => trans('{count} required credits'),
         'coverage' => trans('{courses} courses / {credits} credits in the recorded placement.'),

@@ -9,6 +9,7 @@ use Domain\Audit\Repository\AuditTrail;
 use Domain\DegreeAudit\Service\DegreeProgressService;
 use Domain\DegreeAudit\Service\RecordedProgressReader;
 use Domain\DegreeAudit\ValueObject\DegreeProgressSnapshot;
+use Domain\DegreeAudit\ValueObject\SavedAuditExplanations;
 use Domain\Graduation\Event\GraduationDecisionWasRecorded;
 use Domain\Graduation\Event\GraduationGroupWasRecorded;
 use Domain\Graduation\GraduationGroup;
@@ -286,7 +287,9 @@ final readonly class GraduationService
             } elseif (!$verifyEvaluation) {
                 $result += [
                     'eligible' => $details['eligible'], 'proposal' => $details['proposal'],
-                    'summary' => new DegreeProgressSnapshot($details['snapshot'])->summary(),
+                    'summary' => new DegreeProgressSnapshot($details['snapshot'])->summary() + [
+                        'explanations' => SavedAuditExplanations::view($details['explanations'] ?? null),
+                    ],
                 ];
                 if ($selector instanceof EntityId) {
                     $result['evaluation_reference'] = $selector->value;
@@ -440,7 +443,9 @@ final readonly class GraduationService
                     "progress" => isset($details["snapshot"])
                         ? new DegreeProgressSnapshot(
                             $details["snapshot"],
-                        )->summary()
+                        )->summary() + [
+                            "explanations" => SavedAuditExplanations::view($details["explanations"] ?? null),
+                        ]
                         : null,
                     "closes_pursuit" => $action === "confer",
                 ],
@@ -1134,6 +1139,8 @@ final readonly class GraduationService
                 $details = [
                     "proposal" => $proposal,
                     "snapshot" => $snapshot->data,
+                    // The readable audit frozen with this evaluation; later reads never rebuild it.
+                    "explanations" => SavedAuditExplanations::capture($snapshot),
                     "attested" => $request["attested"],
                     "history_acknowledged" => $request["history_acknowledged"],
                     "eligible" => GraduationSchema::eligible(

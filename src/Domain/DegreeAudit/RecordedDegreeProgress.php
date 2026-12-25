@@ -7,26 +7,36 @@ namespace Domain\DegreeAudit;
 use Codefy\Domain\Aggregate\EventSourcedAggregate;
 use Domain\DegreeAudit\Event\DegreeProgressWasRecorded;
 use Domain\DegreeAudit\ValueObject\DegreeProgressSnapshot;
+use Domain\DegreeAudit\ValueObject\SavedAuditExplanations;
 use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\EventSourcing\StoredEvent;
 
-/** An immutable reviewed progress observation; later progress never replaces this fact. */
+/**
+ * An immutable reviewed progress observation; later progress never replaces this fact. Reviews saved since
+ * explanations were introduced also carry the readable audit frozen at save time ("explanations"); earlier
+ * reviews have none and are never given one.
+ */
 final class RecordedDegreeProgress extends EventSourcedAggregate
 {
     public const array FIELDS = ["operation_id", "snapshot", "intent"];
+    public const string EXPLANATIONS = "explanations";
     private ?array $data = null;
     public static function validate(array $data): void
     {
+        $fields = array_key_exists(self::EXPLANATIONS, $data) ? [...self::FIELDS, self::EXPLANATIONS] : self::FIELDS;
         if (
-            count($data) !== 3 ||
-            array_diff(array_keys($data), self::FIELDS) !== [] ||
+            count($data) !== count($fields) ||
+            array_diff(array_keys($data), $fields) !== [] ||
             !is_string($data["intent"]) ||
             preg_match('/^[a-f0-9]{64}$/D', $data["intent"]) !== 1
         ) {
             throw new CorruptHistoryException();
         }
         new \Domain\Shared\ValueObject\EntityId($data["operation_id"]);
-        new DegreeProgressSnapshot($data["snapshot"]);
+        $snapshot = new DegreeProgressSnapshot($data["snapshot"]);
+        if (array_key_exists(self::EXPLANATIONS, $data)) {
+            SavedAuditExplanations::validate($data[self::EXPLANATIONS], $snapshot);
+        }
     }
     public function accept(StoredEvent $stored): void
     {
@@ -77,5 +87,11 @@ final class RecordedDegreeProgress extends EventSourcedAggregate
     public function snapshot(): ?DegreeProgressSnapshot
     {
         return $this->data === null ? null : new DegreeProgressSnapshot($this->data["snapshot"]);
+    }
+
+    /** The audit frozen at save time, or null for a review saved before explanations were kept. */
+    public function explanations(): ?array
+    {
+        return $this->data[self::EXPLANATIONS] ?? null;
     }
 }

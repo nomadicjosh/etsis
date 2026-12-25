@@ -44,7 +44,7 @@ and PDF turn it into translated text.
 | Waived | A pursuit-scoped waiver removes the required course. A waiver earns no credit. |
 | Not graded yet | In-progress work that counts if completed with the required grade. |
 | Can count toward this group | Before a placement is settled, matching completed work. It is not claimed as placed. |
-| Counts toward *another group* instead | The course is applied elsewhere and not in this group. |
+| Counts toward *another group* instead | The course is applied elsewhere and not in this group. When the row's status already reads **Applied to** *that group*, the sentence is left out so the group is named once (on screen, in print and in every PDF); the explanation itself is still kept in the data. |
 | Not needed here | A matching completed course that the settled placement did not need. |
 | Required and not completed yet | A required named course with no usable work. |
 | Grade below the minimum | The recorded grade points are below the group's or requirement card's floor. Both values come from the retained grading publication; nothing is converted. When the grading publication was not retained, only the general sentence is shown. |
@@ -59,9 +59,31 @@ appears only when a placement is established; each row gives its explanation, na
 example "General education: Not needed here"). Explanations are student-safe: no record, person or evidence
 identifiers, and another student's audit stays refused.
 
-Saved reviews keep their frozen result unchanged; explanations are never recomputed for them with today's engine. A
-saved summary says **Explanations were not recorded for this saved review**; open the current degree audit for
-course-by-course explanations.
+#### Explanations in saved reviews
+
+From December 24, 2026, a newly saved progress review and a newly recorded graduation eligibility evaluation keep the
+readable audit, with its per-course explanations and per-group still-needed sentences, exactly as it was when saved.
+The saved review shows it under each component, marked **Saved review · as it was then**, with the review date
+instead of today's date. Print is available; **Download PDF** is not offered there, because a download produces
+today's audit. Later grades, courses, corrections and catalog or degree publications never change it, and it is never
+rebuilt with a later engine or report builder. Explanation codes that a later version does not recognize show the
+general "needs registrar review" sentence.
+
+In-progress courses are not listed individually in a saved review, because an ungraded registration can later be
+removed by an early drop and removed coursework must not reappear through a saved review. Each group says how many
+in-progress courses it had at that review. Completed, graded courses are listed with their explanations.
+
+Reviews and evaluations saved before that date are unchanged and say **Explanations were not recorded for this saved
+review**; open the current degree audit for course-by-course explanations. They are never given explanations
+afterwards. If an audit is too large to keep (over 192 KiB), the review is still saved and says that explanations were
+not kept because the audit was too large.
+
+The frozen audit is stored beside the protected snapshot, in the same `DegreeProgressWasRecorded` event (optional
+field `explanations`) or graduation eligibility details, never inside the snapshot. Snapshot fingerprints, which link
+graduation eligibility to a saved review and to conferral, are therefore unchanged. The block has format version 1,
+records the snapshot fingerprint it was built from and a digest of its content; history verification rejects a block
+whose binding or digest does not match. Controlled reproduction re-evaluates the frozen result as before; it does not
+rebuild the frozen audit, because report wording and codes may evolve while the saved block stays authoritative.
 
 **Print** prints only the audit. **Download PDF** produces an unofficial, transcript-like document with the institution
 (the configured transcript issuer name), the student's name and ID, the program and catalog version, the date, and the
@@ -536,7 +558,7 @@ The connected degree-exception test records six reviews through the application,
 
 Opening a saved review verifies its original operation receipt and protected observation after the access audit. The list also verifies the sixth review before offering a continuation. If the receipt, observation, or selected student's identity cannot be verified, the read stops without showing a saved result.
 
-The ordinary staff and owner readers intentionally withhold individual historical coursework, source/publication identities, private reasons and raw requirement grammar. This prevents early-removed coursework from reappearing through another reader. The underlying protected snapshot retains the full evaluated basis for controlled reproduction. A later grade, completion-date correction, early drop, exception or curriculum selection does not rewrite the recorded observation. Open **Degree progress** or **Combined curriculum progress** separately for a fresh current calculation; recording never automatically replaces an earlier review.
+The ordinary staff and owner readers intentionally withhold source/publication identities, private reasons and raw requirement grammar. Reviews saved since explanations were kept show completed courses in the [frozen readable audit](#explanations-in-saved-reviews) but never list in-progress registrations, so early-removed coursework cannot reappear through another reader. The underlying protected snapshot retains the full evaluated basis for controlled reproduction. A later grade, completion-date correction, early drop, exception or curriculum selection does not rewrite the recorded observation. Open **Degree progress** or **Combined curriculum progress** separately for a fresh current calculation; recording never automatically replaces an earlier review.
 
 Each accepted observation is one **`DegreeProgressWasRecorded`** event in its own immutable record stream within the existing **`sis_history_events`** journal. The ULID-keyed `sis_degree_progress_records` table is only a bounded routing/index projection; it contains no copied snapshot or competing degree authority. Selected reads authenticate the original event, reason/intent context and projection before returning a minimized summary, and audit access with a final actor/scope check. The internal reproduction method evaluates frozen inputs/components through the shared engine and immutable publication readers without changing the accepted record or running external effects. Ordinary reads do not recompute history using today's data. Operational rebuild/cutover and future-engine reproduction acceptance remain separate work.
 

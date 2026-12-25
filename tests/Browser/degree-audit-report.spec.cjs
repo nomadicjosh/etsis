@@ -253,7 +253,9 @@ test('a settled audit explains shared, surplus and review courses and lists cour
     const f = await portal(page, { report: settledReport() });
     const audit = page.getByRole('region', { name: 'Degree audit', exact: true });
     const group = audit.locator('[data-degree-audit-group]').first();
-    await expect(group.getByRole('row', { name: /ENG\.102/ })).toContainText('Counts toward Writing <b>intensive</b> instead.');
+    // The status already names the other group, so its repeated "instead" sentence is not shown.
+    await expect(group.getByRole('row', { name: /ENG\.102/ })).toContainText('Applied to Writing <b>intensive</b>');
+    await expect(group.getByRole('row', { name: /ENG\.102/ })).not.toContainText('instead');
     await expect(group.locator('b')).toHaveCount(0);
     await expect(group.getByRole('row', { name: /ENG\.103/ })).toContainText('Not needed here: other courses already meet this group.');
     await expect(group.getByRole('row', { name: /ENG\.104/ }))

@@ -206,7 +206,12 @@ test('an approved substitute must meet the retained card grade floor', async ({ 
     const evaluationPath = progress.replace('degree-progress/', 'graduation/evaluation/');
     const prior = await json(page, evaluationPath, { version: 1 }, {});
     expect(prior.summary.components[0].groups).toContainEqual(expect.objectContaining(failedCheck));
-    expect(JSON.stringify(prior.summary)).not.toContain(ids.substitute_code);
+    // Only the audit frozen with the evaluation names the completed substitute, with the grade it had then.
+    const { explanations, ...withoutAudit } = prior.summary;
+    expect(JSON.stringify(withoutAudit)).not.toContain(ids.substitute_code);
+    expect(explanations.status).toBe('recorded');
+    expect(explanations.components[0].report.groups[0].rows.find(row => row.course_code === ids.substitute_code))
+        .toMatchObject({ grade: 'B', status: 'not_counted', explanation: { code: 'grade_below_minimum' } });
     const before = await facts(page);
     const gradeBase = `/sis/sections/${ids.substitute_section}/`;
     const choices = await json(office, gradeBase + `students/${ids.student}/grade-choices/`, { enrollment_id: substituteEnrollment });

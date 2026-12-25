@@ -119,7 +119,10 @@
                 if (index === 3 && row.transfer) attributes.title = t.transfer;
                 tr.append(index === 0 ? el('th', { scope: 'row', ...attributes }, value) : el('td', attributes, value));
             });
-            const why = explain(row.explanation);
+            // "Applied to X" already names the group; its "Counts toward X instead" sentence would repeat it.
+            const repeated = row.status === 'applied_elsewhere' && row.explanation?.code === 'used_elsewhere'
+                && row.explanation.group === row.applied_to;
+            const why = repeated ? null : explain(row.explanation);
             tr.append(el('td', { 'data-label': columns.status, class: 'degree-audit-row-status' },
                 icon(rowIconStatus(row)), el('span', { class: 'degree-audit-row-label' }, rowStatus(row)),
                 why ? el('span', { class: 'degree-audit-explanation', 'data-degree-audit-explanation': row.explanation.code }, why)
@@ -191,11 +194,18 @@
     }
 
     /**
-     * @param {{report: object, pdfUrl?: string|null, onDownload?: (function(): Promise<void>)|null, level?: number}} options
-     *   onDownload replaces the link when the PDF needs a private POST (runtime tests).
+     * @param {{report: object, pdfUrl?: string|null, onDownload?: (function(): Promise<void>)|null, level?: number,
+     *   saved?: {date: string}|null}} options
+     *   onDownload replaces the link when the PDF needs a private POST (runtime tests). saved renders a report
+     *   frozen with a saved review: its own date, no download, and a note that later changes do not affect it.
      * @returns {HTMLElement}
      */
-    window.createDegreeAuditReport = function ({ report, pdfUrl = null, onDownload = null, level = 2 }) {
+    window.createDegreeAuditReport = function ({ report, pdfUrl = null, onDownload = null, level = 2, saved = null }) {
+        if (saved) {
+            // A saved review prints as it was; a download would produce today's audit instead.
+            pdfUrl = null;
+            onDownload = null;
+        }
         const t = labels();
         const test = report.test && typeof report.test === 'object' ? report.test : null;
         const prefix = `degree-audit-${++sequence}`;
@@ -243,10 +253,12 @@
             pdfUrl || downloadButton ? el('span', { id: `${prefix}-pdf-help`, class: 'visually-hidden' }, pdfHelp) : null,
             downloadButton ? downloadStatus : null);
         const today = new Date();
-        const asOf = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+        const asOf = saved?.date
+            ?? `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+
         root.append(el('header', { class: 'degree-audit-header' },
             el('div', {},
-                el('p', { class: 'degree-audit-eyebrow' }, test ? t.test_eyebrow : t.eyebrow),
+                el('p', { class: 'degree-audit-eyebrow' }, test ? t.test_eyebrow : saved ? t.saved_eyebrow : t.eyebrow),
                 heading(level, { id: `${prefix}-title`, tabindex: '-1' }, test ? t.test_title : t.title),
                 el('p', { class: 'degree-audit-program' }, program.name),
                 el('p', { class: 'degree-audit-meta' }, [
@@ -265,6 +277,11 @@
         } else {
             root.append(el('p', { class: 'degree-audit-note' }, el('i', { class: 'bi bi-info-circle', 'aria-hidden': 'true' }),
                 ` ${t.unofficial}`));
+        }
+        if (saved) {
+            root.classList.add('degree-audit-report--saved');
+            root.append(el('p', { class: 'degree-audit-note', 'data-degree-audit-saved': '' },
+                el('i', { class: 'bi bi-archive', 'aria-hidden': 'true' }), ` ${t.saved_notice}`));
         }
         if (report.history_gaps) root.append(el('p', { class: 'degree-audit-note' }, t.history_gaps));
 
@@ -360,6 +377,11 @@
                 group.still_needed ? el('p', { class: 'degree-audit-group-needed', 'data-degree-audit-group-needed': '' },
                     groupStillNeededText(group.still_needed)) : null,
                 body);
+            if (group.in_progress_not_listed > 0) {
+                body.append(el('p', { class: 'degree-audit-help', 'data-degree-audit-in-progress-not-listed': '' },
+                    (group.in_progress_not_listed === 1 ? t.in_progress_not_listed_one
+                        : fill(t.in_progress_not_listed, { count: group.in_progress_not_listed }))));
+            }
             if (group.rows?.length) {
                 body.append(courseTable(group.rows, fill(t.table_caption, { group: group.name })),
                     el('p', { class: 'degree-audit-empty', 'data-degree-audit-filtered-empty': '', hidden: true }, t.group_filtered_empty));

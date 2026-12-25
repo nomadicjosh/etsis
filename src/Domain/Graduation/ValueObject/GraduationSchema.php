@@ -6,6 +6,7 @@ namespace Domain\Graduation\ValueObject;
 
 use DateTimeImmutable;
 use Domain\DegreeAudit\ValueObject\DegreeProgressSnapshot;
+use Domain\DegreeAudit\ValueObject\SavedAuditExplanations;
 use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\ValueObject\EntityId;
 
@@ -70,6 +71,8 @@ final class GraduationSchema
                     "history_acknowledged",
                     "eligible",
                     ...(array_key_exists("progress_reference", $d) ? ["progress_reference"] : []),
+                    // Evaluations recorded since explanations were kept; earlier ones have none.
+                    ...(array_key_exists("explanations", $d) ? ["explanations"] : []),
                 ]);
                 if (array_key_exists("progress_reference", $d)) {
                     if (!is_string($d["progress_reference"])) {
@@ -79,6 +82,9 @@ final class GraduationSchema
                 }
                 self::proposal($d["proposal"]);
                 $snapshot = new DegreeProgressSnapshot($d["snapshot"]);
+                if (array_key_exists("explanations", $d)) {
+                    SavedAuditExplanations::validate($d["explanations"], $snapshot);
+                }
                 if (
                     !is_bool($d["attested"]) ||
                     !is_bool($d["history_acknowledged"]) ||

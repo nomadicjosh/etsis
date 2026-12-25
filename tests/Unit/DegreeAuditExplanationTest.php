@@ -155,6 +155,30 @@ final class DegreeAuditExplanationTest extends TestCase
         }
     }
 
+    public function testARowAppliedToAnotherGroupNamesThatGroupOnceInThePdf(): void
+    {
+        $report = DegreeAuditReport::fromProgress($this->view('feasible', [
+            $this->group('Core', [$this->placement(0, 'FIC.101', 3000)], [
+                $this->target('FIC.102', [[1, 'candidate']]),
+            ]),
+            $this->group('Electives', [$this->placement(1, 'FIC.102', 3000)], []),
+        ]));
+        self::assertNotNull($report);
+        // The explanation code is kept in the data; only the repeated sentence is left out.
+        self::assertSame(
+            ['code' => 'used_elsewhere', 'group' => 'Electives'],
+            $this->rows($report['groups'][0])['FIC.102']['explanation'],
+        );
+        $html = new DegreeAuditPdfRenderer()->html([
+            'institution' => 'Fictional College',
+            'student' => ['name' => 'Fictional Learner', 'institutional_id' => 'FIX-0001'],
+            'as_of' => '2026-12-24',
+            'reports' => [['label' => null] + $report],
+        ]);
+        self::assertStringContainsString('Applied to Electives', $html);
+        self::assertStringNotContainsString('Counts toward Electives instead.', $html);
+    }
+
     /** @return array<string,array<string,mixed>> Rows by course code, or code/record when a course repeats. */
     private function rows(array $group): array
     {

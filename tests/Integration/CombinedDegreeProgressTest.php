@@ -138,6 +138,7 @@ final class CombinedDegreeProgressTest extends TestCase
         int $index,
         string $grade = 'A',
         ?string $sectionCode = null,
+        bool $graded = true,
     ): array {
         $s = $f->r->sis;
         $c = $f->r->groupDefinition['courses'][$index];
@@ -157,6 +158,9 @@ final class CombinedDegreeProgressTest extends TestCase
         $review = $bindings->review($section->id, new EntityId($c['version_id']), 'Fictional retained offering.');
         $bindings->commit($section->id, $review['review_token']);
         $enrollment = $s->service->register($f->student, $section->id)->id;
+        if (!$graded) {
+            return [$section, $enrollment, []];
+        }
         $grades = array_column($s->academicCredits()->choices($f->student, $section->id, $enrollment)['items'], 'id', 'code');
         $review = $s->academicCredits()->review($f->student, $section->id, $enrollment, new EntityId($grades[$grade]), 0);
         $s->academicCredits()->commit($f->student, $section->id, $review['review_token']);
@@ -1319,6 +1323,132 @@ final class CombinedDegreeProgressTest extends TestCase
         $page = $records->listing($f->student, $f->assignment, "staff");
         self::assertCount(1, $page["items"]);
         self::assertTrue($page["can_record"]);
+    }
+
+    public function testSavedReviewKeepsItsFrozenExplanationsWithoutListingInProgressWork(): void
+    {
+        $f = $this->fixture();
+        $s = $f->r->sis;
+        $this->work($f, 0);
+        $this->work($f, 1, graded: false);
+        $records = $this->recordedService($f);
+        $review = $records->review($f->student, $f->assignment, "Fictional advising review.");
+        $records->confirm(
+            $f->student,
+            $f->assignment,
+            new EntityId($review["operation_id"]),
+            $review["revision"],
+            $review["reason"],
+            $review["review_token"],
+        );
+        $id = new EntityId($review["operation_id"]);
+        $saved = $records->show($f->student, $f->assignment, $id, "staff")["summary"]["explanations"];
+        self::assertSame("recorded", $saved["status"]);
+        // The journal stores keys canonically; the content is the same as the reviewed preview.
+        self::assertEquals($review["summary"]["explanations"], $saved);
+        $group = $saved["components"][0]["report"]["groups"][0];
+        // The completed course keeps its explanation; the in-progress registration is only counted.
+        $codes = array_column(array_column($group["rows"], "explanation"), "code");
+        self::assertCount(1, $codes);
+        self::assertContains($codes[0], ["applied", "eligible"]);
+        self::assertSame(1, $group["in_progress_not_listed"]);
+        $json = json_encode($saved, JSON_THROW_ON_ERROR);
+        foreach ($saved["components"] as $component) {
+            foreach ($component["report"]["groups"] as $each) {
+                self::assertNotContains("in_progress", array_column($each["rows"], "status"));
+            }
+        }
+        self::assertStringNotContainsString('"reason"', $json);
+        $payload = iterator_to_array(\EventStoreFixture::framework($s->connection->queryBuilder())
+            ->getAggregateHistoryFor(new \Domain\DegreeAudit\ValueObject\DegreeProgressRecordId($id->value)))[0]
+            ->payload();
+        $snapshot = new \Domain\DegreeAudit\ValueObject\DegreeProgressSnapshot($payload["snapshot"]);
+        self::assertSame($snapshot->fingerprint(), $payload["explanations"]["snapshot_fingerprint"]);
+
+        // Later coursework changes the live audit, never the saved explanations.
+        $this->work($f, 0, 'B', 'FICTIONAL.REPEAT');
+        self::assertSame($saved, $records->show($f->student, $f->assignment, $id, "staff")["summary"]["explanations"]);
+        self::assertTrue($this->service($f)->verifySnapshot($snapshot));
+
+        // Altered explanations or a different snapshot binding are corrupt history.
+        foreach (
+            [
+                fn(array $p): array => ["explanations" => ["digest" => str_repeat("0", 64)] + $p["explanations"]] + $p,
+                fn(array $p): array => [
+                    "explanations" => ["snapshot_fingerprint" => str_repeat("a", 64)] + $p["explanations"],
+                ] + $p,
+                fn(array $p): array => ["explanations" => ["format" => 2] + $p["explanations"]] + $p,
+            ] as $tamper
+        ) {
+            try {
+                \Domain\DegreeAudit\RecordedDegreeProgress::validate($tamper($payload));
+                self::fail("Altered saved explanations were accepted.");
+            } catch (\Domain\Shared\EventSourcing\CorruptHistoryException) {
+                self::assertTrue(true);
+            }
+        }
+    }
+
+    public function testAReviewSavedBeforeExplanationsStaysUnchangedAndSaysTheyWereNotRecorded(): void
+    {
+        $f = $this->fixture();
+        $s = $f->r->sis;
+        $this->work($f, 0);
+        $records = $this->recordedService($f);
+        $snapshot = new \Domain\DegreeAudit\ValueObject\DegreeProgressSnapshot(
+            $this->service($f)->capture($f->student, $f->assignment, new HistoryReadBudget()),
+        );
+        $id = EntityId::generate();
+        $reason = "Fictional earlier review.";
+        $payload = [
+            "operation_id" => $id->value,
+            "snapshot" => $snapshot->data,
+            "intent" => hash("sha256", json_encode([
+                $f->student->value,
+                $f->assignment->value,
+                $snapshot->fingerprint(),
+                $reason,
+            ], JSON_THROW_ON_ERROR)),
+        ];
+        $at = $s->clock->now();
+        $f->r->history->append(
+            new \Domain\Shared\EventSourcing\StreamReference(
+                new \Domain\DegreeAudit\ValueObject\DegreeProgressRecordId($id->value),
+                "recorded_degree_progress",
+            ),
+            $id,
+            0,
+            new \Domain\Shared\EventSourcing\EventContext($s->access->actor, $at, $id, reason: $reason),
+            [
+                \Domain\DegreeAudit\Event\DegreeProgressWasRecorded::occur(
+                    new \Domain\DegreeAudit\ValueObject\DegreeProgressRecordId($id->value),
+                    $payload,
+                    ["__aggregate_type" => "recorded_degree_progress"],
+                )->withPlayhead(1),
+            ],
+        );
+        $reader = new \Domain\DegreeAudit\Service\RecordedProgressReader(
+            new \Infrastructure\Persistence\Repository\SqlDegreeProgressRecordRepository($s->sql),
+            $f->r->history,
+        );
+        (new \Infrastructure\Persistence\Repository\SqlDegreeProgressRecordRepository($s->sql))
+            ->insert($reader->projection($id, $snapshot, $at));
+        $before = $s->sql->rows("sis_history_events");
+        $shown = $records->show($f->student, $f->assignment, $id, "staff");
+        self::assertSame(["status" => "not_recorded"], $shown["summary"]["explanations"]);
+        self::assertEquals($snapshot->summary(), array_diff_key($shown["summary"], ["explanations" => true]));
+        $events = $s->sql->rows("sis_history_events");
+        self::assertSame(array_column($before, "payload"), array_column($events, "payload"));
+        $stored = iterator_to_array(\EventStoreFixture::framework($s->connection->queryBuilder())
+            ->getAggregateHistoryFor(new \Domain\DegreeAudit\ValueObject\DegreeProgressRecordId($id->value)))[0]
+            ->payload();
+        $keys = array_keys($stored);
+        sort($keys);
+        self::assertSame(["intent", "operation_id", "snapshot"], $keys);
+        self::assertSame($snapshot->fingerprint(), (new \Domain\DegreeAudit\ValueObject\DegreeProgressSnapshot(
+            $stored["snapshot"],
+        ))->fingerprint());
+        self::assertSame($id->value, $reader->read($id, new HistoryReadBudget())?->event->payload()["operation_id"]);
     }
 
     public static function recordingFailures(): array

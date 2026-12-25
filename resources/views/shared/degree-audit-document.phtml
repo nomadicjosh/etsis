@@ -390,7 +390,13 @@ $rowStatus = static function (array $row) use ($labels, $credits, $fill): string
                                             <td><?= $escape($credits($row['credits_milli'])) ?></td>
                                             <td>
                                                 <?= $escape($rowStatus($row)) ?>
-                                                <?php $why = $explanation($row['explanation'] ?? null); ?>
+                                                <?php
+                                                // "Applied to X" already names the group; skip the repeated sentence.
+                                                $repeated = $row['status'] === 'applied_elsewhere'
+                                                    && ($row['explanation']['code'] ?? null) === 'used_elsewhere'
+                                                    && ($row['explanation']['group'] ?? null) === ($row['applied_to'] ?? null);
+                                                $why = $repeated ? '' : $explanation($row['explanation'] ?? null);
+                                                ?>
                                                 <?php if ($why !== '') : ?>
                                                     <br><span class="why"><?= $escape($why) ?></span>
                                                 <?php endif; ?>
