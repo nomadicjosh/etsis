@@ -34,7 +34,10 @@ final class ResticProcessSafetyTest extends TestCase
     private function process(string $program): ResticProcess
     {
         $path = $this->root . "/fake-restic";
-        file_put_contents($path, "#!" . PHP_BINARY . "\n<?php\n" . $program);
+        // ResticProcess deliberately clears the parent environment, so XDEBUG_MODE cannot reach this stand-in.
+        // Disable Xdebug in the stand-in itself; otherwise a php.ini that starts debugging on every request
+        // makes it wait for a listening IDE until the operation budget expires.
+        file_put_contents($path, "#!" . PHP_BINARY . " -dxdebug.mode=off\n<?php\n" . $program);
         chmod($path, 0700);
         $config = new BackupConfiguration(
             new BackupPlan(
@@ -90,6 +93,8 @@ final class ResticProcessSafetyTest extends TestCase
             $process->run([], new BackupBudget(10, 1024, 10));
             self::fail("A failed process was accepted.");
         } catch (\RuntimeException $error) {
+            // The fixed failure status, not a timeout: the stand-in must actually exit with its own code.
+            self::assertSame("The backup tool did not complete successfully.", $error->getMessage());
             self::assertStringNotContainsString(
                 "fictional-credential-bearing-diagnostic",
                 $error->getMessage(),
