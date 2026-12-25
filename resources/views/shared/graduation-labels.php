@@ -148,6 +148,7 @@ return [
         'check' => trans('{name}: required {required}; observed {actual}. {status}.'),
         'history_gaps' => trans('Earlier history was unknown for some work at this review.'),
         'gpa' => trans('Cumulative GPA: {cumulative}. Overall GPA: {overall}.'),
+        'explanations_not_recorded' => trans('Explanations were not recorded for this saved review.'),
         'courses' => trans('{count} required courses'),
         'credits' => trans('{count} required credits'),
         'coverage' => trans('{courses} courses / {credits} credits in the recorded placement.'),

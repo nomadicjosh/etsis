@@ -61,6 +61,9 @@ test('a saved progress check returns to the exact selected review with a fresh p
     const summary = page.getByRole('region', { name: 'Recorded progress summary' });
     await expect(summary).toContainText('Computing <b>fictional</b>');
     await expect(summary.getByRole('heading', { name: 'Recorded progress summary', exact: true })).toBeFocused();
+    // A saved review keeps its frozen result; course explanations are never recomputed for it.
+    await expect(summary.locator('[data-explanations-not-recorded]'))
+        .toHaveText(/^Explanations were not recorded for this saved review\./);
     expect(f.records.calls.filter(call => call.path.endsWith(`/${id(60)}/`))).toHaveLength(2);
     expect(f.calls.filter(call => call.path.endsWith('/progress/'))).toHaveLength(0);
     expect(f.errors).toEqual([]);

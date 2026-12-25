@@ -1348,13 +1348,17 @@ window.renderRecordedDegreeProgress = function ({ node, labels = {} }, data) {
         gpa: "Cumulative GPA: {cumulative}. Overall GPA: {overall}.",
         courses: "{count} required courses", credits: "{count} required credits",
         coverage: "{courses} courses / {credits} credits in the recorded placement.",
-        no_coverage: "Placement not established.", ...labels
+        no_coverage: "Placement not established.",
+        explanations_not_recorded: "Explanations were not recorded for this saved review. The current degree audit explains why each course counts or does not.",
+        ...labels
     };
     const format = (template, values) => template.replace(/\{(\w+)\}/g, (_, key) => String(values[key]));
     const amount = n => n == null ? t.needs_review : String(n / 1000);
     const box = node("section", { class: "text-break", "aria-label": t.title }, node("h3", {}, t.title),
         node("p", {}, format(t.date, { date: data.as_of_date, count: data.current_record_count })),
-        node("p", {}, data.outcome === "feasible" ? t.feasible : t.incomplete), node("p", {}, t.help));
+        node("p", {}, data.outcome === "feasible" ? t.feasible : t.incomplete), node("p", {}, t.help),
+        // Saved reviews keep their original frozen result; per-course explanations are never recomputed for them.
+        node("p", { "data-explanations-not-recorded": "" }, t.explanations_not_recorded));
     const unmet = window.renderRecordedUnmetRequirements(node, data.unmet, { ...t, ...(t.exceptions?.unmet || {}) }, amount, format);
     if (unmet) box.append(unmet);
     for (const component of data.components) {

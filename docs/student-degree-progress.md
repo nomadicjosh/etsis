@@ -23,7 +23,45 @@ anything:
   course is shown as counting toward the group but is not claimed as placed.
 - A **Show courses** filter (All, Completed, Not completed) and collapsible groups keep long audits manageable. Both
   work by keyboard and announce their state. On narrow screens each course row becomes a stacked card.
-- **Courses not applied to a group** and **Substitutions, waivers and exceptions** close the audit.
+- **Courses not applied anywhere** and **Substitutions, waivers and exceptions** close the audit.
+
+### Why each course counts or does not
+
+Every course row carries a plain-language explanation under its status, on screen, in print and in the PDF (inside the
+existing status cell, so the PDF keeps its six columns). Each incomplete group card also repeats its own **Still
+needed** sentence: the credit or course shortfall when the engine proved it, "the registrar needs to review this group"
+when the placement could not be settled, or the shared-course note when another group needs the same courses.
+
+Explanations are derived from the same evaluation as the rest of the audit: the established placement, each named
+course's per-attempt match status and the saved-rule checks. No second evaluation runs, and nothing is recorded. The
+report carries a code and its values (for example `grade_below_minimum` with the grade and grade points); the browser
+and PDF turn it into translated text.
+
+| Explanation | When it appears |
+| --- | --- |
+| Counts toward this group (*n* credits) | The course is applied in the established placement. |
+| Counts in place of / as *course* | An approved substitution or accepted course version applies it to a required course. |
+| Waived | A pursuit-scoped waiver removes the required course. A waiver earns no credit. |
+| Not graded yet | In-progress work that counts if completed with the required grade. |
+| Can count toward this group | Before a placement is settled, matching completed work. It is not claimed as placed. |
+| Counts toward *another group* instead | The course is applied elsewhere and not in this group. |
+| Not needed here | A matching completed course that the settled placement did not need. |
+| Required and not completed yet | A required named course with no usable work. |
+| Grade below the minimum | The recorded grade points are below the group's or requirement card's floor. Both values come from the retained grading publication; nothing is converted. When the grading publication was not retained, only the general sentence is shown. |
+| Not a passing grade / no credit / audited / dropped / voided | The attempt's recorded outcome cannot satisfy a requirement. |
+| Source or time rule | The group's credit-origin, transfer-institution, completion-window, pursuit-start or age rule excludes it, named specifically where supported. |
+| Reserved for another requirement | An approved route or placement preference reserves it. |
+| Needs registrar review | Unknown or differing course versions, grading scales, completion facts, conflicting approvals or saved-rule facts the engine cannot decide. The audit never guesses. |
+| Not on the list for any course group | Shown only in **Courses not applied anywhere**. |
+
+A course that does not match a group's list or rule is not shown under that group. **Courses not applied anywhere**
+appears only when a placement is established; each row gives its explanation, naming the group it refers to (for
+example "General education: Not needed here"). Explanations are student-safe: no record, person or evidence
+identifiers, and another student's audit stays refused.
+
+Saved reviews keep their frozen result unchanged; explanations are never recomputed for them with today's engine. A
+saved summary says **Explanations were not recorded for this saved review**; open the current degree audit for
+course-by-course explanations.
 
 **Print** prints only the audit. **Download PDF** produces an unofficial, transcript-like document with the institution
 (the configured transcript issuer name), the student's name and ID, the program and catalog version, the date, and the

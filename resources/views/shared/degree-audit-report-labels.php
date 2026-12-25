@@ -80,6 +80,71 @@ return [
         'waived' => trans('Waived'),
         'needed' => trans('Still needed'),
         'not_counted' => trans('Does not count'),
+        'not_needed' => trans('Not needed'),
+        'not_applied' => trans('Not applied'),
+    ],
+    // Why each course counts or does not; one plain sentence per explanation code.
+    'explanations' => [
+        'applied' => trans('Counts toward this group ({credits} credits).'),
+        'applied_plain' => trans('Counts toward this group.'),
+        'substituted' => trans('Counts in place of {course} through an approved substitution.'),
+        'publication_acceptance' => trans('Counts as {course} through an accepted course version.'),
+        'waived' => trans('This requirement is waived for this program. A waiver earns no credit.'),
+        'in_progress' => trans('Not graded yet. It counts here if you complete it with the required grade.'),
+        'eligible' => trans('Can count toward this group. How courses are shared between groups is not settled yet.'),
+        'used_elsewhere' => trans('Counts toward {group} instead.'),
+        'not_needed' => trans('Not needed here: other courses already meet this group.'),
+        'needed' => trans('Required for this group and not completed yet.'),
+        'grade_below_minimum' => trans(
+            'Grade {grade} ({earned} grade points) is below the {required} grade points this requirement needs.'
+        ),
+        'grade_below_minimum_plain' => trans('The grade is below the minimum this requirement needs.'),
+        'not_passing' => trans('Grade {grade} is not a passing grade.'),
+        'not_passing_plain' => trans('The recorded grade is not a passing grade.'),
+        'no_credit' => trans('No credit was earned for this course.'),
+        'audited' => trans('Audited courses do not count toward requirements.'),
+        'dropped' => trans('Dropped courses do not count toward requirements.'),
+        'voided' => trans('This credit was voided and cannot count.'),
+        'source_rule' => trans(
+            'This group accepts credit only from certain sources, and this course does not qualify.'
+        ),
+        'time_rule' => trans('Completed outside the time limit this group allows.'),
+        'reserved_elsewhere' => trans('An approved plan reserves this course for another requirement.'),
+        'needs_review' => trans('The registrar needs to review this course before it can count here.'),
+        'not_on_any_list' => trans(
+            'Not on the list for any course group. It may still count toward total credits and GPA.'
+        ),
+        'in_group' => trans('{group}: {text}'),
+    ],
+    // More specific wording for a few match details; others use the general sentence for their code.
+    'explanation_details' => [
+        'origin_excluded' => trans('This group requires credit from a different source (for example, institutional '
+            . 'or transfer credit).'),
+        'requirement_origin_excluded' => trans('No requirement in this group accepts credit from this course\'s '
+            . 'source.'),
+        'transfer_institution_excluded' => trans('This group accepts transfer credit only from listed institutions.'),
+        'completed_before_window' => trans('Completed before the period this group accepts.'),
+        'completed_after_window' => trans('Completed after the period this group accepts.'),
+        'completed_before_pursuit_start' => trans(
+            'Completed before this program started. This group accepts only later work.'
+        ),
+        'completion_expired' => trans('Too old: this course is past the age limit this group allows.'),
+        'completion_too_old' => trans('Too old: this course was past the age limit when this program started.'),
+        'course_version_differs' => trans(
+            'Taken under a different version of the course. The registrar needs to review it.'
+        ),
+        'scale_differs' => trans(
+            'Graded under a different grading scale. The registrar needs to compare it; no conversion is assumed.'
+        ),
+        'approval_conflict' => trans('Course approvals conflict. The registrar needs to review it.'),
+    ],
+    'group_still_needed' => [
+        'credits' => trans('Still needed: {credits} more credits.'),
+        'courses' => trans('Still needed: {courses} more courses.'),
+        'competing' => trans('Your courses can meet this group, but another group needs them too. Ask your advisor '
+            . 'how they will be applied.'),
+        'review' => trans('Still needed: the registrar needs to review this group.'),
+        'open' => trans('Still needed: this group is not complete yet.'),
     ],
     'transfer' => trans('Transfer'),
     'transfer_marker' => trans('T'),
@@ -114,8 +179,9 @@ return [
     ],
     'not_recorded' => trans('—'),
     'groups_heading' => trans('Course groups'),
-    'unused_heading' => trans('Courses not applied to a group'),
-    'unused_help' => trans('These completed courses may still count toward your total credits and GPA.'),
+    'unused_heading' => trans('Courses not applied anywhere'),
+    'unused_help' => trans('These completed courses are not applied to a course group. Each row says why. They may '
+        . 'still count toward your total credits and GPA.'),
     'unused_caption' => trans('Completed courses not applied to a course group'),
     'adjustments_heading' => trans('Substitutions, waivers and exceptions'),
     'adjustments_caption' => trans('Approved substitutions, waivers and exceptions'),

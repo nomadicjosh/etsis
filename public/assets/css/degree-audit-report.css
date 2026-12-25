@@ -95,7 +95,14 @@
 .degree-audit-table :is(th, td) { padding: .5rem .55rem; border-bottom: 1px solid #d3dfeb; vertical-align: top; text-align: left; }
 .degree-audit-table thead th { font-size: .85rem; text-transform: uppercase; letter-spacing: .04em; color: var(--da-muted); border-bottom: 2px solid var(--da-line); }
 .degree-audit-table tbody th { font-weight: 700; white-space: nowrap; }
-.degree-audit-row-status { display: flex; gap: .4rem; align-items: baseline; }
+/* Short headings and term, grade and credit values stay on one line instead of breaking mid-word. */
+.degree-audit-courses thead th, .degree-audit-courses td:is(:nth-child(3), :nth-child(4), :nth-child(5)) { white-space: nowrap; }
+.degree-audit-row-status { display: flex; flex-wrap: wrap; gap: .15rem .4rem; align-items: baseline; }
+/* The explanation is real text on its own line under the status, never colour or an icon alone. */
+.degree-audit-explanation { flex-basis: 100%; font-weight: 400; font-size: .9rem; color: var(--da-ink); }
+.degree-audit-group-needed { margin: 0; padding: .45rem 1rem; background: var(--da-progress-bg); color: var(--da-progress); font-weight: 600; border-bottom: 1px solid #d3dfeb; }
+.degree-audit-table tr[data-degree-audit-row="not_needed"] .degree-audit-icon,
+.degree-audit-table tr[data-degree-audit-row="not_applied"] .degree-audit-icon { color: var(--da-open); }
 .degree-audit-table tr[data-degree-audit-row="completed"] .degree-audit-icon,
 .degree-audit-table tr[data-degree-audit-row="eligible"] .degree-audit-icon,
 .degree-audit-table tr[data-degree-audit-row="waived"] .degree-audit-icon,
@@ -118,6 +125,7 @@
     .degree-audit-table :is(th, td) { border: 0; padding: .2rem .5rem; white-space: normal; }
     .degree-audit-table :is(tbody th, td)::before { content: attr(data-label) ": "; font-weight: 600; color: var(--da-muted); }
     .degree-audit-row-status { display: block; }
+    .degree-audit-explanation { display: block; }
 }
 
 @media (prefers-reduced-motion: no-preference) {

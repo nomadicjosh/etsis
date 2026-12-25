@@ -66,6 +66,13 @@ final class DegreeAuditReportTest extends TestCase
         self::assertSame('completed', $row['status']);
         self::assertSame('A', $row['grade']);
         self::assertSame($first['credits_milli'], $row['credits_milli']);
+        self::assertSame(['code' => 'applied', 'credits_milli' => $first['credits_milli']], $row['explanation']);
+        foreach ($report['groups'] as $group) {
+            self::assertNull($group['still_needed']);
+            foreach ($group['rows'] as $listed) {
+                self::assertIsString($listed['explanation']['code'] ?? null, 'Every row explains itself.');
+            }
+        }
         self::assertSame([], array_filter(
             $report['still_needed'],
             static fn(array $item): bool => $item['kind'] === 'group',
@@ -92,6 +99,9 @@ final class DegreeAuditReportTest extends TestCase
         $rows = array_merge(...array_column($report['groups'], 'rows'));
         self::assertContains('in_progress', array_column($rows, 'status'));
         self::assertContains('IP', array_column($rows, 'grade'));
+        self::assertContains('in_progress', array_column(array_column($rows, 'explanation'), 'code'));
+        self::assertNotEmpty(array_filter(array_column($report['groups'], 'still_needed')));
+        self::assertStringNotContainsString('reason', json_encode($view, JSON_THROW_ON_ERROR));
         $kinds = array_column($report['still_needed'], 'kind');
         self::assertContains('group', $kinds);
         self::assertContains('minimum', $kinds);
@@ -148,6 +158,8 @@ final class DegreeAuditReportTest extends TestCase
         self::assertStringContainsString('Unofficial degree audit', $html);
         self::assertStringContainsString(htmlspecialchars($view['report']['groups'][0]['name']), $html);
         self::assertStringContainsString($view['report']['groups'][0]['rows'][0]['course_code'], $html);
+        self::assertStringContainsString('Required for this group and not completed yet.', $html);
+        self::assertStringContainsString('class="group-needed"', $html);
         self::assertStringNotContainsString('<script', $html);
     }
 

@@ -38,7 +38,7 @@ async function portal(page, options = {}) {
                 work_summary: { placement_established: false, unused_completed_count: null, awaiting_grade_count: 1, awaiting_grade_milli: 3000 },
                 allocation: { outcome: 'infeasible', groups: [] },
                 records: [],
-                ...(options.noReport ? {} : { report: structuredClone(report) }),
+                ...(options.noReport ? {} : { report: structuredClone(options.report ?? report) }),
             };
             data.review_scope = require('node:crypto').createHash('sha256').update(`degree-progress:${student}:${pursuit}`).digest('hex');
         } else throw new Error(`Unexpected private request ${path}`);
@@ -47,6 +47,28 @@ async function portal(page, options = {}) {
     await page.goto('/portal/student/progress/');
     await page.getByRole('button', { name: 'Review progress · BSCS · 26/FA', exact: true }).click();
     return { calls, errors };
+}
+
+/** A settled placement: applied, shared, surplus and excluded courses plus the "not applied anywhere" list. */
+function settledReport() {
+    const settled = structuredClone(report);
+    const course = (course_code, status, explanation, extra = {}) => ({ course_code, course_title: `Fictional ${course_code}`,
+        term_code: '25/FA', grade: 'B', credits_milli: 3000, transfer: false, status, explanation, ...extra });
+    Object.assign(settled, { outcome: 'feasible', placement_established: true, still_needed: [] });
+    settled.groups = [{ ...settled.groups[0], rows: [
+        course('ENG.101', 'completed', { code: 'applied', credits_milli: 3000 }),
+        course('ENG.102', 'applied_elsewhere', { code: 'used_elsewhere', group: 'Writing <b>intensive</b>' },
+            { applied_to: 'Writing <b>intensive</b>' }),
+        course('ENG.103', 'not_needed', { code: 'not_needed' }),
+        course('ENG.104', 'not_counted', { code: 'needs_review', detail: 'scale_differs' }, { match_status: 'scale_differs' }),
+        course('ENG.105', 'waived', { code: 'waived' }, { term_code: null, grade: null, credits_milli: null }),
+    ] }];
+    settled.unused = [
+        course('ENG.103', 'not_applied', { group: 'General education', code: 'not_needed' }),
+        course('ART.120', 'not_applied', { code: 'not_on_any_list' }),
+        course('MTH.090', 'not_applied', { group: 'General education', code: 'grade_below_minimum', grade: 'D' }),
+    ];
+    return settled;
 }
 
 async function accessible(page) {
@@ -197,4 +219,55 @@ test('staff combined progress offers one combined PDF and each component keeps i
     await expect(audit.getByRole('link', { name: 'Download PDF', exact: true })).toHaveCount(0);
     await expect(audit.getByRole('button', { name: 'Print', exact: true })).toBeVisible();
     expect(f.calls.filter(call => call.path.endsWith('/pdf/'))).toEqual([]);
+});
+
+test('each course row explains why it counts or does not, with the group shortfall in plain text', async ({ page }) => {
+    const f = await portal(page);
+    const audit = page.getByRole('region', { name: 'Degree audit', exact: true });
+    const groups = audit.locator('[data-degree-audit-group]');
+    await expect(groups.nth(0).getByRole('row', { name: /ENG\.101/ })).toContainText('Counts toward this group (3 credits).');
+    await expect(groups.nth(0).getByRole('row', { name: /HIS\.110/ }))
+        .toContainText('Counts in place of HIS.101 through an approved substitution.');
+    await expect(groups.nth(0).locator('[data-degree-audit-group-needed]')).toHaveCount(0);
+    const core = groups.nth(1);
+    await expect(core.locator('[data-degree-audit-group-needed]')).toHaveText('Still needed: 6 more credits.');
+    await expect(core.getByRole('row', { name: /CS\.101/ })).toContainText('Can count toward this group.');
+    await expect(core.getByRole('row', { name: /CS\.201/ }))
+        .toContainText('Not graded yet. It counts here if you complete it with the required grade.');
+    await expect(core.getByRole('row', { name: /CS\.150/ }))
+        .toContainText('Grade D (1 grade points) is below the 2 grade points this requirement needs.');
+    await expect(core.getByRole('row', { name: /CS\.160/ }))
+        .toContainText('Too old: this course is past the age limit this group allows.');
+    await expect(core.getByRole('row', { name: /CS\.301/ })).toContainText('Required for this group and not completed yet.');
+    await expect(groups.nth(2).locator('[data-degree-audit-group-needed]')).toHaveText('Still needed: 2 more courses.');
+    // Explanations are text in the existing status cell; the six-column table layout is unchanged.
+    await expect(core.locator('thead th')).toHaveCount(6);
+    await accessible(page);
+    await page.setViewportSize({ width: 320, height: 900 });
+    await expect(core.getByRole('row', { name: /CS\.150/ }).locator('[data-degree-audit-explanation]')).toBeVisible();
+    await accessible(page);
+    expect(f.errors).toEqual([]);
+});
+
+test('a settled audit explains shared, surplus and review courses and lists courses not applied anywhere', async ({ page }) => {
+    const f = await portal(page, { report: settledReport() });
+    const audit = page.getByRole('region', { name: 'Degree audit', exact: true });
+    const group = audit.locator('[data-degree-audit-group]').first();
+    await expect(group.getByRole('row', { name: /ENG\.102/ })).toContainText('Counts toward Writing <b>intensive</b> instead.');
+    await expect(group.locator('b')).toHaveCount(0);
+    await expect(group.getByRole('row', { name: /ENG\.103/ })).toContainText('Not needed here: other courses already meet this group.');
+    await expect(group.getByRole('row', { name: /ENG\.104/ }))
+        .toContainText('Graded under a different grading scale. The registrar needs to compare it; no conversion is assumed.');
+    await expect(group.getByRole('row', { name: /ENG\.105/ }))
+        .toContainText('This requirement is waived for this program. A waiver earns no credit.');
+    const unused = audit.getByRole('region', { name: 'Courses not applied anywhere', exact: true });
+    await expect(unused.getByRole('row', { name: /ART\.120/ }))
+        .toContainText('Not on the list for any course group. It may still count toward total credits and GPA.');
+    await expect(unused.getByRole('row', { name: /ENG\.103/ }))
+        .toContainText('General education: Not needed here: other courses already meet this group.');
+    await expect(unused.getByRole('row', { name: /MTH\.090/ }))
+        .toContainText('General education: The grade is below the minimum this requirement needs.');
+    if (shots) await page.screenshot({ path: `${shots}/student-explanations.png`, fullPage: true });
+    await accessible(page);
+    expect(f.errors).toEqual([]);
 });

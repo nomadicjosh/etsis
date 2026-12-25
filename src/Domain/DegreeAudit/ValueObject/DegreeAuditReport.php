@@ -10,6 +10,10 @@ namespace Domain\DegreeAudit\ValueObject;
  * It never searches, places or recalculates anything: group status, course rows and what is
  * still needed come from the engine's own placements, gaps and named-course review. It holds
  * course labels, terms, grades and credits only; no person, record or source identifiers.
+ *
+ * Every course row carries an "explanation": a code and its parameters saying why the course
+ * counts, could count, or does not count. Codes come from the same evaluation (placements,
+ * per-attempt match statuses and rule checks); views turn them into translated sentences.
  */
 final readonly class DegreeAuditReport
 {
@@ -19,6 +23,29 @@ final readonly class DegreeAuditReport
     public const string REVIEW = 'review';
 
     private const int MAX_ROWS = 400;
+
+    /** Per-attempt match statuses grouped into the explanation codes students and advisors read. */
+    private const array EXPLANATIONS = [
+        'insufficient_grade' => 'grade_below_minimum',
+        'requirement_grade_insufficient' => 'grade_below_minimum',
+        'not_passing' => 'not_passing',
+        'no_credit' => 'no_credit',
+        'audited' => 'audited',
+        'dropped' => 'dropped',
+        'voided' => 'voided',
+        'waived' => 'waived',
+        'in_progress' => 'in_progress',
+        'origin_excluded' => 'source_rule',
+        'requirement_origin_excluded' => 'source_rule',
+        'transfer_institution_excluded' => 'source_rule',
+        'completed_before_window' => 'time_rule',
+        'completed_after_window' => 'time_rule',
+        'completed_before_pursuit_start' => 'time_rule',
+        'completion_expired' => 'time_rule',
+        'completion_too_old' => 'time_rule',
+        'component_excluded' => 'reserved_elsewhere',
+        'placement_restricted' => 'reserved_elsewhere',
+    ];
 
     /**
      * Adds a report to each single-curriculum review in a student progress view.
@@ -121,8 +148,9 @@ final readonly class DegreeAuditReport
         $stillNeeded = [];
         $adjustments = [];
         $placedRecords = [];
+        $notes = [];
         foreach ($groups as $group) {
-            $built = self::group($group, $outcome, $records, $placedIn, $rowCount);
+            $built = self::group($group, $outcome, $records, $placedIn, $rowCount, $notes);
             $reportGroups[] = $built['group'];
             array_push($stillNeeded, ...$built['still_needed']);
             array_push($adjustments, ...$built['adjustments']);
@@ -201,7 +229,9 @@ final readonly class DegreeAuditReport
                     && !isset($placedRecords[$index])
                     && ++$rowCount <= self::MAX_ROWS
                 ) {
-                    $unused[] = self::courseRow($record, self::COMPLETED);
+                    $row = self::courseRow($record, 'not_applied');
+                    $row['explanation'] = $notes[$index] ?? ['code' => 'not_on_any_list'];
+                    $unused[] = $row;
                 }
             }
         }
@@ -263,8 +293,17 @@ final readonly class DegreeAuditReport
         #[\SensitiveParameter] array $records,
         array $placedIn,
         int &$rowCount,
+        array &$notes,
     ): array {
         $name = (string) ($group['name'] ?? '');
+        // Explanations for the "not applied anywhere" list: a surplus match wins over an exclusion.
+        $note = static function (int $index, array $explanation) use (&$notes, $name): void {
+            $explanation = ['group' => $name] + $explanation;
+            $surplus = $explanation['code'] === 'not_needed' && ($notes[$index]['code'] ?? null) !== 'not_needed';
+            if (!isset($notes[$index]) || $surplus) {
+                $notes[$index] = $explanation;
+            }
+        };
         $rows = [];
         $used = [];
         $adjustments = [];
@@ -297,6 +336,14 @@ final readonly class DegreeAuditReport
             $row['course_code'] = (string) ($placement['course_code'] ?? $row['course_code']);
             $row['course_title'] = (string) ($placement['course_title'] ?? $row['course_title']);
             $row['credits_milli'] = $credits;
+            $row['explanation'] = match (true) {
+                $acceptance => [
+                    'code' => 'publication_acceptance',
+                    'course' => (string) ($placement['target_code'] ?? ''),
+                ],
+                $substitution => ['code' => 'substituted', 'course' => (string) ($placement['target_code'] ?? '')],
+                default => ['code' => 'applied', 'credits_milli' => $credits],
+            };
             if ($substitution || $acceptance) {
                 $row['fulfills'] = (string) ($placement['target_code'] ?? '');
                 $adjustments[] = [
@@ -335,6 +382,7 @@ final readonly class DegreeAuditReport
                         'credits_milli' => null,
                         'transfer' => false,
                         'status' => 'waived',
+                        'explanation' => ['code' => 'waived'],
                     ];
                 }
                 continue;
@@ -352,21 +400,31 @@ final readonly class DegreeAuditReport
                 $status = (string) ($attempt['status'] ?? '');
                 if ($status === CourseMatchStatus::InProgress->value) {
                     $row = self::courseRow($record, self::IN_PROGRESS);
+                    $row['explanation'] = ['code' => 'in_progress'];
                     $inProgress = $usable = true;
                 } elseif ($status === CourseMatchStatus::Candidate->value) {
-                    $elsewhere = $placedIn[$index] ?? [];
+                    if ($established && in_array($index, $used, true)) {
+                        continue;
+                    }
+                    $elsewhere = array_values(array_diff($placedIn[$index] ?? [], [$name]));
                     if ($established && $elsewhere !== []) {
                         $row = self::courseRow($record, 'applied_elsewhere');
                         $row['applied_to'] = $elsewhere[0];
+                        $row['explanation'] = ['code' => 'used_elsewhere', 'group' => $elsewhere[0]];
                     } elseif ($established) {
-                        continue;
+                        $row = self::courseRow($record, 'not_needed');
+                        $row['explanation'] = ['code' => 'not_needed'];
+                        $note($index, $row['explanation']);
                     } else {
                         $row = self::courseRow($record, 'eligible');
+                        $row['explanation'] = ['code' => 'eligible'];
                         $eligible = $usable = true;
                     }
                 } else {
                     $row = self::courseRow($record, 'not_counted');
                     $row['match_status'] = $status;
+                    $row['explanation'] = self::exclusion($status, $record, $group);
+                    $note($index, $row['explanation']);
                 }
                 if ($row['course_code'] !== ($target['course_code'] ?? $row['course_code'])) {
                     $row['fulfills'] = (string) $target['course_code'];
@@ -389,23 +447,48 @@ final readonly class DegreeAuditReport
                         'credits_milli' => null,
                         'transfer' => false,
                         'status' => 'needed',
+                        'explanation' => ['code' => 'needed'],
                     ];
                 }
             }
         }
-        if (!$established) {
-            foreach ($group['course_rule_checks'] ?? [] as $check) {
-                $index = $check['record_index'] ?? null;
-                $record = is_int($index) && is_array($records[$index] ?? null) ? $records[$index] : null;
-                if ($record === null || ($check['outcome'] ?? null) !== 'matches') {
+        $checked = [];
+        foreach ($group['course_rule_checks'] ?? [] as $check) {
+            $index = $check['record_index'] ?? null;
+            $record = is_int($index) && is_array($records[$index] ?? null) ? $records[$index] : null;
+            $result = $check['outcome'] ?? null;
+            // One row per course even when several requirement cards checked it.
+            if ($record === null || isset($checked[$index]) || !in_array($result, ['matches', 'unknown'], true)) {
+                continue;
+            }
+            $checked[$index] = true;
+            $pending = ($record['academic_state'] ?? null) === 'awaiting_grade';
+            if ($result === 'unknown') {
+                $row = self::courseRow($record, 'not_counted');
+                $row['explanation'] = ['code' => 'needs_review', 'detail' => 'rule_facts_unknown'];
+                $note($index, $row['explanation']);
+            } elseif ($established) {
+                if (in_array($index, $used, true)) {
                     continue;
                 }
-                $pending = ($record['academic_state'] ?? null) === 'awaiting_grade';
+                $elsewhere = array_values(array_diff($placedIn[$index] ?? [], [$name]));
+                if ($elsewhere !== []) {
+                    $row = self::courseRow($record, 'applied_elsewhere');
+                    $row['applied_to'] = $elsewhere[0];
+                    $row['explanation'] = ['code' => 'used_elsewhere', 'group' => $elsewhere[0]];
+                } else {
+                    $row = self::courseRow($record, 'not_needed');
+                    $row['explanation'] = ['code' => 'not_needed'];
+                    $note($index, $row['explanation']);
+                }
+            } else {
                 $inProgress = $inProgress || $pending;
                 $eligible = $eligible || !$pending;
-                if (++$rowCount <= self::MAX_ROWS) {
-                    $rows[] = self::courseRow($record, $pending ? self::IN_PROGRESS : 'eligible');
-                }
+                $row = self::courseRow($record, $pending ? self::IN_PROGRESS : 'eligible');
+                $row['explanation'] = ['code' => $pending ? 'in_progress' : 'eligible'];
+            }
+            if (++$rowCount <= self::MAX_ROWS) {
+                $rows[] = $row;
             }
         }
         $gaps = is_array($group['gaps'] ?? null) ? $group['gaps'] : null;
@@ -460,12 +543,53 @@ final readonly class DegreeAuditReport
                 'minimum_grade_points_milli' => self::int($group['minimum_grade_points_milli'] ?? null),
                 'minimum_average_gpa_milli' => self::int($group['minimum_average_gpa_milli'] ?? null),
                 'adjusted' => $adjustments !== [],
+                'still_needed' => $stillNeeded[0] ?? null,
                 'rows' => $rows,
             ],
             'still_needed' => $stillNeeded,
             'adjustments' => $adjustments,
             'records' => $used,
         ];
+    }
+
+    /**
+     * Why an attempt does not count here, from its match status and the retained grade-point facts. Grade
+     * comparisons stay in the grade points the retained grading publications record; nothing is converted.
+     *
+     * @param array<string,mixed> $record
+     * @param array<string,mixed> $group
+     * @return array<string,mixed>
+     */
+    private static function exclusion(string $status, #[\SensitiveParameter] array $record, array $group): array
+    {
+        $code = self::EXPLANATIONS[$status] ?? 'needs_review';
+        $explanation = ['code' => $code];
+        if (!in_array($code, ['grade_below_minimum', 'not_passing', 'waived', 'in_progress'], true)) {
+            $explanation['detail'] = $status;
+        }
+        $grade = is_array($record['retained_grade'] ?? null) ? $record['retained_grade'] : [];
+        if (in_array($code, ['grade_below_minimum', 'not_passing'], true) && is_string($grade['code'] ?? null)) {
+            $explanation['grade'] = $grade['code'];
+        }
+        if ($code === 'grade_below_minimum') {
+            $floors = [];
+            $declared = $group['requirement_grade_floors'] ?? null;
+            foreach (is_array($declared) ? $declared : [] as $floor) {
+                $points = is_array($floor) ? self::int($floor['minimum_points_milli'] ?? null) : null;
+                if ($points !== null) {
+                    $floors[] = $points;
+                }
+            }
+            $groupFloor = self::int($group['minimum_grade_points_milli'] ?? null);
+            $cardFloor = $floors === [] ? null : min($floors);
+            $required = $status === 'insufficient_grade' ? $groupFloor : $cardFloor;
+            $earned = self::int($grade['points_milli'] ?? null);
+            if ($required !== null && $earned !== null && ($grade['grading_publication_retained'] ?? true) !== false) {
+                $explanation['required_points_milli'] = $required;
+                $explanation['earned_points_milli'] = $earned;
+            }
+        }
+        return $explanation;
     }
 
     /**

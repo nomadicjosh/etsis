@@ -20,7 +20,8 @@
         not_started: 'bi-circle',
         review: 'bi-exclamation-triangle-fill',
     };
-    const DONE_ROWS = new Set(['completed', 'eligible', 'applied_elsewhere', 'waived']);
+    const DONE_ROWS = new Set(['completed', 'eligible', 'applied_elsewhere', 'waived', 'not_needed', 'not_applied']);
+    const NEUTRAL_ROWS = new Set(['not_needed', 'not_applied']);
     let sequence = 0;
 
     function el(tag, attributes = {}, ...children) {
@@ -61,14 +62,44 @@
         return text;
     }
 
+    /** One plain sentence saying why a course counts or does not, from the report's explanation code. */
+    function explanationText(explanation) {
+        if (!explanation || typeof explanation !== 'object') return '';
+        const t = labels(), texts = t.explanations || {}, details = t.explanation_details || {};
+        const code = String(explanation.code || '');
+        let text;
+        if (code === 'applied') {
+            text = explanation.credits_milli == null ? texts.applied_plain
+                : fill(texts.applied, { credits: credits(explanation.credits_milli) });
+        } else if (code === 'grade_below_minimum' || code === 'not_passing') {
+            const complete = explanation.grade != null && (code === 'not_passing'
+                || (explanation.earned_points_milli != null && explanation.required_points_milli != null));
+            text = complete ? fill(texts[code], { grade: explanation.grade,
+                earned: credits(explanation.earned_points_milli), required: credits(explanation.required_points_milli) })
+                : texts[`${code}_plain`];
+        } else {
+            text = (explanation.detail && details[explanation.detail]) || fill(texts[code] ?? texts.needs_review ?? '', {
+                group: explanation.group ?? '', course: explanation.course ?? '' });
+        }
+        return text ?? '';
+    }
+
+    /** An explanation outside its own group (the "not applied anywhere" list) names the group it refers to. */
+    function unusedExplanationText(explanation) {
+        const t = labels(), text = explanationText(explanation);
+        return explanation?.group && explanation.code !== 'used_elsewhere'
+            ? fill(t.explanations?.in_group ?? '{group}: {text}', { group: explanation.group, text }) : text;
+    }
+
     function rowIconStatus(row) {
+        if (NEUTRAL_ROWS.has(row.status)) return 'neutral';
         if (DONE_ROWS.has(row.status)) return 'completed';
         if (row.status === 'in_progress') return 'in_progress';
         if (row.status === 'not_counted') return 'review';
         return 'not_started';
     }
 
-    function courseTable(rows, caption, completedState = null) {
+    function courseTable(rows, caption, completedState = null, explain = explanationText) {
         const t = labels(), columns = t.columns || {};
         const keys = ['course', 'title', 'term', 'grade', 'credits', 'status'];
         const body = el('tbody');
@@ -88,13 +119,16 @@
                 if (index === 3 && row.transfer) attributes.title = t.transfer;
                 tr.append(index === 0 ? el('th', { scope: 'row', ...attributes }, value) : el('td', attributes, value));
             });
+            const why = explain(row.explanation);
             tr.append(el('td', { 'data-label': columns.status, class: 'degree-audit-row-status' },
-                icon(rowIconStatus(row)), el('span', {}, rowStatus(row))));
+                icon(rowIconStatus(row)), el('span', { class: 'degree-audit-row-label' }, rowStatus(row)),
+                why ? el('span', { class: 'degree-audit-explanation', 'data-degree-audit-explanation': row.explanation.code }, why)
+                    : null));
             body.append(tr);
         }
         // Focusable labelled region so a horizontally scrolled table stays reachable by keyboard (WCAG 2.1.1).
         return el('div', { class: 'degree-audit-table-wrap', tabindex: '0', role: 'group', 'aria-label': caption },
-            el('table', { class: 'degree-audit-table' },
+            el('table', { class: 'degree-audit-table degree-audit-courses' },
                 el('caption', { class: 'visually-hidden' }, caption),
                 el('thead', {}, el('tr', {}, ...keys.map(key => el('th', { scope: 'col' }, columns[key])))),
                 body));
@@ -125,6 +159,16 @@
         if (item.course_shortfall > 0)
             return fill(t.still_needed_group_courses, { group: item.group, courses: item.course_shortfall });
         return fill(t.still_needed_group_open, { group: item.group });
+    }
+
+    /** The group's own "what's still needed" sentence; a shortfall is named only when the engine proved it. */
+    function groupStillNeededText(item) {
+        const t = labels(), texts = t.group_still_needed || {};
+        if (item.status === 'review') return texts.review;
+        if (item.competing) return texts.competing;
+        if (item.credit_shortfall_milli > 0) return fill(texts.credits, { credits: credits(item.credit_shortfall_milli) });
+        if (item.course_shortfall > 0) return fill(texts.courses, { courses: item.course_shortfall });
+        return texts.open;
     }
 
     function groupFacts(group) {
@@ -313,6 +357,8 @@
                         group.adjusted ? el('span', { class: 'degree-audit-badge degree-audit-badge--adjusted' },
                             el('i', { class: 'bi bi-arrow-left-right', 'aria-hidden': 'true' }), el('span', {}, t.group_adjusted)) : null)),
                 el('p', { class: 'degree-audit-group-facts' }, groupFacts(group).join(' · ')),
+                group.still_needed ? el('p', { class: 'degree-audit-group-needed', 'data-degree-audit-group-needed': '' },
+                    groupStillNeededText(group.still_needed)) : null,
                 body);
             if (group.rows?.length) {
                 body.append(courseTable(group.rows, fill(t.table_caption, { group: group.name })),
@@ -329,7 +375,8 @@
             root.append(el('section', { class: 'degree-audit-panel degree-audit-extra', 'aria-labelledby': `${prefix}-unused` },
                 heading(level + 1, { id: `${prefix}-unused` }, t.unused_heading),
                 el('p', { class: 'degree-audit-help' }, t.unused_help),
-                courseTable(report.unused.map(row => ({ ...row, status: 'completed' })), t.unused_caption, 'done')));
+                courseTable(report.unused.map(row => ({ ...row, status: row.status || 'not_applied' })), t.unused_caption, 'done',
+                    unusedExplanationText)));
         }
         if (report.adjustments?.length) {
             const columns = t.adjustment_columns || {};

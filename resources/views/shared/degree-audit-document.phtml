@@ -34,6 +34,45 @@ $title = !empty($document['test']) ? $labels['test_title'] : match ($scope) {
     default => $labels['title'],
 };
 $summary = $document['summary'] ?? [];
+// The same explanation sentences as the on-screen audit, kept in the existing status cell (six columns).
+$explanation = static function (?array $why, bool $outside = false) use ($labels, $credits, $fill): string {
+    if ($why === null || !is_string($why['code'] ?? null)) {
+        return '';
+    }
+    $texts = $labels['explanations'];
+    $code = $why['code'];
+    if ($code === 'applied') {
+        $text = ($why['credits_milli'] ?? null) === null ? $texts['applied_plain']
+            : $fill($texts['applied'], ['credits' => $credits($why['credits_milli'])]);
+    } elseif ($code === 'grade_below_minimum' || $code === 'not_passing') {
+        $complete = isset($why['grade']) && ($code === 'not_passing'
+            || (isset($why['earned_points_milli'], $why['required_points_milli'])));
+        $text = $complete ? $fill($texts[$code], [
+            'grade' => $why['grade'],
+            'earned' => $credits($why['earned_points_milli'] ?? null),
+            'required' => $credits($why['required_points_milli'] ?? null),
+        ]) : $texts[$code . '_plain'];
+    } else {
+        $detail = is_string($why['detail'] ?? null) ? ($labels['explanation_details'][$why['detail']] ?? null) : null;
+        $text = $detail ?? $fill($texts[$code] ?? $texts['needs_review'], [
+            'group' => (string) ($why['group'] ?? ''),
+            'course' => (string) ($why['course'] ?? ''),
+        ]);
+    }
+    return $outside && isset($why['group']) && $code !== 'used_elsewhere'
+        ? $fill($texts['in_group'], ['group' => (string) $why['group'], 'text' => $text]) : $text;
+};
+$groupNeeded = static function (array $item) use ($labels, $credits, $fill): string {
+    $texts = $labels['group_still_needed'];
+    return match (true) {
+        $item['status'] === 'review' => $texts['review'],
+        (bool) ($item['competing'] ?? false) => $texts['competing'],
+        ($item['credit_shortfall_milli'] ?? 0) > 0
+            => $fill($texts['credits'], ['credits' => $credits($item['credit_shortfall_milli'])]),
+        ($item['course_shortfall'] ?? 0) > 0 => $fill($texts['courses'], ['courses' => $item['course_shortfall']]),
+        default => $texts['open'],
+    };
+};
 $rowStatus = static function (array $row) use ($labels, $credits, $fill): string {
     $status = $row['status'];
     $text = match ($status) {
@@ -71,6 +110,8 @@ $rowStatus = static function (array $row) use ($labels, $credits, $fill): string
             .group-head h3 { color: #fff; }
             .group-facts { padding: 3pt 6pt; background: #edf4fa; }
             .status { font-weight: bold; }
+            .why { font-size: 8.5pt; color: #1c3046; }
+            .group-needed { margin: 0; padding: 3pt 6pt; background: #fff1d6; color: #5c3900; font-weight: bold; }
             .bar { width: 100%; height: 8pt; background: #e1e7ee; border: .5pt solid #9fb3c8; }
             .bar span { display: block; height: 8pt; background: #2f6f3e; }
             ul { margin: 3pt 0 3pt 14pt; padding: 0; }
@@ -254,6 +295,11 @@ $rowStatus = static function (array $row) use ($labels, $credits, $fill): string
                     </ul>
                 <?php endif; ?>
 
+                <?php $shownMinimums = array_values(array_filter(
+                    $report['minimums'],
+                    static fn(array $minimum): bool => $minimum['status'] !== 'not_required',
+                )); ?>
+                <?php if ($shownMinimums !== []) : ?>
                 <h3 style="margin-top: 8pt"><?= $escape($labels['minimums_heading']) ?></h3>
                 <table>
                     <thead>
@@ -263,10 +309,7 @@ $rowStatus = static function (array $row) use ($labels, $credits, $fill): string
                         </tr>
                     </thead>
                     <tbody>
-                        <?php foreach ($report['minimums'] as $minimum) : ?>
-                            <?php if ($minimum['status'] === 'not_required') {
-                                continue;
-                            } ?>
+                        <?php foreach ($shownMinimums as $minimum) : ?>
                             <tr>
                                 <td><?= $escape($labels['minimums'][$minimum['key']] ?? $minimum['key']) ?></td>
                                 <td>
@@ -277,6 +320,7 @@ $rowStatus = static function (array $row) use ($labels, $credits, $fill): string
                         <?php endforeach; ?>
                     </tbody>
                 </table>
+                <?php endif; ?>
 
                 <h2><?= $escape($labels['groups_heading']) ?></h2>
                 <p class="muted">
@@ -322,6 +366,9 @@ $rowStatus = static function (array $row) use ($labels, $credits, $fill): string
                                 ])) ?>
                             <?php endif; ?>
                         </div>
+                        <?php if (is_array($group['still_needed'] ?? null)) : ?>
+                            <p class="group-needed"><?= $escape($groupNeeded($group['still_needed'])) ?></p>
+                        <?php endif; ?>
                         <?php if ($group['rows'] === []) : ?>
                             <p><?= $escape($labels['group_empty']) ?></p>
                         <?php else : ?>
@@ -341,7 +388,13 @@ $rowStatus = static function (array $row) use ($labels, $credits, $fill): string
                                             <td><?= $escape($row['term_code'] ?? '—') ?></td>
                                             <td><?= $escape(($row['grade'] ?? '—') . ($row['transfer'] ? ' ' . $labels['transfer_marker'] : '')) ?></td>
                                             <td><?= $escape($credits($row['credits_milli'])) ?></td>
-                                            <td><?= $escape($rowStatus($row)) ?></td>
+                                            <td>
+                                                <?= $escape($rowStatus($row)) ?>
+                                                <?php $why = $explanation($row['explanation'] ?? null); ?>
+                                                <?php if ($why !== '') : ?>
+                                                    <br><span class="why"><?= $escape($why) ?></span>
+                                                <?php endif; ?>
+                                            </td>
                                         </tr>
                                     <?php endforeach; ?>
                                 </tbody>
@@ -369,7 +422,13 @@ $rowStatus = static function (array $row) use ($labels, $credits, $fill): string
                                     <td><?= $escape($row['term_code'] ?? '—') ?></td>
                                     <td><?= $escape(($row['grade'] ?? '—') . ($row['transfer'] ? ' ' . $labels['transfer_marker'] : '')) ?></td>
                                     <td><?= $escape($credits($row['credits_milli'])) ?></td>
-                                    <td><?= $escape($labels['row_statuses']['completed_plain']) ?></td>
+                                    <td>
+                                        <?= $escape($labels['row_statuses']['not_applied']) ?>
+                                        <?php $why = $explanation($row['explanation'] ?? null, true); ?>
+                                        <?php if ($why !== '') : ?>
+                                            <br><span class="why"><?= $escape($why) ?></span>
+                                        <?php endif; ?>
+                                    </td>
                                 </tr>
                             <?php endforeach; ?>
                         </tbody>
