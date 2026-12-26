@@ -119,8 +119,11 @@
         reasonInput?.focus();
         return false;
       };
+      // Recorded moments in the institution's named zone, plus the viewer's own time when their device differs.
       const stamp = (value) =>
-        new Date(value).toLocaleString(undefined, { timeZoneName: "short" });
+        window.campusTime
+          ? window.campusTime.recordText(value)
+          : new Date(value).toLocaleString(undefined, { timeZoneName: "short" });
       const recorder = (name) => name || text("unavailable_account");
       const button = (key, run, style = "btn-outline-secondary") =>
         node(

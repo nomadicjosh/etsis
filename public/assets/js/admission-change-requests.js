@@ -299,7 +299,7 @@
                     } else {
                         result.replaceChildren(...data.items.map(item => node('p', {},
                             [item.status === 'requested' ? labels.sent : labels[item.status], labels[item.area],
-                                new Date(item.at).toLocaleString(), reference].join(' · '))),
+                                (window.campusTime ? window.campusTime.recordText(item.at) : new Date(item.at).toLocaleString()), reference].join(' · '))),
                             node('p', {}, labels.current_follow_up_status + ' · ' + labels[current.status]));
                         const thread = node('div', { tabindex: '-1', class: 'mt-2' });
                         result.append(button('read_thread', () => readThread(reference, data.items, current, thread)), thread);

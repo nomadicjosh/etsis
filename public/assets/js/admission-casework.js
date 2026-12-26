@@ -919,7 +919,7 @@
                         node('h2', { class: 'h5 text-break' }, `${item.program_code} · ${item.program_title}`),
                         node('p', { class: 'form-text' }, `${item.term_code} · ${item.unread ? text('announcement_unread', 'Unread') : text('announcement_read', 'Read')}`),
                         node('p', {}, text('admissions_updated', 'Admissions updated your application.')),
-                        node('p', { class: 'form-text' }, `${text('admissions_updated_on', 'Updated')}: ${new Date(item.updated_at).toLocaleString()}`),
+                        node('p', { class: 'form-text' }, `${text('admissions_updated_on', 'Updated')}: ${(window.campusTime ? window.campusTime.recordText(item.updated_at) : new Date(item.updated_at).toLocaleString())}`),
                         node('div', { class: 'd-flex flex-wrap gap-2' },
                             button(text('admissions_open', 'Read update'), () => open(item)),
                             deleteAction(item)))));

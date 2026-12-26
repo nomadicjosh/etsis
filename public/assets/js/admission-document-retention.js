@@ -104,10 +104,13 @@
                 class: "form-control",
                 ...attributes,
             });
+        // Recorded moments and deadlines in the institution's named zone, plus the viewer's own time when it differs.
         const stamp = (value) =>
-            new Date(value).toLocaleString(undefined, {
-                timeZoneName: "short",
-            });
+            window.campusTime
+                ? window.campusTime.recordText(value)
+                : new Date(value).toLocaleString(undefined, {
+                      timeZoneName: "short",
+                  });
         const basis = (value) =>
             node(
                 "p",

@@ -114,7 +114,7 @@
                     read: (requestId, operation) => receipt(requestId, operation, null, true), describe: row => L[row.status],
                     comparison: ({ current }) => [
                         node('h3', { class: 'h6' }, L.current_request),
-                        node('p', {}, L[current.status] + ' · ' + new Date(current.updated_at).toLocaleString()),
+                        node('p', {}, L[current.status] + ' · ' + (window.campusTime ? window.campusTime.recordText(current.updated_at) : new Date(current.updated_at).toLocaleString())),
                     ],
                 }) : null;
                 if (!staff && !data.has_pending && ['submitted', 'accepted'].includes(data.application_status)) {

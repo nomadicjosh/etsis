@@ -67,6 +67,8 @@ test('applicants upload privately in a full-width panel while status refresh pre
     await page.getByRole('button', { name: 'Refresh documents', exact: true }).click();
     await expect(page.getByRole('link', { name: 'Download', exact: true })).toHaveAttribute('href',
         `/portal/api/applications/${application}/documents/${upload}/download/`);
+    // The upload time reads in the institution's named zone (the test router uses America/Los_Angeles).
+    await expect(panel.locator('.admission-document-card')).toContainText(/Uploaded Nov 16, 2026, 4:00\sPM PST/);
     await expect(page.getByText('Retention controls', { exact: true })).toHaveCount(0);
     await page.setViewportSize({ width: 390, height: 844 });
     const scan = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze();

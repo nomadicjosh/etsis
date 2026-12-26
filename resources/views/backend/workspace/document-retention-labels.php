@@ -13,7 +13,8 @@ return [
     'uncertain_removal' => trans_html(
         'The removal outcome is not confirmed. Retry this same confirmation to recover its original result.',
     ),
-    'applicant_access_ends' => trans_html('Applicant access ends (UTC)'),
+    'applicant_access_ends' => trans_html('Applicant access ends'),
+    'retention_ends' => trans_html('Retention ends'),
     'extension_help' => trans_html(
         'Manual extensions also extend applicant access to a shared file.',
     ),

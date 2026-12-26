@@ -2,6 +2,8 @@
 (() => {
     'use strict';
     let sequence = 0;
+    // Recorded moments and deadlines in the institution's named zone, plus the viewer's own time when it differs.
+    const stamp = value => window.campusTime ? window.campusTime.recordText(value) : new Date(value).toLocaleString();
     window.createAdmissionDocuments = ({ node, request, task, notify, holdLabels = {}, retentionLabels = {}, uploadLabels = {}, evidenceLabels: E = {} }) => ({
         summary(container, evidence) {
             const section = node('section', { class: 'record-section' }, node('h4', { class: 'h6' }, 'Decision evidence'));
@@ -264,7 +266,7 @@
                     if (accepted) return accepted();
                     receipt.replaceChildren(node('h4', { class: 'h6' }, uploadLabels.confirmed),
                         node('p', {}, uploadLabels.reference + ' · ' + id),
-                        node('p', {}, new Date(proof.uploaded_at).toLocaleString()),
+                        node('p', {}, stamp(proof.uploaded_at)),
                         node('p', {}, uploadLabels.scan + ' · ' + labels[proof.status]),
                         node('button', { type: 'button', class: 'btn btn-outline-secondary', onclick: () => {
                             receipt.replaceChildren(); saved.value = ''; saved.focus();
@@ -398,7 +400,7 @@
                 for (const item of data.items) {
                     const card = node('article', { class: 'admission-document-card border rounded p-3 mb-3' }, node('h3', { class: 'h6 private-text text-break' }, item.name),
                         node('p', {}, item.status === 'ready' && !item.can_download ? 'No longer available — contact admissions' : labels[item.status] || 'Contact admissions'),
-                        node('p', { class: 'form-text' }, `Uploaded ${new Date(item.created_at).toLocaleDateString()}${item.bytes ? ' · ' + Math.ceil(item.bytes / 1024) + ' KiB' : ''}`));
+                        node('p', { class: 'form-text' }, `Uploaded ${stamp(item.created_at)}${item.bytes ? ' · ' + Math.ceil(item.bytes / 1024) + ' KiB' : ''}`));
                     if (item.status === 'ready' && item.can_download === true) card.append(node('a', { href: `${base}${item.id}/download/`, class: 'btn btn-outline-primary', download: '' }, 'Download'));
                     if (!staff && item.status === 'rejected') {
                         card.append(fileInput ? node('button', {
@@ -420,11 +422,11 @@
                         const label = 'A case or person hold protects this file from removal.';
                         card.append(node('p', { class: 'form-text' }, holdLabels.protected_file || label));
                     }
-                    if (staff) card.append(node('p', { class: 'form-text' }, `Retention ends ${item.expires_at.slice(0, 10)} UTC${item.held ? ' · Hold in place' : ''}`));
+                    if (staff) card.append(node('p', { class: 'form-text' }, `${retentionLabels.retention_ends || 'Retention ends'}: ${stamp(item.expires_at)}${item.held ? ' · Hold in place' : ''}`));
                     if (staff && item.applicant_visible && item.applicant_expires_at) {
-                        const label = 'Applicant access ends (UTC)';
+                        const label = 'Applicant access ends';
                         card.append(node('p', { class: 'form-text' }, retentionLabels.applicant_access_ends || label, ': ',
-                            new Date(item.applicant_expires_at).toLocaleString(undefined, { timeZone: 'UTC' })));
+                            stamp(item.applicant_expires_at)));
                     }
                     if (data.can_retain && item.status !== 'purging') {
                         const settingsId = `document-controls-${++sequence}`;
