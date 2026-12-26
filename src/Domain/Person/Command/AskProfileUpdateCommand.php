@@ -15,6 +15,7 @@ final readonly class AskProfileUpdateCommand implements Command
         public EntityId $requestId,
         public string $area,
         #[\SensitiveParameter] public string $message,
+        #[\SensitiveParameter] public ?string $requestedEmail = null,
     ) {
     }
 }

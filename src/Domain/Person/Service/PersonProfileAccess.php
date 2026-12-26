@@ -30,6 +30,29 @@ final readonly class PersonProfileAccess
     {
         return new self($this->people, $this->records, $this->roles, $access);
     }
+    /**
+     * Whether a proposed sign-in email already belongs to another account than this one. Server-side only: callers
+     * never tell an owner which account, or whether one exists, and show the result to authorized staff alone.
+     */
+    public function emailHeldByAnother(#[\SensitiveParameter] string $email, EntityId $owner): bool
+    {
+        foreach ($this->people->emailHolders($email) as $holder) {
+            if ($holder->value !== $owner->value) {
+                return true;
+            }
+        }
+        return false;
+    }
+    /** Whether a proposed sign-in email is already this account's own. */
+    public function emailIsOwn(#[\SensitiveParameter] string $email, EntityId $owner): bool
+    {
+        foreach ($this->people->emailHolders($email) as $holder) {
+            if ($holder->value === $owner->value) {
+                return true;
+            }
+        }
+        return false;
+    }
     public function lockStaffRoles(): void
     {
         $this->roles->lock();

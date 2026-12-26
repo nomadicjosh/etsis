@@ -62,6 +62,7 @@ final class UserServiceProvider extends ContextServiceProvider
                 $this->codefy->make(\Domain\Audit\Repository\AuditTrail::class),
                 $this->codefy->make(\Domain\Person\Service\ProfileLedger::class),
                 $this->codefy->make(\Domain\Shared\EventSourcing\HistoricalEventStore::class),
+                $this->codefy->make(\Domain\Person\Repository\PersonAccountRepository::class),
                 $this->codefy->configContainer->integer("auth.password_min_length", 26),
             );
         });

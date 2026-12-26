@@ -107,7 +107,17 @@ final readonly class ProfileUpdateRequestController
         $requestId = $form->id('request_id');
         $area = $form->text('area', 20);
         $message = $form->bodyText('message');
-        $this->commands->execute(new AskProfileUpdateCommand($person, $requestId, $area, $message));
+        // Only a sign-in email request names an address; other areas ignore the field rather than store it. A blank
+        // or malformed value reaches the domain as empty, so the owner gets the field's own validation message.
+        $email = null;
+        if ($area === 'email') {
+            try {
+                $email = $form->optionalText('requested_email', 320) ?? '';
+            } catch (\InvalidArgumentException) {
+                $email = '';
+            }
+        }
+        $this->commands->execute(new AskProfileUpdateCommand($person, $requestId, $area, $message, $email));
         return $this->outcome($person, $requestId, false, 'ask', 0, $message);
     }
 

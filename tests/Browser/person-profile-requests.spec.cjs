@@ -5,7 +5,7 @@ async function accessible(page) {
     const result = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze();
     expect(result.violations.map(item => ({ id: item.id, targets: item.nodes.map(node => node.target) }))).toEqual([]);
 }
-async function fixture(page, owner = false, { stale = false, delayed = null, area = 'addresses', denyRefresh = false, workspace = 'contact', identityRows = false, identityDelay = null, denyIdentity = false, profileFailure = false, denyProfile = null, initialRows = null, reviewQueue = null } = {}) {
+async function fixture(page, owner = false, { stale = false, delayed = null, area = 'addresses', denyRefresh = false, workspace = 'contact', identityRows = false, identityDelay = null, denyIdentity = false, profileFailure = false, denyProfile = null, initialRows = null, reviewQueue = null, askFailure = null } = {}) {
     const calls = [], errors = [], fetches = [], person = id(10), user = id(11);
     const endpoint = owner ? '/portal/api/profile-update-requests/' : `/sis/ui/people/${person}/update-requests/`;
     let rows = initialRows ? initialRows.map(row => ({ ...row })) : (owner || identityRows) ? [{ id: id(30), area, status: 'requested', version: 0,
@@ -98,7 +98,9 @@ async function fixture(page, owner = false, { stale = false, delayed = null, are
                 calls.push({ path, data, csrf: req.headers()['x-csrf-token'] });
                 if (delayed) await delayed();
                 if (stale) return route.fulfill({ status: 409, json: { error: 'This request changed. Refresh requests and review its current status.' } });
+                if (askFailure && path === endpoint && owner) return route.fulfill(askFailure);
                 if (path === endpoint && owner) rows.unshift({ id: data.request_id, area: data.area, origin: 'owner',
+                    requested_email: data.area === 'email' ? data.requested_email.trim().toLowerCase() : null,
                     instructions: null, response: data.message, resolution: null, status: 'responded', version: 0,
                     created_at: '2026-11-20T12:00:00Z' });
                 else if (path === endpoint) rows.unshift({ id: data.request_id, area: data.area, instructions: data.message,
@@ -988,7 +990,7 @@ test('an owner asks the office to correct their recorded identity without changi
     await f.panel.getByRole('button', { name: 'Ask the office to correct a record', exact: true }).click();
     const form = f.panel.getByRole('form', { name: 'Ask the office to correct a record' });
     await expect(form.getByLabel('Record to correct', { exact: true })).toBeFocused();
-    await expect(form.getByLabel('Record to correct', { exact: true }).locator('option')).toHaveText(['Recorded identity', 'Profile photo']);
+    await expect(form.getByLabel('Record to correct', { exact: true }).locator('option')).toHaveText(['Recorded identity', 'Profile photo', 'Sign-in email address']);
     await form.getByLabel('What needs correcting?', { exact: true }).fill('Fictional <img src=x onerror=unsafe()> family name spelling');
     await form.getByRole('button', { name: 'Send correction request', exact: true }).click();
     await expect(f.panel.getByRole('article')).toHaveCount(1);
@@ -1048,3 +1050,96 @@ test('staff find an owner request in the review list, open the person and close 
     expect(f.errors).toEqual([]);
 });
 
+
+test('an owner asks to move their sign-in to a new email address without changing it', async ({ page }) => {
+    const f = await fixture(page, true, { initialRows: [] });
+    await f.panel.getByRole('button', { name: 'Ask the office to correct a record', exact: true }).click();
+    const form = f.panel.getByRole('form', { name: 'Ask the office to correct a record' });
+    const email = form.getByLabel('New sign-in email address', { exact: true });
+    await expect(email).toBeHidden();
+    await form.getByLabel('Record to correct', { exact: true }).selectOption('email');
+    await expect(email).toBeVisible();
+    await expect(email).toHaveAttribute('type', 'email');
+    await expect(email).toHaveAttribute('required', '');
+    await expect(email).toHaveAccessibleDescription(/Staff confirm the request with you before changing anything/);
+    await form.getByLabel('What needs correcting?', { exact: true }).fill('Fictional: I no longer use my school address.');
+    await form.getByRole('button', { name: 'Send correction request', exact: true }).click();
+    expect(f.calls).toHaveLength(0);
+    await email.fill(' Fictional.New@Example.Invalid ');
+    await form.getByRole('button', { name: 'Send correction request', exact: true }).click();
+    const card = f.panel.getByRole('article');
+    await expect(card).toHaveCount(1);
+    await expect(card).toContainText('Sign-in email address');
+    await expect(card).toContainText('Requested sign-in email: fictional.new@example.invalid');
+    await expect(card).not.toContainText('Confirm this request with the person');
+    await expect(card.getByRole('button')).toHaveCount(0);
+    const ask = f.calls.find(call => call.path === '/portal/api/profile-update-requests/');
+    expect(ask.data).toEqual({ request_id: id(50), area: 'email', message: 'Fictional: I no longer use my school address.',
+        requested_email: 'Fictional.New@Example.Invalid' });
+    expect(ask.csrf).toBe('fictional-test-token');
+    expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0);
+    await page.setViewportSize({ width: 375, height: 812 });
+    await accessible(page);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    expect(f.errors).toEqual([]);
+});
+
+test('an owner switching away from a sign-in email request sends no address', async ({ page }) => {
+    const f = await fixture(page, true, { initialRows: [] });
+    await f.panel.getByRole('button', { name: 'Ask the office to correct a record', exact: true }).click();
+    const form = f.panel.getByRole('form', { name: 'Ask the office to correct a record' });
+    await form.getByLabel('Record to correct', { exact: true }).selectOption('email');
+    await form.getByLabel('New sign-in email address', { exact: true }).fill('fictional.new@example.invalid');
+    await form.getByLabel('Record to correct', { exact: true }).selectOption('photo');
+    await expect(form.getByLabel('New sign-in email address', { exact: true })).toBeHidden();
+    await form.getByLabel('What needs correcting?', { exact: true }).fill('Fictional photo is outdated');
+    await form.getByRole('button', { name: 'Send correction request', exact: true }).click();
+    await expect(f.panel.getByRole('article')).toHaveCount(1);
+    const ask = f.calls.find(call => call.path === '/portal/api/profile-update-requests/');
+    expect(ask.data).toEqual({ request_id: id(50), area: 'photo', message: 'Fictional photo is outdated' });
+    expect(f.errors).toEqual([]);
+});
+
+test('a refused sign-in email address keeps the draft and says to choose another', async ({ page }) => {
+    const f = await fixture(page, true, { initialRows: [], askFailure: { status: 422, json: {
+        error: 'This is already your sign-in email address.',
+        errors: [{ field: 'requested_email', message: 'This is already your sign-in email address.' }] } } });
+    await f.panel.getByRole('button', { name: 'Ask the office to correct a record', exact: true }).click();
+    const form = f.panel.getByRole('form', { name: 'Ask the office to correct a record' });
+    await form.getByLabel('Record to correct', { exact: true }).selectOption('email');
+    await form.getByLabel('New sign-in email address', { exact: true }).fill('fictional.current@example.invalid');
+    await form.getByLabel('What needs correcting?', { exact: true }).fill('Fictional request');
+    await form.getByRole('button', { name: 'Send correction request', exact: true }).click();
+    await expect(page.getByRole('alert')).toContainText('Enter a different address.');
+    await expect(form.getByLabel('New sign-in email address', { exact: true })).toHaveValue('fictional.current@example.invalid');
+    await expect(form.getByLabel('What needs correcting?', { exact: true })).toHaveValue('Fictional request');
+    expect(f.errors).toEqual([]);
+});
+
+test('staff see a proposed sign-in email with an identity warning and open the sign-in account', async ({ page }) => {
+    const initialRows = [{ id: id(32), area: 'email', origin: 'owner', status: 'responded', version: 0,
+        instructions: null, response: 'Fictional: please move my sign-in.', resolution: null,
+        requested_email: 'fictional.taken@example.invalid', requested_email_in_use: true,
+        created_at: '2026-11-21T09:00:00Z' }];
+    const f = await fixture(page, false, { initialRows });
+    const card = f.panel.getByRole('article');
+    await expect(card).toContainText('Requested sign-in email: fictional.taken@example.invalid');
+    await expect(card).toContainText('Confirm this request with the person through contact details already on file');
+    await expect(card).toContainText('Another sign-in account already uses this address.');
+    await expect(card.getByRole('button', { name: 'Open sign-in account', exact: true })).toBeVisible();
+    await accessible(page);
+    await page.setViewportSize({ width: 375, height: 812 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    expect(f.errors).toEqual([]);
+});
+
+test('an owner listing that reveals whether a proposed address is taken is refused', async ({ page }) => {
+    const initialRows = [{ id: id(33), area: 'email', origin: 'owner', status: 'responded', version: 0,
+        instructions: null, response: 'Fictional: please move my sign-in.', resolution: null,
+        requested_email: 'fictional.taken@example.invalid', requested_email_in_use: true,
+        created_at: '2026-11-21T09:00:00Z' }];
+    const f = await fixture(page, true, { initialRows });
+    await expect(f.panel).not.toContainText('fictional.taken@example.invalid');
+    await expect(f.panel.getByRole('article')).toHaveCount(0);
+    expect(f.errors).toEqual([]);
+});

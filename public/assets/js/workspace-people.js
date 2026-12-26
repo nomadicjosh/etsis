@@ -388,6 +388,8 @@ window.createWorkspacePeople = function (ui) {
                         return photoEditor.focus();
                     }
                     if (area === 'identity') return editIdentityNames(person, host, callbacks);
+                    // The sign-in email changes only through the sign-in account, after the request is confirmed.
+                    if (area === 'email') return account(person);
                     if (area === 'education') {
                         const content = [...contactBody.childNodes];
                         return education(person, () => {

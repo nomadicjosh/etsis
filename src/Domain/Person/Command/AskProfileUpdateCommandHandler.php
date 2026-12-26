@@ -17,6 +17,12 @@ final readonly class AskProfileUpdateCommandHandler implements CommandHandler
     public function handle(AskProfileUpdateCommand|Command $command): void
     {
         /** @var AskProfileUpdateCommand $command */
-        $this->requests->ask($command->person, $command->requestId, $command->area, $command->message);
+        $this->requests->ask(
+            $command->person,
+            $command->requestId,
+            $command->area,
+            $command->message,
+            $command->requestedEmail,
+        );
     }
 }

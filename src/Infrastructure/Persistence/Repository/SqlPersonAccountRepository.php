@@ -26,6 +26,13 @@ final readonly class SqlPersonAccountRepository implements PersonAccountReposito
         return $this->sql->fetch('SELECT ' . $q('user_id') . ' FROM ' . $q('users') . ' WHERE LOWER('
             . $q('email') . ') = ?', [strtolower($email)], 1) !== [];
     }
+    public function emailHolders(#[\SensitiveParameter] string $email): array
+    {
+        $q = $this->sql->quote(...);
+        $rows = $this->sql->fetch('SELECT ' . $q('user_id') . ' FROM ' . $q('users') . ' WHERE LOWER('
+            . $q('email') . ') = ? ORDER BY ' . $q('user_id'), [strtolower(trim($email))], 2);
+        return array_map(static fn(array $row): EntityId => new EntityId((string) $row['user_id']), $rows);
+    }
     public function findByUser(EntityId $user): ?Person
     {
         $rows = $this->sql->rows('sis_persons', ['owner_user_id' => $user->value], 2);

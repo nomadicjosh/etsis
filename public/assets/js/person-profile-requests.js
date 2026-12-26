@@ -6,8 +6,11 @@
     window.profileRequestLabels = labels;
     const statuses = { requested: 'Update requested', responded: 'Ready for staff review', closed: 'Closed', cancelled: 'Cancelled' };
     // Facts an owner cannot change in their own editors, so they may raise a request about them.
-    const ownerAreas = ['identity', 'photo'];
-    const areas = { contact: 'Contact information', addresses: 'Dated addresses', emergency_contacts: 'Emergency contacts', education: 'Educational background', identity: labels.identity, photo: labels.photo };
+    const ownerAreas = ['identity', 'photo', 'email'];
+    const areas = { contact: 'Contact information', addresses: 'Dated addresses', emergency_contacts: 'Emergency contacts', education: 'Educational background', identity: labels.identity, photo: labels.photo, email: labels.email };
+    // The proposed sign-in address on an owner's email request, as the server normalizes it.
+    const proposedEmail = value => typeof value === 'string' && value.length <= 191 && value === value.trim().toLowerCase()
+        && /^[^\s@]+@[^\s@]+$/.test(value);
     window.createPersonProfileRequests = ({ node, request, task, notify }) => ({
         mount(container, endpoint, { personId, staff = false, openEditor = () => {}, area = null, showHeading = true, onDenied = null } = {}) {
             const live = () => window.privateWorkflowActive(container);
@@ -182,9 +185,11 @@
                             status.textContent = labels.receipt_missing;
                         } else if ([400, 409, 410, 422].includes(error.status)) {
                             pending = null; command.control.textContent = command.label;
+                            const emailField = error.status === 422 && command.proof.action === 'ask'
+                                && Array.isArray(error.fields) && error.fields.some(field => field?.field === 'requested_email');
                             status.textContent = error.status === 409
                                 ? (command.proof.action === 'ask' ? labels.ask_exists : labels.request_changed)
-                                : recoveryLabels.profile_failed;
+                                : emailField ? labels.email_own : recoveryLabels.profile_failed;
                         } else {
                             command.control.textContent = recoveryLabels.retry;
                             status.textContent = recoveryLabels.uncertain;
@@ -304,6 +309,16 @@
                 if (item.origin === 'owner') {
                     box.append(node('p', { class: 'text-break', style: 'white-space: pre-wrap' },
                         `${staff ? labels.owner_asked : labels.you_asked}: ${item.response}`));
+                    if (item.area === 'email' && item.requested_email) {
+                        box.append(node('p', { class: 'text-break' }, `${labels.requested_email}: `,
+                            node('span', { class: 'fw-semibold' }, item.requested_email)));
+                        if (staff && ['requested', 'responded'].includes(item.status)) {
+                            box.append(node('p', { class: 'alert alert-warning py-2 mb-2' }, labels.email_warning));
+                            if (item.requested_email_in_use === true) {
+                                box.append(node('p', { class: 'alert alert-danger py-2 mb-2' }, labels.email_in_use));
+                            }
+                        }
+                    }
                 } else {
                     box.append(node('p', { class: 'text-break', style: 'white-space: pre-wrap' }, item.instructions));
                     if (item.response) box.append(node('p', { class: 'text-break' }, `Owner response: ${item.response}`));
@@ -311,8 +326,9 @@
                 if (item.resolution) box.append(node('p', { class: 'text-break' }, `Staff resolution: ${item.resolution}`));
                 const editable = ['requested', 'responded'].includes(item.status);
                 if (editable && item.area === 'identity' && !item.owner_changed) identityReview(box);
-                else if (editable && !item.owner_changed && areas[item.area]) {
-                    const action = item.area === 'photo' ? labels.open_photo : `Open ${areas[item.area].toLowerCase()}`;
+                else if (editable && !item.owner_changed && areas[item.area] && (staff || item.area !== 'email')) {
+                    const action = item.area === 'photo' ? labels.open_photo : item.area === 'email' ? labels.open_account
+                        : `Open ${areas[item.area].toLowerCase()}`;
                     box.append(button(action, () => openEditor(item.area)));
                 }
                 if (item.owner_changed) box.append(node('p', {}, 'The account link changed. Cancel this request before creating another.'));
@@ -423,6 +439,22 @@
                 const area = node('select', { id: `${identity}-ask-area`, name: 'area', class: 'form-select' },
                     ...choices.map(([key, label]) => node('option', { value: key }, label)));
                 if (choices.length > 1) createForm.append(node('label', { for: area.id, class: 'form-label' }, labels.ask_area), area);
+                // A sign-in email request also names the address to move to; other records need only a message.
+                const emailBox = node('div', { class: 'mb-2', hidden: true });
+                const email = node('input', { id: `${identity}-ask-email`, name: 'requested_email', type: 'email',
+                    class: 'form-control', maxlength: 191, autocomplete: 'email', spellcheck: 'false' });
+                const emailHelp = node('p', { class: 'form-text', id: `${identity}-ask-email-help` }, labels.ask_email_help);
+                email.setAttribute('aria-describedby', emailHelp.id);
+                emailBox.append(node('label', { for: email.id, class: 'form-label' }, labels.ask_email), email, emailHelp);
+                createForm.append(emailBox);
+                const chosenArea = () => choices.length > 1 ? area.value : choices[0][0];
+                const syncEmail = () => {
+                    const wanted = chosenArea() === 'email';
+                    emailBox.hidden = !wanted; email.required = wanted;
+                    if (!wanted) email.value = '';
+                };
+                area.addEventListener('change', syncEmail);
+                syncEmail();
                 const message = messageField(createForm, labels.ask_message, 'ask');
                 const help = node('p', { class: 'form-text', id: `${identity}-ask-help` }, labels.ask_help);
                 message.setAttribute('aria-describedby', help.id);
@@ -430,22 +462,23 @@
                 const clear = node('button', { type: 'button', class: 'btn btn-outline-secondary mt-2 ms-2' }, labels.ask_close);
                 clear.addEventListener('click', () => {
                     if (writing || pending) return;
-                    if (message.value.trim() && !window.confirm(labels.discard_confirm)) return;
-                    message.value = ''; createForm.hidden = true; add.focus();
+                    if ((message.value.trim() || email.value.trim()) && !window.confirm(labels.discard_confirm)) return;
+                    message.value = ''; email.value = ''; createForm.hidden = true; add.focus();
                 });
                 createForm.append(help, save, clear);
                 createForm.addEventListener('submit', event => {
                     event.preventDefault();
                     if (identityDraftPending() || !createForm.reportValidity() || !currentNewId) return;
                     const scope = accessGeneration;
-                    const chosen = choices.length > 1 ? area.value : choices[0][0];
+                    const chosen = chosenArea();
                     const data = { request_id: currentNewId, area: chosen, message: message.value };
+                    if (chosen === 'email') data.requested_email = email.value;
                     const proof = { request_id: currentNewId, area: chosen, action: 'ask', version: 0 };
                     write(endpoint, data, save, proof, async () => {
                         const result = await load({ completing: true, target: false, trail: [] });
                         if (!live() || scope !== accessGeneration) return;
                         currentNewId = result.new_id;
-                        message.value = ''; createForm.hidden = true;
+                        message.value = ''; email.value = ''; createForm.hidden = true;
                         notify(labels.ask_sent);
                     });
                 });
@@ -465,6 +498,10 @@
                         && Object.hasOwn(statuses, item.status) && ['closed', 'cancelled'].includes(item.status) === target
                         && [undefined, 'staff', 'owner'].includes(item.origin)
                         && (item.origin !== 'owner' || (ownerAreas.includes(item.area) && item.instructions === null))
+                        && (item.origin === 'owner' && item.area === 'email'
+                            ? proposedEmail(item.requested_email) : [undefined, null].includes(item.requested_email))
+                        && (item.requested_email_in_use === undefined
+                            || (staff && typeof item.requested_email_in_use === 'boolean'))
                         && (target ? [1, 2].includes(item.version)
                             : item.version === (item.status === 'requested' || item.origin === 'owner' ? 0 : 1)));
             }

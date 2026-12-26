@@ -101,9 +101,7 @@ final readonly class ProfileUpdateRequestService
                 'finished' => $finished,
                 'after' => $after?->value,
                 "items" => array_map(
-                    static fn(ProfileUpdateRequest $row): array => $row->view(
-                        $row->facts()["owner_user_id"] !== $person->ownerUserId?->value,
-                    ),
+                    fn(ProfileUpdateRequest $row): array => $this->item($row, $person, $staff),
                     $items,
                 ),
                 "next_after" => count($rows) > 10 ? end($items)->facts()["id"] : null,
@@ -111,6 +109,23 @@ final readonly class ProfileUpdateRequestService
                 "areas" => $area === null ? ProfileUpdateRequest::AREAS : [$area => ProfileUpdateRequest::AREAS[$area]],
             ];
         });
+    }
+
+    /**
+     * One listed request. Staff also learn whether a proposed sign-in email already belongs to another account, so
+     * they can refuse it before changing anything; the owner is never told, as public sign-up never tells either.
+     */
+    private function item(ProfileUpdateRequest $row, \Domain\Person\Person $person, bool $staff): array
+    {
+        $facts = $row->facts();
+        $view = $row->view($facts["owner_user_id"] !== $person->ownerUserId?->value);
+        if ($staff && $facts['requested_email'] !== null) {
+            $view['requested_email_in_use'] = $this->authorization->emailHeldByAnother(
+                $facts['requested_email'],
+                new EntityId($facts['owner_user_id']),
+            );
+        }
+        return $view;
     }
 
     /** Return only this actor's accepted actions, never messages or internal intent hashes. */
@@ -276,16 +291,33 @@ final readonly class ProfileUpdateRequestService
         EntityId $id,
         string $area,
         #[\SensitiveParameter] string $message,
+        #[\SensitiveParameter] ?string $requestedEmail = null,
     ): array {
         $actor = $this->authorization->actor();
         $this->authorization->person($actor, $personId, false);
-        return $this->transactions->run(function () use ($actor, $personId, $id, $area, $message): array {
+        return $this->transactions->run(function () use (
+            $actor,
+            $personId,
+            $id,
+            $area,
+            $message,
+            $requestedEmail,
+        ): array {
             $person = $this->authorization->person($actor, $personId, false);
             $this->people->lock($person->id);
             $person = $this->authorization->person($actor, $person->id, false);
             $this->history->verify($person);
             $owner = $person->ownerUserId ?? throw new AccessDeniedException();
-            $candidate = ProfileUpdateRequest::ask($id, $person->id, $owner, $area, $message, $this->now());
+            $candidate = ProfileUpdateRequest::ask(
+                $id,
+                $person->id,
+                $owner,
+                $area,
+                $message,
+                $this->now(),
+                $requestedEmail,
+            );
+
             $old = $this->requests->find($person->id, $id);
             if ($old !== null) {
                 if (
@@ -296,6 +328,14 @@ final readonly class ProfileUpdateRequestService
                 }
                 $result = $old->retry("ask", $actor, $candidate->intent("ask", 0, $message));
             } else {
+                $proposed = $candidate->facts()['requested_email'];
+                // Only the owner's own address is refused here. Whether another account holds it is for staff to
+                // see: telling the owner would let any signed-in account test which addresses have accounts.
+                if ($proposed !== null && $this->authorization->emailIsOwn($proposed, $owner)) {
+                    throw new \Domain\Shared\Exception\ValidationException([
+                        ['field' => 'requested_email', 'message' => 'This is already your sign-in email address.'],
+                    ]);
+                }
                 if ($this->requests->pending($person->id, $area)) {
                     throw new ConcurrentModificationException(
                         "An active request already exists for this area. Review it first.",

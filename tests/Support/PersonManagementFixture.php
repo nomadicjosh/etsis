@@ -82,7 +82,12 @@ final class PersonManagementFixture
             $f->access,
             $f->audit,
             $f->profileLedger(),
-            $history
+            $history,
+            new \Infrastructure\Persistence\Repository\SqlPersonAccountRepository(
+                $f->sql,
+                $f->admissions,
+                new \Infrastructure\Identity\RandomInstitutionalIdGenerator(),
+            ),
         );
     }
 

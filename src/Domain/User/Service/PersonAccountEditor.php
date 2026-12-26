@@ -30,6 +30,7 @@ final readonly class PersonAccountEditor
         private AuditTrail $audit,
         private \Domain\Person\Service\ProfileLedger $profiles,
         private \Domain\Shared\EventSourcing\HistoricalEventStore $history,
+        private \Domain\Person\Repository\PersonAccountRepository $accountEmails,
         private int $minimumPasswordLength = 26,
     ) {
     }
@@ -54,6 +55,15 @@ final readonly class PersonAccountEditor
             $user = $this->current($owner, $version);
             if (filter_var($email, FILTER_VALIDATE_EMAIL) === false || strlen($email) > 191) {
                 throw new ValidationException([['field' => 'email', 'message' => 'Enter a valid email address.']]);
+            }
+            // Sign-in compares addresses without case, so a case variant of another account's email is a duplicate.
+            foreach ($this->accountEmails->emailHolders($email) as $holder) {
+                if ($holder->value !== $owner->value) {
+                    throw new ValidationException([[
+                        'field' => 'email',
+                        'message' => 'This email address is already used by another sign-in account.',
+                    ]]);
+                }
             }
             $user->changeEmailAddress(new EmailAddress($email));
             $this->users->saveProfile($user, $this->profiles->accountContext(

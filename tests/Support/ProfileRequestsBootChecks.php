@@ -254,3 +254,49 @@ if (
 ) {
     throw new RuntimeException('The staff profile review worklist failed its private, wording-free boundary.');
 }
+
+// An owner asks to move their sign-in to a new address: the route stores a proposal and changes no account.
+$sis->access->actor = $identityPerson->ownerUserId;
+$sis->access->staff = false;
+$emailUsers = $sis->sql->rows('users');
+$emailAsk = \Domain\Shared\ValueObject\EntityId::generate();
+$emailResponse = $teachingPost('/portal/api/profile-update-requests/', [
+    'request_id' => $emailAsk->value, 'area' => 'email', 'message' => 'Fictional: please move my sign-in.',
+    'requested_email' => 'Fictional.Moved@Example.Invalid',
+]);
+$emailBody = (string) $emailResponse->getBody();
+$emailResult = json_decode($emailBody, true, flags: JSON_THROW_ON_ERROR);
+if (
+    $emailResponse->getStatusCode() !== 200 || ($emailResult['area'] ?? null) !== 'email'
+    || ($emailResult['action'] ?? null) !== 'ask' || str_contains(strtolower($emailBody), 'fictional.moved')
+    || !str_contains($emailResponse->getHeaderLine('Cache-Control'), 'no-store')
+    || $emailUsers !== $sis->sql->rows('users')
+) {
+    throw new RuntimeException('The owner sign-in email request route failed or changed the account.');
+}
+if (
+    $teachingPost('/portal/api/profile-update-requests/', [
+        'request_id' => \Domain\Shared\ValueObject\EntityId::generate()->value, 'area' => 'email',
+        'message' => 'Fictional request without an address.',
+    ])->getStatusCode() !== 422
+    || $teachingPost('/portal/api/profile-update-requests/', [
+        'request_id' => \Domain\Shared\ValueObject\EntityId::generate()->value, 'area' => 'email',
+        'message' => 'Fictional second request.', 'requested_email' => 'fictional.other@example.invalid',
+    ])->getStatusCode() !== 409
+) {
+    // A blank address is the field's own error; a valid one is refused while the first request stays open.
+    throw new RuntimeException('A blank or second open sign-in email request was accepted.');
+}
+$sis->access->actor = $staff;
+$sis->access->staff = true;
+$emailPanel = $app->router->match($get->withUri(new \Laminas\Diactoros\Uri(
+    '/sis/ui/people/' . $identityPerson->id->value . '/update-requests/?area=email',
+)));
+$emailRows = json_decode((string) $emailPanel->getBody(), true, flags: JSON_THROW_ON_ERROR)['items'] ?? [];
+if (
+    $emailPanel->getStatusCode() !== 200
+    || ($emailRows[0]['requested_email'] ?? null) !== 'fictional.moved@example.invalid'
+    || ($emailRows[0]['requested_email_in_use'] ?? null) !== false
+) {
+    throw new RuntimeException('Staff could not read the proposed sign-in email in the person request panel.');
+}

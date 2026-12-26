@@ -21,13 +21,19 @@ final class ProfileUpdateRequest
         "education" => "Educational background",
         "identity" => "Recorded identity",
         "photo" => "Profile photo",
+        "email" => "Sign-in email address",
     ];
 
     /**
      * Areas an owner may raise themselves: facts they cannot change in their own editors. Contact, addresses,
      * emergency contacts and educational background are edited directly by the owner instead.
      */
-    public const array OWNER_AREAS = ["identity", "photo"];
+    public const array OWNER_AREAS = ["identity", "photo", "email"];
+
+    /** Stored fields, in order. Requests saved earlier lack origin and requested_email; see restore(). */
+    private const array FIELDS = ['purpose', 'id', 'person_id', 'owner_user_id', 'area', 'origin', 'requested_email',
+        'status', 'version', 'instructions', 'response', 'resolution', 'created_at', 'responded_at', 'resolved_at',
+        'receipts'];
 
     private function __construct(#[\SensitiveParameter] private array $data)
     {
@@ -49,6 +55,21 @@ final class ProfileUpdateRequest
         return $message;
     }
 
+    /**
+     * The sign-in email address an owner asks the office to move their account to. Case and surrounding spaces are
+     * normalized as sign-in does; it is a proposal only and never proves control of the address.
+     */
+    public static function requestedEmail(#[\SensitiveParameter] string $email): string
+    {
+        $email = strtolower(trim($email));
+        if ($email === '' || strlen($email) > 191 || filter_var($email, FILTER_VALIDATE_EMAIL) === false) {
+            throw new ValidationException([
+                ["field" => "requested_email", "message" => "Enter a valid email address."],
+            ]);
+        }
+        return $email;
+    }
+
     public static function create(
         EntityId $id,
         EntityId $person,
@@ -62,8 +83,8 @@ final class ProfileUpdateRequest
             throw new ValidationException([
                 [
                     "field" => "area",
-                    "message" => "Choose recorded identity, profile photo, contact, addresses, emergency contacts "
-                        . "or educational background.",
+                    "message" => "Choose recorded identity, profile photo, sign-in email address, contact, "
+                        . "addresses, emergency contacts or educational background.",
                 ],
             ]);
         }
@@ -75,6 +96,7 @@ final class ProfileUpdateRequest
             "owner_user_id" => $owner->value,
             "area" => $area,
             "origin" => "staff",
+            "requested_email" => null,
             "status" => "requested",
             "version" => 0,
             "instructions" => $message,
@@ -100,10 +122,21 @@ final class ProfileUpdateRequest
         string $area,
         #[\SensitiveParameter] string $message,
         string $at,
+        #[\SensitiveParameter] ?string $requestedEmail = null,
     ): self {
         if (!in_array($area, self::OWNER_AREAS, true)) {
             throw new ValidationException([
-                ["field" => "area", "message" => "Choose recorded identity or profile photo."],
+                [
+                    "field" => "area",
+                    "message" => "Choose recorded identity, profile photo or sign-in email address.",
+                ],
+            ]);
+        }
+        if ($area === 'email') {
+            $requestedEmail = self::requestedEmail($requestedEmail ?? '');
+        } elseif ($requestedEmail !== null) {
+            throw new ValidationException([
+                ["field" => "requested_email", "message" => "Only a sign-in email request names a new address."],
             ]);
         }
         $message = self::message($message);
@@ -114,6 +147,7 @@ final class ProfileUpdateRequest
             "owner_user_id" => $owner->value,
             "area" => $area,
             "origin" => "owner",
+            "requested_email" => $requestedEmail,
             "status" => "responded",
             "version" => 0,
             "instructions" => null,
@@ -133,14 +167,19 @@ final class ProfileUpdateRequest
         int $version,
         #[\SensitiveParameter] string $message,
     ): string {
-        return ProfileLedger::intent([
+        $parts = [
             $this->data["id"],
             $this->data["person_id"],
             $this->data["area"],
             $action,
             $version,
             self::message($message),
-        ]);
+        ];
+        // A sign-in email request binds the proposed address too, so a retry naming another address is refused.
+        if ($action === 'ask' && $this->data['requested_email'] !== null) {
+            $parts[] = $this->data['requested_email'];
+        }
+        return ProfileLedger::intent($parts);
     }
 
     public function retry(string $action, EntityId $actor, string $intent): ?array
@@ -219,6 +258,7 @@ final class ProfileUpdateRequest
                 "id",
                 "area",
                 "origin",
+                "requested_email",
                 "status",
                 "version",
                 "instructions",
@@ -238,11 +278,15 @@ final class ProfileUpdateRequest
             if (!array_key_exists('origin', $data) && count($data) === 14) {
                 $data = array_slice($data, 0, 5, true) + ['origin' => 'staff'] + array_slice($data, 5, null, true);
             }
-            $fields = ['purpose', 'id', 'person_id', 'owner_user_id', 'area', 'origin', 'status', 'version',
-                'instructions', 'response', 'resolution', 'created_at', 'responded_at', 'resolved_at', 'receipts'];
+            // Requests saved before sign-in email requests carry no proposed address.
+            if (!array_key_exists('requested_email', $data) && count($data) === 15) {
+                $data = array_slice($data, 0, 6, true) + ['requested_email' => null]
+                + array_slice($data, 6, null, true);
+            }
+            $fields = self::FIELDS;
             $owner = ($data['origin'] ?? null) === 'owner';
             if (
-                array_diff($fields, array_keys($data)) !== [] || count($data) !== 15 ||
+                array_keys($data) !== $fields ||
                 ($data["purpose"] ?? null) !== "person.profile_update" ||
                 !in_array($data['origin'], ['staff', 'owner'], true) ||
                 !is_array($data["receipts"]) ||
@@ -274,6 +318,7 @@ final class ProfileUpdateRequest
                     $data["area"],
                     $data["response"],
                     $data["created_at"],
+                    $data["requested_email"],
                 );
             } else {
                 $request = self::create(

@@ -104,6 +104,25 @@ return [
     'review_loaded' => trans_html('Review list loaded.'),
     'review_retry' => trans_html('Try loading the review list again'),
     'identity' => trans_html('Recorded identity'),
+    'email' => trans_html('Sign-in email address'),
+    'ask_email' => trans_html('New sign-in email address'),
+    'ask_email_help' => trans_html(
+        'Enter the address you want to sign in with. Staff confirm the request with you before changing anything. '
+        . 'After a change, you verify the new address from your account.',
+    ),
+    'requested_email' => trans_html('Requested sign-in email'),
+    'email_warning' => trans_html(
+        'Confirm this request with the person through contact details already on file before changing the '
+        . 'sign-in email. A request sent from a signed-in session does not prove who sent it. Make the change in '
+        . 'the sign-in account, then close this request.',
+    ),
+    'email_in_use' => trans_html(
+        'Another sign-in account already uses this address. It cannot be used without resolving that account first.',
+    ),
+    'open_account' => trans_html('Open sign-in account'),
+    'email_own' => trans_html(
+        'Enter a different address. This one is already your sign-in email, or it is not a valid address.',
+    ),
     'identity_requests' => trans_html('Identity correction requests'),
     'request_identity' => trans_html('Request an identity correction'),
     'review_identity' => trans_html('Review recorded identity'),

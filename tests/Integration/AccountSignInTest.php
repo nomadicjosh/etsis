@@ -252,7 +252,12 @@ final class AccountSignInTest extends TestCase
             $f->sis->access,
             $audit,
             $f->sis->profileLedger(),
-            $this->history($f)
+            $this->history($f),
+            new \Infrastructure\Persistence\Repository\SqlPersonAccountRepository(
+                $f->sis->sql,
+                $f->sis->admissions,
+                new \Infrastructure\Identity\RandomInstitutionalIdGenerator(),
+            ),
         );
         $tables = ['users', 'sis_history_events', 'sis_history_streams', 'sis_history_operations'];
         $before = array_map(fn($t) => $f->sis->sql->rows($t), $tables);

@@ -229,8 +229,22 @@ final class PersonManagementTest extends TestCase
         $second = $fixture->person();
         $record = $fixture->accounts->view($first->id);
         $other = $fixture->accounts->view($second->id);
+        // The duplicate check saw no holder, as when another account takes the address after the check; the unique
+        // projection still refuses it, and the failed write must roll back.
+        $unseen = $this->createStub(\Domain\Person\Repository\PersonAccountRepository::class);
+        $unseen->method('emailHolders')->willReturn([]);
+        $accounts = new \Domain\User\Service\PersonAccountEditor(
+            $fixture->sis->admissions,
+            $fixture->users,
+            $fixture->guard,
+            $fixture->sis->access,
+            $fixture->sis->audit,
+            $fixture->sis->profileLedger(),
+            $fixture->history,
+            $unseen,
+        );
         try {
-            $fixture->accounts->email($first->id, $other['email'], $record['version']);
+            $accounts->email($first->id, $other['email'], $record['version']);
             self::fail('A duplicate account email was accepted.');
         } catch (PDOException) {
             self::assertSame($record['email'], $fixture->sis->sql->one(
@@ -240,6 +254,28 @@ final class PersonManagementTest extends TestCase
             self::assertSame($record['email'], $fixture->accounts->view($first->id)['email']);
             self::assertSame($record['version'], $fixture->accounts->view($first->id)['version']);
         }
+    }
+
+    public function testAnotherAccountsEmailIsRefusedInAnyCaseBeforeAnythingIsRecorded(): void
+    {
+        $fixture = new PersonManagementFixture();
+        $first = $fixture->person();
+        $second = $fixture->person();
+        $record = $fixture->accounts->view($first->id);
+        $other = $fixture->accounts->view($second->id);
+        $tables = ['users', 'sis_history_events', 'sis_history_streams', 'sis_history_operations', 'sis_audit'];
+        $before = array_map(fn (string $table): array => $fixture->sis->sql->rows($table), $tables);
+        foreach ([$other['email'], strtoupper($other['email']), ' ' . ucfirst($other['email'])] as $email) {
+            try {
+                $fixture->accounts->email($first->id, trim($email), $record['version']);
+                self::fail('Another account email was accepted.');
+            } catch (\Domain\Shared\Exception\ValidationException $error) {
+                self::assertSame('email', $error->errors[0]['field'] ?? null);
+            }
+        }
+        self::assertSame($before, array_map(fn (string $table): array => $fixture->sis->sql->rows($table), $tables));
+        $fixture->accounts->email($first->id, strtoupper($record['email']), $record['version']);
+        self::assertSame(strtoupper($record['email']), $fixture->accounts->view($first->id)['email']);
     }
 
     public function testLinkedProfileNeedsAccountEditPermissionAndAuditFailureRollsBackBothProfiles(): void

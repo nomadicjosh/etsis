@@ -483,7 +483,12 @@ final class PersonAccountFoundationTest extends TestCase
             $s->access,
             $s->audit,
             $s->profileLedger(),
-            $this->history($s)
+            $this->history($s),
+            new \Infrastructure\Persistence\Repository\SqlPersonAccountRepository(
+                $s->sql,
+                $s->admissions,
+                new \Infrastructure\Identity\RandomInstitutionalIdGenerator(),
+            ),
         );
         $token = $this->token($s, $p->id);
         $accounts->signIn($p->id, false, $accounts->view($p->id)['version'], EntityId::generate(), 'Fictional review');
