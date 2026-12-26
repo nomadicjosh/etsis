@@ -149,15 +149,21 @@ final readonly class SqlWaitlistRepository implements WaitlistRepository
             throw new ConcurrentModificationException("The waitlist request changed.");
         }
     }
-    public function sectionsWithActiveRequests(int $limit): array
+    public function sectionsWithActiveRequests(int $limit, ?string $after = null): array
     {
         $q = $this->sql->quote(...);
+        $params = ["active"];
+        $where = $q("status") . " = ?";
+        if ($after !== null) {
+            $where .= " AND " . $q("section_id") . " > ?";
+            $params[] = (new EntityId($after))->value;
+        }
         return array_map(
             static fn(array $row): string => (new EntityId((string) $row["section_id"]))->value,
             $this->sql->fetch(
                 "SELECT DISTINCT " . $q("section_id") . " FROM " . $q("sis_waitlist_entries") .
-                    " WHERE " . $q("status") . " = ? ORDER BY " . $q("section_id"),
-                ["active"],
+                    " WHERE " . $where . " ORDER BY " . $q("section_id"),
+                $params,
                 max(1, min(501, $limit)),
             ),
         );

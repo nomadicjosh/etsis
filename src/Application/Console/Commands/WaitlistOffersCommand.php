@@ -8,9 +8,10 @@ use Codefy\Framework\Console\ConsoleCommand;
 use Domain\Registration\Waitlist\WaitlistOfferService;
 
 /**
- * Records due lottery draws and expirations and issues timed seat offers for a bounded batch of sections. Each section
- * commits separately under its seat lock, so a rerun repeats nothing already recorded. No student,
- * section or offer details enter console output.
+ * Records due lottery draws and expirations and issues timed seat offers for every section with waiting requests,
+ * one page of sections at a time, so later sections are never left behind. A run stops after the service's page
+ * bound and says so. Each section commits separately under its seat lock, so a rerun repeats nothing already
+ * recorded. No student, section or offer details enter console output.
  */
 final class WaitlistOffersCommand extends ConsoleCommand
 {
@@ -21,7 +22,7 @@ final class WaitlistOffersCommand extends ConsoleCommand
     'Draw due waitlist lotteries, expire passed seat offers and offer open seats to the next requests.';
     protected array $options = [
         ['apply', null, 'none', 'Record lottery draws, expirations and offers; otherwise show usage only.'],
-        ['limit', null, 'required', 'Maximum sections with waiting requests checked (1-500).', '100'],
+        ['limit', null, 'required', 'Sections with waiting requests checked per page (1-500); every page runs.', '100'],
     ];
 
     protected function configure(): void

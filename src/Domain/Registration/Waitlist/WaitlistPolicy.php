@@ -30,6 +30,8 @@ final readonly class WaitlistPolicy
     public const int DEFAULT_OFFER_HOURS = 48;
     public const int MAXIMUM_OFFER_HOURS = 336;
     public const int MAXIMUM_GROUPS = 5;
+    /** The longest queue a section may hold. */
+    public const int MAXIMUM_ACTIVE = 100;
     public const int MAXIMUM_GROUP_PROGRAMS = 20;
     public const int MAXIMUM_CREDITS_MILLI = 999_000;
     /** Student facts a group can test, by the policy key that uses them. */
@@ -55,7 +57,7 @@ final readonly class WaitlistPolicy
         public ?string $lotteryDrawAt = null,
         public ?string $offerWindow = null,
     ) {
-        if ($maximumActive < 1 || $maximumActive > 100) {
+        if ($maximumActive < 1 || $maximumActive > self::MAXIMUM_ACTIVE) {
             throw new ValidationException([
                 [
                     "field" => "maximum_active",

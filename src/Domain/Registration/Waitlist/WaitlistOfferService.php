@@ -34,8 +34,15 @@ final readonly class WaitlistOfferService
 {
     /** The attributed actor of scheduled and automatic offer decisions; it holds no sign-in or permission. */
     public const string SYSTEM_ACTOR = "0000000000000000WA1T0FFERS";
-    public const int MAXIMUM_CHECKS = 25;
+    /**
+     * Eligibility checks per section per pass. It covers the longest queue a section may hold, so ineligible
+     * requests at the front can never keep an open seat from an eligible request further back. Checks run only
+     * while a seat is open and stop once every open seat is offered.
+     */
+    public const int MAXIMUM_CHECKS = WaitlistPolicy::MAXIMUM_ACTIVE;
     public const int MAXIMUM_SWEEP = 500;
+    /** Pages one scheduled pass walks before it stops and reports that sections remain. */
+    public const int MAXIMUM_PAGES = 100;
     private const string OFFERED_REASON =
     "An open seat was offered to the next eligible accepted waitlist request under the section's timed offer policy.";
     private const string EXPIRED_REASON =
@@ -192,18 +199,40 @@ final readonly class WaitlistOfferService
     }
 
     /**
-     * A bounded scheduled pass over sections with waiting requests. Each section commits separately, so a
-     * rerun repeats nothing already recorded and one unavailable section never blocks the others.
+     * A bounded scheduled pass over every section with waiting requests, $limit sections per page in identity
+     * order, continuing after the last section of each page so later sections are never left behind. It stops
+     * after $pages pages and then reports that sections remain. Each section commits separately, so a rerun
+     * repeats nothing already recorded and one unavailable section never blocks the others.
      *
      * @return array{sections:int,drawn:int,expired:int,offered:int,skipped:int,closing:int,unavailable:int,more:bool}
      */
-    public function sweep(int $limit): array
+    public function sweep(int $limit, int $pages = self::MAXIMUM_PAGES): array
     {
         $limit = max(1, min(self::MAXIMUM_SWEEP, $limit));
-        $sections = $this->records->sectionsWithActiveRequests($limit + 1);
+        $pages = max(1, min(self::MAXIMUM_PAGES, $pages));
         $result = ["sections" => 0, "drawn" => 0, "expired" => 0, "offered" => 0, "skipped" => 0, "closing" => 0,
-            "unavailable" => 0, "more" => count($sections) > $limit];
-        foreach (array_slice($sections, 0, $limit) as $id) {
+            "unavailable" => 0, "more" => false];
+        $after = null;
+        for ($page = 0; $page < $pages; $page++) {
+            $sections = $this->records->sectionsWithActiveRequests($limit + 1, $after);
+            $result["more"] = count($sections) > $limit;
+            $batch = array_slice($sections, 0, $limit);
+            $this->sweepPage($batch, $result);
+            $after = $batch === [] ? null : $batch[array_key_last($batch)];
+            if (!$result["more"]) {
+                break;
+            }
+        }
+        return $result;
+    }
+
+    /**
+     * @param list<string> $sections
+     * @param array<string, int|bool> $result
+     */
+    private function sweepPage(array $sections, array &$result): void
+    {
+        foreach ($sections as $id) {
             $section = new EntityId($id);
             try {
                 $counts = $this->transactions->run(function () use ($section): array {
@@ -222,7 +251,6 @@ final readonly class WaitlistOfferService
                 $result[$key] += $counts[$key];
             }
         }
-        return $result;
     }
 
     /**

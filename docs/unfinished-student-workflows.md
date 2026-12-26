@@ -141,7 +141,8 @@ Staff can record evidence-backed attribution for a tracked registration and veri
 - [x] [Verify owner waitlist history continuations](registration-history.md#recover-owned-waitlist-requests-and-decisions). Reject requests repeated from an earlier page, and recover the exact saved request and cursor after an interruption.
 - [x] [Recover a full 100-student queue after earlier departures](registration-history.md#recover-staff-waitlist-decisions-and-reads). Verify current ranks, accepted positions and section-specific bypass history. Reopen a removed request after ten newer owner requests.
 - [x] [Verify waitlist pages and saved decisions after audit](registration-history.md#recover-staff-waitlist-decisions-and-reads). Refuse damaged queue or bypass history and verify the extra request that permits a continuation.
-- [ ] Extend waitlists beyond FIFO where institutionally required. Define priority or lottery rules, expiring offers and held seats, and verify delivery and recovery for large or long-running queues.
+- [x] Extend waitlists beyond FIFO where institutionally required. Define priority or lottery rules, expiring offers and held seats, and verify delivery and recovery for large or long-running queues. [Workflow](registration-history.md#expiring-waitlist-seat-offers)
+- [ ] Qualify large and long-running waitlist queues, seat offers and lotteries on the supported native database engines under live contention and institution-scale load.
 
 See [registration history](registration-history.md), [earned CEU records](earned-ceu-records.md), and the [registrar roadmap](development-roadmap.md#2-registrar-and-registration-completeness).
 

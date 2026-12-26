@@ -54,20 +54,39 @@ final readonly class WaitlistService
     }
     public function policy(EntityId $section): array
     {
+        return $this->policyState($section)[0];
+    }
+    /** @return array{0:array<string, mixed>,1:SectionWaitlist} The policy view and the root it was read from. */
+    private function policyState(EntityId $section): array
+    {
         $actor = $this->policyAuthority();
         $offering = $this->registration->section($section);
         $root = $this->ledger->load($section, WaitlistLedger::budget());
         $labels = $this->programLabels($root->policy());
         $window = $this->offerWindowView($root, $offering->termId);
         $this->policyAuthority($actor);
-        return [
+        return [[
             "policy" => $root->policy(),
             "version" => $root->playhead(),
             "waiting_count" => count($root->active()),
             ...($labels === [] ? [] : ["program_labels" => $labels]),
             ...$this->lotteryView($root),
             ...$window,
-        ];
+        ], $root];
+    }
+    /** Refuse a policy change that would leave too little history to resolve every waiting request. */
+    private function reserveFits(SectionWaitlist $root): void
+    {
+        if (!$root->policyChangeFits()) {
+            throw new ValidationException([
+                [
+                    "field" => "policy",
+                    "message" =>
+                        "The rest of this waitlist's history is reserved for resolving its waiting requests. " .
+                        "Change the policy after some requests are registered, withdrawn or expired.",
+                ],
+            ]);
+        }
     }
     public function reviewPolicy(
         EntityId $section,
@@ -78,7 +97,7 @@ final readonly class WaitlistService
         $actor = $this->policyAuthority();
         $reason = $this->reason($reason);
         $policy = WaitlistPolicy::from($policy)->describe();
-        $current = $this->policy($section);
+        [$current, $root] = $this->policyState($section);
         if ($current["version"] !== $version) {
             throw new ConcurrentModificationException(
                 "The waitlist changed. Review its policy again.",
@@ -95,6 +114,7 @@ final readonly class WaitlistService
                 ],
             ]);
         }
+        $this->reserveFits($root);
         $operation = EntityId::generate();
         $intent = SectionWaitlist::intent(
             ["operation_id" => $operation->value, "policy" => $policy],
@@ -161,6 +181,7 @@ final readonly class WaitlistService
                     "The waitlist changed. Review its policy again.",
                 );
             }
+            $this->reserveFits($root);
             $this->orderingChange($root->policy(), $payload["policy"], count($root->active()));
             $this->audit->record($actor, "waitlist.policy_set", $section);
             $this->policyAuthority($actor);
@@ -460,7 +481,7 @@ final readonly class WaitlistService
             ...$this->lotteryView($root),
             'section_access' => $sectionAccess,
             'student_access' => $studentAccess,
-            ...($root->playhead() >= SectionWaitlist::MAX_REQUEST_EVENT_POSITION ? [
+            ...(!$root->requestFits() ? [
                 "request_history_limit_reached" => true,
             ] : []),
             ...(isset($mine["student_credit_choice"]) ? [
@@ -1058,7 +1079,7 @@ final readonly class WaitlistService
             if (
                 !$root->policy()["enabled"] ||
                 count($root->active()) >= $root->policy()["maximum_active"] ||
-                $root->playhead() >= SectionWaitlist::MAX_REQUEST_EVENT_POSITION ||
+                !$root->requestFits() ||
                 $entry !== null ||
                 !$s->active ||
                 $this->sectionAccess($offering, $course, $window, $staff) !== 'open' ||

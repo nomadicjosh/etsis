@@ -640,6 +640,26 @@ final class SectionWaitlist extends EventSourcedAggregate
     {
         return $this->placements[$entry] ?? null;
     }
+    /**
+     * History each waiting request may still need: an offer and its expiry, registration or withdrawal (two
+     * events), plus a lottery draw not yet recorded. New requests and policy changes keep this room free, so every
+     * waiting request can always be resolved within MAX_EVENTS.
+     */
+    public function resolutionReserve(): int
+    {
+        return 2 * count($this->active()) + ($this->lotteryPending() ? 1 : 0);
+    }
+    /** Whether a new request, with the reserve it brings, still fits before the request boundary and the cap. */
+    public function requestFits(): bool
+    {
+        return $this->playhead() < self::MAX_REQUEST_EVENT_POSITION
+        && $this->playhead() + 1 + $this->resolutionReserve() + 2 <= self::MAX_EVENTS;
+    }
+    /** Whether a policy change still leaves the reserve for every waiting request. */
+    public function policyChangeFits(): bool
+    {
+        return $this->playhead() < 1900 && $this->playhead() + 1 + $this->resolutionReserve() <= self::MAX_EVENTS;
+    }
     /** A ranked lottery policy whose draw is not yet recorded: nobody registers from the queue meanwhile. */
     public function lotteryPending(): bool
     {

@@ -20,6 +20,13 @@ $app->delegate(\Qubus\Expressive\Database::class, static fn() => $sis->connectio
 $app->delegate(\Infrastructure\Persistence\SqlRecords::class, static fn() => $sis->sql);
 $app->delegate(\Domain\Shared\Persistence\UnitOfWork::class, static fn() => $sis->transactions);
 $app->delegate(\Domain\Shared\Service\Clock::class, static fn() => $sis->clock);
+$app->delegate(\Domain\Communications\Service\MessageCipher::class, static fn() => $sis->dropCipher);
+$app->delegate(
+    \Infrastructure\EventSourcing\ProtectedEventCodec::class,
+    static fn() => new \Infrastructure\EventSourcing\ProtectedEventCodec(
+        \EventStoreFixture::config($sis->connection->queryBuilder()),
+    ),
+);
 $kernel->bootstrap();
 
 $section = $sis->section(capacity: 1);
@@ -63,7 +70,14 @@ $sis->drops->commit(
     $drop['effective_on'],
 );
 $events = count($sis->sql->rows('sis_history_events'));
-if ($kernel->call('sis:waitlists:offers') !== 0 || count($sis->sql->rows('sis_history_events')) !== $events) {
+// Run the registered command through a tester: the kernel's own call exits the process when the command ends,
+// which would skip every check below.
+$registered = $kernel->all()['sis:waitlists:offers'] ?? null;
+if (
+    !$registered instanceof \Application\Console\Commands\WaitlistOffersCommand
+    || new \Symfony\Component\Console\Tester\CommandTester($registered)->execute([]) !== 0
+    || count($sis->sql->rows('sis_history_events')) !== $events
+) {
     throw new RuntimeException('Registered waitlist offers must default to a preview that records nothing.');
 }
 $tester = new \Symfony\Component\Console\Tester\CommandTester(
@@ -101,4 +115,57 @@ if (
     count($sis->sql->rows('sis_history_events')) !== $events + 2
 ) {
     throw new RuntimeException('A passed deadline must be recorded once as an expiry.');
+}
+// A second section past the first page is reached in the same run.
+$other = $sis->section(capacity: 1);
+$otherFiller = $sis->student($sis->user());
+$sis->service->register($otherFiller->id, $other->id, true);
+$otherPolicy = $waitlists->reviewPolicy(
+    $other->id,
+    new WaitlistPolicy(true, 50, WaitlistPolicy::TIMED_OFFER, 48)->describe(),
+    0,
+    'Fictional timed offer approval.',
+);
+$waitlists->confirmPolicy(
+    $other->id,
+    new EntityId($otherPolicy['operation_id']),
+    $otherPolicy['policy'],
+    $otherPolicy['version'],
+    $otherPolicy['reason'],
+    $otherPolicy['review_token'],
+);
+$third = $sis->student($sis->user());
+$otherJoin = $waitlists->review($third->id, $other->id, 'requested', true, null);
+$waitlists->confirm(
+    $third->id,
+    $other->id,
+    new EntityId($otherJoin['operation_id']),
+    $otherJoin['action'],
+    true,
+    $otherJoin['revision'],
+    $otherJoin['review_token'],
+    $otherJoin['reason'],
+);
+$otherDrop = $sis->drops->review($otherFiller->id, $other->id);
+$sis->drops->commit(
+    $otherFiller->id,
+    $other->id,
+    new EntityId($otherDrop['enrollment_id']),
+    $otherDrop['version'],
+    new EntityId($otherDrop['operation_id']),
+    $otherDrop['revision'],
+    $otherDrop['effective_on'],
+);
+$events = count($sis->sql->rows('sis_history_events'));
+$active = $sis->sql->rows('sis_waitlist_entries', ['status' => 'active']);
+$waiting = count(array_unique(array_column($active, 'section_id')));
+if (
+    $tester->execute(['--apply' => true, '--limit' => '1']) !== 0 ||
+    !str_contains($tester->getDisplay(), $waiting . ' sections checked; 1 offered') ||
+    str_contains($tester->getDisplay(), 'more sections remain') ||
+    str_contains($tester->getDisplay(), $other->id->value) ||
+    str_contains($tester->getDisplay(), $third->id->value) ||
+    count($sis->sql->rows('sis_history_events')) !== $events + 1
+) {
+    throw new RuntimeException('One run must walk every page of sections and report only aggregate counts.');
 }

@@ -328,7 +328,7 @@ final class WaitlistOfferTest extends TestCase
         $s->service->register($s->student($s->user())->id, $other->id, true);
         $this->change($s, $s->student($s->user())->id, $other->id, "requested");
         $this->drop($s, $filler->id, $section->id);
-        $first = $s->waitlistOffers()->sweep(1);
+        $first = $s->waitlistOffers()->sweep(1, 1);
         self::assertSame(1, $first["sections"]);
         self::assertTrue($first["more"]);
         $s->access->staff = false;
