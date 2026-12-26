@@ -13,12 +13,14 @@ use InvalidArgumentException;
 final readonly class DegreeMinimumEvaluator
 {
     /** @param array<string,mixed> $minimums Verified effective degree thresholds for this selection/pursuit.
+     * @param array{0:?int,1:?int}|null $finalResidency Final institutional credit range, when that rule is present.
      * @return list<array{key:string,required_milli:?int,actual_minimum_milli:?int,actual_maximum_milli:?int,status:string}>
      */
     public function evaluate(
         AcademicPolicyResult $overall,
         AcademicPolicyResult $institutional,
         array $minimums,
+        ?array $finalResidency = null,
     ): array {
         if (
             $overall->gpaScope !== AcademicGpaScope::Overall ||
@@ -38,6 +40,17 @@ final readonly class DegreeMinimumEvaluator
             "min_cumulative_gpa_milli",
             "min_overall_gpa_milli",
         ];
+        $final = array_key_exists("min_final_resident_milli", $minimums);
+        if ($final) {
+            $required = $minimums["min_final_resident_milli"];
+            unset($minimums["min_final_resident_milli"]);
+            if (
+                !is_int($required) || $required < 0 || $required > ($minimums["min_credits_milli"] ?? -1)
+                || $finalResidency === null
+            ) {
+                throw new InvalidArgumentException("Use a valid retained final institutional-credit minimum.");
+            }
+        }
         if (count($minimums) !== 4 || array_diff(array_keys($minimums), $fields) !== []) {
             throw new InvalidArgumentException("Provide all effective degree minimums.");
         }
@@ -74,6 +87,12 @@ final readonly class DegreeMinimumEvaluator
                 $institutional->gpa,
             ),
             $this->gpa("min_overall_gpa_milli", $minimums["min_overall_gpa_milli"], $overall->gpa),
+            ...($final ? [$this->row(
+                "min_final_resident_milli",
+                $required,
+                $finalResidency[0],
+                $finalResidency[1],
+            )] : []),
         ];
     }
     /** @return array{key:string,required_milli:?int,actual_minimum_milli:?int,actual_maximum_milli:?int,status:string} */

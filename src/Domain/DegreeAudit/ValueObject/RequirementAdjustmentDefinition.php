@@ -15,6 +15,7 @@ final readonly class RequirementAdjustmentDefinition
         "min_resident_milli",
         "min_cumulative_gpa_milli",
         "min_overall_gpa_milli",
+        "min_final_resident_milli",
     ];
     public const array GROUP_MINIMUMS = [
         "min_credits_milli",

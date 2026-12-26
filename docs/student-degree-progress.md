@@ -157,6 +157,7 @@ The review compares four effective thresholds with the retained calculations:
 | Resident credits | Institutional-origin earned-credit bounds from that same award calculation. A tied institutional/transfer award remains a range instead of choosing whichever origin would satisfy the minimum. Additional residency exclusions are outside this check. |
 | Cumulative GPA | Institutional work only. Transfers are excluded **before** applying the retained repeat-GPA policy. |
 | Overall GPA | The retained repeat-GPA and transfer-GPA choices, including only accepted transfer grades explicitly eligible for GPA when inclusion is selected. |
+| Final credits earned here | Present only when the degree publishes it. Institutional credits completed after the most recent counted transfer credit, by actual completion date. Same-day work and tied repeat awards give a range; a missing date that affects the order needs review. See [final credits earned at the institution](degree-audit-builder.md#final-credits-earned-at-the-institution). |
 
 These scopes follow the [degree-audit specification](degree-audit-plan.md). They do not substitute a new policy for the student's selected publication. An unknown overall transfer-GPA choice can prevent overall GPA while a supported institutional-only GPA remains available. Unknown transfer grades can also prevent a complete earned-credit total without erasing independently known cumulative GPA.
 
@@ -567,7 +568,7 @@ Migration **`20261121000016_CreateSisRecordedDegreeProgress`** creates the porta
 
 ### What remains in a saved review
 
-Each retained summary, in a recorded progress review and in a recorded graduation evaluation, starts with **What remains**. It lists, in plain language, every general minimum the review found below its required value (with the observed amount and the shortfall), every minimum the recorded evidence could not confirm, and every course group with a proven credit or course shortfall. When no complete placement was established and no specific shortage could be shown, it says so instead of guessing. If nothing is missing it says that no unmet requirement was found.
+Each retained summary, in a recorded progress review and in a recorded graduation evaluation, starts with **What remains**. It lists, in plain language, every general minimum the review found below its required value (with the observed amount and the shortfall), every minimum the recorded evidence could not confirm, every course group with a proven credit or course shortfall, and every course group whose average GPA is below its minimum with no eligible grade high enough to reach it. When no complete placement was established and no specific shortage could be shown, it says so instead of guessing. If nothing is missing it says that no unmet requirement was found.
 
 The list is derived only from that review's frozen result at read time. It reads no current records, recalculates nothing, records nothing and contains no coursework, identities, rule grammar, reasons or actors. Later catalog, degree, group or grading publications do not change it: a saved review keeps the publications it was evaluated against, and controlled reproduction still compares against the original result.
 
@@ -611,6 +612,10 @@ A known shortfall does not remove the award or change independent degree-wide cr
 
 Recorded reviews retain the actual group/card definitions, verified work and result in the existing protected basis. They reproduce after later institutional work is posted, and original receipts/summaries remain available. Owner summaries expose only response-local requirement numbers and allowlisted origin values; internal rule IDs, saved-rule grammar and supporting record identities remain private. Existing publications/records without a card-origin field keep their original interpretation. No new report, dataset or graduation decision is added.
 
+
+## Group GPA minimums
+
+A group with a [GPA minimum](degree-audit-builder.md#group-gpa-minimum) shows the required average, and once a complete placement exists, the average of the placed courses with its quality points and GPA credits. When the average is below the minimum, the card says whether current coursework can still reach it or why the registrar needs to review it. Students and staff see the same explanation. Averages keep three decimals and are never rounded up; the student portal and saved summaries receive only the numbers and a fixed reason code, never the attempts behind them.
 
 ## Requirement-card grade minima
 

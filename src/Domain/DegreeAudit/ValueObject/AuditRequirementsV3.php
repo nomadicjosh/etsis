@@ -7,6 +7,8 @@ namespace Domain\DegreeAudit\ValueObject;
 use Domain\Shared\ValueObject\EntityId;
 use InvalidArgumentException;
 
+use function Codefy\Framework\Helpers\trans;
+
 /** Degree composition owns version references, never editable embedded course groups. */
 final readonly class AuditRequirementsV3
 {
@@ -28,8 +30,22 @@ final readonly class AuditRequirementsV3
             throw new InvalidArgumentException("Choose academic-period or completion-date repeat ordering.");
         }
         $this->attemptOrder = $order === null ? null : RepeatAttemptOrder::from($order);
+        if (array_key_exists("min_final_resident_milli", $definition)) {
+            // Present only when set: earlier compositions keep their original bytes and meaning.
+            $final = $definition["min_final_resident_milli"];
+            if (
+                !is_int($final) || $final < 1 || !is_int($definition["min_credits_milli"] ?? null)
+                || $final > $definition["min_credits_milli"]
+            ) {
+                throw new InvalidArgumentException(trans(
+                    "Enter final institutional credits above zero and no more than the total credits, " .
+                    "or leave it blank."
+                ));
+            }
+        }
         $base = $definition;
         unset($base["policies"]["group_reuse"], $base["policies"]["repeat_attempt_order"]);
+        unset($base["min_final_resident_milli"]);
         $base["courses"] = [];
         $base["groups"] = [];
         $this->settings = new AuditRequirementsV2($base);

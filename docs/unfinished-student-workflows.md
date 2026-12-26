@@ -142,7 +142,8 @@ Staff can record evidence-backed attribution for a tracked registration and veri
 - [x] [Recover a full 100-student queue after earlier departures](registration-history.md#recover-staff-waitlist-decisions-and-reads). Verify current ranks, accepted positions and section-specific bypass history. Reopen a removed request after ten newer owner requests.
 - [x] [Verify waitlist pages and saved decisions after audit](registration-history.md#recover-staff-waitlist-decisions-and-reads). Refuse damaged queue or bypass history and verify the extra request that permits a continuation.
 - [x] Extend waitlists beyond FIFO where institutionally required. Define priority or lottery rules, expiring offers and held seats, and verify delivery and recovery for large or long-running queues. [Workflow](registration-history.md#expiring-waitlist-seat-offers)
-- [ ] Qualify large and long-running waitlist queues, seat offers and lotteries on the supported native database engines under live contention and institution-scale load.
+- [x] Qualify large and long-running waitlist queues, seat offers and lotteries on the supported native database engines under live contention. [Qualification](native-workflow-qualification.md#waitlist-scale-and-scheduled-offer-contention)
+- [ ] Measure the scheduled offer run against an institution-sized term (thousands of sections with waiting requests) on the deployed database engine and scheduler.
 
 See [registration history](registration-history.md), [earned CEU records](earned-ceu-records.md), and the [registrar roadmap](development-roadmap.md#2-registrar-and-registration-completeness).
 
@@ -199,7 +200,8 @@ See [registration history](registration-history.md), [earned CEU records](earned
 - [x] Explain [repeat GPA dates in current progress](student-degree-progress.md#why-calculations-need-review) for competing eligible attempts. Verify original period starts, corrected completions and missing dates in staff and student reviews.
 - [x] [Review the contributions behind each credit and GPA total](student-degree-progress.md#understanding-the-cards). Check tied alternatives, previous work pages and retained GPA figures after a grade correction.
 - [x] [Filter current work and explain exact earned-credit gaps](student-degree-progress.md#understanding-the-cards). Verify attempted and earned credits, transfer origin and placement, including a changed minimum and retained review.
-- [ ] Complete the remaining requirement rules for course placement, chronology, grading and residency, with clear explanations of what applied, what did not, and why.
+- [x] Add a [group GPA minimum](degree-audit-builder.md#group-gpa-minimum) for the courses placed in a group and a degree-level [final credits earned at the institution](degree-audit-builder.md#final-credits-earned-at-the-institution) rule, with student and staff explanations of met, below-minimum and review results.
+- [ ] Complete the remaining institution-selected requirement rules, such as limits on pass/fail or transfer credits within a requirement and required course sequences, with clear explanations of what applied, what did not, and why.
 - [x] [Recover specialization choices and requirements](student-program-assignments.md#check-a-specialization-decision) after interrupted confirmation, replacement, removal or pursuit closure.
 - [x] [Recover the original degree assignment](student-degree-requirements.md#find-a-degree-assignment-receipt) after a replacement and compare the accepted and current requirements without reassigning either.
 - [x] Recheck the protected [degree assignment](student-degree-requirements.md#find-a-degree-assignment-receipt) and [requirement exception](student-degree-exceptions.md#find-an-exception-receipt) after audit. Roll back a damaged confirmation and preserve the original receipt through later assignments or revocations.
@@ -210,7 +212,8 @@ See [registration history](registration-history.md), [earned CEU records](earned
 - [x] [Show requirement-card coverage and shortfall evidence in saved reviews](student-degree-progress.md#exceptions-in-a-saved-review), including after grade correction or waiver revocation.
 - [x] [Explain why approved coursework did not qualify](student-degree-progress.md#exceptions-in-a-saved-review) in recorded progress and graduation evaluations. Preserve the original grade shortfall after correction and require new eligibility before conferral.
 - [x] [Verify saved degree-progress reads against the original receipt](student-degree-progress.md#recorded-progress-reviews), including a changed observation during audit and exact recovery after a later academic decision.
-- [ ] Carry approved pursuit-specific waivers, substitutions and minimum reductions through the remaining requirement rules and retained final evaluations.
+- [x] [Carry approved minimum reductions, waivers and substitutions](student-degree-exceptions.md#group-course-count-and-grade-point-reductions) through the group GPA and final-credits rules and into saved progress reviews and graduation evaluations.
+- [ ] Carry approved waivers, substitutions and minimum reductions through any further requirement rules the institution selects.
 - [x] Recover an accepted degree-progress observation without resubmitting, and let staff and student owners reopen the exact saved summary without paging. [Workflow](student-degree-progress.md#recorded-progress-reviews)
 - [x] [Verify the student, pursuit and page when opening recorded degree progress](student-degree-progress.md#recorded-progress-reviews). Recover the original page and review after an interruption, and clear details when the response identifies a different record.
 - [x] [Compare a saved degree-progress review with current placement](student-degree-progress.md#recorded-progress-reviews). Preserve the saved result after a waiver is revoked, retry a failed read and reject a substituted pursuit.

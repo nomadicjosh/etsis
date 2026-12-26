@@ -43,7 +43,7 @@ Staff can now [assign an exact published specialization requirements version](st
 6. **Requirements preview** shows an expandable tree with course labels, credits, alternatives and thresholds. **Save group draft** stores incomplete work. **Save & review publication** saves, asks for a reason, then displays the exact saved definition. **Publish reviewed version** publishes only that reviewed snapshot.
 7. **Version history** retains earlier definitions. Publishing a new version does not change any degree that selected an earlier version.
 
-Every rule in a group is required along with the selected group quantity. The optional grade-point minimum applies to each applied course individually, using its retained grade definition; it is neither an average group GPA nor credit-weighted quality points. A passing course below that minimum cannot count as completed in this group. For example, an institution may require 1.7 out of 4.3, 2.0 out of 4.0, or another value its scale permits. Blank means no additional point floor.
+Every rule in a group is required along with the selected group quantity. The optional grade-point minimum applies to each applied course individually, using its retained grade definition; it is neither an average group GPA nor credit-weighted quality points. A separate, optional [group GPA minimum](#group-gpa-minimum) averages the courses placed in the group. A passing course below that minimum cannot count as completed in this group. For example, an institution may require 1.7 out of 4.3, 2.0 out of 4.0, or another value its scale permits. Blank means no additional point floor.
 
 New group definitions keep credits and course count mutually exclusive. A course-count total counts distinct eligible courses. The student evaluator separately applies grades, actual earned awards, repeats and sharing; authoring totals do not establish completion.
 
@@ -441,6 +441,38 @@ A passing 2.0 course can contribute to the group total through the pool; it cann
 Enter points from the selected grading definitions, for example **2.675**, not a letter, score percentage, GPA or weighted quality-point amount. The editor and server reject values above the selected grading maximum and preserve three decimal places. A blank or explicit zero adds no extra card floor; a passing grade remains necessary. Earlier cards without this setting keep their earlier behavior and are not rewritten.
 
 Positive floors require comparable retained grading evidence. Missing provenance or a different grading scale produces review-required results, without a partial placement. Republishing the exact same grading definition for the same scale identity can be verified from protected history; a different definition or identity is never converted implicitly. **Requirements preview** explains the saved policy, but catalog totals cannot verify a student's grades. Use a student test before publication and inspect the reviewed publication for the intended per-card minimum.
+
+## Group GPA minimum
+
+Use **Minimum average GPA for courses applied to this group (optional)** for a rule such as "the major courses must average 2.5". It is a separate rule from the per-course minimum: a group can require every course to pass at 1.7 grade points *and* the placed courses to average 2.5.
+
+- The average uses the retained grade points of each placed attempt whose grade counts toward GPA, weighted by attempted credits, on the group's retained grading publication. Grades on another scale are never converted; an identical republication verified from protected history is accepted.
+- Transfer grades count only when the degree's retained **Transfer awards in overall GPA** policy includes eligible transfer grades.
+- A waiver places nothing, so it adds no grade points. An approved substitute counts with its own retained grade.
+- The value is entered in grade points from 0.001 up to the grading maximum. Blank means no group average. The setting is saved only when entered, so groups without it keep their original definition and every earlier publication keeps its meaning.
+
+Evaluation happens after a complete placement is found:
+
+| Result | When |
+| --- | --- |
+| **Met** | The established placement's average is at or above the minimum, floored at three decimals. 2.999 never meets 3.000. |
+| **Below minimum** | The placement's average is below the minimum and even the single highest eligible grade for the group is below it, so no arrangement of current coursework can meet it. The degree review reports no complete placement and lists the group GPA under **What remains**. |
+| **Needs review** | The average cannot be decided: no placed grade counts toward GPA, a placed grade is missing or on an unverified scale, tied repeat attempts with different grades could apply, or the placement is low while a different arrangement might meet the minimum. The review returns no speculative placement. |
+| **Checked after placement** | No complete placement exists yet, so the average is not evaluated. |
+
+A registrar can reduce a group's GPA minimum for one student through **Student exceptions**, like the group's other minimums. The review shows the effective minimum with the published one. The [earlier course-group format](#existing-inline-drafts-and-publications)'s average group GPA remains unsupported, keeps its threshold visible and still requires review: it predates the retained requirement type and grading context, and it is never reinterpreted as this rule.
+
+## Final credits earned at the institution
+
+Use **Final credits that must be institutional (optional)** in the degree builder for a rule such as "the last 30 credits must be earned here". It cannot exceed the total credits and is saved only when entered.
+
+The check counts institutional credits completed **after the most recent counted transfer credit**, by actual completion date. That is exactly the number of final credits earned here. It uses only earned awards selected by the retained repeat-credit policy; in-progress work counts once it is graded.
+
+- Institutional work completed on the same day as the latest transfer award may or may not come after it, so the result is a range. A range that crosses the minimum needs review.
+- Equally eligible repeat awards from different origins also produce a range instead of a chosen order.
+- A missing completion date that affects the order needs review. Without transfer work, every earned institutional credit counts and dates are not needed.
+
+The check appears with the other general minimums for staff, students, saved progress reviews, graduation evaluations and the printable audit. A registrar can reduce it for one student through **Student exceptions**; the published value stays visible. It is independent of the total **Institutional resident credits required**.
 
 ## Restore course group and degree requirements publication pointers
 

@@ -2190,6 +2190,7 @@
             min_resident_milli: "Institutional residency credits",
             min_cumulative_gpa_milli: "Cumulative GPA",
             min_overall_gpa_milli: "Overall GPA",
+            min_final_resident_milli: "Final credits earned here",
         };
         const statuses = {
             satisfied: "Minimum met",
@@ -2285,6 +2286,7 @@
                     contributionLink(check),
                     ...(residency ? [residency] : []),
                     ...(residency && residencyLink ? [residencyLink] : []),
+                    ...[window.degreeFinalResidencyNote(el, check, milli)].filter(Boolean),
                 ),
             );
         });
@@ -2338,6 +2340,7 @@
                     el("h4", { tabindex: "-1" }, group.name),
                     ...window.degreeGroupReductionNotes(el, group, config.graduation_labels?.evaluation_summary?.exceptions),
                     el("p", {}, [window.degreeGroupEligibilityText(group.work_eligibility, group.work_eligibility_context, group.work_evaluation_context), window.degreeRequirementPoliciesText(group)].filter(Boolean).join(" ")),
+                    ...[window.degreeGroupAverageNote(el, group, milli)].filter(Boolean),
                     el(
                         "p",
                         {},

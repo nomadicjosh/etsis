@@ -57,6 +57,16 @@ async function fixture(page,options={}) {
             for (const index of [1, 2]) data.records[index].credit = 'undetermined';
         }
         if (options.requirementGradeFloors && data.allocation) data.allocation.groups[0].requirement_grade_floors=options.requirementGradeFloors;
+        if (options.finalResidency && data.minimums) data.minimums.push({ key: 'min_final_resident_milli',
+            required_milli: 30000, published_milli: 30000, adjusted: false, ...options.finalResidency });
+        if (options.groupAverage && data.allocation) {
+            data.allocation.outcome = options.groupAverage.status === 'below_minimum' ? 'infeasible'
+                : options.groupAverage.status === 'satisfied' ? 'feasible' : 'needs_review';
+            if (data.allocation.outcome !== 'feasible') data.allocation.groups[0].placements = [];
+            data.allocation.groups[0].average_gpa = { required_milli: 2500, published_milli: 2500, adjusted: false,
+                reason: null, gpa_milli: null, credits_milli: null, quality_points_milli: null,
+                best_possible_milli: null, ...options.groupAverage };
+        }
         if (options.requirementOrigins && data.allocation) data.allocation.groups[0].requirement_origins=options.requirementOrigins;
         if (options.groupEligibility && data.allocation) data.allocation.groups[0].work_eligibility = options.groupEligibility;
         if (options.evaluationContext && data.allocation) data.allocation.groups[0].work_evaluation_context = options.evaluationContext;
@@ -896,6 +906,51 @@ test('student progress explains mixed requirement card origins without rejecting
     expect(f.errors).toEqual([]);
 });
 
+
+for (const [name, check, expected] of [
+    ['short', { status: 'below_minimum', actual_minimum_milli: 24000, actual_maximum_milli: 24000 },
+        '6 more institutional credits are needed after the most recent transfer credit.'],
+    ['same-day range', { status: 'unknown', actual_minimum_milli: 27000, actual_maximum_milli: 30000 },
+        'Between 27 and 30 credits'],
+    ['missing date', { status: 'unknown', actual_minimum_milli: null, actual_maximum_milli: null },
+        'A completion date needed to order your most recent credits is missing.'],
+]) {
+    test(`student progress explains a ${name} final institutional credits check`, async ({page}) => {
+        const f=await fixture(page,{finalResidency:check});
+        await page.getByRole('button',{name:'Review progress · BSCS · 26/FA',exact:true}).click();
+        const card=page.locator('#campus-service-content article').filter({ has: page.getByRole('heading', { name: 'Final credits earned here', exact: true }) });
+        await expect(card).toContainText('Required: 30');
+        await expect(card).toContainText('Counts institutional credits completed after your most recent transfer credit');
+        await expect(card).toContainText(expected);
+        await page.setViewportSize({width:320,height:1000});await accessible(page);
+        expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+        expect(f.errors).toEqual([]);
+    });
+}
+
+for (const [name, average, expected] of [
+    ['met', { status: 'satisfied', gpa_milli: 3333, credits_milli: 6000, quality_points_milli: 20000, best_possible_milli: 4000 },
+        'The applied courses average 3.333 (20 quality points over 6 GPA credits), which meets the minimum.'],
+    ['below', { status: 'below_minimum', gpa_milli: 2499, credits_milli: 6000, quality_points_milli: 14994, best_possible_milli: 2499 },
+        'The applied courses average 2.499, below the minimum. The highest eligible grade for this group is 2.499, so current coursework cannot reach 2.500.'],
+    ['placement dependent', { status: 'unknown', reason: 'placement_dependent', gpa_milli: 2000, best_possible_milli: 4000 },
+        'The proposed placement averages 2.000, below the minimum, but a different arrangement of eligible courses might meet it.'],
+    ['different scale', { status: 'unknown', reason: 'scale_unknown' },
+        'graded on a different or unverified grading scale'],
+]) {
+    test(`student progress explains a ${name} group GPA minimum without rounding up`, async ({page}) => {
+        const f=await fixture(page,{groupAverage:average});
+        await page.getByRole('button',{name:'Review progress · BSCS · 26/FA',exact:true}).click();
+        const content=page.locator('#campus-service-content');
+        await expect(content).toContainText('Minimum average GPA of the courses applied to this group: 2.500.');
+        await expect(content).toContainText(expected);
+        await expect(content).toContainText('A waiver adds no grade points');
+        await expect(content.locator('[data-group-average]')).toHaveAttribute('data-group-average', average.status);
+        await page.setViewportSize({width:320,height:1000});await accessible(page);
+        expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+        expect(f.errors).toEqual([]);
+    });
+}
 
 test('student progress explains independent card grade floors with accessible point units', async ({page}) => {
     const f=await fixture(page,{requirementGradeFloors:[{requirement:1,minimum_points_milli:2675},

@@ -145,6 +145,7 @@ return [
         'min_resident_milli' => trans('Institutional credits'),
         'min_cumulative_gpa_milli' => trans('Cumulative GPA'),
         'min_overall_gpa_milli' => trans('Overall GPA'),
+        'min_final_resident_milli' => trans('Final credits earned here'),
         'check' => trans('{name}: required {required}; observed {actual}. {status}.'),
         'history_gaps' => trans('Earlier history was unknown for some work at this review.'),
         'gpa' => trans('Cumulative GPA: {cumulative}. Overall GPA: {overall}.'),
@@ -190,6 +191,10 @@ return [
                 'unmet_group_courses' => trans('{label}: {group} needs {courses} more courses.'),
                 'unmet_group_both' => trans(
                     '{label}: {group} needs {credits} more credits and {courses} more courses.'
+                ),
+                'unmet_group_gpa' => trans(
+                    '{label}: {group} averages {observed}, below the required group GPA of {required}; its highest '
+                    . 'eligible grade is {best}.'
                 ),
                 'unmet_placement' => trans(
                     'A complete course-group placement was not established, so remaining group requirements '

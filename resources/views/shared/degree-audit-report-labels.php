@@ -61,6 +61,7 @@ return [
         'min_resident_milli' => trans('Institutional residency credits'),
         'min_cumulative_gpa_milli' => trans('Cumulative GPA'),
         'min_overall_gpa_milli' => trans('Overall GPA'),
+        'min_final_resident_milli' => trans('Final credits earned here'),
     ],
     'minimums_heading' => trans('Degree minimums'),
     'minimum_statuses' => [
@@ -167,6 +168,10 @@ return [
     'group_required_courses' => trans('{required} courses required'),
     'group_grade_floor' => trans('Minimum course grade points: {points}'),
     'group_average' => trans('Minimum group GPA: {gpa}'),
+    'group_average_met' => trans('Group GPA {gpa} meets the minimum of {required}'),
+    'group_average_below' => trans('Group GPA {gpa} is below the minimum of {required}; best eligible grade {best}'),
+    'group_average_review' => trans('Minimum group GPA {required}: needs review'),
+    'group_average_pending' => trans('Minimum group GPA {required}: checked after courses are placed'),
     'group_adjusted' => trans('Exception applied'),
     'group_toggle_show' => trans('Show courses for {group}'),
     'group_toggle_hide' => trans('Hide courses for {group}'),

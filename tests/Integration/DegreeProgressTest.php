@@ -456,6 +456,51 @@ final class DegreeProgressTest extends TestCase
         self::assertTrue($result["minimums"][2]["adjusted"]);
         self::assertSame("feasible", $result["allocation"]["outcome"]);
     }
+    public function testFinalInstitutionalCreditsMinimumIsOptionalPublishedAndReducibleByApprovedException(): void
+    {
+        $f = $this->institution();
+        foreach ([0, 1, 2, 4] as $i) {
+            $this->work($f, $i);
+        }
+        $service = $this->service($f);
+        $keys = array_column($service->preview($f->student, $f->assignment)["minimums"], "key");
+        self::assertNotContains("min_final_resident_milli", $keys, "Absent unless the degree publishes it.");
+        $row = $f->f->degrees->view($f->f->degree);
+        $d = $row["definition"];
+        $d["min_final_resident_milli"] = $d["min_credits_milli"] + 1;
+        try {
+            new AuditRequirementsV3($d);
+            self::fail("Final institutional credits above the total were accepted.");
+        } catch (\InvalidArgumentException) {
+            self::assertTrue(true);
+        }
+        $d["min_credits_milli"] = max($d["min_credits_milli"], 15000);
+        $d["min_final_resident_milli"] = 15000;
+        $f->f->degrees->save($f->f->degree, $row["revision"], new AuditRequirementsV3($d));
+        $f->version = new EntityId($f->f->publishDegree()["operation_id"]);
+        $f->assign();
+        $events = $f->f->digest("sis_academic_credits");
+        $check = array_column($service->preview($f->student, $f->assignment)["minimums"], null, "key")
+            ["min_final_resident_milli"];
+        // No transfer work: every earned institutional credit is among the final credits.
+        self::assertSame(["below_minimum", 15000, 12000, 12000], [
+            $check["status"], $check["required_milli"], $check["actual_minimum_milli"], $check["actual_maximum_milli"],
+        ]);
+        $adjustments = $this->adjustments($f);
+        $review = $adjustments->reviewGrant(
+            $f->student,
+            $f->assignment,
+            ["kind" => "minimum", "group_id" => null, "minimum" => "min_final_resident_milli", "required_milli" => 12000],
+            "Fictional reviewed final residency reduction.",
+        );
+        $adjustments->commit($f->student, $f->assignment, $review["review_token"]);
+        $check = array_column($service->preview($f->student, $f->assignment)["minimums"], null, "key")
+            ["min_final_resident_milli"];
+        self::assertSame(["satisfied", 12000, 15000, true], [
+            $check["status"], $check["required_milli"], $check["published_milli"], $check["adjusted"],
+        ]);
+        self::assertSame($events, $f->f->digest("sis_academic_credits"));
+    }
     public function testCorrectedGradeRefreshesCurrentChecksWithoutChangingAPreviousReturnedReview(): void
     {
         $f = $this->institution();

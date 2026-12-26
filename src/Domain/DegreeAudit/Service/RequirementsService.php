@@ -82,6 +82,7 @@ final readonly class RequirementsService
                 "min_resident_milli",
                 "min_cumulative_gpa_milli",
                 "min_overall_gpa_milli",
+                "min_final_resident_milli",
                 "policies",
             ];
             $draft = array_intersect_key($definition->definition, array_flip($keys));
@@ -689,8 +690,11 @@ final readonly class RequirementsService
             }
         }
         foreach ($this->groupDetails($definition) as $group) {
-            $minimum = $group["definition"]["min_course_grade_points_milli"] ?? null;
-            if ($minimum !== null && $minimum > $scale["maximum_milli"]) {
+            $minimum = max(
+                $group["definition"]["min_course_grade_points_milli"] ?? 0,
+                isset($group["definition"]["requirement_type"]) ? ($group["definition"]["min_gpa_milli"] ?? 0) : 0,
+            );
+            if ($minimum > 0 && $minimum > $scale["maximum_milli"]) {
                 throw new InvalidArgumentException(
                     "A course-group minimum exceeds this program’s resolved grading scale. " .
                         "Choose an appropriate group publication.",

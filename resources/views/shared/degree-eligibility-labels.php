@@ -185,6 +185,57 @@ return [
     'course_rule_does_not_match' => trans('Does not match the saved course conditions.'),
     'course_rule_unknown' => trans('Ask the registrar to verify the missing course information.'),
     'course_rule_review_title' => trans('Review missing saved course rule evidence'),
+    'final_residency_basis' => trans(
+        'Counts institutional credits completed after your most recent transfer credit, by actual completion ' .
+        'date. Courses still in progress count once they are graded.'
+    ),
+    'final_residency_missing' => trans(
+        'A completion date needed to order your most recent credits is missing. Ask the registrar to review it.'
+    ),
+    'final_residency_range' => trans(
+        'Between {minimum} and {maximum} credits, because some institutional work was completed on the same day ' .
+        'as a transfer award or equally eligible repeats differ. Ask the registrar to review it.'
+    ),
+    'final_residency_shortfall' => trans(
+        '{credits} more institutional credits are needed after the most recent transfer credit.'
+    ),
+    'group_average_required' => trans('Minimum average GPA of the courses applied to this group: {required}.'),
+    'group_average_basis' => trans(
+        'Only grades that count toward GPA on this group\'s grading scale are averaged, weighted by attempted ' .
+        'credits. Transfer grades count only when this degree includes them in overall GPA. A waiver adds no ' .
+        'grade points; an approved substitute counts with its own grade.'
+    ),
+    'group_average_satisfied' => trans(
+        'The applied courses average {gpa} ({points} quality points over {credits} GPA credits), which meets the ' .
+        'minimum.'
+    ),
+    'group_average_below' => trans(
+        'The applied courses average {gpa}, below the minimum. The highest eligible grade for this group is ' .
+        '{best}, so current coursework cannot reach {required}. Higher grades in future courses can still raise it.'
+    ),
+    'group_average_not_established' => trans(
+        'None of the applied courses has a grade that counts toward GPA, so the group average is not yet ' .
+        'established. Ask the registrar to review it.'
+    ),
+    'group_average_grade_unknown' => trans(
+        'An applied course has no recorded grade, so the group average cannot be calculated. Ask the registrar ' .
+        'to review it.'
+    ),
+    'group_average_scale_unknown' => trans(
+        'A course for this group was graded on a different or unverified grading scale, so its grade points are ' .
+        'not compared. Ask the registrar to review it.'
+    ),
+    'group_average_alternatives_differ' => trans(
+        'Equally eligible attempts with different grades could apply, so the group average depends on which ' .
+        'attempt counts. Ask the registrar to review it.'
+    ),
+    'group_average_placement_dependent' => trans(
+        'The proposed placement averages {gpa}, below the minimum, but a different arrangement of eligible ' .
+        'courses might meet it. Ask the registrar to review the placement.'
+    ),
+    'group_average_placement_incomplete' => trans(
+        'The group average is checked once a complete course-group placement is found.'
+    ),
     'group_average_gpa_review' => trans(
         'This group requires a minimum average GPA of {gpa}. Ask the registrar to review this requirement.'
     ),

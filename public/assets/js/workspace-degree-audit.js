@@ -287,8 +287,8 @@ window.createWorkspaceDegreeAudit = function (ui) {
         );
     const count = (d) =>
         d.requirement_type === "courses"
-            ? `${d.min_courses} ${d.min_courses === 1 ? "course" : "courses"}`
-            : `${text(d.min_credits_milli)} credits${d.min_gpa_milli == null ? "" : ` · ${text(d.min_gpa_milli)} group GPA (earlier definition)`}`;
+            ? `${d.min_courses} ${d.min_courses === 1 ? "course" : "courses"}${d.min_gpa_milli == null ? "" : ` · ${(d.min_gpa_milli / 1000).toFixed(3)} minimum group GPA`}`
+            : `${text(d.min_credits_milli)} credits${d.min_gpa_milli == null ? "" : d.requirement_type ? ` · ${(d.min_gpa_milli / 1000).toFixed(3)} minimum group GPA` : ` · ${text(d.min_gpa_milli)} group GPA (earlier definition)`}`;
     const scaleText = (value) =>
         Number(value / 1000).toLocaleString(undefined, {
             minimumFractionDigits: 1,
@@ -457,6 +457,14 @@ window.createWorkspaceDegreeAudit = function (ui) {
             tree.append(plan.element);
         }
         tree.append(node("p", { class: "form-text" }, [window.degreeGroupEligibilityText(d.work_eligibility), window.degreeRequirementPoliciesText(d)].filter(Boolean).join(" ")));
+        if (d.requirement_type && d.min_gpa_milli != null)
+            tree.append(
+                node(
+                    "p",
+                    { class: "form-text" },
+                    `The courses applied to this group must average at least ${(d.min_gpa_milli / 1000).toFixed(3)} out of ${scaleText(item.effective_grade_point_scale?.maximum_milli ?? d.max_course_grade_points_milli)} GPA, weighted by attempted credits.`,
+                ),
+            );
         if (d.min_course_grade_points_milli != null)
             tree.append(
                 node(
@@ -568,7 +576,7 @@ window.createWorkspaceDegreeAudit = function (ui) {
                 node(
                     "p",
                     {},
-                    `${text(d.min_credits_milli)} total credits · ${text(d.min_resident_milli)} resident credits`,
+                    `${text(d.min_credits_milli)} total credits · ${text(d.min_resident_milli)} resident credits${d.min_final_resident_milli == null ? "" : ` · final ${text(d.min_final_resident_milli)} credits earned here`}`,
                 ),
             );
         if (item.specialization)
@@ -940,6 +948,12 @@ window.createWorkspaceDegreeAudit = function (ui) {
             d.min_course_grade_points_milli > d.max_course_grade_points_milli
         )
             throw new Error("The per-course minimum cannot exceed the maximum from grade definitions.");
+        // Saved only when entered, so groups without it keep their original definition.
+        const average = d.min_gpa_milli == null ? null : milli(String(d.min_gpa_milli), true);
+        if (average === null) delete d.min_gpa_milli;
+        else if (average < 1 || average > d.max_course_grade_points_milli)
+            throw new Error("Enter a group GPA minimum above zero and no higher than the grading scale maximum, or leave it blank.");
+        else d.min_gpa_milli = average;
         if (d.work_eligibility) {
             d.work_eligibility.completed_from = d.work_eligibility.completed_from || null;
             d.work_eligibility.completed_through = d.work_eligibility.completed_through || null;
@@ -1149,6 +1163,7 @@ window.createWorkspaceDegreeAudit = function (ui) {
             min_credits_milli: text(saved.definition.min_credits_milli),
             min_courses: String(saved.definition.min_courses),
             min_course_grade_points_milli: text(saved.definition.min_course_grade_points_milli),
+            min_gpa_milli: text(saved.definition.min_gpa_milli),
         };
         const details = state?.details || structuredClone(saved.course_details || {});
         let active = state?.active || model.rules[0]?.id || null;
@@ -1340,6 +1355,19 @@ window.createWorkspaceDegreeAudit = function (ui) {
                     step: "0.001",
                 },
             ),
+            field(
+                "Minimum average GPA for courses applied to this group (optional)",
+                model.min_gpa_milli,
+                (v) => (model.min_gpa_milli = v),
+                {
+                    type: "number",
+                    inputmode: "decimal",
+                    min: 0.001,
+                    max: scale.maximum_milli / 1000,
+                    step: "0.001",
+                },
+            ),
+            node("p", { class: "form-text" }, "Averages the grade points of the courses placed in this group, weighted by attempted credits. Only grades that count toward GPA are used. This is separate from the per-course minimum and from cumulative GPA."),
             button("Choose grading context", () =>
                 gradingContext((program, chosen) => {
                     model.grade_scale_program_id = program;
@@ -2394,6 +2422,12 @@ window.createWorkspaceDegreeAudit = function (ui) {
         d.length_months = d.length_months === "" ? null : Number(d.length_months);
         for (const key of ["min_credits_milli", "min_resident_milli"]) d[key] = milli(d[key]);
         for (const key of ["min_cumulative_gpa_milli", "min_overall_gpa_milli"]) d[key] = milli(d[key], true);
+        // Saved only when entered, so compositions without it keep their original definition.
+        const final = d.min_final_resident_milli == null ? null : milli(String(d.min_final_resident_milli), true);
+        if (final === null) delete d.min_final_resident_milli;
+        else if (final < 1 || final > d.min_credits_milli)
+            throw new Error("Enter final institutional credits above zero and no more than the total credits, or leave it blank.");
+        else d.min_final_resident_milli = final;
         return d;
     }
     function degreeEditor(saved, state = null, back = null) {
@@ -2408,6 +2442,7 @@ window.createWorkspaceDegreeAudit = function (ui) {
                 "min_resident_milli",
                 "min_cumulative_gpa_milli",
                 "min_overall_gpa_milli",
+                "min_final_resident_milli",
             ])
                 model[k] = text(model[k]);
             model.length_months = model.length_months == null ? "" : String(model.length_months);
@@ -2502,6 +2537,13 @@ window.createWorkspaceDegreeAudit = function (ui) {
                 (v) => (model.min_resident_milli = v),
                 { inputmode: "decimal" },
             ),
+            field(
+                "Final credits that must be institutional (optional)",
+                model.min_final_resident_milli,
+                (v) => (model.min_final_resident_milli = v),
+                { inputmode: "decimal" },
+            ),
+            node("p", { class: "form-text" }, "For a rule such as “the last 30 credits must be earned here”. Institutional credits completed after the most recent transfer award count, by actual completion date. Missing dates require review."),
         );
         const more = node("details", { class: "audit-tree" }, node("summary", {}, "GPA & program length"));
         more.append(
@@ -3359,6 +3401,7 @@ window.createWorkspaceDegreeAudit = function (ui) {
         min_resident_milli: "Resident credits (institutional origin)",
         min_cumulative_gpa_milli: "Cumulative GPA",
         min_overall_gpa_milli: "Overall GPA",
+        min_final_resident_milli: "Final credits earned here",
     };
     const degreeMinimumStatuses = {
         satisfied: "Minimum met",
@@ -3783,6 +3826,8 @@ window.createWorkspaceDegreeAudit = function (ui) {
             if (gap) card.append(gap);
             const residency = window.degreeResidencyNote(node, check, text);
             if (residency) card.append(residency);
+            const finalResidency = window.degreeFinalResidencyNote(node, check, text);
+            if (finalResidency) card.append(finalResidency);
             if (gpa) {
                 card.append(
                     node(
@@ -4150,6 +4195,8 @@ window.createWorkspaceDegreeAudit = function (ui) {
             "The specifically selected coursework is unavailable or cannot contribute under the retained eligibility and repeat policies. Review its placement exception; no other attempt was substituted.",
         group_average_gpa_unsupported:
             "An earlier group uses an average-GPA rule. This placement review cannot yet evaluate that constraint.",
+        group_average_gpa_review:
+            "A group's minimum average GPA could not be decided from this placement. Each affected group explains why.",
     };
     const placementStatuses = {
         component_excluded: "Reserved for another curriculum component by an approved course route",
@@ -4299,6 +4346,7 @@ window.createWorkspaceDegreeAudit = function (ui) {
                     node("h3", {}, group.name),
                     ...window.degreeGroupReductionNotes(node, group, ui.graduationLabels?.evaluation_summary?.exceptions),
                     node("p", { class: "form-text" }, [window.degreeGroupEligibilityText(group.work_eligibility, group.work_eligibility_context, group.work_evaluation_context), window.degreeRequirementPoliciesText(group)].filter(Boolean).join(" ")),
+                    ...[window.degreeGroupAverageNote(node, group, text)].filter(Boolean),
                     node(
                         "p",
                         {},
@@ -4480,6 +4528,8 @@ window.createWorkspaceDegreeAudit = function (ui) {
         const body = screen(group.name, "PROPOSED COURSE-GROUP PLACEMENT");
         body.append(...window.degreeGroupReductionNotes(node, group, ui.graduationLabels?.evaluation_summary?.exceptions));
         body.append(node("p", {}, [window.degreeGroupEligibilityText(group.work_eligibility, group.work_eligibility_context, group.work_evaluation_context), window.degreeRequirementPoliciesText(group)].filter(Boolean).join(" ")));
+        const average = window.degreeGroupAverageNote(node, group, text);
+        if (average) body.append(average);
         body.append(
             node(
                 "p",
@@ -5193,6 +5243,7 @@ window.createWorkspaceDegreeAudit = function (ui) {
         min_resident_milli: "Resident credits",
         min_cumulative_gpa_milli: "Cumulative GPA",
         min_overall_gpa_milli: "Overall GPA",
+        min_final_resident_milli: "Final credits earned here",
         min_gpa_milli: "Minimum GPA",
         min_courses: "Required courses",
         min_course_grade_points_milli: "Minimum grade points per course",

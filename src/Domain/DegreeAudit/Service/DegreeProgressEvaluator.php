@@ -10,6 +10,7 @@ use Domain\DegreeAudit\ValueObject\AllocationPreparation;
 use Domain\DegreeAudit\ValueObject\AllocationResult;
 use Domain\DegreeAudit\ValueObject\AcademicInputSet;
 use Domain\DegreeAudit\ValueObject\AuditCalculationPolicy;
+use Domain\DegreeAudit\ValueObject\FinalResidency;
 use Domain\DegreeAudit\ValueObject\RequirementAdjustmentDefinitionV2;
 use Domain\Shared\EventSourcing\HistoryReadBudget;
 
@@ -103,6 +104,8 @@ final readonly class DegreeProgressEvaluator
             $overall,
             $institutional,
             $effective["degree"],
+            array_key_exists("min_final_resident_milli", $effective["degree"])
+                ? FinalResidency::bounds($overall, $attempts) : null,
         );
         foreach ($checks as &$check) {
             $check["published_milli"] = $requirements["definition"][$check["key"]];

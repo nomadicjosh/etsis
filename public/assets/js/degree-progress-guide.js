@@ -44,6 +44,24 @@ window.degreeRequirementPoliciesText = function (group) {
             ? `Requirement ${item.requirement}: No additional per-course grade minimum. A passing grade is still required.`
             : `Requirement ${item.requirement}: Per-course minimum ${item.minimum_points_milli / 1000} grade points.`)].join(" ");
 };
+/* A current group's minimum average GPA and its result; GPA keeps three decimals so nothing rounds up. */
+window.degreeGroupAverageNote = function (node, group, amount) {
+    const average = group?.average_gpa;
+    const labels = window.degreeEligibilityLabels || {};
+    if (!average || average.status === 'not_required' || !labels.group_average_required) return null;
+    const gpa = (milli) => milli == null ? '' : (milli / 1000).toFixed(3);
+    const fill = (template) => String(template || '')
+        .replace('{required}', gpa(average.required_milli))
+        .replace('{gpa}', gpa(average.gpa_milli))
+        .replace('{best}', gpa(average.best_possible_milli))
+        .replace('{credits}', average.credits_milli == null ? '' : amount(average.credits_milli))
+        .replace('{points}', average.quality_points_milli == null ? '' : amount(average.quality_points_milli));
+    const result = average.status === 'satisfied' ? labels.group_average_satisfied
+        : average.status === 'below_minimum' ? labels.group_average_below
+            : labels['group_average_' + (average.reason || 'placement_incomplete')];
+    return node('p', { class: 'form-text', 'data-group-average': average.status },
+        [fill(labels.group_average_required), fill(result), labels.group_average_basis].filter(Boolean).join(' '));
+};
 /* Retained curriculum labels, shared by staff and private student progress. */
 window.curriculumOrganizationText = function (choice) {
     const labels = window.curriculumOwnershipLabels || {};
@@ -107,6 +125,20 @@ window.degreeEarnedCreditGap = function (node, check, amount, summary) {
         labels.credits_shortfall?.replace('{credits}', gap),
         summary?.awaiting_grade_count > 0 ? labels.pending_credits : null,
     ].filter(Boolean).join(' '));
+};
+/* The final-credits rule: institutional credits completed after the most recent transfer award. */
+window.degreeFinalResidencyNote = function (node, check, amount) {
+    const labels = window.degreeEligibilityLabels;
+    if (check.key !== 'min_final_resident_milli' || !labels.final_residency_basis) return null;
+    const detail = check.status === 'unknown'
+        ? (check.actual_minimum_milli == null || check.actual_maximum_milli == null
+            ? labels.final_residency_missing : labels.final_residency_range
+                .replace('{minimum}', amount(check.actual_minimum_milli))
+                .replace('{maximum}', amount(check.actual_maximum_milli)))
+        : check.status === 'below_minimum'
+            ? labels.final_residency_shortfall.replace('{credits}', amount(check.required_milli - check.actual_maximum_milli))
+            : null;
+    return node('p', { class: 'form-text' }, [labels.final_residency_basis, detail].filter(Boolean).join(' '));
 };
 window.degreeResidencyNote = function (node, check, amount) {
     if (check.key !== 'min_resident_milli' || !window.degreeEligibilityLabels.residency_basis) return null;
@@ -1308,6 +1340,7 @@ window.renderRecordedUnmetRequirements = function (node, items, t, amount, forma
         unmet_group_courses: "{label}: {group} needs {courses} more courses.",
         unmet_group_both: "{label}: {group} needs {credits} more credits and {courses} more courses.",
         unmet_placement: "A complete course-group placement was not established, so remaining group requirements could not be listed.",
+        unmet_group_gpa: "{label}: {group} averages {observed}, below the required group GPA of {required}; its highest eligible grade is {best}.",
         ...t,
     };
     const list = node("ul");
@@ -1322,6 +1355,9 @@ window.renderRecordedUnmetRequirements = function (node, items, t, amount, forma
             const template = item.credit_shortfall_milli > 0 && item.course_shortfall > 0 ? u.unmet_group_both
                 : item.course_shortfall > 0 ? u.unmet_group_courses : u.unmet_group_credits;
             text = format(template, { label: item.label, group: item.group, credits: amount(item.credit_shortfall_milli), courses: item.course_shortfall });
+        } else if (item.kind === "group_gpa") {
+            const gpa = (milli) => (milli / 1000).toFixed(3);
+            text = format(u.unmet_group_gpa, { label: item.label, group: item.group, observed: gpa(item.observed_milli), required: gpa(item.required_milli), best: gpa(item.best_possible_milli) });
         } else if (item.kind === "placement_unconfirmed") {
             text = u.unmet_placement;
         } else {
@@ -1343,6 +1379,7 @@ window.renderRecordedDegreeProgress = function ({ node, labels = {} }, data) {
         needs_review: "Needs review", version: "Version", minimum: "Minimum",
         min_credits_milli: "Earned credits", min_resident_milli: "Institutional credits",
         min_cumulative_gpa_milli: "Cumulative GPA", min_overall_gpa_milli: "Overall GPA",
+        min_final_resident_milli: "Final credits earned here",
         check: "{name}: required {required}; observed {actual}. {status}.",
         history_gaps: "Earlier history was unknown for some work at this review.",
         gpa: "Cumulative GPA: {cumulative}. Overall GPA: {overall}.",
@@ -1391,6 +1428,8 @@ window.renderRecordedDegreeProgress = function ({ node, labels = {} }, data) {
             if (gap) item.append(gap);
             const residency = window.degreeResidencyNote(node, check, amount);
             if (residency) item.append(residency);
+            const final = window.degreeFinalResidencyNote(node, check, amount);
+            if (final) item.append(final);
             checks.append(item);
         }
         if (component.input_status === "history_gaps") card.append(node("p", {}, t.history_gaps));
@@ -1399,6 +1438,8 @@ window.renderRecordedDegreeProgress = function ({ node, labels = {} }, data) {
             overall: component.gpa.overall.ready ? amount(component.gpa.overall.milli) : t.needs_review })));
         for (const group of component.groups) {
             if (group.work_eligibility || group.requirement_origins?.length || group.requirement_grade_floors?.length) card.append(node("p", {}, [window.degreeGroupEligibilityText(group.work_eligibility, group.work_eligibility_context, group.work_evaluation_context), window.degreeRequirementPoliciesText(group)].filter(Boolean).join(" ")));
+            const average = window.degreeGroupAverageNote(node, group, amount);
+            if (average) card.append(average);
             card.append(node("p", {}, `${group.name}: ${group.requirement_type === "courses" ? format(t.courses, { count: group.required_courses }) : format(t.credits, { count: amount(group.required_credits_milli) })}. ${group.coverage ? format(t.coverage, { courses: group.coverage.applied_courses, credits: amount(group.coverage.applied_credits_milli) }) : t.no_coverage}`));
             const checklist = window.createDegreeRequirementChecklist(node, group.coverage?.rules, true);
             if (checklist) card.append(checklist);

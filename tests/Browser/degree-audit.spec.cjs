@@ -733,6 +733,7 @@ test("degree composer selects pinned blocks, keeps unsaved fields while editing 
         .fill("B.S. Computing <script>fictional()</script>");
     await page.getByLabel("Total earned credits required", { exact: true }).fill("120");
     await page.getByLabel("Institutional resident credits required", { exact: true }).fill("30");
+    await page.getByLabel("Final credits that must be institutional (optional)", { exact: true }).fill("24");
     await page.getByLabel("Highest earned award per course", { exact: true }).check();
     await page.getByLabel("All eligible graded attempts", { exact: true }).check();
     await page.getByLabel("Exclude transfer awards", { exact: true }).check();
@@ -755,6 +756,7 @@ test("degree composer selects pinned blocks, keeps unsaved fields while editing 
     await page.getByLabel("Reason for publication", { exact: true }).fill("Fictional degree approval");
     await page.getByRole("button", { name: "Prepare publication", exact: true }).click();
     await expect(page.getByRole("dialog")).toContainText("120 total credits");
+    await expect(page.getByRole("dialog")).toContainText("final 24 credits earned here");
     await expect(page.getByRole("dialog")).toContainText("Linked program: BSCS — Published Computer Science");
     await expect(page.getByRole("dialog")).toContainText("General education");
     await accessible(page);
@@ -767,6 +769,7 @@ test("degree composer selects pinned blocks, keeps unsaved fields while editing 
             definition: {
                 groups: [{ group_id: f.group, version_id: f.groupVersion }],
                 min_credits_milli: 120000,
+                min_final_resident_milli: 24000,
             },
         },
         csrf: "fictional-test-token",
@@ -912,6 +915,30 @@ test("group quantity switches between credits and course count with an individua
     await expect(page.locator("dialog.degree-audit-studio")).toContainText("1 course");
     await expect(page.locator("dialog.degree-audit-studio")).toContainText(
         "at least 2 out of 4.0 grade points",
+    );
+    await accessible(page);
+    expect(f.errors).toEqual([]);
+});
+
+test("a group GPA minimum is a separate optional rule bounded by the grading scale", async ({ page }) => {
+    const f = await fixture(page);
+    await workspaceTool(page, "Course group library");
+    await page.getByRole("button", { name: "Build General education", exact: true }).click();
+    const average = page.getByLabel("Minimum average GPA for courses applied to this group (optional)", { exact: true });
+    await expect(average).toHaveValue("");
+    await expect(average).toHaveAttribute("max", "4");
+    await average.fill("4.5");
+    await page.getByRole("button", { name: "Save group draft", exact: true }).click();
+    await expect(page.locator("dialog [role=alert]")).toContainText("no higher than the grading scale maximum");
+    expect(f.calls.some((c) => c.path.endsWith("/save/"))).toBe(false);
+    await average.fill("2.5");
+    await page.getByRole("button", { name: "Save group draft", exact: true }).click();
+    const definition = f.calls.find((c) => c.path.endsWith("/save/")).body.definition;
+    expect(definition.min_gpa_milli).toBe(2500);
+    expect(definition.min_course_grade_points_milli).toBeNull();
+    await page.getByRole("button", { name: "Requirements preview", exact: true }).click();
+    await expect(page.getByRole("dialog")).toContainText(
+        "The courses applied to this group must average at least 2.500 out of 4.0 GPA, weighted by attempted credits.",
     );
     await accessible(page);
     expect(f.errors).toEqual([]);
