@@ -20,4 +20,16 @@ return [
     'remove_missing' => trans_html('Remove selections for missing files'),
     'review_changed' => trans_html('Review or remove the changed and unavailable selections before continuing.'),
     'load_before_review' => trans_html('Load the current file choices before reviewing this decision.'),
+    'heading' => trans_html('Decision evidence'),
+    'not_recorded' => trans_html('Earlier document evidence was not recorded.'),
+    'none_selected' => trans_html('No uploaded files were selected for this decision.'),
+    'choose' => trans_html('Choose evidence'),
+    'legend' => trans_html('Files used for this decision'),
+    'help' => trans_html(
+        'Choose available files you relied on, up to ten. A safety scan does not verify a document’s authenticity.',
+    ),
+    'download' => trans_html('Download'),
+    'download_named' => trans_html('Download {file}'),
+    'empty' => trans_html('No uploaded documents are available.'),
+    'clear' => trans_html('Clear selection'),
 ];
