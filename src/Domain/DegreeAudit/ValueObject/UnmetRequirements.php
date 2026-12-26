@@ -50,6 +50,19 @@ final readonly class UnmetRequirements
                 }
             }
             foreach ($component['groups'] ?? [] as $group) {
+                $average = $group['average_gpa'] ?? null;
+                if (is_array($average) && ($average['status'] ?? null) === 'below_minimum') {
+                    $groupShortfall = true;
+                    $items[] = [
+                        'component' => $index,
+                        'label' => $component['label'],
+                        'kind' => 'group_gpa',
+                        'group' => $group['name'],
+                        'required_milli' => (int) $average['required_milli'],
+                        'observed_milli' => (int) $average['gpa_milli'],
+                        'best_possible_milli' => (int) $average['best_possible_milli'],
+                    ];
+                }
                 $gaps = $group['gaps'] ?? null;
                 if (!is_array($gaps)) {
                     continue;

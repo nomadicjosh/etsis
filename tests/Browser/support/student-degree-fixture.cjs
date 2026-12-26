@@ -376,6 +376,9 @@ async function fixture(page, options = {}) {
                     required_courses: options.allocationCourseCount ? 4 : 0,
                     minimum_grade_points_milli: 2000,
                     ...(outcome === "unsupported" ? { minimum_average_gpa_milli: 2750 } : {}),
+                    ...(options.allocationAverage ? { average_gpa: { required_milli: 3000, published_milli: 3250,
+                        adjusted: true, reason: null, gpa_milli: null, credits_milli: null, quality_points_milli: null,
+                        best_possible_milli: null, ...options.allocationAverage } } : {}),
                     waived_courses: [courseIds[0]],
                     courses: Object.fromEntries(
                         courseIds.map((id, i) => [

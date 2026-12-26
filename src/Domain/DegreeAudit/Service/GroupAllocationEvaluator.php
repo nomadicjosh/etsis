@@ -12,8 +12,10 @@ use Domain\DegreeAudit\ValueObject\AllocationResult;
 use Domain\DegreeAudit\ValueObject\AcademicWorkEvidence;
 use Domain\DegreeAudit\ValueObject\AuditCalculationPolicy;
 use Domain\DegreeAudit\ValueObject\CourseGroupReuse;
+use Domain\DegreeAudit\ValueObject\GroupAverageGpa;
 use Domain\DegreeAudit\ValueObject\PolicyAttempt;
 use Domain\DegreeAudit\ValueObject\RepeatCreditPolicy;
+use Domain\DegreeAudit\ValueObject\TransferGpaPolicy;
 use Domain\Shared\EventSourcing\CorruptHistoryException;
 use JsonException;
 use Domain\DegreeAudit\ValueObject\RequirementCreditOrigin;
@@ -80,6 +82,7 @@ final readonly class GroupAllocationEvaluator
         $cardRules = [];
         $restrictedGroups = [];
         $gradeRestrictedGroups = [];
+        $averageRules = [];
         $issues = [];
         $reuse = $requirements["definition"]["policies"]["group_reuse"] ?? null;
         $sharing = is_string($reuse) ? CourseGroupReuse::tryFrom($reuse) : null;
@@ -112,8 +115,15 @@ final readonly class GroupAllocationEvaluator
                 }
             }
             $averageMinimum = $e["min_gpa_milli"] ?? $d["min_gpa_milli"] ?? 0;
-            if ($averageMinimum > 0) {
+            // Only the earlier course-group format's average stays unsupported: it predates the retained
+            // requirement type and grading context. Current groups evaluate their average below.
+            if ($averageMinimum > 0 && !isset($d["requirement_type"])) {
                 $issues["group_average_gpa_unsupported"] = true;
+            } elseif (isset($d["requirement_type"]) && ($d["min_gpa_milli"] ?? null) !== null) {
+                $averageRules[$id] = [
+                    'required_milli' => $averageMinimum,
+                    'published_milli' => $d["min_gpa_milli"],
+                ];
             }
             $labels[$id] = [
                 "id" => $id,
@@ -125,7 +135,8 @@ final readonly class GroupAllocationEvaluator
                 "required_credits_milli" => $e["min_credits_milli"],
                 "required_courses" => $e["min_courses"] ?? 0,
                 "minimum_grade_points_milli" => $e["min_course_grade_points_milli"] ?? null,
-                ...($averageMinimum > 0 ? ["minimum_average_gpa_milli" => $averageMinimum] : []),
+                ...($averageMinimum > 0 && !isset($d["requirement_type"])
+                    ? ["minimum_average_gpa_milli" => $averageMinimum] : []),
                 ...(($d['work_eligibility']['max_age_months_at_pursuit_start'] ?? null) !== null
                     || ($d['work_eligibility']['completed_since_pursuit_start'] ?? false))
                     ? ['work_eligibility_context' => new GroupWorkEligibility($d['work_eligibility'])
@@ -278,6 +289,7 @@ final readonly class GroupAllocationEvaluator
             }
         }
         $evidence = [];
+        $groupCandidates = [];
         $evidenceCount = 0;
         $contributionCount = 0;
         $satisfiedPreferences = [];
@@ -316,6 +328,11 @@ final readonly class GroupAllocationEvaluator
                     'credits_milli' => $pool['credits_milli'],
                     'work_ids' => $options[0],
                 ] + (isset($pool['rule_credits_milli']) ? ['rule_credits_milli' => $pool['rule_credits_milli']] : []);
+                foreach ($options as $option) {
+                    foreach ($option as $candidate) {
+                        $groupCandidates[$pair['group_id']][$candidate] = true;
+                    }
+                }
                 $resources[$course]['course_id'] = $course;
                 $resources[$course]['choices'][] = $choice;
                 $evidence[$key . $this->contributionKey($choice)] = $options;
@@ -360,15 +377,51 @@ final readonly class GroupAllocationEvaluator
             $namedRequirements,
             $items,
             $effective,
+            $averageRules,
+            $groupCandidates,
+            $work,
         ): array {
             $outcome = 'needs_review';
             $competition = null;
+            $averageIssue = null;
             if ($problem !== null) {
                 foreach ($this->gaps->analyze($problem) as $id => $report) {
                     $labels[$id]["gaps"] = $report;
                 }
                 $planned ??= $this->planner->plan($problem);
                 $outcome = $planned->outcome->value;
+                if ($outcome === "infeasible") {
+                    $competition = $this->gaps->competition(
+                        $problem,
+                        reproduceFourGroupLimit: $effective['reproduce_four_group_limit'] ?? false,
+                    );
+                }
+                [$averages, $averageIssue] = $this->averages(
+                    $averageRules,
+                    $outcome === 'feasible' ? $planned->placements : null,
+                    $evidence,
+                    $groupCandidates,
+                    $work,
+                    $namedRequirements,
+                );
+                foreach ($averages as $id => $average) {
+                    $labels[$id]['average_gpa'] = $average;
+                }
+                if ($averageIssue !== null) {
+                    // A group average below its minimum, or one that cannot be decided, means the coverage
+                    // plan is not a complete placement: keep the existing rule of no speculative placements.
+                    $outcome = $averageIssue === 'below' ? 'infeasible' : 'needs_review';
+                }
+            }
+            if ($problem === null) {
+                foreach ($this->averages($averageRules, null, [], [], $work, $namedRequirements)[0] as $id => $a) {
+                    $labels[$id]['average_gpa'] = $a;
+                }
+            }
+            if ($averageIssue === 'review') {
+                $issues['group_average_gpa_review'] = true;
+            }
+            if ($problem !== null && $averageIssue === null) {
                 foreach ($this->coverage->review($problem, $planned) as $id => $coverage) {
                     $ordered = [];
                     $retainedRules = $labels[$id]['rules'] ?? throw new CorruptHistoryException();
@@ -377,12 +430,6 @@ final readonly class GroupAllocationEvaluator
                     }
                     $coverage['rules'] = $ordered;
                     $labels[$id]['coverage'] = $coverage;
-                }
-                if ($outcome === "infeasible") {
-                    $competition = $this->gaps->competition(
-                        $problem,
-                        reproduceFourGroupLimit: $effective['reproduce_four_group_limit'] ?? false,
-                    );
                 }
                 foreach ($planned->placements as $placement) {
                     $key =
@@ -464,6 +511,56 @@ final readonly class GroupAllocationEvaluator
                 "issues" => array_keys($issues),
             ];
         });
+    }
+
+    /**
+     * Review each current group's minimum average GPA against the established placement.
+     * @param array<string,array{required_milli:int,published_milli:int}> $rules
+     * @param list<array<string,mixed>>|null $placements Null when no complete placement exists.
+     * @param array<string,list<list<string>>> $evidence
+     * @param array<string,array<string,bool>> $candidates
+     * @param list<array<string,mixed>> $work
+     * @param array<string,mixed> $requirements
+     * @return array{0:array<string,array<string,mixed>>,1:?string} Reviews by group, and 'below' or 'review'.
+     * @throws JsonException
+     */
+    private function averages(
+        array $rules,
+        ?array $placements,
+        #[\SensitiveParameter] array $evidence,
+        #[\SensitiveParameter] array $candidates,
+        #[\SensitiveParameter] array $work,
+        #[\SensitiveParameter] array $requirements,
+    ): array {
+        $byId = array_column($work, null, 'id');
+        $options = [];
+        foreach ($placements ?? [] as $placement) {
+            $key = $placement['course_id'] . ':' . $placement['group_id'] . ':' . $placement['target_course_id'];
+            $options[$placement['group_id']][] = $evidence[$key . $this->contributionKey($placement)]
+            ?? throw new CorruptHistoryException();
+        }
+        $reviews = [];
+        $issue = null;
+        foreach ($rules as $id => $rule) {
+            $review = GroupAverageGpa::review(
+                $rule['required_milli'],
+                $rule['published_milli'],
+                $placements === null ? null : ($options[$id] ?? []),
+                array_keys($candidates[$id] ?? []),
+                $byId,
+                $requirements['grade_scale'] ?? null,
+                $requirements['identical_grading_publications'] ?? [],
+                AuditCalculationPolicy::fromRequirements($requirements)->transferGpa
+                    === TransferGpaPolicy::IncludeEligible,
+            );
+            $reviews[$id] = $review;
+            if ($review['status'] === GroupAverageGpa::BELOW_MINIMUM) {
+                $issue = 'below';
+            } elseif ($review['status'] === GroupAverageGpa::UNKNOWN && $placements !== null) {
+                $issue ??= 'review';
+            }
+        }
+        return [$reviews, $issue];
     }
 
     /**

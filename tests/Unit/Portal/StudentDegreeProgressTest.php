@@ -217,6 +217,35 @@ final class StudentDegreeProgressTest extends TestCase
         self::assertSame([], $group['placements']);
         self::assertNull($group['coverage']);
     }
+    public function testGroupAverageGpaCopiesOnlyFixedCodesAndNumbersAndRejectsAlteredResults(): void
+    {
+        $review = $this->review('infeasible');
+        $average = [
+            'required_milli' => 2500, 'published_milli' => 3000, 'adjusted' => true, 'status' => 'below_minimum',
+            'reason' => null, 'gpa_milli' => 2000, 'credits_milli' => 6000, 'quality_points_milli' => 12000,
+            'best_possible_milli' => 2000,
+        ];
+        $review['allocation']['groups'][0]['average_gpa'] = $average;
+        $group = new StudentDegreeProgress($review)->describe()['allocation']['groups'][0];
+        self::assertSame($average, $group['average_gpa']);
+        foreach (
+            [
+                ['status' => 'met'],
+                ['reason' => 'private note'],
+                ['adjusted' => false],
+                ['gpa_milli' => -1],
+                ['work_ids' => ['fictional']],
+            ] as $change
+        ) {
+            $review['allocation']['groups'][0]['average_gpa'] = $change + $average;
+            try {
+                new StudentDegreeProgress($review);
+                self::fail('An altered group average was projected.');
+            } catch (\Domain\Shared\EventSourcing\CorruptHistoryException) {
+                self::assertTrue(true);
+            }
+        }
+    }
     public function testMissingDuplicateAndUnboundedEvidenceReferencesAreRejected(): void
     {
         $cases = [

@@ -263,6 +263,26 @@ for (const outcome of ["infeasible", "undetermined", "needs_review", "unsupporte
     });
 }
 
+test("staff placement explains a group GPA minimum and why it needs review", async ({ page }) => {
+    const f = await fixture(page, {
+        assigned: true,
+        allocationOutcome: "needs_review",
+        allocationAverage: { status: "unknown", reason: "alternatives_differ", gpa_milli: null },
+    });
+    await page.getByRole("button", { name: "Degree progress", exact: true }).click();
+    const studio = page.locator("dialog.degree-audit-studio");
+    await studio.getByRole("button", { name: "Inspect course-group placement", exact: true }).click();
+    await expect(studio).toContainText("Minimum average GPA of the courses applied to this group: 3.000.");
+    await expect(studio).toContainText("Equally eligible attempts with different grades could apply");
+    await studio
+        .getByRole("button", { name: "Inspect group General education <b>fictional</b>", exact: true })
+        .click();
+    await expect(studio).toContainText("Equally eligible attempts with different grades could apply");
+    await page.setViewportSize({ width: 375, height: 812 });
+    await accessible(page);
+    expect(f.errors).toEqual([]);
+});
+
 test("pending numeric limits and missing retained term labels never display invented totals or labels", async ({
     page,
 }) => {

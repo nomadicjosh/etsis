@@ -542,6 +542,7 @@ final readonly class DegreeAuditReport
                 'available_courses' => $gaps === null ? null : self::int($gaps['course_upper_bound'] ?? null),
                 'minimum_grade_points_milli' => self::int($group['minimum_grade_points_milli'] ?? null),
                 'minimum_average_gpa_milli' => self::int($group['minimum_average_gpa_milli'] ?? null),
+                'average_gpa' => self::averageGpa($group['average_gpa'] ?? null),
                 'adjusted' => $adjustments !== [],
                 'still_needed' => $stillNeeded[0] ?? null,
                 'rows' => $rows,
@@ -549,6 +550,24 @@ final readonly class DegreeAuditReport
             'still_needed' => $stillNeeded,
             'adjustments' => $adjustments,
             'records' => $used,
+        ];
+    }
+
+    /**
+     * The group's minimum average GPA review: fixed codes and grade-point numbers only.
+     * @return array<string,mixed>|null
+     */
+    private static function averageGpa(mixed $average): ?array
+    {
+        if (!is_array($average) || !is_string($average['status'] ?? null)) {
+            return null;
+        }
+        return [
+            'status' => $average['status'],
+            'reason' => is_string($average['reason'] ?? null) ? $average['reason'] : null,
+            'required_milli' => self::int($average['required_milli'] ?? null),
+            'gpa_milli' => self::int($average['gpa_milli'] ?? null),
+            'best_possible_milli' => self::int($average['best_possible_milli'] ?? null),
         ];
     }
 

@@ -1141,6 +1141,93 @@ final class GroupAllocationEvaluatorTest extends TestCase
         );
     }
 
+    private function averaged(int $minimum, array $courses = [1], int $count = 1): array
+    {
+        $r = $this->requirements([self::id(10) => $this->group(10, $courses, count: $count)]);
+        $r["group_details"][self::id(10)]["definition"]["min_gpa_milli"] = $minimum;
+        $r["group_details"][self::id(10)]["definition"]["max_course_grade_points_milli"] = 4000;
+        return $r;
+    }
+    public function testCurrentGroupAverageGpaIsMetFromThePlacedGradesWeightedByAttemptedCredits(): void
+    {
+        $r = $this->averaged(3000, [1, 2], 2);
+        $work = [$this->work(1001, 1, 4000, 4000), $this->work(1002, 2, 2000, 2000)];
+        $result = $this->evaluator()->evaluate($work, $r, $this->effective($r));
+        self::assertSame("feasible", $result["outcome"]);
+        $average = $result["groups"][0]["average_gpa"];
+        self::assertSame("satisfied", $average["status"]);
+        // (4 x 4.0 + 2 x 2.0) / 6 = 3.333
+        self::assertSame(3333, $average["gpa_milli"]);
+        self::assertSame(6000, $average["credits_milli"]);
+        self::assertSame(20000, $average["quality_points_milli"]);
+        self::assertSame(4000, $average["best_possible_milli"]);
+        self::assertArrayNotHasKey("minimum_average_gpa_milli", $result["groups"][0]);
+        self::assertCount(2, $result["groups"][0]["placements"]);
+    }
+    public function testCurrentGroupAverageBelowTheBestEligibleGradeIsAKnownShortfallWithoutPlacements(): void
+    {
+        $r = $this->averaged(3000);
+        $result = $this->evaluator()->evaluate([$this->work(1001, points: 2000)], $r, $this->effective($r));
+        self::assertSame("infeasible", $result["outcome"]);
+        $group = $result["groups"][0];
+        self::assertSame("below_minimum", $group["average_gpa"]["status"]);
+        self::assertSame(2000, $group["average_gpa"]["gpa_milli"]);
+        self::assertSame(2000, $group["average_gpa"]["best_possible_milli"]);
+        self::assertSame([], $group["placements"]);
+        self::assertNull($group["coverage"]);
+        self::assertNull($result["competition"]);
+        self::assertNotContains("group_average_gpa_review", $result["issues"]);
+    }
+    public function testApprovedGroupGpaReductionAppliesAndKeepsThePublishedMinimum(): void
+    {
+        $r = $this->averaged(3000);
+        $e = $this->effective($r);
+        $e["groups"][self::id(10)]["min_gpa_milli"] = 2000;
+        $result = $this->evaluator()->evaluate([$this->work(1001, points: 2000)], $r, $e);
+        self::assertSame("feasible", $result["outcome"]);
+        $average = $result["groups"][0]["average_gpa"];
+        self::assertSame(["satisfied", 2000, 3000, true], [
+            $average["status"], $average["required_milli"], $average["published_milli"], $average["adjusted"],
+        ]);
+        $e["groups"][self::id(10)]["min_gpa_milli"] = 0;
+        $result = $this->evaluator()->evaluate([$this->work(1001, points: 1000)], $r, $e);
+        self::assertSame("feasible", $result["outcome"]);
+        self::assertSame("not_required", $result["groups"][0]["average_gpa"]["status"]);
+    }
+    public function testUndecidableGroupAverageNeedsReviewAndPlacesNothing(): void
+    {
+        $r = $this->averaged(3000);
+        $work = $this->work(1001, points: 4000);
+        $work["grade"]["counts_gpa"] = false;
+        $work["quality_points_milli"] = 0;
+        $result = $this->evaluator()->evaluate([$work], $r, $this->effective($r));
+        self::assertSame("needs_review", $result["outcome"]);
+        self::assertContains("group_average_gpa_review", $result["issues"]);
+        self::assertSame("not_established", $result["groups"][0]["average_gpa"]["reason"]);
+        self::assertSame([], $result["groups"][0]["placements"]);
+    }
+    public function testTransferGradesCountInTheGroupAverageOnlyWhenTheDegreeIncludesThem(): void
+    {
+        $r = $this->averaged(3000);
+        $work = $this->work(1001, points: 4000, origin: "transfer");
+        $work["grade"]["counts_gpa"] = true;
+        $work["quality_points_milli"] = 12000;
+        $result = $this->evaluator()->evaluate([$work], $r, $this->effective($r));
+        self::assertSame("not_established", $result["groups"][0]["average_gpa"]["reason"]);
+        $r["definition"]["policies"]["transfer_overall_gpa"] = "include_eligible";
+        $result = $this->evaluator()->evaluate([$work], $r, $this->effective($r));
+        self::assertSame("feasible", $result["outcome"]);
+        self::assertSame(4000, $result["groups"][0]["average_gpa"]["gpa_milli"]);
+    }
+    public function testGroupAverageIsNotEvaluatedWithoutACompletePlacement(): void
+    {
+        $r = $this->averaged(3000, [1, 2], 2);
+        $result = $this->evaluator()->evaluate([$this->work(1001)], $r, $this->effective($r));
+        self::assertSame("infeasible", $result["outcome"]);
+        self::assertSame("not_evaluated", $result["groups"][0]["average_gpa"]["status"]);
+        self::assertSame("placement_incomplete", $result["groups"][0]["average_gpa"]["reason"]);
+        self::assertNotContains("group_average_gpa_review", $result["issues"]);
+    }
     private function evaluator(int $steps = 100000): GroupAllocationEvaluator
     {
         return new GroupAllocationEvaluator(
@@ -1328,6 +1415,11 @@ final class GroupAllocationEvaluatorTest extends TestCase
     public function testLegacyAverageGroupGpaIsExplicitlyUnsupportedAndInterruptedSearchIsNotFailure(): void
     {
         $r = $this->requirements([self::id(10) => $this->group(10)]);
+        // The earlier course-group format has no requirement type or grading context.
+        unset(
+            $r["group_details"][self::id(10)]["definition"]["requirement_type"],
+            $r["group_details"][self::id(10)]["definition"]["min_courses"],
+        );
         $r["group_details"][self::id(10)]["definition"]["min_gpa_milli"] = 2000;
         $result = $this->evaluator()->evaluate([$this->work(1001)], $r, $this->effective($r));
         self::assertSame("unsupported", $result["outcome"]);

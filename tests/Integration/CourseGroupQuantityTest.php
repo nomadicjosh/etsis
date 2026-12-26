@@ -174,9 +174,12 @@ final class CourseGroupQuantityTest extends TestCase
         $d = $base;
         $d["min_course_grade_points_milli"] = "2.0";
         $cases[] = $d;
-        $d = $base;
-        $d["min_gpa_milli"] = 2000;
-        $cases[] = $d;
+        // A group GPA minimum is an explicit current rule: positive whole thousandths within the scale.
+        foreach ([0, 4001, "2.0", null] as $average) {
+            $d = $base;
+            $d["min_gpa_milli"] = $average;
+            $cases[] = $d;
+        }
         foreach ($cases as $d) {
             try {
                 new CourseGroupDefinitionV2($d);
@@ -190,6 +193,30 @@ final class CourseGroupQuantityTest extends TestCase
         $base["min_courses"] = 6;
         $this->expectException(InvalidArgumentException::class);
         new CourseGroupDefinitionV2($base)->assertPublishable();
+    }
+    public function testGroupGpaMinimumPublishesAsItsOwnRuleWithoutChangingEarlierVersions(): void
+    {
+        $f = new ReusableGroupFixture();
+        $old = $f->groups->version($f->group, $f->groupVersion);
+        $d = $this->definition($f);
+        $d["min_gpa_milli"] = 2500;
+        $f->groups->save($f->group, 0, new CourseGroupDefinitionV2($d));
+        $review = $f->groups->review($f->group, "Fictional group GPA publication.");
+        self::assertSame(2500, $review["definition"]["min_gpa_milli"] ?? null);
+        $receipt = $f->groups->publish($f->group, $review["review_token"]);
+        $published = $f->groups->version($f->group, new EntityId($receipt["operation_id"]))["definition"];
+        self::assertSame(2500, $published["min_gpa_milli"]);
+        // The per-course floor stays separate from the group average.
+        self::assertSame(2000, $published["min_course_grade_points_milli"]);
+        self::assertSame($old, $f->groups->version($f->group, $f->groupVersion));
+        unset($d["min_gpa_milli"]);
+        $f->groups->save($f->group, 1, new CourseGroupDefinitionV2($d));
+        $next = $f->groups->publish($f->group, $f->groups->review($f->group, "Fictional removal.")["review_token"]);
+        self::assertArrayNotHasKey(
+            "min_gpa_milli",
+            $f->groups->version($f->group, new EntityId($next["operation_id"]))["definition"],
+        );
+        self::assertSame($published, $f->groups->version($f->group, new EntityId($receipt["operation_id"]))["definition"]);
     }
     public function testSchemaOneDoesNotReinterpretNewThresholdsAndAcceptedOldReceiptsRemainValid(): void
     {

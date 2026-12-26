@@ -8,7 +8,12 @@ use Domain\Gradebook\GradeDefinition;
 use InvalidArgumentException;
 use JsonException;
 
-/** Group quantity and per-course grade eligibility; no average-GPA reinterpretation. */
+use function Codefy\Framework\Helpers\trans;
+
+/**
+ * Group quantity, per-course grade eligibility and an optional minimum average GPA of the placed coursework.
+ * The earlier format's average is never reinterpreted as either of these.
+ */
 final readonly class CourseGroupDefinitionV2
 {
     /**
@@ -34,6 +39,21 @@ final readonly class CourseGroupDefinitionV2
             }
             new GroupWorkEligibility($definition["work_eligibility"]);
             $keys[] = "work_eligibility";
+        }
+        if (array_key_exists("min_gpa_milli", $definition)) {
+            // Present only when set, so definitions without it keep their original bytes and meaning.
+            if (
+                !is_int($definition["min_gpa_milli"]) ||
+                $definition["min_gpa_milli"] < 1 ||
+                !is_int($definition["max_course_grade_points_milli"] ?? null) ||
+                $definition["min_gpa_milli"] > $definition["max_course_grade_points_milli"]
+            ) {
+                throw new InvalidArgumentException(trans(
+                    "Enter a group GPA minimum above zero and no higher than the grading scale maximum, " .
+                    "or leave it blank."
+                ));
+            }
+            $keys[] = "min_gpa_milli";
         }
         if (
             count($definition) !== count($keys) ||

@@ -584,6 +584,80 @@ final class StudentGroupAllocationTest extends TestCase
         self::assertSame($credits, $f->f->digest('sis_academic_credits'));
     }
 
+    public function testGroupGpaMinimumUsesRecordedGradesAndAnApprovedReductionWithoutAcademicWrites(): void
+    {
+        $f = $this->institution();
+        $s = $f->f->sis;
+        $s->gradeScale([
+            [
+                "code" => "A",
+                "min_score_milli" => 90000,
+                "max_score_milli" => 100000,
+                "points_milli" => 4000,
+                "passes" => true,
+                "counts_gpa" => true,
+            ],
+            [
+                "code" => "C",
+                "min_score_milli" => 70000,
+                "max_score_milli" => 89999,
+                "points_milli" => 2000,
+                "passes" => true,
+                "counts_gpa" => true,
+            ],
+        ]);
+        $id = EntityId::generate();
+        $courses = array_slice($f->f->groupDefinition['courses'], 0, 2);
+        $d = CourseGroupDefinitionV2::blank('Fictional major courses')->definition;
+        $d['requirement_type'] = 'courses';
+        $d['min_courses'] = 2;
+        $d['min_gpa_milli'] = 2500;
+        $d['courses'] = $courses;
+        $d['rules'] = [
+            [
+                'id' => EntityId::generate()->value,
+                'mode' => 'all',
+                'minimum_courses' => 2,
+                'course_ids' => array_column($courses, 'course_id'),
+            ],
+        ];
+        $f->f->groups->create($id, new CourseGroupDefinitionV2($d));
+        $review = $f->f->groups->review($id, 'Fictional group GPA minimum.');
+        $version = $f->f->groups->publish($id, $review['review_token'])['operation_id'];
+        $row = $f->f->degrees->view($f->f->degree);
+        $definition = $row['definition'];
+        $definition['groups'] = [['group_id' => $id->value, 'version_id' => $version]];
+        $f->f->degrees->save($f->f->degree, $row['revision'], new AuditRequirementsV3($definition));
+        $f->version = new EntityId($f->f->publishDegree()['operation_id']);
+        $f->assign();
+        $this->work($f, 0, grade: 'C');
+        $this->work($f, 1, grade: 'C');
+        $events = $f->f->digest('sis_history_events');
+        $credits = $f->f->digest('sis_academic_credits');
+        $result = $this->service($f)->preview($f->student, $f->assignment);
+        self::assertSame('infeasible', $result['outcome']);
+        $average = $result['groups'][0]['average_gpa'];
+        self::assertSame(['below_minimum', 2000, 2500, 2000], [
+            $average['status'], $average['gpa_milli'], $average['required_milli'], $average['best_possible_milli'],
+        ]);
+        self::assertSame([], $result['groups'][0]['placements']);
+        $this->grant($f, [
+            'kind' => 'minimum',
+            'group_id' => $id->value,
+            'minimum' => 'min_gpa_milli',
+            'required_milli' => 2000,
+        ]);
+        $result = $this->service($f)->preview($f->student, $f->assignment);
+        self::assertSame('feasible', $result['outcome']);
+        $average = $result['groups'][0]['average_gpa'];
+        self::assertSame(['satisfied', 2000, 2500, true], [
+            $average['status'], $average['required_milli'], $average['published_milli'], $average['adjusted'],
+        ]);
+        self::assertCount(2, $result['groups'][0]['placements']);
+        self::assertSame($credits, $f->f->digest('sis_academic_credits'));
+        self::assertNotSame($events, $f->f->digest('sis_history_events'), 'Only the attributed exception is recorded.');
+    }
+
     private function institution(): StudentRequirementsFixture
     {
         $f = new StudentRequirementsFixture();
@@ -600,7 +674,13 @@ final class StudentGroupAllocationTest extends TestCase
         $f->assign();
         return $f;
     }
-    private function work(StudentRequirementsFixture $f, int $index, bool $graded = true, ?string $code = null): array
+    private function work(
+        StudentRequirementsFixture $f,
+        int $index,
+        bool $graded = true,
+        ?string $code = null,
+        ?string $grade = null,
+    ): array
     {
         $s = $f->f->sis;
         $course = $f->f->groupDefinition["courses"][$index];
@@ -626,8 +706,12 @@ final class StudentGroupAllocationTest extends TestCase
         $enrollment = $s->service->register($f->student, $section->id)->id;
         if ($graded) {
             $ledger = $s->academicCredits();
-            $grade = new EntityId($ledger->choices($f->student, $section->id, $enrollment)["items"][0]["id"]);
-            $review = $ledger->review($f->student, $section->id, $enrollment, $grade, 0);
+            $items = $ledger->choices($f->student, $section->id, $enrollment)["items"];
+            if ($grade !== null) {
+                $items = array_values(array_filter($items, static fn(array $item): bool => $item["code"] === $grade));
+            }
+            $choice = new EntityId($items[0]["id"]);
+            $review = $ledger->review($f->student, $section->id, $enrollment, $choice, 0);
             $ledger->commit($f->student, $section->id, $review["review_token"]);
         }
         return [

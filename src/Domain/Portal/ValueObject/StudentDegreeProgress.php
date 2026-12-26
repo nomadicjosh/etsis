@@ -309,6 +309,9 @@ final readonly class StudentDegreeProgress
             if (isset($ruleChecks[$value['id'] ?? ''])) {
                 $group['course_rule_checks'] = $ruleChecks[$value['id']];
             }
+            if (array_key_exists('average_gpa', $value)) {
+                $group['average_gpa'] = self::averageGpa($value['average_gpa']);
+            }
             $group["gaps"] = self::groupGaps($value, $review["allocation"]["outcome"]);
             $group["coverage"] = null;
             $group["course_review"] = self::courseReview(
@@ -744,5 +747,46 @@ final readonly class StudentDegreeProgress
                     ? null
                     : array_intersect_key($known["school"], array_flip(["code", "title"])),
         ];
+    }
+
+    /**
+     * Copy only the numbers and fixed codes of a group's minimum average GPA review.
+     * @return array<string,mixed>
+     */
+    private static function averageGpa(mixed $value): array
+    {
+        $keys = [
+            'required_milli', 'published_milli', 'adjusted', 'status', 'reason', 'gpa_milli',
+            'credits_milli', 'quality_points_milli', 'best_possible_milli',
+        ];
+        if (!is_array($value) || count($value) !== count($keys) || array_diff(array_keys($value), $keys) !== []) {
+            throw new CorruptHistoryException();
+        }
+        $statuses = [
+            \Domain\DegreeAudit\ValueObject\GroupAverageGpa::SATISFIED,
+            \Domain\DegreeAudit\ValueObject\GroupAverageGpa::BELOW_MINIMUM,
+            \Domain\DegreeAudit\ValueObject\GroupAverageGpa::UNKNOWN,
+            \Domain\DegreeAudit\ValueObject\GroupAverageGpa::NOT_EVALUATED,
+            'not_required',
+        ];
+        $numbers = ['required_milli', 'published_milli', 'gpa_milli', 'credits_milli', 'quality_points_milli',
+            'best_possible_milli'];
+        foreach ($numbers as $key) {
+            $number = $value[$key];
+            if ($number !== null && (!is_int($number) || $number < 0)) {
+                throw new CorruptHistoryException();
+            }
+        }
+        if (
+            !in_array($value['status'], $statuses, true)
+            || ($value['reason'] !== null
+                && !in_array($value['reason'], \Domain\DegreeAudit\ValueObject\GroupAverageGpa::REASONS, true))
+            || !is_bool($value['adjusted'])
+            || !is_int($value['required_milli']) || !is_int($value['published_milli'])
+            || $value['adjusted'] !== ($value['required_milli'] !== $value['published_milli'])
+        ) {
+            throw new CorruptHistoryException();
+        }
+        return array_intersect_key($value, array_flip($keys));
     }
 }

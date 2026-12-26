@@ -174,6 +174,18 @@
         return texts.open;
     }
 
+    /* GPA keeps all three retained decimals so a value just below a minimum never displays as meeting it. */
+    const gpa = (milli) => milli == null ? null : (milli / 1000).toFixed(3);
+    function averageFact(average, t) {
+        if (!average || average.status === 'not_required') return null;
+        const values = { required: gpa(average.required_milli), gpa: gpa(average.gpa_milli),
+            best: gpa(average.best_possible_milli) };
+        if (average.status === 'satisfied') return fill(t.group_average_met, values);
+        if (average.status === 'below_minimum') return fill(t.group_average_below, values);
+        if (average.status === 'unknown') return fill(t.group_average_review, values);
+        return fill(t.group_average_pending, values);
+    }
+
     function groupFacts(group) {
         const t = labels(), facts = [];
         if (group.requirement_type === 'courses') {
@@ -190,6 +202,8 @@
             facts.push(fill(t.group_grade_floor, { points: credits(group.minimum_grade_points_milli) }));
         if (group.minimum_average_gpa_milli != null)
             facts.push(fill(t.group_average, { gpa: credits(group.minimum_average_gpa_milli) }));
+        const average = averageFact(group.average_gpa, t);
+        if (average) facts.push(average);
         return facts;
     }
 

@@ -32,6 +32,7 @@ final readonly class CourseGroupAuthoringFacts
                     "min_courses",
                     "min_course_grade_points_milli",
                     "max_course_grade_points_milli",
+                    "min_gpa_milli",
                     "work_eligibility",
                 ]),
             );

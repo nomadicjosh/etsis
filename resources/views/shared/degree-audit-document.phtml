@@ -365,6 +365,29 @@ $rowStatus = static function (array $row) use ($labels, $credits, $fill): string
                                     'points' => $credits($group['minimum_grade_points_milli']),
                                 ])) ?>
                             <?php endif; ?>
+                            <?php $average = $group['average_gpa'] ?? null; ?>
+                            <?php if (is_array($average) && $average['status'] !== 'not_required') : ?>
+                                <?php
+                                $averageValues = [];
+                                $averageFields = [
+                                    'required' => 'required_milli',
+                                    'gpa' => 'gpa_milli',
+                                    'best' => 'best_possible_milli',
+                                ];
+                                foreach ($averageFields as $name => $field) {
+                                    $value = $average[$field];
+                                    $averageValues[$name] = $value === null
+                                        ? '' : sprintf('%d.%03d', intdiv($value, 1000), $value % 1000);
+                                }
+                                $averageLabel = match ($average['status']) {
+                                    'satisfied' => 'group_average_met',
+                                    'below_minimum' => 'group_average_below',
+                                    'unknown' => 'group_average_review',
+                                    default => 'group_average_pending',
+                                };
+                                ?>
+                                · <?= $escape($fill($labels[$averageLabel], $averageValues)) ?>
+                            <?php endif; ?>
                         </div>
                         <?php if (is_array($group['still_needed'] ?? null)) : ?>
                             <p class="group-needed"><?= $escape($groupNeeded($group['still_needed'])) ?></p>
