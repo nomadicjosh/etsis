@@ -656,6 +656,7 @@
         // Starts and draws are moments, not deadlines: they never read as the end of a day.
         const moments = { registration_opens: 'opens_on', waitlist_lottery: 'drawn_on', advising_appointment: 'starts_on' };
         const dueLabel = (item, ended) => Object.hasOwn(moments, item.code) ? t[moments[item.code]]
+            : item.code === 'payment_plan_overdue' ? t.was_due
             : item.code === 'registration_open' ? (ended ? t.closes_end_of : t.closes_on)
                 : (typeof item.due.on === 'string' ? t.due_on : (ended ? t.due_end_of : t.due_by));
         let rows = 0;

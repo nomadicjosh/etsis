@@ -18,7 +18,8 @@ use Domain\Shared\ValueObject\EntityId;
 
 /**
  * The signed-in person's next steps across their own applications, holds, waitlists, registration windows,
- * accounts, fees, agreements, transcript requests, advising and profile. Every source is an existing owner read;
+ * accounts (balances, payment plans, payments in progress, refunds and 1098-T requests), fees, agreements,
+ * transcript requests, advising and profile. Every source is an existing owner read;
  * this only gathers and orders them. A source that cannot be verified right now becomes an "unavailable" item
  * instead of hiding the others.
  * Reads only: nothing is recorded.
@@ -39,6 +40,10 @@ final readonly class NextStepsService
         private AdvisingNextSteps $advising,
         private TranscriptNextSteps $transcripts,
         private ProfileNextSteps $profile,
+        private PaymentPlanNextSteps $plans,
+        private PaymentNextSteps $payments,
+        private RefundNextSteps $refunds,
+        private TaxFormNextSteps $taxForms,
     ) {
     }
 
@@ -59,6 +64,10 @@ final readonly class NextStepsService
             'waitlists' => fn(): array => $this->waitlists->collect($context),
             'registration' => fn(): array => $this->registration->collect($context),
             'accounts' => fn(): array => $this->balances->collect($context),
+            'accounts:plans' => fn(): array => $this->plans->collect($context),
+            'accounts:payments' => fn(): array => $this->payments->collect($context),
+            'accounts:refunds' => fn(): array => $this->refunds->collect($context),
+            'accounts:tax_forms' => fn(): array => $this->taxForms->collect($context),
             'fees' => fn(): array => $this->fees->collect($context),
             'agreements' => fn(): array => $this->agreements->collect($context),
             'transcripts' => fn(): array => $this->transcripts->collect($context),
@@ -75,8 +84,10 @@ final readonly class NextStepsService
     }
 
     /**
-     * Run each source on its own. A temporarily unverifiable source yields one "unavailable" item for its
-     * area; an ownership refusal is never softened and stops the whole read.
+     * Run each source on its own. A key names the source's area, optionally followed by ":" and a source name
+     * when one area has several sources. A temporarily unverifiable source yields one "unavailable" item for its
+     * area (once per area, however many of its sources failed); an ownership refusal is never softened and stops
+     * the whole read.
      *
      * @param array<string, callable(): list<array<string, mixed>>> $sources
      * @return array{items: list<array<string, mixed>>, more: int}
@@ -84,7 +95,9 @@ final readonly class NextStepsService
     public static function gather(array $sources): array
     {
         $items = [];
-        foreach ($sources as $area => $source) {
+        $unchecked = [];
+        foreach ($sources as $key => $source) {
+            $area = explode(':', $key, 2)[0];
             try {
                 array_push($items, ...$source());
             } catch (AccessDeniedException $denied) {
@@ -93,7 +106,10 @@ final readonly class NextStepsService
                 CorruptHistoryException | HistoryReadLimitException | RecordNotFoundException
                 | ConcurrentModificationException | \DomainException | \RuntimeException
             ) {
-                $items[] = NextSteps::unavailable($area);
+                if (!isset($unchecked[$area])) {
+                    $unchecked[$area] = true;
+                    $items[] = NextSteps::unavailable($area);
+                }
             }
         }
         return NextSteps::arrange($items);

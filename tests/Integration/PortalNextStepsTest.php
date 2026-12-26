@@ -16,7 +16,11 @@ use Domain\Person\Service\PersonProfileAccess;
 use Domain\Person\Service\ProfileUpdateRequestService;
 use Domain\Portal\Repository\CampusRepository;
 use Domain\Portal\Service\CampusService;
+use Domain\Portal\Service\PaymentNextSteps;
+use Domain\Portal\Service\PaymentPlanNextSteps;
 use Domain\Portal\Service\ProfileNextSteps;
+use Domain\Portal\Service\RefundNextSteps;
+use Domain\Portal\Service\TaxFormNextSteps;
 use Domain\Portal\Service\TranscriptNextSteps;
 use Domain\User\Service\OwnerEmailState;
 use Infrastructure\Admissions\PrivateAdmissionDocumentStorage;
@@ -270,6 +274,227 @@ final class PortalNextStepsTest extends TestCase
         $denied->method('page')->willThrowException(new AccessDeniedException());
         $this->expectException(AccessDeniedException::class);
         $this->service($campus, requests: $denied)->forOwner();
+    }
+
+    public function testPaymentPlanInstallmentsAreDatedStepsBesideTheBalanceAndTurnOverdueAfterTheirDate(): void
+    {
+        require_once dirname(__DIR__) . '/Support/PaymentPlanRecoverySetup.php';
+        $f = \Tests\Support\PaymentPlanRecoverySetup::prepare();
+        $s = $f['s'];
+        $plans = $s->paymentPlans();
+        $quote = $plans->quote($f['bill'], 'default', null);
+        $review = $plans->reviewPlan(
+            $f['bill'],
+            $quote['version'],
+            'default',
+            null,
+            $quote['definition']['installments'],
+            'Fictional reviewed arrangement.',
+        );
+        $plans->confirm($review['review_token']);
+        $campus = new CampusFixture($s);
+        $first = $plans->show($f['bill'], 'owner')['plan']['installments'][0];
+        $facts = $this->facts($s);
+
+        $result = $this->service($campus)->forOwner();
+
+        self::assertSame($facts, $this->facts($s));
+        $plan = array_values(array_filter($result['items'], static fn(array $item): bool =>
+            str_starts_with($item['code'], 'payment_plan')));
+        self::assertSame([[
+            'area' => 'accounts', 'code' => 'payment_plan_installment', 'priority' => NextSteps::DEADLINE,
+            'due' => ['on' => $first['due_on']], 'link' => '/portal/student/accounts/',
+            'params' => ['amount_minor' => $first['outstanding_minor'], 'currency' => 'USD', 'term' => '2026FA'],
+        ]], $plan);
+        // The balance stays as the total owed; the installment is the dated step toward it.
+        self::assertContains('balance_due', array_column($result['items'], 'code'));
+        self::assertSame('payment_plan_installment', $result['items'][0]['code']);
+
+        $s->clock->time = new DateTimeImmutable($first['due_on'] . 'T12:00:00-07:00')->modify('+1 day');
+        $later = $this->service($campus)->forOwner()['items'];
+        $overdue = array_values(array_filter($later, static fn(array $item): bool =>
+            str_starts_with($item['code'], 'payment_plan')));
+        self::assertSame('payment_plan_overdue', $overdue[0]['code']);
+        self::assertSame(['on' => $first['due_on']], $overdue[0]['due']);
+        $encoded = json_encode($result, JSON_THROW_ON_ERROR);
+        self::assertStringNotContainsString('Fictional reviewed arrangement', $encoded);
+    }
+
+    public function testAPlanRequestUnderReviewIsInformationAndADeclinedOneAsksForAnotherWayToPay(): void
+    {
+        require_once dirname(__DIR__) . '/Support/PaymentPlanRecoverySetup.php';
+        $f = \Tests\Support\PaymentPlanRecoverySetup::prepare();
+        $s = $f['s'];
+        $plans = $s->paymentPlans();
+        $owner = $plans->show($f['bill'], 'owner');
+        $operation = new EntityId($owner['request_operation_id']);
+        $plans->submitRequest($f['bill'], $operation, 0, 3, '2026-08-31', 'Fictional request.');
+        $campus = new CampusFixture($s);
+        $codes = fn(): array => array_values(array_filter(
+            array_map(
+                static fn(array $item): array => [$item['code'], $item['priority'], $item['params']],
+                $this->service($campus)->forOwner()['items']
+            ),
+            static fn(array $row): bool => str_starts_with($row[0], 'payment_plan'),
+        ));
+
+        self::assertSame([['payment_plan_pending', NextSteps::INFO, ['term' => '2026FA']]], $codes());
+
+        $decline = $plans->reviewDecline($f['bill'], $operation, 1, 'Fictional decision note for the student.');
+        $plans->confirm($decline['review_token']);
+        $facts = $this->facts($s);
+        $declined = $this->service($campus)->forOwner();
+        self::assertSame($facts, $this->facts($s));
+        self::assertSame([['payment_plan_declined', NextSteps::ACTION, ['term' => '2026FA']]], $codes());
+        self::assertStringNotContainsString('Fictional decision note', json_encode($declined, JSON_THROW_ON_ERROR));
+    }
+
+    public function testAnOpenCheckoutAsksTheOwnerToFinishItWithoutPaymentDetailsUntilItExpires(): void
+    {
+        $campus = new CampusFixture();
+        $s = $campus->sis;
+        $student = $s->student();
+        $s->service->register($student->id, $s->section(fee: 12345)->id);
+        $account = new EntityId($campus->service->accountOverview()['accounts'][0]['id']);
+        $url = $campus->checkout->checkout(EntityId::generate(), $account);
+        $facts = $this->facts($s);
+
+        $result = $this->service($campus)->forOwner();
+
+        self::assertSame($facts, $this->facts($s));
+        $payment = array_values(array_filter($result['items'], static fn(array $item): bool =>
+            str_starts_with($item['code'], 'payment_')));
+        $expected = [['payment_resume', NextSteps::ACTION, ['amount_minor' => 12345, 'currency' => 'USD']]];
+        self::assertSame($expected, array_map(
+            static fn(array $item): array => [$item['code'], $item['priority'], $item['params']],
+            $payment,
+        ));
+        $encoded = json_encode($result, JSON_THROW_ON_ERROR);
+        self::assertStringNotContainsString($url, $encoded);
+        self::assertStringNotContainsString('checkout.stripe.com', $encoded);
+
+        $s->clock->time = $s->clock->now()->modify('+2 days');
+        self::assertNotContains('payment_resume', array_column($this->service($campus)->forOwner()['items'], 'code'));
+    }
+
+    public function testRefundsAwaitingADecisionAreCountedAndOtherStudentsAndDecidedRefundsAreLeftOut(): void
+    {
+        $campus = new CampusFixture();
+        $s = $campus->sis;
+        $student = $s->student();
+        $other = $s->student($s->user());
+        $bills = [];
+        foreach ([$student, $other] as $owner) {
+            $bills[] = $bill = EntityId::generate()->value;
+            $s->sql->insert('sis_tuition_bills', [
+                'id' => $bill, 'student_id' => $owner->id->value, 'term_id' => $s->term->value, 'currency' => 'USD',
+                'pending_count' => 0, 'version' => 1, 'event_id' => EntityId::generate()->value,
+                'source_hash' => str_repeat('a', 64),
+            ]);
+        }
+        $cases = [[0, 'pending'], [0, 'pending'], [0, 'approved'], [0, 'declined'], [1, 'pending']];
+        foreach ($cases as [$bill, $status]) {
+            $s->sql->insert('sis_tuition_refund_cases', [
+                'id' => EntityId::generate()->value, 'bill_id' => $bills[$bill], 'status' => $status,
+                'source_hash' => str_repeat('b', 64),
+            ]);
+        }
+        $facts = $this->facts($s);
+
+        $result = $this->service($campus)->forOwner();
+
+        self::assertSame($facts, $this->facts($s));
+        self::assertSame(
+            [['refund_pending_many', NextSteps::INFO, ['count' => 2]]],
+            array_values(array_map(
+                static fn(array $item): array => [$item['code'], $item['priority'], $item['params']],
+                array_filter(
+                    $result['items'],
+                    static fn(array $item): bool => str_starts_with($item['code'], 'refund'),
+                ),
+            )),
+        );
+    }
+
+    public function testATaxFormOutcomeAsksForContactOnlyWhileItIsTheNewestForItsYearAndRecent(): void
+    {
+        $campus = new CampusFixture();
+        $s = $campus->sis;
+        $student = $s->student();
+        $person = $s->admissions->person($student->personId);
+        $owner = $person->ownerUserId;
+        $staff = $s->user();
+        $repository = new \Infrastructure\Persistence\Repository\SqlTaxFormRequestRepository($s->sql, $s->dropCipher);
+        $ids = array_map(static fn(): string => EntityId::generate()->value, range(1, 6));
+        sort($ids);
+        $record = static function (string $id, int $year, string $kind, string $status = 'open', ?string $at = null)
+ use ($repository, $student, $person, $owner, $staff): void {
+            $open = new \Domain\Finance\TaxFormRequest(
+                new EntityId($id),
+                $student->id,
+                $person->id,
+                $owner,
+                $year,
+                $kind,
+                '2026-01-15T12:00:00Z'
+            );
+            $repository->add($open);
+            if ($status !== 'open') {
+                // The owner cancels their own request; the office resolves the rest.
+                $repository->finish($open->finish($status === 'cancelled' ? $owner : $staff, $status, $at));
+            }
+        };
+        $record($ids[0], 2024, 'copy', 'contact', '2026-08-01T12:00:00Z');
+        $record($ids[1], 2024, 'copy', 'mailed', '2026-08-02T12:00:00Z');
+        $record($ids[2], 2023, 'correction', 'reviewed', '2026-07-01T12:00:00Z');
+        $record($ids[3], 2022, 'copy', 'contact', '2026-05-01T12:00:00Z');
+        $record($ids[4], 2025, 'copy');
+        $record($ids[5], 2021, 'copy', 'cancelled', '2026-08-03T12:00:00Z');
+        $facts = $this->facts($s);
+
+        $result = $this->service($campus)->forOwner();
+
+        self::assertSame($facts, $this->facts($s));
+        self::assertSame(
+            [
+                ['tax_form_contact', NextSteps::ACTION, ['year' => '2023']],
+                ['tax_form_open', NextSteps::INFO, ['year' => '2025']],
+            ],
+            array_values(array_map(
+                static fn(array $item): array => [$item['code'], $item['priority'], $item['params']],
+                array_filter(
+                    $result['items'],
+                    static fn(array $item): bool => str_starts_with($item['code'], 'tax_form'),
+                ),
+            )),
+        );
+    }
+
+    public function testFailingAccountSourcesShowOneUncheckedAccountsItemAndRefusalsStopTheRead(): void
+    {
+        $campus = new CampusFixture();
+        $s = $campus->sis;
+        $student = $s->student();
+        $s->service->register($student->id, $s->section()->id, true);
+        $refunds = $this->createStub(\Domain\Tuition\Repository\RefundRepository::class);
+        $refunds->method('pendingForStudents')
+            ->willThrowException(new \RuntimeException('Fictional unavailable rows.'));
+        $taxForms = $this->createStub(\Domain\Finance\Repository\TaxFormRequestRepository::class);
+        $taxForms->method('page')->willThrowException(new HistoryReadLimitException());
+
+        $result = $this->service($campus, refunds: $refunds, taxForms: $taxForms)->forOwner();
+
+        self::assertSame(
+            [['balance_due', 'accounts'], ['unavailable', 'accounts']],
+            array_map(static fn(array $item): array => [$item['code'], $item['area']], $result['items']),
+        );
+        $denied = $this->createStub(\Domain\Tuition\Repository\RefundRepository::class);
+        $denied->method('pendingForStudents')->willReturn([[
+            'id' => EntityId::generate()->value, 'bill_id' => EntityId::generate()->value, 'status' => 'pending',
+            'student_id' => EntityId::generate()->value,
+        ]]);
+        $this->expectException(AccessDeniedException::class);
+        $this->service($campus, refunds: $denied)->forOwner();
     }
 
     public function testApplicantSeesRequestedChecklistItemsAndTheirPendingQuestionInPriorityOrder(): void
@@ -689,6 +914,10 @@ final class PortalNextStepsTest extends TestCase
         ?ProfileUpdateRequestRepository $requests = null,
         ?CampusService $transcripts = null,
         ?AdmissionDocumentService $documents = null,
+        ?\Domain\Tuition\Service\PaymentPlanService $plans = null,
+        ?\Domain\Tuition\Repository\RefundRepository $refunds = null,
+        ?\Domain\Finance\Repository\TaxFormRequestRepository $taxForms = null,
+        ?\Domain\Portal\Repository\PaymentRepository $payments = null,
     ): NextStepsService {
         $s = $campus->sis;
         $names = new \Domain\Portal\Service\TermNames(
@@ -732,6 +961,20 @@ final class PortalNextStepsTest extends TestCase
             new ProfileNextSteps(
                 $requests ?? new SqlProfileUpdateRequestRepository($s->sql, $campus->cipher),
                 $email ?? $this->verifiedEmail(),
+            ),
+            new PaymentPlanNextSteps(
+                $campus->repository,
+                new \Infrastructure\Persistence\Repository\SqlPaymentPlanRepository($s->sql),
+                $plans ?? $s->paymentPlans(),
+                $names,
+            ),
+            new PaymentNextSteps($campus->repository, $payments ?? $campus->payments, $campus->checkout),
+            new RefundNextSteps($refunds ?? new \Infrastructure\Persistence\Repository\SqlRefundRepository($s->sql)),
+            new TaxFormNextSteps(
+                $taxForms ?? new \Infrastructure\Persistence\Repository\SqlTaxFormRequestRepository(
+                    $s->sql,
+                    $s->dropCipher,
+                ),
             ),
         );
     }

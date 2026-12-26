@@ -309,3 +309,63 @@ test('a changed email verification link is never shown', async ({ page }) => {
     await expect(list(page).getByRole('status')).toContainText('We couldn’t check your next steps');
     await expect(list(page).locator('ol > li')).toHaveCount(0);
 });
+
+const accountSteps = [
+    step('accounts', 'payment_plan_overdue', 'deadline', { amount_minor: 50000, currency: 'USD', term: 'Fall 2026' },
+        { on: '2026-08-01' }),
+    step('accounts', 'payment_plan_installment', 'deadline', { amount_minor: 50000, currency: 'USD', term: 'Spring 2027' },
+        { on: '2026-09-30' }),
+    step('accounts', 'payment_resume', 'action', { amount_minor: 12345, currency: 'USD' }),
+    step('accounts', 'payment_plan_declined', 'action', { term: 'Summer 2026' }),
+    step('accounts', 'tax_form_contact', 'action', { year: '2025' }),
+    step('accounts', 'payment_processing', 'info', { amount_minor: 20000, currency: 'USD' }),
+    step('accounts', 'payment_plan_pending', 'info', { term: 'Spring 2027' }),
+    step('accounts', 'refund_pending_many', 'info', { count: 2 }),
+    step('accounts', 'tax_form_open', 'info', { year: '2026' }),
+    step('accounts', 'unavailable', 'info'),
+];
+
+test('payment plan, payment, refund and 1098-T steps read plainly with amounts and dates', async ({ page }) => {
+    await mock(page, { steps: accountSteps });
+    await page.goto(home);
+    const items = list(page).locator('ol > li');
+    await expect(items).toHaveCount(10);
+    await expect(items.nth(0)).toContainText(
+        'Your Fall 2026 payment plan installment of $500.00 is overdue. Pay it as soon as you can.');
+    await expect(items.nth(0)).toContainText('Was due Aug 1, 2026');
+    await expect(items.nth(0).locator('time')).toHaveAttribute('datetime', '2026-08-01');
+    await expect(items.nth(0).getByRole('link')).toHaveText('Go to Accounts');
+    await expect(items.nth(0).getByRole('link')).toHaveAttribute('href', '/portal/student/accounts/');
+    await expect(items.nth(1)).toContainText('Pay the Spring 2027 payment plan installment of $500.00.');
+    await expect(items.nth(1)).toContainText('Due Sep 30, 2026');
+    await expect(items.nth(2)).toContainText('Finish the payment of $123.45 you started.');
+    await expect(items.nth(2)).toContainText('Action required');
+    await expect(items.nth(3)).toContainText(
+        'Your payment plan request for Summer 2026 was declined. Check your account for other ways to pay.');
+    await expect(items.nth(4)).toContainText('Contact Student Accounts about your 2025 1098-T request.');
+    await expect(items.nth(5)).toContainText('Your payment of $200.00 is being processed.');
+    await expect(items.nth(5)).toContainText('For your information');
+    await expect(items.nth(6)).toContainText('Student Accounts is reviewing your payment plan request for Spring 2027.');
+    await expect(items.nth(7)).toContainText('Student Accounts is reviewing 2 of your tuition refunds.');
+    await expect(items.nth(8)).toContainText('Student Accounts is reviewing your 2026 1098-T request.');
+    await expect(items.nth(9)).toContainText('We couldn’t check your student accounts right now.');
+    await expect(list(page)).not.toContainText('your time');
+    await page.setViewportSize({ width: 320, height: 900 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
+    await accessible(page);
+    if (shots) await list(page).screenshot({ path: `${shots}/account-next-steps.png` });
+});
+
+test.describe('an installment date on a device in another time zone', () => {
+    test.use({ timezoneId: 'Asia/Tokyo' });
+    test('is a calendar date and is not shifted or given a second time', async ({ page }) => {
+        await mock(page, { steps: accountSteps.slice(0, 2) });
+        await page.goto(home);
+        const items = list(page).locator('ol > li');
+        await expect(items).toHaveCount(2);
+        await expect(items.nth(1)).toContainText('Due Sep 30, 2026');
+        await expect(items.nth(0)).toContainText('Was due Aug 1, 2026');
+        await expect(list(page)).not.toContainText('your time');
+        await accessible(page);
+    });
+});

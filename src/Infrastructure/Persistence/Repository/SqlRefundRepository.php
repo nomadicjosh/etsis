@@ -79,6 +79,22 @@ final readonly class SqlRefundRepository implements RefundRepository
             21,
         );
     }
+    public function pendingForStudents(array $students): array
+    {
+        if ($students === []) {
+            return [];
+        }
+        $q = $this->sql->quote(...);
+        $marks = implode(', ', array_fill(0, count($students), '?'));
+        return $this->sql->fetch(
+            'SELECT c.' . $q('id') . ', c.' . $q('bill_id') . ', c.' . $q('status') . ', b.' . $q('student_id')
+            . ' FROM ' . $q($this->table('cases')) . ' c JOIN ' . $q('sis_tuition_bills') . ' b ON b.' . $q('id')
+            . ' = c.' . $q('bill_id') . ' WHERE c.' . $q('status') . ' = ? AND b.' . $q('student_id')
+            . ' IN (' . $marks . ') ORDER BY c.' . $q('id'),
+            ['pending', ...array_map(static fn(EntityId $id): string => $id->value, $students)],
+            21,
+        );
+    }
     public function case(EntityId $id, EntityId $bill, array $data): void
     {
         $row = $this->find("cases", $id);

@@ -29,6 +29,7 @@ return [
     'go_verify_email' => trans('Go to email verification'),
     'due_by' => trans('Due by {date}'),
     'due_on' => trans('Due {date}'),
+    'was_due' => trans('Was due {date}'),
     'opens_on' => trans('Opens {date}'),
     'closes_on' => trans('Closes {date}'),
     'closes_end_of' => trans('Closes at the end of {date}'),
@@ -42,7 +43,7 @@ return [
     'area_holds' => trans('holds'),
     'area_waitlists' => trans('waitlists'),
     'area_registration' => trans('registration'),
-    'area_accounts' => trans('account balances'),
+    'area_accounts' => trans('your student accounts'),
     'area_agreements' => trans('enrollment agreements'),
     'area_fees' => trans('fees'),
     'area_advising' => trans('advising'),
@@ -71,6 +72,20 @@ return [
     'registration_open' => trans('Registration for {term} is open.'),
     'registration_opens' => trans('Registration for {term} opens soon.'),
     'balance_due' => trans('You have a balance of {amount} due.'),
+    'payment_plan_installment' => trans('Pay the {term} payment plan installment of {amount}.'),
+    'payment_plan_overdue' => trans(
+        'Your {term} payment plan installment of {amount} is overdue. Pay it as soon as you can.'
+    ),
+    'payment_plan_pending' => trans('Student Accounts is reviewing your payment plan request for {term}.'),
+    'payment_plan_declined' => trans(
+        'Your payment plan request for {term} was declined. Check your account for other ways to pay.'
+    ),
+    'payment_resume' => trans('Finish the payment of {amount} you started.'),
+    'payment_processing' => trans('Your payment of {amount} is being processed.'),
+    'refund_pending' => trans('Student Accounts is reviewing your tuition refund.'),
+    'refund_pending_many' => trans('Student Accounts is reviewing {count} of your tuition refunds.'),
+    'tax_form_open' => trans('Student Accounts is reviewing your {year} 1098-T request.'),
+    'tax_form_contact' => trans('Contact Student Accounts about your {year} 1098-T request.'),
     'agreement_decide' => trans('Review and respond to “{title}” ({term}).'),
     'agreement_deadline_passed' => trans('The signing deadline for “{title}” has passed. Contact the institution.'),
     'fee_application_unpaid' => trans('Pay the application fee for {program}: {amount} remaining.'),

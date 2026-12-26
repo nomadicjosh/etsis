@@ -21,4 +21,12 @@ interface RefundRepository
         ?EntityId $bill = null,
     ): array;
     public function case(EntityId $id, EntityId $bill, array $data): void;
+
+    /**
+     * Refund cases still awaiting a finance decision on these students' bills, oldest first, at most 21 rows.
+     *
+     * @param list<EntityId> $students
+     * @return list<array{id:string,bill_id:string,status:string,student_id:string}>
+     */
+    public function pendingForStudents(array $students): array;
 }
