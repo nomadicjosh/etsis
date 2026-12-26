@@ -98,6 +98,35 @@ try {
             });
         }
     };
+    // A scheduled offer run pauses inside the section transaction it was told to, before that section commits.
+    $sweepTransactions = new class (
+        $fixture->transactions,
+        $input['pause_at'] ?? null,
+        (int) ($input['command']['pause_section'] ?? 1),
+    ) implements UnitOfWork {
+        private int $calls = 0;
+
+        public function __construct(
+            private \Domain\Shared\Persistence\UnitOfWork $inner,
+            private ?string $pauseAt,
+            private int $pauseSection,
+        ) {
+        }
+
+        public function run(Closure $operation): mixed
+        {
+            return $this->inner->run(function () use ($operation): mixed {
+                $result = $operation();
+                if (++$this->calls === $this->pauseSection && $this->pauseAt === 'waitlist.sweep_staged') {
+                    fwrite(STDOUT, "staged\n");
+                    if (trim((string) fgets(STDIN)) !== 'continue') {
+                        exit(3);
+                    }
+                }
+                return $result;
+            });
+        }
+    };
     $audit = new class ($fixture->audit, $input['pause_at'] ?? null) implements AuditTrail {
         public function __construct(private AuditTrail $inner, private ?string $pauseAt)
         {
@@ -145,6 +174,9 @@ try {
             'advising_window_close', 'advising_series_create', 'advising_series_close',
             'advising_policy_save', 'advising_class_publish' =>
             $advising->run($input['action'], $command, $audit),
+            'waitlist_sweep' => $fixture->waitlistOffers($audit, $sweepTransactions)->sweep(
+                (int) ($command['limit'] ?? 10)
+            ),
             'publish_graduate_policy' => $graduate->publish($command, $audit, $graduateTransactions),
             'confirm_graduate_approval' => $graduate->approve($command, $audit, $graduateTransactions),
             'waitlist_bypass' => $fixture->waitlistBypasses($audit)->confirm(

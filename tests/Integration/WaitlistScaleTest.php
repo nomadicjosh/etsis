@@ -16,13 +16,36 @@ use Domain\Student\Restriction;
 use Infrastructure\Persistence\Repository\SqlRestrictionRepository;
 use PHPUnit\Framework\TestCase;
 use SisFixture;
+use Tests\Support\WorkflowRecoveryFixture;
 
-/** Waitlists at scale: full queues, many sections and long histories. Fictional students and sections only. */
+/**
+ * Waitlists at scale: full queues, many sections and long histories. Fictional students and sections only.
+ * The same cases run on SQLite and, with explicit native qualification opt-in, on a disposable native database.
+ */
 final class WaitlistScaleTest extends TestCase
 {
+    private ?WorkflowRecoveryFixture $native = null;
+
     public static function setUpBeforeClass(): void
     {
         require_once dirname(__DIR__) . "/Support/SisFixture.php";
+    }
+
+    protected function tearDown(): void
+    {
+        $this->native?->close();
+        $this->native = null;
+    }
+
+    /** A fresh fictional fixture: in-memory SQLite, or the opted-in disposable native database. */
+    private function fixture(): SisFixture
+    {
+        if (getenv("ETSIS_WORKFLOW_NATIVE_QUALIFICATION") !== "1") {
+            return new SisFixture();
+        }
+        require_once dirname(__DIR__) . "/Support/WorkflowRecoveryFixture.php";
+        $this->native = new WorkflowRecoveryFixture();
+        return $this->native->sis;
     }
 
     private function policy(SisFixture $s, EntityId $section, WaitlistPolicy $policy): void
@@ -98,7 +121,7 @@ final class WaitlistScaleTest extends TestCase
      */
     private function queue(int $waiting, int $limit = 100, ?SisFixture $s = null, int $hours = 48): array
     {
-        $s ??= new SisFixture();
+        $s ??= $this->fixture();
         $section = $s->section(capacity: 1);
         $filler = $s->student($s->user());
         $s->service->register($filler->id, $section->id, true);
@@ -129,7 +152,7 @@ final class WaitlistScaleTest extends TestCase
 
     public function testOneScheduledRunReachesEverySectionAcrossSeveralPages(): void
     {
-        $s = new SisFixture();
+        $s = $this->fixture();
         $sections = [];
         for ($i = 0; $i < 5; $i++) {
             [, $section, $filler, , $entries] = $this->queue(1, 50, $s);
@@ -294,7 +317,7 @@ final class WaitlistScaleTest extends TestCase
 
     public function testAFullHundredRequestQueueIsOfferedInOrderThroughRegistrationsAndExpiries(): void
     {
-        $s = new SisFixture();
+        $s = $this->fixture();
         [$section, $fillers, $students, $entries] = $this->fullSection(
             $s,
             3,
@@ -337,7 +360,7 @@ final class WaitlistScaleTest extends TestCase
 
     public function testAHundredRequestLotteryIsDrawnOnceAndOffersFollowTheDraw(): void
     {
-        $s = new SisFixture();
+        $s = $this->fixture();
         $program = EntityId::generate()->value;
         $drawAt = $s->clock->now()->modify("+2 hours")->setTimezone(new \DateTimeZone("UTC"))->format('Y-m-d\TH:i:s\Z');
         [$section, $fillers, , $entries] = $this->fullSection($s, 1, new WaitlistPolicy(
@@ -381,7 +404,7 @@ final class WaitlistScaleTest extends TestCase
 
     public function testPriorityGroupsKeepTheirOrderThroughOffersAndExpiriesInALargeQueue(): void
     {
-        $s = new SisFixture();
+        $s = $this->fixture();
         $program = EntityId::generate()->value;
         $groups = [["program_id" => $program], ["earned_credits_milli" => 75000], []];
         [$section, $fillers, , $entries] = $this->fullSection($s, 2, new WaitlistPolicy(
@@ -422,7 +445,7 @@ final class WaitlistScaleTest extends TestCase
 
     public function testASectionThatFailsDuringAScheduledRunIsRetriedLaterWithoutRepeatingOthers(): void
     {
-        $s = new SisFixture();
+        $s = $this->fixture();
         $sections = [];
         for ($i = 0; $i < 3; $i++) {
             [$section, $fillers, , $entries] = $this->fullSection(

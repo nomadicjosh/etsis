@@ -2663,6 +2663,7 @@ final class SisFixture
 
     public function waitlistOffers(
         ?\Domain\Audit\Repository\AuditTrail $audit = null,
+        ?\Domain\Shared\Persistence\UnitOfWork $transactions = null,
     ): \Domain\Registration\Waitlist\WaitlistOfferService {
         return new \Domain\Registration\Waitlist\WaitlistOfferService(
             $this->waitlistLedger(),
@@ -2671,7 +2672,7 @@ final class SisFixture
             $this->admissions,
             $this->activityLedger(),
             $this->primaryProgramLedger(),
-            $this->transactions,
+            $transactions ?? $this->transactions,
             $this->access,
             new \Infrastructure\Persistence\Repository\SqlAccessRepository($this->sql),
             $audit ?? $this->audit,
