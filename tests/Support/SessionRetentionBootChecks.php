@@ -17,6 +17,8 @@ $app->delegate(\Qubus\Expressive\Database::class, static fn() => $sis->connectio
 $app->delegate(\Infrastructure\Persistence\SqlRecords::class, static fn() => $sis->sql);
 $app->delegate(\Domain\Shared\Persistence\UnitOfWork::class, static fn() => $sis->transactions);
 $app->delegate(\Domain\Shared\Service\Clock::class, static fn() => $sis->clock);
+// The fixture encrypts its sign-in rows with its own key; the registered command must read them with it.
+$app->delegate(\Domain\Communications\Service\MessageCipher::class, static fn() => $sis->dropCipher);
 $kernel->bootstrap();
 $now = $sis->clock->now()->getTimestamp();
 $expired = \Domain\Shared\ValueObject\EntityId::generate();
@@ -34,7 +36,14 @@ foreach ([[$expired, $now - 90000], [$active, $now + 3600]] as [$id, $deadline])
         ),
     );
 }
-if ($kernel->call("sis:auth:prune-sessions") !== 0 || count($sis->sql->rows("sis_login_sessions")) !== 2) {
+// Run the registered command through a tester: the kernel's own call exits the process when the command ends,
+// which would skip every check below.
+$registered = $kernel->all()["sis:auth:prune-sessions"] ?? null;
+if (
+    !$registered instanceof \Application\Console\Commands\PruneLoginSessionsCommand
+    || new \Symfony\Component\Console\Tester\CommandTester($registered)->execute([]) !== 0
+    || count($sis->sql->rows("sis_login_sessions")) !== 2
+) {
     throw new RuntimeException(
         "Registered session-retention command did not default to a read-only preview.",
     );

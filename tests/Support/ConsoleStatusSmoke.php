@@ -1289,7 +1289,12 @@ try {
             ) {
                 throw new RuntimeException('Disabled section synchronization failed its command boundary.');
             }
-            if ($kernel->call('sis:moodle:provision') !== 0) {
+            // A tester, not the kernel's call: that exits the process and skips the checks below.
+            $registered = $kernel->all()['sis:moodle:provision'] ?? null;
+            if (
+                !$registered instanceof \Application\Console\Commands\MoodleProvisionCommand
+                || new \Symfony\Component\Console\Tester\CommandTester($registered)->execute([]) !== 0
+            ) {
                 throw new RuntimeException('The disabled Moodle provisioning command was not registered.');
             }
             $worker = $app->make(\Domain\Lms\Service\MoodleProvisioningWorker::class);

@@ -22,7 +22,14 @@ $reports = new \Infrastructure\Persistence\Repository\SqlReportRepository($sis->
 $reports->add(new \Domain\Reporting\StudentReport($id, $sis->access->actor, 'Fictional private name'));
 $sis->reportLifecycles()->configure($id, \Domain\Shared\ValueObject\EntityId::generate(), -1, 'dynamic', 1);
 $sis->clock->time = $sis->clock->time->modify('+1 day');
-if ($kernel->call('sis:reports:prune') !== 0 || $sis->sql->rows('sis_report_queries') === []) {
+// Run the registered command through a tester: the kernel's own call exits the process when the command ends,
+// which would skip every check below.
+$registered = $kernel->all()['sis:reports:prune'] ?? null;
+if (
+    !$registered instanceof \Application\Console\Commands\PruneReportsCommand
+    || new \Symfony\Component\Console\Tester\CommandTester($registered)->execute([]) !== 0
+    || $sis->sql->rows('sis_report_queries') === []
+) {
     throw new RuntimeException('Registered report cleanup must default to a read-only preview.');
 }
 $tester = new \Symfony\Component\Console\Tester\CommandTester(
