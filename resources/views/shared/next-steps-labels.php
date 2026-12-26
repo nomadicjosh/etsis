@@ -24,6 +24,9 @@ return [
     'go_fees' => trans('Go to Transcripts'),
     'go_apply' => trans('Go to your application'),
     'go_advising' => trans('Go to Degree progress & advising'),
+    'go_transcripts' => trans('Go to Transcripts'),
+    'go_profile' => trans('Go to Profile'),
+    'go_verify_email' => trans('Go to email verification'),
     'due_by' => trans('Due by {date}'),
     'due_on' => trans('Due {date}'),
     'opens_on' => trans('Opens {date}'),
@@ -43,6 +46,8 @@ return [
     'area_agreements' => trans('enrollment agreements'),
     'area_fees' => trans('fees'),
     'area_advising' => trans('advising'),
+    'area_transcripts' => trans('transcript requests'),
+    'area_profile' => trans('your profile'),
     'unavailable' => trans('We couldn’t check {area} right now.'),
     'unavailable_help' => trans('Your other next steps are still current. Refresh to try again.'),
     'application_unverified' => trans('Your {program} application for {term} is being checked.'),
@@ -76,6 +81,43 @@ return [
     'fee_transcript_ready' => trans('Your official transcript fee is settled. Finish your transcript request.'),
     'advising_checkin' => trans('Your advisor asked you to reply to a check-in for {program}.'),
     'advising_appointment' => trans('You have an advising appointment with {advisor} for {program}.'),
+    'application_document_rejected' => trans(
+        'A document you uploaded for {program} ({term}) did not pass the safety scan. Upload a replacement.'
+    ),
+    'application_documents_rejected' => trans(
+        '{count} documents you uploaded for {program} ({term}) did not pass the safety scan. Upload replacements.'
+    ),
+    'application_document_rejected_contact' => trans(
+        'A document you uploaded for {program} ({term}) did not pass the safety scan. '
+        . 'Contact admissions about sending a replacement.'
+    ),
+    'application_documents_rejected_contact' => trans(
+        '{count} documents you uploaded for {program} ({term}) did not pass the safety scan. '
+        . 'Contact admissions about sending replacements.'
+    ),
+    'transcript_ready_pickup' => trans(
+        'Your official transcript is prepared. Contact the registrar for pickup instructions.'
+    ),
+    'transcript_ready_pickup_many' => trans(
+        '{count} official transcripts are prepared. Contact the registrar for pickup instructions.'
+    ),
+    'transcript_ready_electronic' => trans('Your official transcript is prepared and waiting to be delivered.'),
+    'transcript_ready_electronic_many' => trans(
+        '{count} official transcripts are prepared and waiting to be delivered.'
+    ),
+    'transcript_pending' => trans('Your official transcript request is being prepared.'),
+    'transcript_pending_many' => trans('{count} official transcript requests are being prepared.'),
+    'profile_request' => trans('The office asked you to update your {area}. Reply on your profile.'),
+    'profile_area_contact' => trans('contact information'),
+    'profile_area_addresses' => trans('dated addresses'),
+    'profile_area_emergency_contacts' => trans('emergency contacts'),
+    'profile_area_education' => trans('educational background'),
+    'profile_area_identity' => trans('recorded identity'),
+    'profile_area_photo' => trans('profile photo'),
+    'email_verify' => trans('Verify your sign-in email address before you submit an application.'),
+    'email_verify_sent' => trans(
+        'Open the verification link we emailed you before you submit an application, or request a new one.'
+    ),
     'link_applications' => trans('Applications'),
     'link_registration' => trans('Registration'),
     'link_accounts' => trans('Accounts'),

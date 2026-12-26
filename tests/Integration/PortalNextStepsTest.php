@@ -7,6 +7,22 @@ namespace Tests\Integration;
 use CampusFixture;
 use DateTimeImmutable;
 use Domain\Admissions\Service\AdmissionCaseworkService;
+use Domain\Admissions\Service\AdmissionDocumentPolicy;
+use Domain\Admissions\Service\AdmissionDocumentScanner;
+use Domain\Admissions\Service\AdmissionDocumentService;
+use Domain\Admissions\Service\AdmissionDocumentWorker;
+use Domain\Person\Repository\ProfileUpdateRequestRepository;
+use Domain\Person\Service\PersonProfileAccess;
+use Domain\Person\Service\ProfileUpdateRequestService;
+use Domain\Portal\Repository\CampusRepository;
+use Domain\Portal\Service\CampusService;
+use Domain\Portal\Service\ProfileNextSteps;
+use Domain\Portal\Service\TranscriptNextSteps;
+use Domain\User\Service\OwnerEmailState;
+use Infrastructure\Admissions\PrivateAdmissionDocumentStorage;
+use Infrastructure\Persistence\Repository\SqlAdmissionDocumentRepository;
+use Infrastructure\Persistence\Repository\SqlProfileUpdateRequestRepository;
+use Tests\Support\EmailVerificationFixture;
 use Domain\Advising\Service\AdvisingAppointmentService;
 use Domain\Advising\Service\AdvisingCheckInNotifications;
 use Domain\Advising\Service\AdvisingCheckInService;
@@ -50,10 +66,210 @@ use Tests\Support\AdvisingAppointmentsFixture;
 /** The portal's read-only next steps: fictional applicants, students, sections and deadlines only. */
 final class PortalNextStepsTest extends TestCase
 {
+    private const string PDF = "%PDF-1.4\nFictional next-steps document.\n%%EOF";
+    /** @var list<string> */
+    private array $roots = [];
+
     public static function setUpBeforeClass(): void
     {
         require_once dirname(__DIR__) . '/Support/CampusFixture.php';
         require_once dirname(__DIR__) . '/Support/AdmissionChangeRequestFixture.php';
+        require_once dirname(__DIR__) . '/Support/EmailVerificationFixture.php';
+    }
+
+    protected function tearDown(): void
+    {
+        foreach ($this->roots as $root) {
+            foreach (glob($root . '/*/*') ?: [] as $file) {
+                unlink($file);
+            }
+            foreach (glob($root . '/*') ?: [] as $directory) {
+                rmdir($directory);
+            }
+            if (is_dir($root)) {
+                rmdir($root);
+            }
+        }
+    }
+
+    public function testOfficeProfileRequestsAndAnUnverifiedRequiredEmailAskForTheOwnersReply(): void
+    {
+        $e = new EmailVerificationFixture();
+        $s = $e->sis;
+        $campus = new CampusFixture($s);
+        $s->access->actor = $s->user();
+        $s->access->staff = true;
+        $requests = $this->profileRequests($campus);
+        $contact = EntityId::generate();
+        $education = EntityId::generate();
+        $requests->request($e->person, $contact, 'contact', 'Fictional private instructions about a phone number.');
+        $requests->request($e->person, $education, 'education', 'Fictional private instructions about a school.');
+        $s->access->actor = $e->owner;
+        $s->access->staff = false;
+        $requests->act(null, $education, false, 'respond', 0, 'Fictional reply already sent.');
+        $facts = $this->facts($s);
+
+        $result = $this->service($campus, email: $e->service())->forOwner();
+
+        self::assertSame($facts, $this->facts($s));
+        self::assertSame(
+            [
+                ['email_verify', NextSteps::ACTION, '/portal/verify-email/', []],
+                ['profile_request', NextSteps::ACTION, '/portal/student/profile/', ['area' => 'contact']],
+            ],
+            array_map(
+                static fn(array $item): array => [$item['code'], $item['priority'], $item['link'], $item['params']],
+                $result['items'],
+            ),
+        );
+        $json = json_encode($result, JSON_THROW_ON_ERROR);
+        foreach (['Fictional private instructions', 'Fictional reply', 'proof@example.invalid'] as $text) {
+            self::assertStringNotContainsString($text, $json);
+        }
+
+        $e->service()->request(0);
+        $sent = $this->service($campus, email: $e->service())->forOwner();
+        self::assertSame('email_verify_sent', $sent['items'][0]['code']);
+        $e->required = false;
+        $optional = $this->service($campus, email: $e->service())->forOwner();
+        self::assertSame(['profile_request'], array_column($optional['items'], 'code'));
+    }
+
+    public function testDocumentsThatFailedTheScanAskForAReplacementUntilANewerUploadArrives(): void
+    {
+        $f = new AdmissionChangeRequestFixture();
+        $s = $f->sis;
+        $casework = $f->casework();
+        $s->access->actor = $f->owner;
+        $s->access->staff = false;
+        $s->access->grants = [];
+        $root = '/tmp/etsis-next-step-documents-' . bin2hex(random_bytes(8));
+        $this->roots[] = $root;
+        $storage = new PrivateAdmissionDocumentStorage($s->dropCipher, $root);
+        $policy = new AdmissionDocumentPolicy(true, 365, true);
+        $documents = $this->documents($s, $storage, $policy);
+        $scanner = new class implements AdmissionDocumentScanner {
+            public string $verdict = 'infected';
+            public function scan(#[\SensitiveParameter] string $bytes): string
+            {
+                return $this->verdict;
+            }
+        };
+        $worker = new AdmissionDocumentWorker(
+            new SqlAdmissionDocumentRepository($s->sql),
+            $s->admissions,
+            $storage,
+            $scanner,
+            $policy,
+            $s->dropCipher,
+            $s->transactions,
+            $s->clock,
+            $this->documentHolds($s),
+        );
+        $documents->upload($f->application, EntityId::generate(), 'fictional-private-name.pdf', self::PDF, false);
+        $worker->run();
+        $campus = new CampusFixture($s);
+        $facts = $this->facts($s);
+
+        $one = $this->service($campus, $casework, documents: $documents)->forOwner();
+
+        self::assertSame($facts, $this->facts($s));
+        self::assertSame(
+            [['application_document_rejected', NextSteps::ACTION, 1, '/portal/student/applications/']],
+            array_map(
+                static fn(array $item): array => [$item['code'], $item['priority'], $item['params']['count'] ?? null,
+                    $item['link']],
+                $one['items'],
+            ),
+        );
+        self::assertSame('BSCS', $one['items'][0]['params']['program']);
+        self::assertStringNotContainsString('fictional-private-name', json_encode($one, JSON_THROW_ON_ERROR));
+
+        $s->clock->time = $s->clock->now()->modify('+1 minute');
+        $documents->upload($f->application, EntityId::generate(), 'second.pdf', self::PDF, false);
+        $worker->run();
+        $two = $this->service($campus, $casework, documents: $documents)->forOwner();
+        self::assertSame(['application_documents_rejected', 2], [$two['items'][0]['code'],
+            $two['items'][0]['params']['count']]);
+        $closed = $this->documents($s, $storage, new AdmissionDocumentPolicy(false, 365, true));
+        $contact = $this->service($campus, $casework, documents: $closed)->forOwner();
+        self::assertSame('application_documents_rejected_contact', $contact['items'][0]['code']);
+
+        $s->clock->time = $s->clock->now()->modify('+1 minute');
+        $scanner->verdict = 'clean';
+        $documents->upload($f->application, EntityId::generate(), 'replacement.pdf', self::PDF, false);
+        $worker->run();
+        $replaced = $this->service($campus, $casework, documents: $documents)->forOwner();
+        self::assertSame(['application_in_review'], array_column($replaced['items'], 'code'));
+    }
+
+    public function testTranscriptRequestsInProgressAreCountedAndPickupAsksTheStudentToContactTheRegistrar(): void
+    {
+        $s = new SisFixture();
+        $campus = new CampusFixture($s);
+        $student = $s->student();
+        $other = $s->student($s->user());
+        foreach (
+            [
+                [$student, 'pickup', 'ready'], [$student, 'electronic', 'ready'], [$student, 'electronic', 'ready'],
+                [$student, 'pickup', 'pending'], [$student, 'electronic', 'pending'],
+                [$student, 'pickup', 'fulfilled'], [$student, 'electronic', 'cancelled'], [$other, 'pickup', 'ready'],
+            ] as [$owner, $delivery, $status]
+        ) {
+            $s->sql->insert('sis_transcript_requests', [
+                'id' => EntityId::generate()->value,
+                'student_id' => $owner->id->value,
+                'owner_user_id' => $s->admissions->person($owner->personId)->ownerUserId->value,
+                'delivery' => $delivery,
+                'encrypted_recipient' => $s->dropCipher->seal($delivery === 'electronic' ? 'f@example.invalid' : ''),
+                'status' => $status,
+                'requested_at' => $s->clock->now()->format(DATE_ATOM),
+                'version' => 0,
+            ]);
+        }
+        $facts = $this->facts($s);
+
+        $result = $this->service($campus)->forOwner();
+
+        self::assertSame($facts, $this->facts($s));
+        self::assertSame(
+            [
+                ['transcript_ready_pickup', NextSteps::ACTION, ['count' => 1]],
+                ['transcript_ready_electronic_many', NextSteps::INFO, ['count' => 2]],
+                ['transcript_pending_many', NextSteps::INFO, ['count' => 2]],
+            ],
+            array_map(
+                static fn(array $item): array => [$item['code'], $item['priority'], $item['params']],
+                $result['items'],
+            ),
+        );
+        self::assertSame('/portal/student/transcripts/', $result['items'][0]['link']);
+        self::assertStringNotContainsString('example.invalid', json_encode($result, JSON_THROW_ON_ERROR));
+    }
+
+    public function testFailingProfileAndTranscriptSourcesAreEachReportedOnceAndRefusalsStopTheRead(): void
+    {
+        $s = new SisFixture();
+        $campus = new CampusFixture($s);
+        $student = $s->student();
+        $s->service->register($student->id, $s->section()->id, true);
+        $email = $this->createStub(OwnerEmailState::class);
+        $email->method('status')->willThrowException(new \RuntimeException('Fictional unavailable status.'));
+        $repository = $this->createStub(CampusRepository::class);
+        $repository->method('personForUser')->willReturn($student->personId);
+        $repository->method('transcriptRequests')->willThrowException(new HistoryReadLimitException());
+        $failing = self::rebuilt($campus->service, 'repository', $repository);
+
+        $result = $this->service($campus, email: $email, transcripts: $failing)->forOwner();
+
+        self::assertSame(
+            [['balance_due', 'accounts'], ['unavailable', 'transcripts'], ['unavailable', 'profile']],
+            array_map(static fn(array $item): array => [$item['code'], $item['area']], $result['items']),
+        );
+        $denied = $this->createStub(ProfileUpdateRequestRepository::class);
+        $denied->method('page')->willThrowException(new AccessDeniedException());
+        $this->expectException(AccessDeniedException::class);
+        $this->service($campus, requests: $denied)->forOwner();
     }
 
     public function testApplicantSeesRequestedChecklistItemsAndTheirPendingQuestionInPriorityOrder(): void
@@ -451,6 +667,16 @@ final class PortalNextStepsTest extends TestCase
         $link = '/portal/apply/?fee=' . EntityId::generate()->value;
         $item = NextSteps::item('fees', 'fee_application_ready', NextSteps::ACTION, [], null, $link);
         self::assertSame($link, $item['link']);
+        $verify = NextSteps::item('profile', 'email_verify', NextSteps::ACTION, [], null, '/portal/verify-email/');
+        self::assertSame('/portal/verify-email/', $verify['link']);
+        foreach (['/portal/verify-email/x/', '/portal/verify-email/?next=/sis/'] as $outside) {
+            try {
+                NextSteps::item('profile', 'email_verify', NextSteps::ACTION, [], null, $outside);
+                self::fail('A next step accepted a changed verification link.');
+            } catch (\InvalidArgumentException) {
+                self::assertTrue(true);
+            }
+        }
     }
 
     private function service(
@@ -459,6 +685,10 @@ final class PortalNextStepsTest extends TestCase
         ?RegistrationRepository $holds = null,
         ?ServiceFeeService $fees = null,
         ?StudentProgressService $progress = null,
+        ?OwnerEmailState $email = null,
+        ?ProfileUpdateRequestRepository $requests = null,
+        ?CampusService $transcripts = null,
+        ?AdmissionDocumentService $documents = null,
     ): NextStepsService {
         $s = $campus->sis;
         $names = new \Domain\Portal\Service\TermNames(
@@ -468,7 +698,16 @@ final class PortalNextStepsTest extends TestCase
             $campus->repository,
             $s->access,
             $s->clock,
-            new ApplicationNextSteps($campus->repository, $casework ?? self::casework($s), $names),
+            new ApplicationNextSteps(
+                $campus->repository,
+                $casework ?? self::casework($s),
+                $names,
+                $documents ?? $this->documents(
+                    $s,
+                    new PrivateAdmissionDocumentStorage($s->dropCipher, '/nonexistent/etsis-next-steps'),
+                    new AdmissionDocumentPolicy(true, 365, true),
+                ),
+            ),
             new HoldNextSteps(
                 $holds ?? $s->registration,
                 $s->restrictionLedger(),
@@ -488,6 +727,92 @@ final class PortalNextStepsTest extends TestCase
                 ),
                 $this->appointments($s),
                 $this->checkIns($s),
+            ),
+            new TranscriptNextSteps($transcripts ?? $campus->service),
+            new ProfileNextSteps(
+                $requests ?? new SqlProfileUpdateRequestRepository($s->sql, $campus->cipher),
+                $email ?? $this->verifiedEmail(),
+            ),
+        );
+    }
+
+    private function verifiedEmail(): OwnerEmailState
+    {
+        $email = $this->createStub(OwnerEmailState::class);
+        $email->method('status')->willReturn(['verified' => true, 'required' => true,
+            'destination_hint' => 'f…@example.invalid', 'delivery_enabled' => true, 'state' => 'verified',
+            'version' => 1, 'can_request' => false]);
+        return $email;
+    }
+
+    private function profileRequests(CampusFixture $c): ProfileUpdateRequestService
+    {
+        $s = $c->sis;
+        $people = new \Infrastructure\Persistence\Repository\SqlPersonAccountRepository(
+            $s->sql,
+            $s->admissions,
+            new \Infrastructure\Identity\RandomInstitutionalIdGenerator(),
+        );
+        return new ProfileUpdateRequestService(
+            new SqlProfileUpdateRequestRepository($s->sql, $c->cipher),
+            new PersonProfileAccess($people, $s->admissions, new SqlAccessRepository($s->sql), $s->access),
+            new SqlPersonProfileRepository($s->sql),
+            $s->profileLedger(),
+            $s->transactions,
+            $s->audit,
+            $s->clock,
+        );
+    }
+
+    private function documentHolds(SisFixture $s): \Domain\Admissions\Service\AdmissionDocumentHoldService
+    {
+        return new \Domain\Admissions\Service\AdmissionDocumentHoldService(
+            new \Infrastructure\Persistence\Repository\SqlAdmissionDocumentHoldRepository($s->sql),
+            $s->admissions,
+            new SqlAccessRepository($s->sql),
+            $s->dropCipher,
+            $s->access,
+            $s->transactions,
+            $s->audit,
+            $s->clock,
+            new \Domain\Shared\Service\ReviewProof($s->dropCipher, $s->clock),
+            new \Infrastructure\Persistence\SqlActorDirectory($s->sql),
+        );
+    }
+
+    private function documents(
+        SisFixture $s,
+        PrivateAdmissionDocumentStorage $storage,
+        AdmissionDocumentPolicy $policy,
+    ): AdmissionDocumentService {
+        $repository = new SqlAdmissionDocumentRepository($s->sql);
+        return new AdmissionDocumentService(
+            $repository,
+            $s->admissions,
+            $storage,
+            $policy,
+            $s->dropCipher,
+            $s->access,
+            $s->transactions,
+            $s->audit,
+            $s->clock,
+            new SqlAccessRepository($s->sql),
+            $s->decisionLedger(),
+            $this->documentHolds($s),
+            new \Domain\Admissions\Service\AdmissionRetentionService(
+                new \Infrastructure\Persistence\Repository\SqlAdmissionRetentionRepository($s->sql),
+                $repository,
+                $s->admissions,
+                new \Domain\Admissions\Service\AdmissionDocumentContent($s->dropCipher, $storage),
+                $policy,
+                $s->dropCipher,
+                new SqlAccessRepository($s->sql),
+                $s->access,
+                $s->transactions,
+                $s->audit,
+                $s->clock,
+                new \Domain\Shared\Service\ReviewProof($s->dropCipher, $s->clock),
+                new \Infrastructure\Persistence\SqlActorDirectory($s->sql),
             ),
         );
     }

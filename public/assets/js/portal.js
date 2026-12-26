@@ -611,9 +611,11 @@
     // Read-only summary of existing owner screens; each item links to the page that resolves it.
     function nextSteps() {
         const t = config.next_steps_labels;
-        const areas = ['applications', 'holds', 'waitlists', 'registration', 'accounts', 'fees', 'agreements', 'advising'];
-        // Links stay on the signed-in person's own portal pages; a fee link may name that fee to open.
-        const ownLink = /^\/portal\/(student\/[a-z]+\/|apply\/)(\?fee=[0-7][0-9A-HJKMNP-TV-Z]{25})?$/;
+        const areas = ['applications', 'holds', 'waitlists', 'registration', 'accounts', 'fees', 'agreements', 'transcripts',
+            'advising', 'profile'];
+        // Links stay on the signed-in person's own portal pages; a fee link may name that fee to open. Email verification
+        // is the owner's own page too.
+        const ownLink = /^(\/portal\/(student\/[a-z]+\/|apply\/)(\?fee=[0-7][0-9A-HJKMNP-TV-Z]{25})?|\/portal\/verify-email\/)$/;
         const priorities = ['deadline', 'action', 'info'];
         const fill = (template, values) => template.replace(/\{([a-z_]+)\}/g, (match, key) =>
             Object.hasOwn(values, key) ? String(values[key]) : match);
@@ -640,6 +642,8 @@
             if (item.code === 'unavailable') return fill(t.unavailable, { area: t[`area_${item.area}`] });
             const values = { ...item.params };
             if (Number.isSafeInteger(item.params.amount_minor)) values.amount = amount(item.params.amount_minor, item.params.currency);
+            // A profile request names its area in the reader's language; an unknown area stays unnamed.
+            if (item.code === 'profile_request') values.area = t[`profile_area_${item.params.area}`] ?? t.area_profile;
             return fill(t[item.code], values);
         };
         // Midnight in the institution's zone ends the previous day there, said with the zone; the student's own time
@@ -669,7 +673,8 @@
                     : when(item.due, timezone), parts[1] ?? '',
                 typeof item.due.at === 'string' ? yourTime(item.due.at, timezone) : null) : null,
                 item.code === 'unavailable' ? null : el('a', { href: item.link, 'aria-describedby': sentenceId },
-                    item.link.startsWith('/portal/apply/') ? t.go_apply : t[`go_${item.area}`]));
+                    item.link.startsWith('/portal/apply/') ? t.go_apply
+                        : item.link === '/portal/verify-email/' ? t.go_verify_email : t[`go_${item.area}`]));
         };
         const empty = data => el('div', {},
             el('p', { class: 'fw-semibold mb-1' }, t.empty),

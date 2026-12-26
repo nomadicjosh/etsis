@@ -30,7 +30,7 @@ use Throwable;
 use function Codefy\Framework\Helpers\trans;
 
 /** Current proof of email control, never identity verification, an admission decision or an access grant. */
-final readonly class EmailVerificationService implements OwnerEmailVerification, VerifiedEmailRecipient
+final readonly class EmailVerificationService implements OwnerEmailVerification, OwnerEmailState, VerifiedEmailRecipient
 {
     public function __construct(
         private EmailVerificationRepository $records,

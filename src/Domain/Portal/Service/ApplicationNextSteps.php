@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Domain\Portal\Service;
 
 use Domain\Admissions\Service\AdmissionCaseworkService;
+use Domain\Admissions\Service\AdmissionDocumentService;
 use Domain\Portal\Repository\CampusRepository;
 use Domain\Portal\ValueObject\NextStepContext;
 use Domain\Portal\ValueObject\NextSteps;
@@ -15,6 +16,7 @@ use Domain\Shared\ValueObject\EntityId;
  * Applicant next steps from the same owner read the applicant's own guidance uses: offers to answer,
  * checklist items still requested and office replies. Staff notes are never part of that read. The guidance
  * only links to an application fee assessment without saying whether it is paid, so no fee item is made.
+ * Uploaded files that failed the safety scan come from the applicant's own document list and are counted, never named.
  */
 final readonly class ApplicationNextSteps
 {
@@ -26,6 +28,7 @@ final readonly class ApplicationNextSteps
         private CampusRepository $repository,
         private AdmissionCaseworkService $casework,
         private TermNames $names,
+        private AdmissionDocumentService $documents,
     ) {
     }
 
@@ -96,10 +99,51 @@ final readonly class ApplicationNextSteps
             if (!empty($view['correction_pending'])) {
                 $items[] = NextSteps::item('applications', 'application_request_pending', NextSteps::INFO, $params);
             }
+            $rejected = $this->rejectedDocuments($row['id'], $params);
+            if ($rejected !== null) {
+                $items[] = $rejected;
+            }
             if ($items === []) {
                 $items[] = NextSteps::item('applications', 'application_in_review', NextSteps::INFO, $params);
             }
+        } elseif ($status === 'accepted') {
+            $rejected = $this->rejectedDocuments($row['id'], $params);
+            if ($rejected !== null) {
+                $items[] = $rejected;
+            }
         }
         return $items;
+    }
+
+    /**
+     * Files the applicant can see that failed the safety scan and were not followed by a newer upload, as one item
+     * for the application. When uploads are unavailable the step says to contact admissions instead.
+     *
+     * @param array<string, string> $params
+     * @return array<string, mixed>|null
+     */
+    private function rejectedDocuments(string $application, array $params): ?array
+    {
+        $list = $this->documents->listing(new EntityId($application), false);
+        if ($list['application_id'] !== $application || $list['channel'] !== 'owner') {
+            throw new AccessDeniedException();
+        }
+        $latest = null;
+        foreach ($list['items'] as $file) {
+            if ($file['status'] !== 'rejected' && ($latest === null || $file['created_at'] > $latest)) {
+                $latest = $file['created_at'];
+            }
+        }
+        $count = count(array_filter(
+            $list['items'],
+            static fn(array $file): bool => $file['status'] === 'rejected'
+                && ($latest === null || $file['created_at'] > $latest),
+        ));
+        if ($count === 0) {
+            return null;
+        }
+        $suffix = $list['enabled'] === true ? '' : '_contact';
+        $code = 'application_document' . ($count > 1 ? 's' : '') . '_rejected' . $suffix;
+        return NextSteps::item('applications', $code, NextSteps::ACTION, $params + ['count' => $count]);
     }
 }

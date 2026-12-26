@@ -28,6 +28,8 @@ final class UserServiceProvider extends ContextServiceProvider
                 \Infrastructure\Security\SqlInstitutionalAccountReader::class,
             \Domain\User\Service\OwnerEmailVerification::class => \Domain\User\Service\EmailVerificationService::class,
             \Domain\User\Service\VerifiedEmailRecipient::class => \Domain\User\Service\EmailVerificationService::class,
+            \Domain\User\Service\OwnerEmailState::class =>
+                \Domain\User\Service\EmailVerificationService::class,
             \Domain\User\Repository\AccountIdentityLookup::class =>
                 \Infrastructure\Security\SqlAccountIdentityLookup::class,
             \Domain\User\Repository\SessionRetentionRepository::class =>

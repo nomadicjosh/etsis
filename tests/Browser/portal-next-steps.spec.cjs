@@ -20,7 +20,8 @@ function step(area, code, priority, params = {}, due = null, link = null) {
     const links = { applications: '/portal/student/applications/', holds: '/portal/student/grades/',
         waitlists: '/portal/student/registration/', registration: '/portal/student/registration/',
         accounts: '/portal/student/accounts/', agreements: '/portal/student/agreements/',
-        fees: '/portal/student/transcripts/', advising: '/portal/student/progress/' };
+        fees: '/portal/student/transcripts/', advising: '/portal/student/progress/',
+        transcripts: '/portal/student/transcripts/', profile: '/portal/student/profile/' };
     return { area, code, priority, params, due, link: link ?? links[area] };
 }
 
@@ -257,4 +258,54 @@ test('a next step linking outside the owner portal is never shown', async ({ pag
     await expect(list(page).getByRole('status')).toContainText('We couldn’t check your next steps');
     await expect(list(page).locator('a[href^="https://"]')).toHaveCount(0);
     expect(errors).toEqual([]);
+});
+
+const gapSteps = [
+    step('applications', 'application_document_rejected', 'action', { program: 'BSN', term: '2027SP', count: 1 }),
+    step('applications', 'application_documents_rejected_contact', 'action', { program: 'AA-ART', term: '2027SP', count: 2 }),
+    step('transcripts', 'transcript_ready_pickup', 'action', { count: 1 }),
+    step('profile', 'email_verify', 'action', {}, null, '/portal/verify-email/'),
+    step('profile', 'profile_request', 'action', { area: 'emergency_contacts' }),
+    step('transcripts', 'transcript_ready_electronic_many', 'info', { count: 2 }),
+    step('transcripts', 'transcript_pending', 'info', { count: 1 }),
+    step('profile', 'unavailable', 'info'),
+];
+
+test('document, transcript, profile and email steps read plainly and link to the page that resolves them', async ({ page }) => {
+    await mock(page, { steps: gapSteps });
+    await page.goto(home);
+    const items = list(page).locator('ol > li');
+    await expect(items).toHaveCount(8);
+    await expect(items.nth(0)).toContainText(
+        'A document you uploaded for BSN (2027SP) did not pass the safety scan. Upload a replacement.');
+    await expect(items.nth(0).getByRole('link')).toHaveText('Go to Applications');
+    await expect(items.nth(1)).toContainText(
+        '2 documents you uploaded for AA-ART (2027SP) did not pass the safety scan. Contact admissions about sending replacements.');
+    await expect(items.nth(2)).toContainText(
+        'Your official transcript is prepared. Contact the registrar for pickup instructions.');
+    await expect(items.nth(2).getByRole('link')).toHaveText('Go to Transcripts');
+    await expect(items.nth(2).getByRole('link')).toHaveAttribute('href', '/portal/student/transcripts/');
+    await expect(items.nth(3)).toContainText('Verify your sign-in email address before you submit an application.');
+    await expect(items.nth(3).getByRole('link')).toHaveText('Go to email verification');
+    await expect(items.nth(3).getByRole('link')).toHaveAttribute('href', '/portal/verify-email/');
+    await expect(items.nth(3).getByRole('link')).toHaveAccessibleDescription(
+        'Verify your sign-in email address before you submit an application.');
+    await expect(items.nth(4)).toContainText('The office asked you to update your emergency contacts. Reply on your profile.');
+    await expect(items.nth(4).getByRole('link')).toHaveText('Go to Profile');
+    await expect(items.nth(4).getByRole('link')).toHaveAttribute('href', '/portal/student/profile/');
+    await expect(items.nth(5)).toContainText('2 official transcripts are prepared and waiting to be delivered.');
+    await expect(items.nth(5)).toContainText('For your information');
+    await expect(items.nth(6)).toContainText('Your official transcript request is being prepared.');
+    await expect(items.nth(7)).toContainText('We couldn’t check your profile right now.');
+    await page.setViewportSize({ width: 320, height: 900 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
+    await accessible(page);
+    if (shots) await list(page).screenshot({ path: `${shots}/gap-next-steps.png` });
+});
+
+test('a changed email verification link is never shown', async ({ page }) => {
+    await mock(page, { steps: [step('profile', 'email_verify', 'action', {}, null, '/portal/verify-email/?next=/sis/')] });
+    await page.goto(home);
+    await expect(list(page).getByRole('status')).toContainText('We couldn’t check your next steps');
+    await expect(list(page).locator('ol > li')).toHaveCount(0);
 });
