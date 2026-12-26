@@ -100,6 +100,7 @@ async function fixture(page, options = {}) {
                 application_id: application, channel: 'staff',
                 enabled: false,
                 can_retain: true,
+                timezone: "America/New_York",
                 upload_id: id(22),
                 max_bytes: 5242880,
                 items: [
@@ -548,5 +549,26 @@ test("file classification review remains visible and accessible on a narrow enla
             .evaluate((el) => el.scrollWidth <= el.clientWidth),
     ).toBe(true);
     await page.screenshot({ path: "/tmp/etsis-retention-file-phone.png" });
+    expect(f.errors).toEqual([]);
+});
+
+test("retention times and the extension date use the institution zone the listing names", async ({
+    page,
+}) => {
+    const f = await fixture(page, { existing: true });
+    await f.file();
+    const card = page.locator(".admission-document-card");
+    // 2028-11-22T10:00Z is 5:00 AM in New York, the zone the staff listing names.
+    await expect(card).toContainText(/Retention ends: Nov 22, 2028, 5:00\sAM EST/);
+    const date = page.getByLabel("Extend through (optional)", { exact: true });
+    await expect(date).toHaveAttribute("min", "2028-11-22");
+    await expect(date).toHaveAccessibleDescription(
+        "Retention runs through the end of the chosen day in the institution’s time zone.",
+    );
+    await expect(card).not.toContainText("UTC");
+    const scan = await new AxeBuilder({ page })
+        .withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"])
+        .analyze();
+    expect(scan.violations.map((item) => item.id)).toEqual([]);
     expect(f.errors).toEqual([]);
 });

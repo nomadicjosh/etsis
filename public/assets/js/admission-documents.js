@@ -3,7 +3,15 @@
     'use strict';
     let sequence = 0;
     // Recorded moments and deadlines in the institution's named zone, plus the viewer's own time when it differs.
-    const stamp = value => window.campusTime ? window.campusTime.recordText(value) : new Date(value).toLocaleString();
+    const stamp = (value, timezone = null) => window.campusTime ? window.campusTime.recordText(value, timezone) : new Date(value).toLocaleString();
+    /** The calendar day (YYYY-MM-DD) of a moment in a zone, for the earliest extension date staff may choose. */
+    const dayIn = (value, timezone) => {
+        try {
+            return new Intl.DateTimeFormat('en-CA', { timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(value));
+        } catch {
+            return value.slice(0, 10);
+        }
+    };
     window.createAdmissionDocuments = ({ node, request, task, notify, holdLabels = {}, retentionLabels = {}, uploadLabels: L = {}, evidenceLabels: E = {} }) => ({
         summary(container, evidence) {
             const section = node('section', { class: 'record-section' }, node('h4', { class: 'h6' }, E.heading));
@@ -194,6 +202,9 @@
                 const status = node('p', { role: 'status', 'aria-atomic': 'true', class: 'form-text' });
                 const controls = node('fieldset', { class: 'record-form-section admission-document-panel' }, node('legend', { class: 'h5', tabindex: '-1' }, label ? L.panel_for.replace('{label}', () => label) : L.panel));
                 const helpId = `document-help-${++sequence}`;
+                // Staff listings name the zone extension days are saved in; owner listings use the page's zone.
+                const zone = typeof data.timezone === 'string' && data.timezone && data.timezone.length <= 64 ? data.timezone : null;
+                const when = value => stamp(value, zone);
                 const introduction = node('p', { id: helpId, class: 'form-text' }, L.introduction);
                 controls.append(introduction);
                 let fileInput = null; const drafts = [];
@@ -266,7 +277,7 @@
                     if (accepted) return accepted();
                     receipt.replaceChildren(node('h4', { class: 'h6' }, L.confirmed),
                         node('p', {}, L.reference + ' · ' + id),
-                        node('p', {}, stamp(proof.uploaded_at)),
+                        node('p', {}, when(proof.uploaded_at)),
                         node('p', {}, L.scan + ' · ' + labels[proof.status]),
                         node('button', { type: 'button', class: 'btn btn-outline-secondary', onclick: () => {
                             receipt.replaceChildren(); saved.value = ''; saved.focus();
@@ -400,7 +411,7 @@
                 for (const item of data.items) {
                     const card = node('article', { class: 'admission-document-card border rounded p-3 mb-3' }, node('h3', { class: 'h6 private-text text-break' }, item.name),
                         node('p', {}, item.status === 'ready' && !item.can_download ? L.no_longer_available : labels[item.status] || L.contact_admissions),
-                        node('p', { class: 'form-text' }, L.uploaded_on.replace('{time}', stamp(item.created_at))
+                        node('p', { class: 'form-text' }, L.uploaded_on.replace('{time}', when(item.created_at))
                             + (item.bytes ? ' · ' + L.size_kib.replace('{size}', Math.ceil(item.bytes / 1024)) : '')));
                     if (item.status === 'ready' && item.can_download === true) card.append(node('a', { href: `${base}${item.id}/download/`, class: 'btn btn-outline-primary', download: '' }, L.download));
                     if (!staff && item.status === 'rejected') {
@@ -423,11 +434,11 @@
                         const label = 'A case or person hold protects this file from removal.';
                         card.append(node('p', { class: 'form-text' }, holdLabels.protected_file || label));
                     }
-                    if (staff) card.append(node('p', { class: 'form-text' }, `${retentionLabels.retention_ends || 'Retention ends'}: ${stamp(item.expires_at)}${item.held ? ' · ' + L.hold_in_place : ''}`));
+                    if (staff) card.append(node('p', { class: 'form-text' }, `${retentionLabels.retention_ends || 'Retention ends'}: ${when(item.expires_at)}${item.held ? ' · ' + L.hold_in_place : ''}`));
                     if (staff && item.applicant_visible && item.applicant_expires_at) {
                         const label = 'Applicant access ends';
                         card.append(node('p', { class: 'form-text' }, retentionLabels.applicant_access_ends || label, ': ',
-                            stamp(item.applicant_expires_at)));
+                            when(item.applicant_expires_at)));
                     }
                     if (data.can_retain && item.status !== 'purging') {
                         const settingsId = `document-controls-${++sequence}`;
@@ -443,13 +454,14 @@
                             const visibilityId = `document-share-${++sequence}`;
                             const visible = node('input', { type: 'checkbox', id: visibilityId, class: 'form-check-input', checked: item.applicant_visible });
                             const hold = node('input', { type: 'checkbox', id: holdId, class: 'form-check-input', checked: item.held });
-                            const date = node('input', { type: 'date', id: dateId, class: 'form-control', min: item.expires_at.slice(0, 10) });
+                            const date = node('input', { type: 'date', id: dateId, class: 'form-control', 'aria-describedby': `${dateId}-help`, min: dayIn(item.expires_at, zone ?? window.campusTime?.institution() ?? 'UTC') });
                             const save = node('button', { type: 'submit', class: 'btn btn-outline-primary mt-2' }, L.save_controls);
                             form.append(node('div', { class: 'form-check mb-2' }, visible, node('label', { for: visibilityId, class: 'form-check-label' }, L.show_to_applicant)),
                                 node('div', { class: 'form-check mb-2' }, hold, node('label', { for: holdId, class: 'form-check-label' }, L.keep_hold)),
                                 node('label', { for: dateId, class: 'form-label' }, L.extend_through), date, save);
                             const help = 'Manual extensions also extend applicant access to a shared file.';
-                            form.append(node('p', { class: 'form-text' }, retentionLabels.extension_help || help));
+                            form.append(node('p', { id: `${dateId}-help`, class: 'form-text' }, L.extend_help),
+                                node('p', { class: 'form-text' }, retentionLabels.extension_help || help));
                             form.addEventListener('submit', event => { event.preventDefault();
                                 if (!holdLeave() || !categoryLeave()) return;
                                 if (fileInput?.files?.length) { status.textContent = L.upload_or_clear; fileInput.focus(); return; }

@@ -416,6 +416,28 @@ final class AdmissionDocumentsTest extends TestCase
             }
         }
     }
+    public function testRetentionExtensionsEndAtTheEndOfTheChosenDayInTheInstitutionZone(): void
+    {
+        [$f, $service, $worker, $repo] = $this->fixture(new AdmissionDocumentPolicy(true, 1, true));
+        $id = EntityId::generate();
+        $service->upload($f->application, $id, 'fictional.pdf', self::PDF, false);
+        $worker->run();
+        $clock = $f->campus->sis->clock;
+        $clock->time = new \DateTimeImmutable('2026-08-12T09:00:00', new \DateTimeZone('America/Los_Angeles'));
+        $service->retain($f->application, $id, (int) $repo->find($id)['version'], false, '2026-12-31');
+        self::assertSame('2027-01-01T07:59:59.999999Z', $repo->find($id)['expires_at']);
+        self::assertSame('America/Los_Angeles', $service->listing($f->application, true)['timezone']);
+        $clock->time = new \DateTimeImmutable('2026-08-12T09:00:00', new \DateTimeZone('Asia/Tokyo'));
+        $service->retain($f->application, $id, (int) $repo->find($id)['version'], false, '2027-01-01');
+        self::assertSame('2027-01-01T14:59:59.999999Z', $repo->find($id)['expires_at']);
+        try {
+            $service->retain($f->application, $id, (int) $repo->find($id)['version'], false, '2026-12-31');
+            self::fail('An extension shortened retention.');
+        } catch (DomainException) {
+            self::assertSame('2027-01-01T14:59:59.999999Z', $repo->find($id)['expires_at']);
+        }
+        self::assertArrayNotHasKey('timezone', $service->listing($f->application, false));
+    }
     public function testRetentionHoldsStaleReviewsAndDisposalUseOneExplicitReviewedFlow(): void
     {
         [$f, $service, $worker, $repo, $storage, , $root] = $this->fixture(new AdmissionDocumentPolicy(true, 1, true));

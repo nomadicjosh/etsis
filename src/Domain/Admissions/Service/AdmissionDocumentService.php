@@ -143,6 +143,8 @@ final readonly class AdmissionDocumentService
         }
         if ($canRetain) {
             $result['retention_holds'] = $this->holds->listing($application);
+            // Extension dates are whole days in this zone, so staff screens show and choose them there.
+            $result['timezone'] = $this->clock->now()->getTimezone()->getName();
         }
         $this->authorize($application, $staff, $actor);
         return $result;
@@ -450,12 +452,15 @@ final readonly class AdmissionDocumentService
             $meta = $this->metadata($row);
             $expires = $row['expires_at'];
             if ($until !== null) {
+                // An extension runs through the end of the chosen day in the institution's zone, saved in UTC.
+                $zone = $this->clock->now()->getTimezone();
                 $date = preg_match('/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/D', $until) === 1
-                    ? DateTimeImmutable::createFromFormat('!Y-m-d', $until, new DateTimeZone('UTC')) : false;
+                    ? DateTimeImmutable::createFromFormat('!Y-m-d', $until, $zone) : false;
                 if ($date === false || $date->format('Y-m-d') !== $until) {
                     throw new DomainException('Choose a valid retention end date.');
                 }
-                $expires = $until . 'T23:59:59.999999Z';
+                $expires = $date->setTime(23, 59, 59, 999999)->setTimezone(new DateTimeZone('UTC'))
+                    ->format('Y-m-d\TH:i:s.u\Z');
                 if ($expires < $row['expires_at']) {
                     throw new DomainException('This screen can extend retention, not shorten it.');
                 }
