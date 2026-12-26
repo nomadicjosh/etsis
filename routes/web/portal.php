@@ -178,6 +178,7 @@ return static function (Psr7Router $router): void {
     $router->post('/portal/api/contact-receipts/', [$contactReceipts, 'mine']);
     $profileRequests = \Application\Http\Controller\ProfileUpdateRequestController::class;
     $router->get('/portal/api/profile-update-requests/', [$profileRequests, 'mine']);
+    $router->post('/portal/api/profile-update-requests/', [$profileRequests, 'ask']);
     $router->post('/portal/api/profile-update-requests/receipts/', [$profileRequests, 'mineReceipts']);
     $router->get('/portal/api/profile-update-requests/identity/', [$profileRequests, 'mineIdentity']);
     $router->post('/portal/api/profile-update-requests/{requestId}/respond/', [$profileRequests, 'respond']);

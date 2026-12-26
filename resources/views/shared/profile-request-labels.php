@@ -64,10 +64,45 @@ return [
     'receipt_refresh' => trans_html('Your action was saved. Refresh the list to see the current request.'),
     'receipt_actions' => [
         'request' => trans_html('Update requested'),
+        'ask' => trans_html('Your request was sent'),
         'respond' => trans_html('Response recorded'),
         'close' => trans_html('Request closed'),
         'cancel' => trans_html('Request cancelled'),
     ],
+    'ask_open' => trans_html('Ask the office to correct a record'),
+    'ask_area' => trans_html('Record to correct'),
+    'ask_message' => trans_html('What needs correcting?'),
+    'ask_help' => trans_html(
+        'Describe the correction in up to 1,000 characters. Staff review your request and reply here. '
+        . 'Sending it does not change your record, your application or your sign-in access.',
+    ),
+    'ask_send' => trans_html('Send correction request'),
+    'ask_close' => trans_html('Close without sending'),
+    'ask_sent' => trans_html('Your correction request was sent for staff review.'),
+    'ask_exists' => trans_html(
+        'There is already an open request for this record. Refresh requests and add to that one, '
+        . 'or wait for the office to reply.',
+    ),
+    'asked_on' => trans_html('Asked'),
+    'you_asked' => trans_html('Your request'),
+    'owner_asked' => trans_html('Request from the person'),
+    'review_queue' => trans_html('Profile requests to review'),
+    'review_queue_help' => trans_html(
+        'People who replied to a request or asked for a correction. Open a person to read the request and reply. '
+        . 'This list shows no request wording.',
+    ),
+    'review_empty' => trans_html('No profile requests are waiting for review.'),
+    'review_failed' => trans_html('The review list could not be loaded. Try again.'),
+    'review_older' => trans_html('Older requests to review'),
+    'review_first' => trans_html('Newest requests to review'),
+    'review_open' => trans_html('Open profile requests'),
+    'review_origin' => [
+        'owner' => trans_html('Asked by the person'),
+        'staff' => trans_html('Person replied'),
+    ],
+    'review_account_changed' => trans_html('Account link changed'),
+    'review_loaded' => trans_html('Review list loaded.'),
+    'review_retry' => trans_html('Try loading the review list again'),
     'identity' => trans_html('Recorded identity'),
     'identity_requests' => trans_html('Identity correction requests'),
     'request_identity' => trans_html('Request an identity correction'),

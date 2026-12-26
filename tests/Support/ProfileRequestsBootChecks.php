@@ -214,3 +214,43 @@ if (
         'The owner identity reader did not retain the stable identifier after the genuine correction.',
     );
 }
+
+// An owner raises their own identity request; staff find it in the cross-person worklist without its wording.
+$asked = \Domain\Shared\ValueObject\EntityId::generate();
+$askJournal = $sis->sql->rows('sis_history_events');
+$askResponse = $teachingPost('/portal/api/profile-update-requests/', [
+    'request_id' => $asked->value, 'area' => 'identity', 'message' => 'Fictional owner request: middle initial.',
+]);
+$askResult = json_decode((string) $askResponse->getBody(), true, flags: JSON_THROW_ON_ERROR);
+if (
+    $askResponse->getStatusCode() !== 200 || ($askResult['action'] ?? null) !== 'ask'
+    || ($askResult['status'] ?? null) !== 'responded'
+    || ($askResult['person_id'] ?? null) !== $identityPerson->id->value
+    || $askJournal !== $sis->sql->rows('sis_history_events')
+) {
+    throw new RuntimeException('The owner request route failed or changed profile facts.');
+}
+if (
+    $teachingPost('/portal/api/profile-update-requests/', [
+        'request_id' => \Domain\Shared\ValueObject\EntityId::generate()->value, 'area' => 'contact',
+        'message' => 'Fictional contact request.',
+    ])->getStatusCode() !== 422
+) {
+    throw new RuntimeException('An owner raised a request for an area they edit themselves.');
+}
+$queueRoute = $get->withUri(new \Laminas\Diactoros\Uri('/sis/ui/profile-review-requests/'));
+if ($app->router->match($queueRoute)->getStatusCode() !== 403) {
+    throw new RuntimeException('An owner read the staff profile review worklist.');
+}
+$sis->access->actor = $staff;
+$sis->access->staff = true;
+$queueResponse = $app->router->match($queueRoute);
+$queueBody = (string) $queueResponse->getBody();
+$queue = json_decode($queueBody, true, flags: JSON_THROW_ON_ERROR);
+if (
+    $queueResponse->getStatusCode() !== 200 || !str_contains($queueResponse->getHeaderLine('Cache-Control'), 'no-store')
+    || str_contains($queueBody, 'phpdebugbar') || str_contains($queueBody, 'middle initial')
+    || !in_array($asked->value, array_column($queue['items'], 'id'), true)
+) {
+    throw new RuntimeException('The staff profile review worklist failed its private, wording-free boundary.');
+}

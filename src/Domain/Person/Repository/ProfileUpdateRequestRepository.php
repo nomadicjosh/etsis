@@ -19,5 +19,10 @@ interface ProfileUpdateRequestRepository
         ?EntityId $after,
         ?string $area = null,
     ): array;
+    /**
+     * Requests ready for staff review across people, newest first, before the given reference: index-bounded.
+     * @return list<ProfileUpdateRequest>
+     */
+    public function awaitingReview(int $limit, ?EntityId $before = null): array;
     public function save(ProfileUpdateRequest $request, ?int $expectedVersion): void;
 }

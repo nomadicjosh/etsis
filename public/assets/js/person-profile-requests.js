@@ -5,6 +5,8 @@
     const labels = JSON.parse(document.getElementById('profile-request-labels')?.textContent || '{}');
     window.profileRequestLabels = labels;
     const statuses = { requested: 'Update requested', responded: 'Ready for staff review', closed: 'Closed', cancelled: 'Cancelled' };
+    // Facts an owner cannot change in their own editors, so they may raise a request about them.
+    const ownerAreas = ['identity', 'photo'];
     const areas = { contact: 'Contact information', addresses: 'Dated addresses', emergency_contacts: 'Emergency contacts', education: 'Educational background', identity: labels.identity, photo: labels.photo };
     window.createPersonProfileRequests = ({ node, request, task, notify }) => ({
         mount(container, endpoint, { personId, staff = false, openEditor = () => {}, area = null, showHeading = true, onDenied = null } = {}) {
@@ -58,7 +60,8 @@
             const clearLookup = () => { reading++; output.replaceChildren(); };
             input.addEventListener('input', clearLookup);
             finder.addEventListener('toggle', () => { if (!finder.open) clearLookup(); });
-            const expected = { request: 'requested', respond: 'responded', close: 'closed', cancel: 'cancelled' };
+            const expected = { request: 'requested', ask: 'responded', respond: 'responded', close: 'closed', cancel: 'cancelled' };
+            const opening = action => action === 'request' || action === 'ask';
             function inScope(row) {
                 return validId(personId) && row?.person_id === personId && row.channel === (staff ? 'staff' : 'owner')
                     && Object.hasOwn(availableAreas, row.area);
@@ -66,7 +69,7 @@
             function matches(row, proof) {
                 return inScope(row) && row.area === proof.area && row.action === proof.action
                     && row.id === proof.request_id && row.status === expected[proof.action]
-                    && row.version === (proof.action === 'request' ? 0 : proof.version + 1);
+                    && row.version === (opening(proof.action) ? 0 : proof.version + 1);
             }
             function matchesCurrent(row, current) {
                 if (!current || !Object.hasOwn(statuses, current.status) || !Number.isSafeInteger(current.version)
@@ -81,9 +84,9 @@
                 if (items.length > (body.action || !staff ? 1 : 2) || items.some((row, index) =>
                     !inScope(row) || row.id !== body.request_id
                     || (body.area && row.area !== body.area) || !Object.hasOwn(expected, row.action)
-                    || (staff ? row.action === 'respond' : row.action !== 'respond')
+                    || (staff ? ['respond', 'ask'].includes(row.action) : !['respond', 'ask'].includes(row.action))
                     || row.status !== expected[row.action] || !Number.isSafeInteger(row.version)
-                    || (row.action === 'request' ? row.version !== 0 : row.action === 'respond'
+                    || (opening(row.action) ? row.version !== 0 : row.action === 'respond'
                         ? row.version !== 1 : ![1, 2].includes(row.version))
                     || (index && (items[0].action !== 'request' || row.version === 0 || items[0].area !== row.area))
                     || (body.action && (body.action !== row.action || !matches(row, body)))
@@ -179,7 +182,9 @@
                             status.textContent = labels.receipt_missing;
                         } else if ([400, 409, 410, 422].includes(error.status)) {
                             pending = null; command.control.textContent = command.label;
-                            status.textContent = error.status === 409 ? labels.request_changed : recoveryLabels.profile_failed;
+                            status.textContent = error.status === 409
+                                ? (command.proof.action === 'ask' ? labels.ask_exists : labels.request_changed)
+                                : recoveryLabels.profile_failed;
                         } else {
                             command.control.textContent = recoveryLabels.retry;
                             status.textContent = recoveryLabels.uncertain;
@@ -292,10 +297,17 @@
             function card(item) {
                 const box = node('article', { class: `border rounded mb-3 ${item.area === 'identity' ? 'p-2 p-sm-3' : 'p-3'}`, 'aria-label': `${areas[item.area] || 'Profile'} request` });
                 box.append(node('h4', {}, areas[item.area] || 'Profile update'),
-                    node('p', {}, `${statuses[item.status] || 'Unavailable'} · Requested ${item.created_at || ''}`),
-                    node('p', { class: 'text-break' }, labels.reference + ' · ', node('code', { class: 'text-body' }, item.id)),
-                    node('p', { class: 'text-break', style: 'white-space: pre-wrap' }, item.instructions));
-                if (item.response) box.append(node('p', { class: 'text-break' }, `Owner response: ${item.response}`));
+                    node('p', {}, item.origin === 'owner'
+                        ? `${statuses[item.status] || 'Unavailable'} · ${labels.asked_on} ${item.created_at || ''}`
+                        : `${statuses[item.status] || 'Unavailable'} · Requested ${item.created_at || ''}`),
+                    node('p', { class: 'text-break' }, labels.reference + ' · ', node('code', { class: 'text-body' }, item.id)));
+                if (item.origin === 'owner') {
+                    box.append(node('p', { class: 'text-break', style: 'white-space: pre-wrap' },
+                        `${staff ? labels.owner_asked : labels.you_asked}: ${item.response}`));
+                } else {
+                    box.append(node('p', { class: 'text-break', style: 'white-space: pre-wrap' }, item.instructions));
+                    if (item.response) box.append(node('p', { class: 'text-break' }, `Owner response: ${item.response}`));
+                }
                 if (item.resolution) box.append(node('p', { class: 'text-break' }, `Staff resolution: ${item.resolution}`));
                 const editable = ['requested', 'responded'].includes(item.status);
                 if (editable && item.area === 'identity' && !item.owner_changed) identityReview(box);
@@ -368,7 +380,8 @@
                 onDenied?.();
             }
             function createEditor() {
-                if (!staff || createForm) return;
+                if (createForm) return;
+                if (!staff) return askEditor();
                 const add = button('Request a profile update', () => {
                     createForm.hidden = false;
                     createForm.querySelector('select').focus();
@@ -397,6 +410,47 @@
                 });
                 formArea.append(createForm);
             }
+            // The owner raises a request about a fact they cannot change themselves; staff reply and close it.
+            function askEditor() {
+                const choices = Object.entries(availableAreas).filter(([key]) => ownerAreas.includes(key));
+                if (!choices.length) return;
+                const add = button(labels.ask_open, () => {
+                    createForm.hidden = false;
+                    (createForm.querySelector('select') || createForm.querySelector('textarea')).focus();
+                });
+                controls.append(add); createButton = add;
+                createForm = node('form', { class: 'mb-4', hidden: true, 'aria-label': labels.ask_open });
+                const area = node('select', { id: `${identity}-ask-area`, name: 'area', class: 'form-select' },
+                    ...choices.map(([key, label]) => node('option', { value: key }, label)));
+                if (choices.length > 1) createForm.append(node('label', { for: area.id, class: 'form-label' }, labels.ask_area), area);
+                const message = messageField(createForm, labels.ask_message, 'ask');
+                const help = node('p', { class: 'form-text', id: `${identity}-ask-help` }, labels.ask_help);
+                message.setAttribute('aria-describedby', help.id);
+                const save = node('button', { type: 'submit', class: 'btn btn-primary mt-2' }, labels.ask_send);
+                const clear = node('button', { type: 'button', class: 'btn btn-outline-secondary mt-2 ms-2' }, labels.ask_close);
+                clear.addEventListener('click', () => {
+                    if (writing || pending) return;
+                    if (message.value.trim() && !window.confirm(labels.discard_confirm)) return;
+                    message.value = ''; createForm.hidden = true; add.focus();
+                });
+                createForm.append(help, save, clear);
+                createForm.addEventListener('submit', event => {
+                    event.preventDefault();
+                    if (identityDraftPending() || !createForm.reportValidity() || !currentNewId) return;
+                    const scope = accessGeneration;
+                    const chosen = choices.length > 1 ? area.value : choices[0][0];
+                    const data = { request_id: currentNewId, area: chosen, message: message.value };
+                    const proof = { request_id: currentNewId, area: chosen, action: 'ask', version: 0 };
+                    write(endpoint, data, save, proof, async () => {
+                        const result = await load({ completing: true, target: false, trail: [] });
+                        if (!live() || scope !== accessGeneration) return;
+                        currentNewId = result.new_id;
+                        message.value = ''; createForm.hidden = true;
+                        notify(labels.ask_sent);
+                    });
+                });
+                formArea.append(createForm);
+            }
             const validId = value => typeof value === 'string' && /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(value);
             function validPage(result, target, after) {
                 if (!validId(personId) || result?.person_id !== personId || result.channel !== (staff ? 'staff' : 'owner')
@@ -409,7 +463,10 @@
                         && (!drafts.has(item.id) || drafts.get(item.id).area === item.area)
                         && (staff || item.owner_changed === false) && typeof item.owner_changed === 'boolean'
                         && Object.hasOwn(statuses, item.status) && ['closed', 'cancelled'].includes(item.status) === target
-                        && (target ? [1, 2].includes(item.version) : item.version === (item.status === 'requested' ? 0 : 1)));
+                        && [undefined, 'staff', 'owner'].includes(item.origin)
+                        && (item.origin !== 'owner' || (ownerAreas.includes(item.area) && item.instructions === null))
+                        && (target ? [1, 2].includes(item.version)
+                            : item.version === (item.status === 'requested' || item.origin === 'owner' ? 0 : 1)));
             }
             async function load({ completing = false, target = finished, trail = cursors, focus = false } = {}) {
                 if (identityDraftPending() || ((pending || writing) && !completing)) return;

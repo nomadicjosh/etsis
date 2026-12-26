@@ -5,10 +5,10 @@ async function accessible(page) {
     const result = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze();
     expect(result.violations.map(item => ({ id: item.id, targets: item.nodes.map(node => node.target) }))).toEqual([]);
 }
-async function fixture(page, owner = false, { stale = false, delayed = null, area = 'addresses', denyRefresh = false, workspace = 'contact', identityRows = false, identityDelay = null, denyIdentity = false, profileFailure = false, denyProfile = null } = {}) {
+async function fixture(page, owner = false, { stale = false, delayed = null, area = 'addresses', denyRefresh = false, workspace = 'contact', identityRows = false, identityDelay = null, denyIdentity = false, profileFailure = false, denyProfile = null, initialRows = null, reviewQueue = null } = {}) {
     const calls = [], errors = [], fetches = [], person = id(10), user = id(11);
     const endpoint = owner ? '/portal/api/profile-update-requests/' : `/sis/ui/people/${person}/update-requests/`;
-    let rows = (owner || identityRows) ? [{ id: id(30), area, status: 'requested', version: 0,
+    let rows = initialRows ? initialRows.map(row => ({ ...row })) : (owner || identityRows) ? [{ id: id(30), area, status: 'requested', version: 0,
         instructions: 'Fictional <script>unsafe()</script> address correction', response: null, resolution: null,
         created_at: '2026-11-20T12:00:00Z' }] : [];
     let reads = 0;
@@ -28,6 +28,10 @@ async function fixture(page, owner = false, { stale = false, delayed = null, are
         if (!data) fetches.push(path);
         let result = {};
         if (path === '/sis/ui/metrics/') result = { cards: [], intake: [], pipeline: [], queue: [] };
+        else if (path === '/sis/ui/profile-review-requests/') {
+            if (!reviewQueue) return route.fulfill({ status: 403, json: { error: 'Access denied.' } });
+            result = reviewQueue(url.searchParams.get('before'));
+        }
         else if (path.startsWith('/sis/ui/data/')) result = { items: [{ id: person, owner_user_id: user,
             given_name: 'Fictional', family_name: 'Person', institutional_id: 'S-FICTIONAL' }], next_after: null };
         else if (path === `/sis/ui/people/${person}/`) result = { person: { id: { value: person },
@@ -94,7 +98,10 @@ async function fixture(page, owner = false, { stale = false, delayed = null, are
                 calls.push({ path, data, csrf: req.headers()['x-csrf-token'] });
                 if (delayed) await delayed();
                 if (stale) return route.fulfill({ status: 409, json: { error: 'This request changed. Refresh requests and review its current status.' } });
-                if (path === endpoint) rows.unshift({ id: data.request_id, area: data.area, instructions: data.message,
+                if (path === endpoint && owner) rows.unshift({ id: data.request_id, area: data.area, origin: 'owner',
+                    instructions: null, response: data.message, resolution: null, status: 'responded', version: 0,
+                    created_at: '2026-11-20T12:00:00Z' });
+                else if (path === endpoint) rows.unshift({ id: data.request_id, area: data.area, instructions: data.message,
                     status: 'requested', version: 0, created_at: '2026-11-20T12:00:00Z' });
                 else {
                     const row = rows.find(row => path.includes(row.id));
@@ -105,7 +112,7 @@ async function fixture(page, owner = false, { stale = false, delayed = null, are
                 const accepted = rows.find(row => row.id === data.request_id || path.includes(row.id));
                 result = { id: accepted.id, status: accepted.status, version: accepted.version, area: accepted.area,
                     person_id: person, channel: owner ? 'owner' : 'staff',
-                    action: owner ? 'respond' : path === endpoint ? 'request' : data.action };
+                    action: owner ? (path === endpoint ? 'ask' : 'respond') : path === endpoint ? 'request' : data.action };
             } else if (denyRefresh && reads++ > 0) return route.fulfill({status:403,json:{error:'Access removed.'}});
             else result = { person_id: person, channel: owner ? 'owner' : 'staff', area: url.searchParams.get('area'),
                 finished: url.searchParams.get('finished') === '1', after: url.searchParams.get('after'),
@@ -118,10 +125,12 @@ async function fixture(page, owner = false, { stale = false, delayed = null, are
     else {
         await page.goto('/admin/');
         await page.locator(`.workspace-nav-link[data-workspace="${workspace === 'application' ? 'applications':'people'}"]`).click();
-        await page.getByLabel('Search this workspace').fill('Fictional');
-        await page.getByLabel('Search this workspace').press('Enter');
-        await page.getByRole('button', { name: 'Fictional Person', exact: true }).click();
-        if (workspace !== 'application') await page.getByRole('button', { name: workspace === 'education' ? 'Educational background':'Contact information', exact: true }).click();
+        if (workspace !== 'none') {
+            await page.getByLabel('Search this workspace').fill('Fictional');
+            await page.getByLabel('Search this workspace').press('Enter');
+            await page.getByRole('button', { name: 'Fictional Person', exact: true }).click();
+        }
+        if (workspace !== 'application' && workspace !== 'none') await page.getByRole('button', { name: workspace === 'education' ? 'Educational background':'Contact information', exact: true }).click();
     }
     return { calls, errors, fetches, panel: page.getByRole('region', { name: 'Profile update requests', exact: true }) };
 }
@@ -972,3 +981,70 @@ for (const [field, value] of [['person_id', id(19)], ['channel', 'staff'], ['are
         expect(f.errors).toEqual([]);
     });
 }
+
+test('an owner asks the office to correct their recorded identity without changing it', async ({ page }) => {
+    const f = await fixture(page, true, { initialRows: [] });
+    await expect(f.panel).toContainText('No active profile update requests.');
+    await f.panel.getByRole('button', { name: 'Ask the office to correct a record', exact: true }).click();
+    const form = f.panel.getByRole('form', { name: 'Ask the office to correct a record' });
+    await expect(form.getByLabel('Record to correct', { exact: true })).toBeFocused();
+    await expect(form.getByLabel('Record to correct', { exact: true }).locator('option')).toHaveText(['Recorded identity', 'Profile photo']);
+    await form.getByLabel('What needs correcting?', { exact: true }).fill('Fictional <img src=x onerror=unsafe()> family name spelling');
+    await form.getByRole('button', { name: 'Send correction request', exact: true }).click();
+    await expect(f.panel.getByRole('article')).toHaveCount(1);
+    await expect(f.panel.getByRole('article')).toContainText('Ready for staff review');
+    await expect(f.panel.getByRole('article')).toContainText('Your request: Fictional <img src=x onerror=unsafe()> family name spelling');
+    await expect(f.panel.locator('img')).toHaveCount(0);
+    await expect(f.panel.getByLabel('Update for staff', { exact: true })).toHaveCount(0);
+    await expect(f.panel.getByRole('button', { name: 'Review recorded identity', exact: true })).toBeVisible();
+    const ask = f.calls.find(call => call.path === '/portal/api/profile-update-requests/');
+    expect(ask.data).toEqual({ request_id: id(50), area: 'identity', message: 'Fictional <img src=x onerror=unsafe()> family name spelling' });
+    expect(ask.csrf).toBe('fictional-test-token');
+    expect(f.calls.some(call => call.path.includes('/profile/') || call.path.includes('/contact/'))).toBe(false);
+    expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0);
+    await page.setViewportSize({ width: 375, height: 812 });
+    await accessible(page);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    expect(f.errors).toEqual([]);
+});
+
+test('an owner request for an area that is already open keeps the draft and explains why', async ({ page }) => {
+    const f = await fixture(page, true, { initialRows: [], stale: true });
+    await f.panel.getByRole('button', { name: 'Ask the office to correct a record', exact: true }).click();
+    const form = f.panel.getByRole('form', { name: 'Ask the office to correct a record' });
+    await form.getByLabel('Record to correct', { exact: true }).selectOption('photo');
+    await form.getByLabel('What needs correcting?', { exact: true }).fill('Fictional photo is outdated');
+    await form.getByRole('button', { name: 'Send correction request', exact: true }).click();
+    await expect(page.getByRole('alert')).toContainText('There is already an open request for this record');
+    await expect(form.getByLabel('What needs correcting?', { exact: true })).toHaveValue('Fictional photo is outdated');
+    expect(f.calls).toHaveLength(1);
+    expect(f.errors).toEqual([]);
+});
+
+test('staff find an owner request in the review list, open the person and close it', async ({ page }) => {
+    const person = id(10);
+    const initialRows = [{ id: id(31), area: 'identity', origin: 'owner', status: 'responded', version: 0,
+        instructions: null, response: 'Fictional: my given name is Fictionel.', resolution: null,
+        created_at: '2026-11-21T09:00:00Z' }];
+    const queued = [{ id: id(31), area: 'identity', area_label: 'Recorded identity', origin: 'owner',
+        ready_at: '2026-11-21T09:00:00Z', owner_changed: false,
+        person: { id: person, given_name: 'Fictional', family_name: 'Person', institutional_id: 'S-FICTIONAL' } }];
+    const f = await fixture(page, false, { initialRows, workspace: 'none', reviewQueue: before => ({
+        items: before ? [] : queued, before, next_before: null }) });
+    await page.getByRole('button', { name: 'Profile requests to review' }).first().click();
+    const list = page.getByRole('list', { name: 'Profile requests to review' });
+    await expect(list.getByRole('listitem')).toHaveCount(1);
+    await expect(list).toContainText('Fictional Person');
+    await expect(list).toContainText('S-FICTIONAL · Recorded identity · Asked by the person');
+    await expect(list).not.toContainText('Fictionel');
+    await accessible(page);
+    await list.getByRole('button', { name: 'Open profile requests', exact: true }).click();
+    await expect(f.panel.getByRole('article')).toContainText('Request from the person: Fictional: my given name is Fictionel.');
+    await f.panel.getByLabel('Resolution note visible to the owner').fill('Fictional: we corrected the spelling.');
+    await f.panel.getByRole('button', { name: 'Save request outcome', exact: true }).click();
+    await expect(f.panel).toContainText('No active profile update requests.');
+    expect(f.calls.map(call => [call.path, call.data.action, call.data.version])).toEqual([
+        [`/sis/ui/people/${person}/update-requests/${id(31)}/resolve/`, 'close', 0]]);
+    expect(f.errors).toEqual([]);
+});
+

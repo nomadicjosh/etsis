@@ -8,8 +8,10 @@ use Application\Http\FormInput;
 use Codefy\CommandBus\CommandBus;
 use Codefy\QueryBus\QueryBus;
 use Domain\Person\Command\ActOnProfileUpdateRequestCommand;
+use Domain\Person\Command\AskProfileUpdateCommand;
 use Domain\Person\Command\RequestProfileUpdateCommand;
 use Domain\Person\Query\ProfileIdentityQuery;
+use Domain\Person\Query\ProfileReviewQueueQuery;
 use Domain\Person\Query\ProfileUpdateRequestOutcomeQuery;
 use Domain\Person\Query\ProfileUpdateRequestReceiptsQuery;
 use Domain\Person\Query\ProfileUpdateRequestsQuery;
@@ -95,6 +97,27 @@ final readonly class ProfileUpdateRequestController
         $message = $form->bodyText('message');
         $this->commands->execute(new RequestProfileUpdateCommand($person, $requestId, $area, $message));
         return $this->outcome($person, $requestId, true, 'request', 0, $message);
+    }
+
+    /** The owner raises their own request about a fact they cannot correct in their editors. */
+    public function ask(ServerRequest $request): ResponseInterface
+    {
+        $form = FormInput::from($request);
+        $person = FormInput::profileOwner($request);
+        $requestId = $form->id('request_id');
+        $area = $form->text('area', 20);
+        $message = $form->bodyText('message');
+        $this->commands->execute(new AskProfileUpdateCommand($person, $requestId, $area, $message));
+        return $this->outcome($person, $requestId, false, 'ask', 0, $message);
+    }
+
+    /** Staff worklist of requests ready for review: routing details only, never request wording. */
+    public function reviewQueue(ServerRequest $request): ResponseInterface
+    {
+        $before = new FormInput($request->getQueryParams())->optionalText('before', 26);
+        return new JsonResponse($this->queries->execute(
+            new ProfileReviewQueueQuery($before === null || $before === '' ? null : new EntityId($before)),
+        ));
     }
 
     public function respond(ServerRequest $request, string $requestId): ResponseInterface

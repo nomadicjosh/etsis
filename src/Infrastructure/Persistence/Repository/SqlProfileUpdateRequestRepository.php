@@ -96,6 +96,24 @@ final readonly class SqlProfileUpdateRequestRepository implements ProfileUpdateR
         );
     }
 
+    public function awaitingReview(int $limit, ?EntityId $before = null): array
+    {
+        $q = $this->sql->quote(...);
+        $where = $q("status") . " = ?";
+        $parameters = ["responded"];
+        if ($before !== null) {
+            $where .= " AND " . $q("id") . " < ?";
+            $parameters[] = $before->value;
+        }
+        $rows = $this->sql->fetch(
+            "SELECT * FROM " . $q("sis_profile_update_requests") . " WHERE " . $where
+            . " ORDER BY " . $q("id") . " DESC",
+            $parameters,
+            $limit,
+        );
+        return array_map(fn(array $row): ProfileUpdateRequest => $this->open($row), $rows);
+    }
+
     private function open(#[\SensitiveParameter] array $row): ProfileUpdateRequest
     {
         try {

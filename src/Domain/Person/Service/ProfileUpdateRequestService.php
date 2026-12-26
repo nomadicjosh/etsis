@@ -125,7 +125,7 @@ final readonly class ProfileUpdateRequestService
     ): array {
         $actor = $this->authorization->actor();
         $person = $this->authorization->person($actor, $personId, $staff);
-        $allowed = $staff ? ['request', 'close', 'cancel'] : ['respond'];
+        $allowed = $staff ? ['request', 'close', 'cancel'] : ['respond', 'ask'];
         if ($action !== null) {
             if (!in_array($action, $allowed, true) || $version === null || $area === null || $message === null) {
                 throw new AccessDeniedException();
@@ -176,7 +176,7 @@ final readonly class ProfileUpdateRequestService
                 }
                 $items[] = self::confirmation($receipt['result'], $person->id, $staff, $facts['area'], $name) + [
                     'at' => match ($name) {
-                        'request' => $facts['created_at'],
+                        'request', 'ask' => $facts['created_at'],
                         'respond' => $facts['responded_at'],
                         default => $facts['resolved_at'],
                     },
@@ -267,6 +267,103 @@ final readonly class ProfileUpdateRequestService
         });
     }
 
+    /**
+     * The owner asks the office to review a fact they cannot correct in their own editors. Like a staff request it is
+     * working follow-up only: it changes no profile value, and staff resolve it with an owner-visible note.
+     */
+    public function ask(
+        ?EntityId $personId,
+        EntityId $id,
+        string $area,
+        #[\SensitiveParameter] string $message,
+    ): array {
+        $actor = $this->authorization->actor();
+        $this->authorization->person($actor, $personId, false);
+        return $this->transactions->run(function () use ($actor, $personId, $id, $area, $message): array {
+            $person = $this->authorization->person($actor, $personId, false);
+            $this->people->lock($person->id);
+            $person = $this->authorization->person($actor, $person->id, false);
+            $this->history->verify($person);
+            $owner = $person->ownerUserId ?? throw new AccessDeniedException();
+            $candidate = ProfileUpdateRequest::ask($id, $person->id, $owner, $area, $message, $this->now());
+            $old = $this->requests->find($person->id, $id);
+            if ($old !== null) {
+                if (
+                    $old->facts()["owner_user_id"] !== $owner->value || $old->facts()["area"] !== $area
+                    || $old->facts()["origin"] !== "owner"
+                ) {
+                    throw new ConcurrentModificationException("This request reference was already used.");
+                }
+                $result = $old->retry("ask", $actor, $candidate->intent("ask", 0, $message));
+            } else {
+                if ($this->requests->pending($person->id, $area)) {
+                    throw new ConcurrentModificationException(
+                        "An active request already exists for this area. Review it first.",
+                    );
+                }
+                $this->requests->save($candidate, null);
+                $this->audit->record($actor, "person.profile_update_asked", $id);
+                $result = $candidate->retry("ask", $actor, $candidate->intent("ask", 0, $message));
+            }
+            if ($result === null) {
+                throw new ConcurrentModificationException("This request reference was already used.");
+            }
+            $this->authorization->person($actor, $person->id, false);
+            return self::confirmation($result, $person->id, false, $area, 'ask');
+        });
+    }
+
+    /**
+     * Staff worklist of requests ready for review across people: an owner reply or an owner's own request. It returns
+     * routing details only, never request wording, and leaves out people this actor may not manage.
+     * @return array{items:list<array<string,mixed>>,before:?string,next_before:?string}
+     */
+    public function reviewQueue(?EntityId $before = null): array
+    {
+        $actor = $this->authorization->actor();
+        $this->authorization->staff($actor);
+        return $this->transactions->run(function () use ($actor, $before): array {
+            $rows = $this->requests->awaitingReview(11, $before);
+            $page = array_slice($rows, 0, 10);
+            $items = [];
+            foreach ($page as $request) {
+                $facts = $request->facts();
+                try {
+                    $person = $this->authorization->person($actor, new EntityId($facts['person_id']), true);
+                } catch (AccessDeniedException | RecordNotFoundException) {
+                    continue;
+                }
+                $this->history->verify($person);
+                $items[] = [
+                    'id' => $facts['id'],
+                    'area' => $facts['area'],
+                    'area_label' => ProfileUpdateRequest::AREAS[$facts['area']],
+                    'origin' => $facts['origin'],
+                    'ready_at' => $facts['responded_at'],
+                    'owner_changed' => $facts['owner_user_id'] !== $person->ownerUserId?->value,
+                    'person' => [
+                        'id' => $person->id->value,
+                        'given_name' => $person->givenName,
+                        'family_name' => $person->familyName,
+                        'institutional_id' => $person->institutionalId->value,
+                    ],
+                ];
+            }
+            $this->audit->record($actor, 'person.profile_review_queue_read', $actor);
+            $confirmed = $this->requests->awaitingReview(11, $before);
+            $facts = static fn(ProfileUpdateRequest $row): array => $row->facts();
+            if (array_map($facts, $rows) !== array_map($facts, $confirmed)) {
+                throw new ConcurrentModificationException('Profile requests changed. Refresh the list.');
+            }
+            $this->authorization->staff($actor);
+            return [
+                'items' => $items,
+                'before' => $before?->value,
+                'next_before' => count($rows) > 10 ? end($page)->facts()['id'] : null,
+            ];
+        });
+    }
+
     public function act(
         ?EntityId $personId,
         EntityId $id,
@@ -334,7 +431,7 @@ final readonly class ProfileUpdateRequestService
     ): array {
         $actor = $this->authorization->actor();
         $person = $this->authorization->person($actor, $personId, $staff);
-        if (!in_array($action, $staff ? ['request', 'close', 'cancel'] : ['respond'], true)) {
+        if (!in_array($action, $staff ? ['request', 'close', 'cancel'] : ['respond', 'ask'], true)) {
             throw new AccessDeniedException();
         }
         return $this->transactions->run(function () use (

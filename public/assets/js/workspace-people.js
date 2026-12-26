@@ -835,5 +835,53 @@ window.createWorkspacePeople = function (ui) {
         window.createAdmissionCasework({ node, request, task, notify }).queue(body,
             (row, accepted) => application({ ...row, followUpBack: () => caseQueue(accepted) }), state, { can, privacyLabels: ui.privacyLabels });
     }
-    return { editProfile, account, contact, education, history, application, caseQueue, admissionPolicy, documentRetention, withdrawalQueue };
+    // Requests ready for staff review across people: routing details only; the wording stays on the person.
+    function profileReviewQueue(before = null) {
+        const labels = window.profileRequestLabels;
+        const body = openDrawer(labels.review_queue, 'PEOPLE', { skipPrivacy: true, record: null });
+        const status = node('p', { role: 'status', class: 'form-text', tabindex: '-1' }, labels.identity_loading);
+        const list = node('ul', { class: 'list-unstyled', 'aria-label': labels.review_queue });
+        const pages = node('nav', { class: 'd-flex flex-wrap gap-2', 'aria-label': labels.profile_pages });
+        body.append(node('p', { class: 'form-text' }, labels.review_queue_help), status, list, pages);
+        const validId = value => typeof value === 'string' && /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(value);
+        const text = value => typeof value === 'string' && value.length > 0 && value.length <= 191;
+        const valid = result => result && result.before === before && Array.isArray(result.items) && result.items.length <= 10
+            && (result.next_before === null || validId(result.next_before))
+            && result.items.every((row, index) => validId(row?.id) && (!before || row.id < before)
+                && (!index || row.id < result.items[index - 1].id) && text(row.area_label)
+                && ['owner', 'staff'].includes(row.origin) && typeof row.owner_changed === 'boolean'
+                && validId(row.person?.id) && text(row.person.given_name) && text(row.person.family_name)
+                && text(row.person.institutional_id));
+        return task(async () => {
+            let result;
+            try {
+                result = await request('/sis/ui/profile-review-requests/' + (before ? `?before=${encodeURIComponent(before)}` : ''));
+            } catch (error) {
+                if (!window.privateWorkflowActive(body)) return;
+                status.setAttribute('role', 'alert');
+                status.textContent = [401, 403, 404].includes(error.status) ? ui.privacyLabels.record_unavailable : labels.review_failed;
+                if (![401, 403, 404].includes(error.status)) pages.append(button(labels.review_retry, () => profileReviewQueue(before)));
+                status.focus();
+                return;
+            }
+            if (!window.privateWorkflowActive(body)) return;
+            if (!valid(result)) {
+                ui.invalidate(body, { retiredTitle: ui.privacyLabels.record_unavailable });
+                return;
+            }
+            list.replaceChildren(...result.items.map(row => node('li', { class: 'border rounded p-3 mb-2' },
+                node('h3', { class: 'h6 mb-1' }, `${row.person.given_name} ${row.person.family_name}`),
+                node('p', { class: 'mb-1 text-break' }, [row.person.institutional_id, row.area_label,
+                    labels.review_origin[row.origin], ...(row.owner_changed ? [labels.review_account_changed] : []),
+                    row.ready_at ? new Date(row.ready_at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : '']
+                    .filter(Boolean).join(' · ')),
+                button(labels.review_open, () => contact({ id: { value: row.person.id },
+                    givenName: row.person.given_name, familyName: row.person.family_name })))));
+            if (!result.items.length) list.append(node('li', {}, labels.review_empty));
+            if (before) pages.append(button(labels.review_first, () => profileReviewQueue(null)));
+            if (result.next_before) pages.append(button(labels.review_older, () => profileReviewQueue(result.next_before)));
+            status.textContent = labels.review_loaded;
+        });
+    }
+    return { editProfile, account, contact, education, history, application, caseQueue, admissionPolicy, documentRetention, withdrawalQueue, profileReviewQueue };
 };

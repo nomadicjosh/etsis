@@ -824,6 +824,10 @@
         if (section === 'students' && can('sis:gradebook:policy')) tools.append(
             tool('Grade policy', () => teachingStudio.gradeChangePolicy(), 'Configure grade correction policy', 'sliders'));
         if (['applications', 'students', 'transcripts'].includes(section) && can('sis:fees:configure')) tools.append(tool(config.service_fee_labels.policies, () => serviceFees.policies(), config.service_fee_labels.policies, 'sliders'));
+        if (section === 'people' && can('sis:person:manage')) {
+            const review = JSON.parse(document.getElementById('profile-request-labels')?.textContent || '{}').review_queue;
+            if (review) tools.append(tool(review, () => peopleStudio.profileReviewQueue(), review, 'inboxes'));
+        }
         if (section === 'applications') tools.append(tool('Follow-up queue', () => peopleStudio.caseQueue(),
             'Open admissions follow-up queue', 'inboxes'));
         if (section === 'applications') tools.append(tool('Withdrawal requests', () => peopleStudio.withdrawalQueue(),

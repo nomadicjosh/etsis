@@ -34,6 +34,17 @@ final readonly class PersonProfileAccess
     {
         $this->roles->lock();
     }
+    /** The signed-in actor holds person management, for staff views that span people. */
+    public function staff(EntityId $actor): void
+    {
+        if (
+            $this->access->authenticatedUserId()->value !== $actor->value
+            || $this->access->requirePermission('sis:person:manage')->value !== $actor->value
+        ) {
+            throw new AccessDeniedException('Person-management permission is required.');
+        }
+    }
+
     public function person(EntityId $actor, ?EntityId $expectedPerson, bool $staff): Person
     {
         if ($this->access->authenticatedUserId()->value !== $actor->value) {

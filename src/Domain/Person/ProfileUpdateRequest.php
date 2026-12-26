@@ -23,6 +23,12 @@ final class ProfileUpdateRequest
         "photo" => "Profile photo",
     ];
 
+    /**
+     * Areas an owner may raise themselves: facts they cannot change in their own editors. Contact, addresses,
+     * emergency contacts and educational background are edited directly by the owner instead.
+     */
+    public const array OWNER_AREAS = ["identity", "photo"];
+
     private function __construct(#[\SensitiveParameter] private array $data)
     {
     }
@@ -68,6 +74,7 @@ final class ProfileUpdateRequest
             "person_id" => $person->value,
             "owner_user_id" => $owner->value,
             "area" => $area,
+            "origin" => "staff",
             "status" => "requested",
             "version" => 0,
             "instructions" => $message,
@@ -79,6 +86,45 @@ final class ProfileUpdateRequest
             "receipts" => [],
         ]);
         $request->receipt("request", $actor, $request->intent("request", 0, $message));
+        return $request;
+    }
+
+    /**
+     * The owner asks the office to review a fact they cannot correct themselves. The request starts ready for staff
+     * review, with the owner's message as its only text; staff close or cancel it with an owner-visible note.
+     */
+    public static function ask(
+        EntityId $id,
+        EntityId $person,
+        EntityId $owner,
+        string $area,
+        #[\SensitiveParameter] string $message,
+        string $at,
+    ): self {
+        if (!in_array($area, self::OWNER_AREAS, true)) {
+            throw new ValidationException([
+                ["field" => "area", "message" => "Choose recorded identity or profile photo."],
+            ]);
+        }
+        $message = self::message($message);
+        $request = new self([
+            "purpose" => "person.profile_update",
+            "id" => $id->value,
+            "person_id" => $person->value,
+            "owner_user_id" => $owner->value,
+            "area" => $area,
+            "origin" => "owner",
+            "status" => "responded",
+            "version" => 0,
+            "instructions" => null,
+            "response" => $message,
+            "resolution" => null,
+            "created_at" => $at,
+            "responded_at" => $at,
+            "resolved_at" => null,
+            "receipts" => [],
+        ]);
+        $request->receipt("ask", $owner, $request->intent("ask", 0, $message));
         return $request;
     }
 
@@ -172,6 +218,7 @@ final class ProfileUpdateRequest
             array_flip([
                 "id",
                 "area",
+                "origin",
                 "status",
                 "version",
                 "instructions",
@@ -187,14 +234,20 @@ final class ProfileUpdateRequest
     public static function restore(#[\SensitiveParameter] array $data): self
     {
         try {
-            $fields = ['purpose', 'id', 'person_id', 'owner_user_id', 'area', 'status', 'version',
+            // Requests saved before owners could raise them carry no origin: every one of them was staff-raised.
+            if (!array_key_exists('origin', $data) && count($data) === 14) {
+                $data = array_slice($data, 0, 5, true) + ['origin' => 'staff'] + array_slice($data, 5, null, true);
+            }
+            $fields = ['purpose', 'id', 'person_id', 'owner_user_id', 'area', 'origin', 'status', 'version',
                 'instructions', 'response', 'resolution', 'created_at', 'responded_at', 'resolved_at', 'receipts'];
+            $owner = ($data['origin'] ?? null) === 'owner';
             if (
-                array_diff($fields, array_keys($data)) !== [] || count($data) !== 14 ||
+                array_diff($fields, array_keys($data)) !== [] || count($data) !== 15 ||
                 ($data["purpose"] ?? null) !== "person.profile_update" ||
+                !in_array($data['origin'], ['staff', 'owner'], true) ||
                 !is_array($data["receipts"]) ||
                 count($data["receipts"]) > 3 ||
-                !isset($data["receipts"]["request"]) ||
+                !isset($data["receipts"][$owner ? "ask" : "request"]) ||
                 !in_array($data["status"], ["requested", "responded", "closed", "cancelled"], true)
             ) {
                 throw new CorruptHistoryException();
@@ -210,16 +263,30 @@ final class ProfileUpdateRequest
                     throw new CorruptHistoryException();
                 }
             }
-            $request = self::create(
-                new EntityId($data["id"]),
-                new EntityId($data["person_id"]),
-                new EntityId($data["owner_user_id"]),
-                new EntityId($data["receipts"]["request"]["actor_id"]),
-                $data["area"],
-                $data["instructions"],
-                $data["created_at"],
-            );
-            if ($data["response"] !== null) {
+            if ($owner) {
+                if ($data['receipts']['ask']['actor_id'] !== $data['owner_user_id']) {
+                    throw new CorruptHistoryException();
+                }
+                $request = self::ask(
+                    new EntityId($data["id"]),
+                    new EntityId($data["person_id"]),
+                    new EntityId($data["owner_user_id"]),
+                    $data["area"],
+                    $data["response"],
+                    $data["created_at"],
+                );
+            } else {
+                $request = self::create(
+                    new EntityId($data["id"]),
+                    new EntityId($data["person_id"]),
+                    new EntityId($data["owner_user_id"]),
+                    new EntityId($data["receipts"]["request"]["actor_id"]),
+                    $data["area"],
+                    $data["instructions"],
+                    $data["created_at"],
+                );
+            }
+            if (!$owner && $data["response"] !== null) {
                 $actor = new EntityId($data["receipts"]["respond"]["actor_id"]);
                 if ($actor->value !== $data["owner_user_id"]) {
                     throw new CorruptHistoryException();
