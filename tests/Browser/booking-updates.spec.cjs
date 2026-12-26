@@ -5,9 +5,9 @@ const booking = '01K00000000000000000000031';
 const instant = '2026-08-10T17:00:00.000000Z';
 const item = version => ({ id: booking, title: 'Fictional <img src=x onerror=alert(1)> seminar',
     version, kind: 'rescheduled', label: 'Meeting rescheduled', status: 'cancelled',
-    updated_at: instant, updated_local: 'Aug 10, 2026 at 10:00 am PDT', unread: true });
-const meeting = (hour, cancelled) => ({ local_start: `Aug 12, 2026 at ${hour}:00 am PDT`,
-    local_end: `Aug 12, 2026 at ${hour + 1}:00 am PDT`, cancelled });
+    updated_at: instant, updated_local: 'Aug 10, 2026 at 10:00 am Pacific Daylight Time', unread: true });
+const meeting = (hour, cancelled) => ({ local_start: `Aug 12, 2026 at ${hour}:00 am Pacific Daylight Time`,
+    local_end: `Aug 12, 2026 at ${hour + 1}:00 am Pacific Daylight Time`, cancelled });
 const detail = version => ({ ...item(version), unread_count: 1, booking: { status: 'cancelled', location: 'Fictional library',
     room_code: 'LIB.101', timezone: 'America/Los_Angeles', meetings: [meeting(9, true)] },
     replacement: { status: 'approved', location: 'Online', room_code: null,

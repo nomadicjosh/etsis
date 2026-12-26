@@ -87,7 +87,7 @@ test('a student sees prioritized next steps with text priorities, institution-ti
     await expect(items.nth(0)).toContainText('Action required by a deadline');
     await expect(items.nth(0)).toContainText('A seat is offered in BIO-110 02. Accept it before the offer ends.');
     await expect(items.nth(0).locator('time')).toHaveAttribute('datetime', '2026-08-12T17:00:00Z');
-    await expect(items.nth(0).locator('time')).toContainText(/10:00\sAM\sPDT/);
+    await expect(items.nth(0).locator('time')).toContainText(/10:00\sAM\sPacific Daylight Time/);
     await expect(items.nth(1)).toContainText('Review and respond to “Fall housing terms” (Fall 2026).');
     await expect(items.nth(1)).toContainText('Due Aug 20, 2026');
     await expect(items.nth(2)).toContainText('Action required');
@@ -95,7 +95,7 @@ test('a student sees prioritized next steps with text priorities, institution-ti
     await expect(items.nth(3)).toContainText('You have a balance of $1,250.00 due.');
     await expect(items.nth(4)).toContainText('For your information');
     // 07:00 UTC is midnight in Los Angeles: the window ends with Aug 30 there, and the zone is named.
-    await expect(items.nth(4)).toContainText(/Closes at the end of Aug 30, 2026 \(midnight PDT\)/);
+    await expect(items.nth(4)).toContainText(/Closes at the end of Aug 30, 2026 \(midnight Pacific Daylight Time\)/);
     await expect(items.nth(4)).not.toContainText('12:00 AM');
     await expect(list(page)).not.toContainText('your time');
     await expect(items.nth(4).locator('time')).toHaveAttribute('datetime', '2026-08-31T07:00:00Z');
@@ -121,11 +121,11 @@ test.describe('a student whose device is in another time zone', () => {
         const items = list(page).locator('ol > li');
         await expect(items).toHaveCount(7);
         // 17:00 UTC is 10:00 AM in Los Angeles and 2:00 AM the next day in Tokyo.
-        await expect(items.nth(0)).toContainText(/10:00\sAM\sPDT/);
-        await expect(items.nth(0)).toContainText(/\(Aug 13, 2026, 2:00\sAM\sGMT\+9 your time\)/);
+        await expect(items.nth(0)).toContainText(/10:00\sAM\sPacific Daylight Time/);
+        await expect(items.nth(0)).toContainText(/\(Aug 13, 2026, 2:00\sAM\sJapan Standard Time your time\)/);
         // Midnight in Los Angeles is 4:00 PM in Tokyo on Aug 31.
-        await expect(items.nth(4)).toContainText(/Closes at the end of Aug 30, 2026 \(midnight PDT\)/);
-        await expect(items.nth(4)).toContainText(/\(Aug 31, 2026, 4:00\sPM\sGMT\+9 your time\)/);
+        await expect(items.nth(4)).toContainText(/Closes at the end of Aug 30, 2026 \(midnight Pacific Daylight Time\)/);
+        await expect(items.nth(4)).toContainText(/\(Aug 31, 2026, 4:00\sPM\sJapan Standard Time your time\)/);
         // A calendar due date has no time of day, so it is not converted.
         await expect(items.nth(1)).not.toContainText('your time');
         await accessible(page);
@@ -219,10 +219,10 @@ test('advising, lottery and fee steps name the program, amount and moment, and l
         'Your application fee for Fictional Nursing is settled. Finish and submit your application.');
     // A lottery drawn at midnight is a moment, not the end of a day.
     await expect(items.nth(3)).toContainText('You are in the waitlist lottery for HIST-101 01. Your place is set when the lottery is drawn.');
-    await expect(items.nth(3)).toContainText(/Drawn Aug 15, 2026, 12:00\sAM\sPDT/);
+    await expect(items.nth(3)).toContainText(/Drawn Aug 15, 2026, 12:00\sAM\sPacific Daylight Time/);
     await expect(items.nth(3)).not.toContainText('end of');
     await expect(items.nth(4)).toContainText('You have an advising appointment with Avery Fictional for PSY-AA.');
-    await expect(items.nth(4)).toContainText(/Starts Aug 12, 2026, 9:00\sAM\sPDT/);
+    await expect(items.nth(4)).toContainText(/Starts Aug 12, 2026, 9:00\sAM\sPacific Daylight Time/);
     await expect(items.nth(4).locator('time')).toHaveAttribute('datetime', '2026-08-12T16:00:00Z');
     await expect(list(page)).not.toContainText('your time');
     await expect(items.nth(5)).toContainText('We couldn’t check fees right now.');
@@ -241,8 +241,8 @@ test.describe('advising and lottery moments on a device in another time zone', (
         const items = list(page).locator('ol > li');
         await expect(items).toHaveCount(6);
         // 16:00 UTC is 9:00 AM in Los Angeles and 1:00 AM the next day in Tokyo.
-        await expect(items.nth(4)).toContainText(/Starts Aug 12, 2026, 9:00\sAM\sPDT \(Aug 13, 2026, 1:00\sAM\sGMT\+9 your time\)/);
-        await expect(items.nth(3)).toContainText(/\(Aug 15, 2026, 4:00\sPM\sGMT\+9 your time\)/);
+        await expect(items.nth(4)).toContainText(/Starts Aug 12, 2026, 9:00\sAM\sPacific Daylight Time \(Aug 13, 2026, 1:00\sAM\sJapan Standard Time your time\)/);
+        await expect(items.nth(3)).toContainText(/\(Aug 15, 2026, 4:00\sPM\sJapan Standard Time your time\)/);
         // A calendar due date is not converted.
         await expect(items.nth(0)).not.toContainText('your time');
         await accessible(page);

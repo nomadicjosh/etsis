@@ -109,7 +109,7 @@
             window.campusTime
                 ? window.campusTime.recordText(value)
                 : new Date(value).toLocaleString(undefined, {
-                      timeZoneName: "short",
+                      timeZoneName: "long",
                   });
         const basis = (value) =>
             node(

@@ -413,7 +413,7 @@ test('scheduled campaign review binds the local time and keeps browser delivery 
         else if (path.endsWith('/delivery-review/')) {
             const day = payload.send_at?.slice(8, 10);
             timing = payload.send_at ? { utc: `2026-11-${day}T18:00:00.000000Z`, timezone: 'America/Los_Angeles',
-                display: `Nov ${day}, 2026 at 10:00 am PST · America/Los_Angeles` } : null;
+                display: `Nov ${day}, 2026 at 10:00 am Pacific Standard Time` } : null;
             result = { review_token: `fictional-review-${payload.send_at || 'now'}`, subject: 'Fictional notice',
                 body: 'Fictional message.', send_after: timing, recipients: [{ name: 'Alex Example', institutional_id: 'F-001' }] };
         } else if (path.endsWith('/delivery-confirm/')) { authorized = true; result = { status: 'active' }; }
@@ -440,7 +440,7 @@ test('scheduled campaign review binds the local time and keeps browser delivery 
     await date.fill('2026-11-17T10:00');
     await expect(page.getByRole('button', { name: 'Confirm scheduled delivery', exact: true })).toBeDisabled();
     await page.getByRole('button', { name: 'Update delivery review', exact: true }).click();
-    await expect(page.getByRole('region', { name: 'Message delivery review', exact: true })).toContainText('Nov 17, 2026 at 10:00 am PST');
+    await expect(page.getByRole('region', { name: 'Message delivery review', exact: true })).toContainText('Nov 17, 2026 at 10:00 am Pacific Standard Time');
     await page.setViewportSize({ width: 375, height: 812 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     const scan = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze();
@@ -448,7 +448,7 @@ test('scheduled campaign review binds the local time and keeps browser delivery 
     expect(calls.some(item => item.path.endsWith('/delivery-confirm/'))).toBe(false);
     await page.getByRole('button', { name: 'Confirm scheduled delivery', exact: true }).click();
     await expect(page.locator('#drawer-body')).toContainText('Scheduled and waiting.');
-    await expect(page.locator('#drawer-body')).toContainText('Scheduled start: Nov 17, 2026 at 10:00 am PST');
+    await expect(page.locator('#drawer-body')).toContainText('Scheduled start: Nov 17, 2026 at 10:00 am Pacific Standard Time');
     expect(calls.find(item => item.path.endsWith('/delivery-confirm/'))).toMatchObject({
         payload: { review_token: 'fictional-review-2026-11-17T10:00' }, csrf: 'fictional-test-token',
     });

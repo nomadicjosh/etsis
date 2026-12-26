@@ -58,8 +58,8 @@ test.describe('on a device in the institution time zone', () => {
     test.use({ timezoneId: 'America/Los_Angeles' });
     test('the window names the zone, ends a midnight close on the previous day and adds no second time', async ({ page }) => {
         const line = await render(page, review({ closes_at: '2026-08-31T07:00:00+00:00' }));
-        await expect(line).toContainText(/Registration window: Aug 1, 2026, 9:00\sAM\sPDT through the end of Aug 30, 2026 \(midnight PDT\)\./);
-        await expect(line.locator('time[datetime="2026-08-31T07:00:00+00:00"]')).toHaveText('Aug 30, 2026 (midnight PDT)');
+        await expect(line).toContainText(/Registration window: Aug 1, 2026, 9:00\sAM\sPacific Daylight Time through the end of Aug 30, 2026 \(midnight Pacific Daylight Time\)\./);
+        await expect(line.locator('time[datetime="2026-08-31T07:00:00+00:00"]')).toHaveText('Aug 30, 2026 (midnight Pacific Daylight Time)');
         await expect(line).toContainText('Maximum 6 courses. Published policy verified.');
         await expect(line).not.toContainText('your time');
         await accessible(page);
@@ -70,12 +70,12 @@ test.describe('on a device in another time zone', () => {
     test.use({ timezoneId: 'Asia/Tokyo' });
     test('the window adds the student\'s own time beside each institution time', async ({ page }) => {
         const line = await render(page, review({ closes_at: '2026-08-31T07:00:00+00:00' }));
-        await expect(line).toContainText(/9:00\sAM\sPDT \(Aug 2, 2026, 1:00\sAM\sGMT\+9 your time\)/);
-        await expect(line).toContainText(/through the end of Aug 30, 2026 \(midnight PDT\) \(Aug 31, 2026, 4:00\sPM\sGMT\+9 your time\)\./);
+        await expect(line).toContainText(/9:00\sAM\sPacific Daylight Time \(Aug 2, 2026, 1:00\sAM\sJapan Standard Time your time\)/);
+        await expect(line).toContainText(/through the end of Aug 30, 2026 \(midnight Pacific Daylight Time\) \(Aug 31, 2026, 4:00\sPM\sJapan Standard Time your time\)\./);
         await accessible(page);
     });
     test('a close that is not midnight is shown as the institution time', async ({ page }) => {
         const line = await render(page, review({ closes_at: '2026-09-01T00:30:00+00:00' }));
-        await expect(line).toContainText(/through Aug 31, 2026, 5:30\sPM\sPDT \(Sep 1, 2026, 9:30\sAM\sGMT\+9 your time\)\./);
+        await expect(line).toContainText(/through Aug 31, 2026, 5:30\sPM\sPacific Daylight Time \(Sep 1, 2026, 9:30\sAM\sJapan Standard Time your time\)\./);
     });
 });

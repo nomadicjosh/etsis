@@ -17,6 +17,7 @@ use Domain\Shared\Persistence\UnitOfWork;
 use Domain\Shared\Security\StudentAccess;
 use Domain\Shared\Service\Clock;
 use Domain\Shared\ValueObject\EntityId;
+use Domain\Shared\ValueObject\ZoneName;
 use InvalidArgumentException;
 
 use function Codefy\Framework\Helpers\trans;
@@ -124,8 +125,9 @@ final readonly class BookingUpdatesService
             'version' => (int) $row['notice_version'], 'kind' => $row['notice_kind'],
             'label' => BookingUpdateKind::from($row['notice_kind'])->label(),
             'updated_at' => $row['notice_at'],
-            'updated_local' => new DateTimeImmutable($row['notice_at'])->setTimezone($this->clock->now()->getTimezone())
-                ->format('M j, Y \a\t g:i a T'),
+            'updated_local' => ZoneName::at(
+                new DateTimeImmutable($row['notice_at'])->setTimezone($this->clock->now()->getTimezone()),
+            ),
             'unread' => $row['seen_notice_version'] === null
                 || (int) $row['seen_notice_version'] < (int) $row['notice_version']];
     }
@@ -142,8 +144,8 @@ final readonly class BookingUpdatesService
             'meetings' => array_map(static fn($meeting): array => [
                 'starts_at' => $meeting->time->startsAt->format(DATE_ATOM),
                 'ends_at' => $meeting->time->endsAt->format(DATE_ATOM),
-                'local_start' => $meeting->time->startsAt->setTimezone($zone)->format('M j, Y \a\t g:i a T'),
-                'local_end' => $meeting->time->endsAt->setTimezone($zone)->format('M j, Y \a\t g:i a T'),
+                'local_start' => ZoneName::at($meeting->time->startsAt->setTimezone($zone)),
+                'local_end' => ZoneName::at($meeting->time->endsAt->setTimezone($zone)),
                 'cancelled' => $booking->status === 'cancelled' || $meeting->cancelledAt !== null,
             ], $items)];
     }

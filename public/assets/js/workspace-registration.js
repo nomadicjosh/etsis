@@ -379,7 +379,7 @@ window.createWorkspaceRegistration = function (ui) {
         const zoned = (value, zone) => {
             try {
                 return new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short", timeZone: zone,
-                    timeZoneName: "short" }).format(new Date(value));
+                    timeZoneName: "long" }).format(new Date(value));
             } catch {
                 return new Date(value).toLocaleString();
             }

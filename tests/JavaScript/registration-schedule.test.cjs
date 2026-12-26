@@ -527,11 +527,11 @@ test("readiness explains the accepted window and distinguishes published self-re
     assert.match(details, /Maximum 6 courses/);
     assert.match(details, /Published policy verified/);
     // The window names the institution's zone; a midnight close ends the previous day there.
-    assert.match(details, /Registration window: Aug 1, 2026, 9:00\sAM PDT/);
-    assert.match(details, /through the end of Aug 30, 2026 \(midnight PDT\)/);
+    assert.match(details, /Registration window: Aug 1, 2026, 9:00\sAM Pacific Daylight Time/);
+    assert.match(details, /through the end of Aug 30, 2026 \(midnight Pacific Daylight Time\)/);
     if (Intl.DateTimeFormat().resolvedOptions().timeZone === "Asia/Tokyo") {
-        assert.match(details, /PDT \(Aug 2, 2026, 1:00\sAM GMT\+9 your time\)/);
-        assert.match(details, /PDT\) \(Aug 31, 2026, 4:00\sPM GMT\+9 your time\)/);
+        assert.match(details, /Pacific Daylight Time \(Aug 2, 2026, 1:00\sAM Japan Standard Time your time\)/);
+        assert.match(details, /Pacific Daylight Time\) \(Aug 31, 2026, 4:00\sPM Japan Standard Time your time\)/);
     } else if (Intl.DateTimeFormat().resolvedOptions().timeZone === "America/Los_Angeles") {
         assert.doesNotMatch(details, /your time/);
     }

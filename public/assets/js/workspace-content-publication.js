@@ -4,7 +4,7 @@ window.createCampusContentPublication = function (ui) {
     const { node, request, task, openDrawer, recordSummary, badge, edit, saved } = ui;
     let sequence = 0;
     const stamp = (value) =>
-        value ? new Date(value).toLocaleString(undefined, { timeZoneName: "short" }) : null;
+        value ? new Date(value).toLocaleString(undefined, { timeZoneName: "long" }) : null;
     const button = (label, run, style = "btn-outline-primary") =>
         node(
             "button",

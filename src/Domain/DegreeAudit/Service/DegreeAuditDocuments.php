@@ -10,6 +10,7 @@ use Domain\Portal\ValueObject\StudentDegreeProgress;
 use Domain\Shared\Exception\ValidationException;
 use Domain\Shared\Service\Clock;
 use Domain\Shared\ValueObject\EntityId;
+use Domain\Shared\ValueObject\ZoneName;
 use Domain\Transcript\ValueObject\TranscriptIssuer;
 
 /**
@@ -169,7 +170,7 @@ final readonly class DegreeAuditDocuments
                 'institutional_id' => $person->institutionalId->value,
             ],
             'as_of' => $this->clock->now()->format('Y-m-d'),
-            'generated_at' => $this->clock->now()->format('Y-m-d H:i T'),
+            'generated_at' => $this->clock->now()->format('Y-m-d H:i') . ' ' . ZoneName::of($this->clock->now()),
             'test' => $test,
             'scope' => $scope,
             'program' => $program,

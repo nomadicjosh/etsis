@@ -712,7 +712,7 @@ for (const [state, deadline] of [
         await page.getByRole('button', { name: /^Next steps/ }).first().press('Enter');
         const region = page.getByRole('region', { name: 'Application next steps', exact: true });
         // A date-only deadline reads as the end of that day in the zone it was chosen in, named.
-        await expect(region).toContainText(/Offer response deadline · end of Feb 28, 2027 \(11:59\sPM EST\)/);
+        await expect(region).toContainText(/Offer response deadline · end of Feb 28, 2027 \(11:59\sPM Eastern Standard Time\)/);
         await expect(region.locator('time')).toHaveAttribute('datetime', '2027-02-28T23:59:59-05:00');
         current.offer_status = state;
         current.offer_respond_by = deadline;

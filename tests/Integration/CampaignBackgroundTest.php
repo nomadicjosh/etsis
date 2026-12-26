@@ -579,7 +579,7 @@ final class CampaignBackgroundTest extends TestCase
         self::assertSame('America/Los_Angeles', $background->setup($id)['timezone']);
         $review = $background->review($id, '2026-08-11T09:00', 'America/Los_Angeles');
         self::assertSame('2026-08-11T16:00:00.000000Z', $review['send_after']['utc']);
-        self::assertStringContainsString('9:00 am PDT', $review['send_after']['display']);
+        self::assertStringContainsString('9:00 am Pacific Daylight Time', $review['send_after']['display']);
         $state = $background->confirm($id, $review['review_token']);
         self::assertTrue($state['waiting']);
         self::assertSame(0, $background->run()['examined']);

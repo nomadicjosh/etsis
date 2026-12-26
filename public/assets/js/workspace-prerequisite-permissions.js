@@ -14,7 +14,7 @@ window.createWorkspacePrerequisitePermissions = function (ui) {
     const equalApproval = (a, b) => a === null || b === null ? a === b : a.term_id === b.term_id && a.course_version_id === b.course_version_id && Date.parse(a.expires_at) === Date.parse(b.expires_at);
     const sectionValid = value => value && id(value.id) && ['code', 'course_title', 'term_code'].every(key => text(value[key]) && value[key].trim() !== '');
     const summary = (value, label = L.approved) => value
-        ? label.replace('{expiry}', new Date(value.expires_at).toLocaleString(undefined, { timeZoneName: 'short' }))
+        ? label.replace('{expiry}', new Date(value.expires_at).toLocaleString(undefined, { timeZoneName: 'long' }))
         : L.none;
     const localTime = stamp => {
         if (!stamp) return '';

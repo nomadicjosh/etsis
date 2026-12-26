@@ -51,7 +51,7 @@ window.createStaffWaitlists = function (ui) {
         ? Object.fromEntries(Object.keys(value).sort().map(key => [key, canonical(value[key])])) : value;
     const samePolicy = (left, right) => JSON.stringify(canonical(left)) === JSON.stringify(canonical(right));
     const localDate = (value, timeZone = undefined) => new Intl.DateTimeFormat(undefined, { year: 'numeric', month: 'short',
-        day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short', ...(timeZone ? { timeZone } : {}) })
+        day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'long', ...(timeZone ? { timeZone } : {}) })
         .format(new Date(value));
     const policyText = policy => {
         const base = (policy.allocation !== 'timed_offer' ? t.policy_summary
@@ -80,7 +80,7 @@ window.createStaffWaitlists = function (ui) {
         && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(offer.expires_at) && Number.isFinite(Date.parse(offer.expires_at))
         && typeof offer.open === 'boolean' && zone(offer.timezone) && Object.keys(offer).length === 3;
     const offerDate = offer => new Intl.DateTimeFormat(undefined, { year: 'numeric', month: 'short', day: 'numeric',
-        hour: 'numeric', minute: '2-digit', timeZoneName: 'short', timeZone: offer.timezone }).format(new Date(offer.expires_at));
+        hour: 'numeric', minute: '2-digit', timeZoneName: 'long', timeZone: offer.timezone }).format(new Date(offer.expires_at));
     const paragraph = value => node('p', { class: 'text-break' }, value);
     const validPriority = (priority, ranked, groups) => !ranked ? priority === undefined
         : priority && Object.keys(priority).length === 3 && integer(priority.rank, groups.length + 1) && priority.rank >= 1

@@ -29,7 +29,7 @@ window.createEarnedCeus = function (ui) {
         && value.first_version === command.expected_position + 1;
     const quantity = value => window.earnedCeuText(value, L);
     const time = value => value === null ? L.earned_date_unknown : new Intl.DateTimeFormat(undefined, {
-        year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short',
+        year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'long',
     }).format(new Date(value));
     const heading = label => node('h3', { class: 'h5 text-break', tabindex: '-1' }, label);
     const paragraph = label => node('p', { class: 'text-break' }, label);

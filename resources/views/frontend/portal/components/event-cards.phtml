@@ -20,7 +20,7 @@
             <article class="campus-public-event">
                 <p class="campus-eyebrow">
                     <time datetime="<?= $this->esc($event['starts_at']); ?>">
-            <?= $this->esc($date->format('M j · g:i a T')); ?>
+            <?= $this->esc($date->format('M j · g:i a') . ' ' . \Domain\Shared\ValueObject\ZoneName::of($date)); ?>
                     </time>
                 </p>
                 <h3 class="h5"><?= $this->esc($event['title']); ?></h3>

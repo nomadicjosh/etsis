@@ -21,28 +21,29 @@ window.campusTime = (function () {
         }
     };
     const options = { year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit',
-        timeZoneName: 'short' };
+        timeZoneName: 'long' };
     /** The instant in the institution's zone, with the zone named. */
     const instant = (at, timezone) => new Date(at).toLocaleString(undefined, { ...options, timeZone: zone(timezone) });
     /** A calendar date (YYYY-MM-DD), never shifted between zones. */
     const day = on => new Date(`${on}T12:00:00Z`).toLocaleDateString(undefined, {
         timeZone: 'UTC', year: 'numeric', month: 'short', day: 'numeric' });
     /**
-     * The end of a day in the institution's zone, else null: "Aug 30, 2026 (midnight PDT)" for an instant at exactly
-     * midnight (the end of the previous day), or "Aug 12, 2026 (11:59 PM PDT)" for the day's last second, which is
-     * how a deadline chosen as a date is saved. The second form needs the page's end_of_day_at label.
+     * The end of a day in the institution's zone, else null: "Aug 30, 2026 (midnight Pacific Daylight Time)" for an
+     * instant at exactly midnight (the end of the previous day), or "Aug 12, 2026 (11:59 PM Pacific Daylight Time)"
+     * for the day's last second, which is how a deadline chosen as a date is saved. The second form needs the page's
+     * end_of_day_at label. Zones are named in full: an abbreviation such as "CST" is ambiguous across countries.
      */
     const endOfDay = (at, timezone, midnightLabel, lastSecondLabel = null) => {
         const parts = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: zone(timezone), hourCycle: 'h23',
             year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit',
-            timeZoneName: 'short' }).formatToParts(new Date(at)).map(part => [part.type, part.value]));
+            timeZoneName: 'long' }).formatToParts(new Date(at)).map(part => [part.type, part.value]));
         if (parts.hour === '23' && parts.minute === '59' && parts.second === '59') {
             const label = lastSecondLabel ?? labels.end_of_day_at;
             if (typeof label !== 'string') return null;
             const date = new Date(Date.UTC(+parts.year, +parts.month - 1, +parts.day)).toLocaleDateString(undefined, {
                 timeZone: 'UTC', year: 'numeric', month: 'short', day: 'numeric' });
             const time = new Date(at).toLocaleTimeString(undefined, { timeZone: zone(timezone), hour: 'numeric',
-                minute: '2-digit', timeZoneName: 'short' });
+                minute: '2-digit', timeZoneName: 'long' });
             return fill(label, { date, time });
         }
         if (parts.hour !== '00' || parts.minute !== '00' || parts.second !== '00') return null;
@@ -57,7 +58,10 @@ window.campusTime = (function () {
             return null;
         }
     })();
-    /** "(Aug 31, 2026, 4:00 PM GMT+9 your time)" only when the device zone shows a different wall-clock time. */
+    /**
+     * "(Aug 31, 2026, 4:00 PM Japan Standard Time your time)" only when the device zone shows a different wall-clock
+     * time.
+     */
     const yourTime = (at, timezone, yourLabel) => {
         if (!device || device === zone(timezone)) return null;
         const same = value => new Date(at).toLocaleString('en-US', { timeZone: value, hour12: false });

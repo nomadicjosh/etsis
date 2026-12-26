@@ -51,7 +51,7 @@ for (const staff of [false, true]) {
     });
 }
 
-for (const [device, local] of [['America/Los_Angeles', null], ['Asia/Tokyo', /\(Aug 13, 2026, 3:59\sPM GMT\+9 your time\)/]]) {
+for (const [device, local] of [['America/Los_Angeles', null], ['Asia/Tokyo', /\(Aug 13, 2026, 3:59\sPM Japan Standard Time your time\)/]]) {
     test.describe(`an offer deadline on a device in ${device}`, () => {
         test.use({ timezoneId: device });
         test('reads as the end of the chosen day in the institution zone, named', async ({ page }) => {
@@ -85,7 +85,7 @@ for (const [device, local] of [['America/Los_Angeles', null], ['Asia/Tokyo', /\(
             });
             await page.getByRole('button', { name: 'Admission offer', exact: true }).press('Enter');
             const offer = page.locator('#offer');
-            await expect(offer).toContainText(/Respond by the end of Aug 12, 2026 \(11:59\sPM PDT\)/);
+            await expect(offer).toContainText(/Respond by the end of Aug 12, 2026 \(11:59\sPM Pacific Daylight Time\)/);
             await expect(offer.locator('time')).toHaveAttribute('datetime', '2026-08-12T23:59:59-07:00');
             if (local) await expect(offer).toContainText(local);
             else await expect(offer).not.toContainText('your time');

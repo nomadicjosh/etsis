@@ -19,6 +19,7 @@ use Domain\Shared\Security\StudentAccess;
 use Domain\Shared\Service\Clock;
 use Domain\Shared\ValueObject\EntityId;
 use Domain\Shared\ValueObject\LocalDateTime;
+use Domain\Shared\ValueObject\ZoneName;
 use DomainException;
 use Throwable;
 
@@ -518,8 +519,8 @@ final readonly class CampaignBackgroundService
             return null;
         }
         $zone = $this->clock->now()->getTimezone();
-        return ['utc' => $utc, 'display' => new DateTimeImmutable($utc)->setTimezone($zone)
-            ->format('M j, Y \a\t g:i a T') . ' · ' . $zone->getName(), 'timezone' => $zone->getName()];
+        return ['utc' => $utc, 'display' => ZoneName::at(new DateTimeImmutable($utc)->setTimezone($zone)),
+            'timezone' => $zone->getName()];
     }
 
     private function timestamp(): string

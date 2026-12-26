@@ -672,9 +672,9 @@ test.describe('enrollment history times on a staff device in another time zone',
         await page.getByRole('button', { name: 'Registration history', exact: true }).click();
         const decisions = page.getByRole('region', { name: 'Recorded registration decisions', exact: true });
         // 17:00 UTC is 10:00 AM in Los Angeles and 2:00 AM the next day in Tokyo; raw timestamps are not shown.
-        await expect(decisions).toContainText(/Aug 10, 2026, 10:00\sAM PDT \(Aug 11, 2026, 2:00\sAM GMT\+9 your time\)/);
+        await expect(decisions).toContainText(/Aug 10, 2026, 10:00\sAM Pacific Daylight Time \(Aug 11, 2026, 2:00\sAM Japan Standard Time your time\)/);
         // A recorded midnight stays an exact time rather than the end of the previous day.
-        await expect(decisions).toContainText(/Aug 11, 2026, 12:00\sAM PDT \(Aug 11, 2026, 4:00\sPM GMT\+9 your time\)/);
+        await expect(decisions).toContainText(/Aug 11, 2026, 12:00\sAM Pacific Daylight Time \(Aug 11, 2026, 4:00\sPM Japan Standard Time your time\)/);
         await expect(decisions).not.toContainText('2026-08-10T17:00:00Z');
         expect(f.errors).toEqual([]);
     });

@@ -123,7 +123,7 @@
       const stamp = (value) =>
         window.campusTime
           ? window.campusTime.recordText(value)
-          : new Date(value).toLocaleString(undefined, { timeZoneName: "short" });
+          : new Date(value).toLocaleString(undefined, { timeZoneName: "long" });
       const recorder = (name) => name || text("unavailable_account");
       const button = (key, run, style = "btn-outline-secondary") =>
         node(

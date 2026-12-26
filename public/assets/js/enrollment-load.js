@@ -4,7 +4,7 @@ window.createEnrollmentLoadReview = function (ui) {
     const { node, request, task, historyCheckLabels: labels = {} } = ui;
     const policyLabels = JSON.parse(document.getElementById('enrollment-load-labels').textContent);
     const t = (key, values = {}) => policyLabels[key].replace(/\{([a-z_]+)\}/g, (_, key) => String(values[key] ?? ''));
-    const dates = new Intl.DateTimeFormat(undefined, { year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' });
+    const dates = new Intl.DateTimeFormat(undefined, { year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'long' });
     const publication = policy => t('publication', { version: policy.publication_version, date: dates.format(new Date(policy.published_at)) });
     const threshold = band => t('threshold', { label: band.label, credits: credits(band.min_credits_milli) });
     const policyBasis = policy => node('div', { class: 'small mb-2' },

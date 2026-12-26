@@ -1104,7 +1104,7 @@ test('an offered seat shows its institution-time deadline with accept and declin
     await expect(body).toContainText('A seat is held for you.');
     const deadline = body.locator('time[datetime="2026-08-12T17:00:00Z"]');
     await expect(deadline).toContainText(/10:00/);
-    await expect(deadline).toContainText(/PDT|GMT-7/);
+    await expect(deadline).toContainText(/Pacific Daylight Time|GMT-07:00/);
     await expect(page.getByRole('button', { name: 'Accept seat offer: review registration and fees', exact: true })).toBeVisible();
     await page.setViewportSize({ width: 320, height: 812 });
     await accessible(page);
@@ -1134,8 +1134,8 @@ test.describe('waitlist times on a device in the institution time zone', () => {
     test.use({ timezoneId: 'America/Los_Angeles' });
     test('a midnight offer deadline ends the previous day with the zone named and no second time', async ({ page }) => {
         const { f, body } = await openOwnWaitlist(page, timedOffer('2026-08-31T07:00:00Z'));
-        await expect(body).toContainText('Register by the end of Aug 30, 2026 (midnight PDT)');
-        await expect(body.locator('time[datetime="2026-08-31T07:00:00Z"]')).toHaveText('Aug 30, 2026 (midnight PDT)');
+        await expect(body).toContainText('Register by the end of Aug 30, 2026 (midnight Pacific Daylight Time)');
+        await expect(body.locator('time[datetime="2026-08-31T07:00:00Z"]')).toHaveText('Aug 30, 2026 (midnight Pacific Daylight Time)');
         await expect(body).not.toContainText('your time');
         expect(f.errors).toEqual([]);
     });
@@ -1144,15 +1144,15 @@ test.describe('waitlist times on a device in another time zone', () => {
     test.use({ timezoneId: 'Asia/Tokyo' });
     test('an offer deadline adds the student\'s own time beside the institution time', async ({ page }) => {
         const { f, body } = await openOwnWaitlist(page, timedOffer('2026-08-12T17:00:00Z'));
-        await expect(body.locator('time[datetime="2026-08-12T17:00:00Z"]')).toContainText(/10:00\sAM\sPDT/);
-        await expect(body).toContainText(/PDT \(Aug 13, 2026, 2:00\sAM\sGMT\+9 your time\)/);
+        await expect(body.locator('time[datetime="2026-08-12T17:00:00Z"]')).toContainText(/10:00\sAM\sPacific Daylight Time/);
+        await expect(body).toContainText(/Pacific Daylight Time \(Aug 13, 2026, 2:00\sAM\sJapan Standard Time your time\)/);
         await page.setViewportSize({ width: 320, height: 812 });
         await accessible(page);
         expect(f.errors).toEqual([]);
     });
     test('a midnight offer deadline names the institution zone and the student\'s own time', async ({ page }) => {
         const { f, body } = await openOwnWaitlist(page, timedOffer('2026-08-31T07:00:00Z'));
-        await expect(body).toContainText(/Register by the end of Aug 30, 2026 \(midnight PDT\) \(Aug 31, 2026, 4:00\sPM\sGMT\+9 your time\)/);
+        await expect(body).toContainText(/Register by the end of Aug 30, 2026 \(midnight Pacific Daylight Time\) \(Aug 31, 2026, 4:00\sPM\sJapan Standard Time your time\)/);
         expect(f.errors).toEqual([]);
     });
     test('the recorded request time names the institution zone and adds the student\'s own time', async ({ page }) => {
@@ -1162,8 +1162,8 @@ test.describe('waitlist times on a device in another time zone', () => {
         const row = page.locator(`[data-waitlist-entry="${id(600)}"]`);
         // The page gives the institution's zone; 10:00 AM in Los Angeles is 2:00 AM the next day in Tokyo.
         expect(JSON.parse(await page.locator('#campus-time-config').textContent()).timezone).toBe('America/Los_Angeles');
-        await expect(row.locator('time[datetime="2026-08-10T10:00:00-07:00"]')).toContainText(/Aug 10, 2026, 10:00\sAM\sPDT/);
-        await expect(row).toContainText(/PDT \(Aug 11, 2026, 2:00\sAM\sGMT\+9 your time\)/);
+        await expect(row.locator('time[datetime="2026-08-10T10:00:00-07:00"]')).toContainText(/Aug 10, 2026, 10:00\sAM\sPacific Daylight Time/);
+        await expect(row).toContainText(/Pacific Daylight Time \(Aug 11, 2026, 2:00\sAM\sJapan Standard Time your time\)/);
         await accessible(page);
         expect(f.errors).toEqual([]);
     });
@@ -1173,8 +1173,8 @@ test.describe('waitlist times on a device in another time zone', () => {
             policy: { ordering: 'ranked', within: 'lottery', lottery_draw_at: lottery.draw_at, priority_groups: [
                 { label: 'Psychology majors', program_ids: [id(41)] },
                 { label: 'Sixty credits', minimum_earned_credits_milli: 60000 }] } });
-        await expect(body.locator('time[datetime="2027-01-15T17:30:00Z"]')).toContainText(/9:30\sAM\sPST/);
-        await expect(body).toContainText(/PST \(Jan 16, 2027, 2:30\sAM\sGMT\+9 your time\)/);
+        await expect(body.locator('time[datetime="2027-01-15T17:30:00Z"]')).toContainText(/9:30\sAM\sPacific Standard Time/);
+        await expect(body).toContainText(/Pacific Standard Time \(Jan 16, 2027, 2:30\sAM\sJapan Standard Time your time\)/);
         await accessible(page);
         expect(f.errors).toEqual([]);
     });

@@ -559,7 +559,7 @@ test("retention times and the extension date use the institution zone the listin
     await f.file();
     const card = page.locator(".admission-document-card");
     // 2028-11-22T10:00Z is 5:00 AM in New York, the zone the staff listing names.
-    await expect(card).toContainText(/Retention ends: Nov 22, 2028, 5:00\sAM EST/);
+    await expect(card).toContainText(/Retention ends: Nov 22, 2028, 5:00\sAM Eastern Standard Time/);
     const date = page.getByLabel("Extend through (optional)", { exact: true });
     await expect(date).toHaveAttribute("min", "2028-11-22");
     await expect(date).toHaveAccessibleDescription(
