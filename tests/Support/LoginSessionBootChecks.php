@@ -338,6 +338,18 @@ $accessRepository->assign(
 if ($app->router->match($request($institutionPath, cookie: $first))->getStatusCode() !== 403) {
     throw new RuntimeException('Revoked institution name authority remained usable.');
 }
+// The system administrator role carries the duty; removing that role removes it again.
+$adminRole = $accessRepository->roleNamed('admin')->id;
+$accessRepository->assign(\Domain\Access\Enum\GrantKind::UserRole, $sis->access->actor, $adminRole, true);
+$adminSaved = $app->router->match($request($institutionPath, 'POST', $first, ['version' => 1,
+    'name' => 'Fictional Administrator College']));
+if ($adminSaved->getStatusCode() !== 200) {
+    throw new RuntimeException('The system administrator role could not save the institution name.');
+}
+$accessRepository->assign(\Domain\Access\Enum\GrantKind::UserRole, $sis->access->actor, $adminRole, false);
+if ($app->router->match($request($institutionPath, cookie: $first))->getStatusCode() !== 403) {
+    throw new RuntimeException('Removing the administrator role left institution name authority.');
+}
 $accessRepository->assign(\Domain\Access\Enum\GrantKind::UserRole, $sis->access->actor, $staffRole, false);
 
 // A real protected User/person supplies the identity-link workflow; the signed-in actor stays the same.

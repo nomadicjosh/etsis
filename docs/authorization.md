@@ -13,7 +13,7 @@ The legacy `20160916002812_initial_schema.php` seeds role IDs 8–12: Super Admi
 | Role | Default authority |
 | --- | --- |
 | `super` | Every Gate permission check, including future permissions. Only an actual holder of this protected role can assign or revoke it. |
-| `admin` | Explicit administration, website and SIS permission groups. No automatic access to future standalone permissions or access management. |
+| `admin` | Explicit administration, website and SIS permission groups, plus the standalone `admin:institution:configure` duty. No automatic access to other standalone permissions or access management. |
 | `faculty` | Dashboard, own profile and explicitly shared/owned report execution. Class access still requires the section's assigned faculty identity. |
 | `student` | Portal only; own profile and owner-authorized academic/account services. |
 | `parent` | Portal only; own profile. Dependent records require a separate relationship/consent policy. |
@@ -173,7 +173,7 @@ definition. Role deletion or a new same-named role never broadens an earlier sel
 
 ## Institutional sign-in configuration
 
-The [institution name](campus-portal.md#name-the-institution) requires current workspace entry and the protected `admin:institution:configure` duty, which is likewise outside the `admin` group and granted to no role automatically. Super holds it through its universal authority.
+The [institution name](campus-portal.md#name-the-institution) requires current workspace entry and the protected `admin:institution:configure` duty. It sits outside the `admin` permission group, so other roles that include that group do not gain it, but the system `admin` role carries it directly: `config/rbac.php` seeds it for new installations and migration `20261226000004_GrantAdminInstitutionProfile` adds it to that role on existing ones (idempotent, under the access-state lock, refusing rollback). Super holds it through its universal authority and can also delegate it to a custom role or an individual account in the Access workspace. `staff`, `manager`, `faculty` and portal roles do not have it.
 
 [Institutional sign-in setup](institutional-sign-in.md#prepare-an-institutional-connection) requires current workspace entry and the independent protected `admin:sso:configure` duty. It is outside `admin` and access-management groups, with no automatic role/account grants. Super retains its existing universal authority; an access administrator may deliberately delegate this duty to an authorized staff account or role. Owning a profile, opting students into future provider login, or holding only a portal role cannot open this workspace setup. Settings reads and reviewed changes recheck enabled-account authority after required auditing and before returning.
 

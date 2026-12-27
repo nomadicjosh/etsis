@@ -200,7 +200,7 @@ return [
         ],
         "admin" => [
             "description" => "Administrator",
-            "permissions" => ["admin", "webmaster", "sis"],
+            "permissions" => ["admin", "webmaster", "sis", "admin:institution:configure"],
         ],
     ],
 ];

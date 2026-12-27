@@ -18,6 +18,7 @@ use Infrastructure\Persistence\Repository\SqlAccountSecurityNoticeRepository;
 use Infrastructure\Persistence\Repository\SqlInstitutionIdentity;
 use Infrastructure\Persistence\Repository\SqlInstitutionProfileRepository;
 use PHPUnit\Framework\TestCase;
+use Qubus\Expressive\Migration\Adapter\DbalMigrationAdapter;
 use Tests\Support\NotificationEmailFixture;
 use Tests\Support\SecurityNoticeMail;
 
@@ -30,6 +31,49 @@ final class InstitutionProfileTest extends TestCase
     {
         require_once dirname(__DIR__) . '/Support/CampusFixture.php';
         require_once dirname(__DIR__) . '/Support/SecurityNoticeMail.php';
+        require_once dirname(__DIR__, 2) . '/database/migrations/20261226000004_GrantAdminInstitutionProfile.php';
+    }
+
+    public function testOnlyTheSystemAdministratorAndSuperRolesCarryTheDuty(): void
+    {
+        $s = new \SisFixture();
+        $r = new \Infrastructure\Persistence\Repository\SqlAccessRepository($s->sql);
+        $expected = ['admin' => true, 'super' => true, 'staff' => false, 'manager' => false, 'faculty' => false,
+            'parent' => false, 'student' => false, 'user' => false];
+        foreach ($expected as $role => $allowed) {
+            $user = $s->user();
+            $r->assign(\Domain\Access\Enum\GrantKind::UserRole, $user, $r->roleNamed($role)->id, true);
+            self::assertSame($allowed, $r->allows($user->value, 'admin:institution:configure'), $role);
+        }
+    }
+
+    public function testTheGrantMigrationMatchesTheSeedAndIsIdempotent(): void
+    {
+        $s = new \SisFixture();
+        $r = new \Infrastructure\Persistence\Repository\SqlAccessRepository($s->sql);
+        $admin = $r->roleNamed('admin')->id;
+        $permission = new EntityId(
+            $s->sql->one('sis_access_permissions', ['name' => 'admin:institution:configure'])['id']
+        );
+        $pair = ['role_id' => $admin->value, 'permission_id' => $permission->value];
+        self::assertCount(1, $s->sql->rows('sis_access_role_permissions', $pair));
+        $seeded = count($s->sql->rows('sis_access_role_permissions'));
+        // An installation from before the grant: the role lacks it until the migration runs.
+        $r->assign(\Domain\Access\Enum\GrantKind::RolePermission, $admin, $permission, false);
+        $others = ['users', 'sis_access_roles', 'sis_access_permissions', 'sis_access_user_roles',
+            'sis_access_user_permissions', 'sis_access_implications'];
+        $before = array_map($s->sql->rows(...), $others);
+        $migration = new \GrantAdminInstitutionProfile('20261226000004');
+        $migration->setObjectMap(new \ArrayObject([
+            'phpmig.adapter' => new DbalMigrationAdapter($s->connection, 'migration'),
+        ]));
+        $migration->up();
+        $migration->up();
+        self::assertCount(1, $s->sql->rows('sis_access_role_permissions', $pair));
+        self::assertCount($seeded, $s->sql->rows('sis_access_role_permissions'));
+        self::assertSame($before, array_map($s->sql->rows(...), $others));
+        $this->expectException(\LogicException::class);
+        $migration->down();
     }
 
     public function testAnAuthorizedAdministratorSavesAuditsAndClearsTheNameAgainstItsVersion(): void
