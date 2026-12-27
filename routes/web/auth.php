@@ -10,6 +10,9 @@ use function Codefy\Framework\Helpers\config;
 $loginRoute = config(key: 'auth.login_route');
 
 return function (\Qubus\Routing\Psr7Router $router) use ($loginRoute) {
+    $router->map(['GET'], '/.well-known/etsis-desktop', 'DesktopDiscoveryController@discover')
+        ->name('desktop.discovery');
+
     $router->group('', function (RouteGroup $group1) use ($loginRoute) {
         $group1->map(verbs: ['GET'], uri: "/{$loginRoute}/", callback: 'AuthController@login')
             ->name('auth.login');
