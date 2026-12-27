@@ -221,6 +221,63 @@ final class StudentDirectoryPrivacyTest extends TestCase
         self::assertSame($student->personId->value, $notice['person_id']);
     }
 
+    public function testProfileReviewNoticeNeedsPersonManagementStudentReadAndTheSuperBoundary(): void
+    {
+        $s = new SisFixture();
+        $student = $s->student($s->user());
+        $other = $s->legacyPerson($s->user(), 'Fictional', 'Applicant');
+        $roles = new \Infrastructure\Persistence\Repository\SqlAccessRepository($s->sql);
+        $people = new \Domain\Person\Service\PersonProfileAccess(
+            new \Infrastructure\Persistence\Repository\SqlPersonAccountRepository(
+                $s->sql,
+                $s->admissions,
+                new \Infrastructure\Identity\RandomInstitutionalIdGenerator(),
+            ),
+            $s->admissions,
+            $roles,
+            $s->access,
+        );
+        $service = $this->service($s);
+        $s->access->actor = $s->user();
+        $s->access->staff = false;
+        $duties = ['sis:person:manage', 'sis:student:read'];
+        foreach ($duties as $missing) {
+            $s->access->grants = array_diff($duties, [$missing]);
+            foreach ([$student->personId, $other->id] as $listed) {
+                try {
+                    $service->profileReview($listed, $people);
+                    self::fail('The worklist notice was available without a required duty.');
+                } catch (AccessDeniedException) {
+                    self::assertTrue(true);
+                }
+            }
+        }
+        self::assertSame([], $s->sql->rows('sis_audit', ['action' => 'student.directory_privacy_read']));
+        $s->access->grants = $duties;
+        self::assertSame(
+            ['person_id' => $other->id->value, 'student_id' => null],
+            $service->profileReview($other->id, $people),
+        );
+        $notice = $service->profileReview($student->personId, $people);
+        self::assertSame([$student->id->value, $student->personId->value], [$notice['student_id'],
+            $notice['person_id']]);
+        self::assertSame('none_recorded', $notice['status']);
+        self::assertCount(1, $s->sql->rows('sis_audit', ['action' => 'student.directory_privacy_read']));
+
+        $roles->assign(
+            \Domain\Access\Enum\GrantKind::UserRole,
+            $s->admissions->person($student->personId)->ownerUserId,
+            $roles->roleNamed('super')->id,
+            true,
+        );
+        try {
+            $service->profileReview($student->personId, $people);
+            self::fail('A super administrator person needs a super administrator reader.');
+        } catch (AccessDeniedException) {
+            self::assertCount(1, $s->sql->rows('sis_audit', ['action' => 'student.directory_privacy_read']));
+        }
+    }
+
     public function testDefaultDirectoryPrivacyDoesNotFabricateAStudentFerpaRequest(): void
     {
         $s = new SisFixture();

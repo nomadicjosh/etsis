@@ -255,6 +255,29 @@ if (
     throw new RuntimeException('The staff profile review worklist failed its private, wording-free boundary.');
 }
 
+// One listed person's directory notice: person management and student read together, private and uncached.
+$privacyRoute = $get->withUri(new \Laminas\Diactoros\Uri(
+    '/sis/ui/people/' . $person->value . '/profile-review/directory-privacy/',
+));
+$privacyResponse = $app->router->match($privacyRoute);
+$privacyBody = (string) $privacyResponse->getBody();
+$privacy = json_decode($privacyBody, true, flags: JSON_THROW_ON_ERROR);
+if (
+    $privacyResponse->getStatusCode() !== 200 || ($privacy['person_id'] ?? null) !== $person->value
+    || !is_string($privacy['student_id'] ?? null) || ($privacy['status'] ?? null) !== 'none_recorded'
+    || !str_contains($privacyResponse->getHeaderLine('Cache-Control'), 'no-store')
+    || str_contains($privacyBody, 'phpdebugbar')
+) {
+    throw new RuntimeException('The profile review worklist could not read one listed person\'s notice privately.');
+}
+$sis->access->staff = false;
+$sis->access->grants = ['sis:person:manage'];
+if ($app->router->match($privacyRoute)->getStatusCode() !== 403) {
+    throw new RuntimeException('The profile review notice was readable without student read.');
+}
+$sis->access->staff = true;
+$sis->access->grants = [];
+
 // An owner asks to move their sign-in to a new address: the route stores a proposal and changes no account.
 $sis->access->actor = $identityPerson->ownerUserId;
 $sis->access->staff = false;

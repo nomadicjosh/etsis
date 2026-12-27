@@ -10,6 +10,7 @@ use Domain\Finance\Service\StudentAccountService;
 use Domain\Finance\ValueObject\AccountId;
 use Domain\Office\Service\OfficeScope;
 use Domain\Person\Repository\PersonProfileRepository;
+use Domain\Person\Service\PersonProfileAccess;
 use Domain\Person\Service\PhotoImportService;
 use Domain\Person\Service\ProfileLedger;
 use Domain\Person\Service\DirectoryPrivacyLedger;
@@ -63,6 +64,23 @@ final readonly class StudentDirectoryPrivacy
         if ($imports->authorize()->value !== $actor->value) {
             throw new AccessDeniedException();
         }
+        $this->requirePhotoReader($actor);
+        return $result;
+    }
+
+    /**
+     * One person's notice from the profile requests worklist: person management (with its super-administrator
+     * boundary) and student read for the same signed-in reader, rechecked after the read.
+     *
+     * @return array<string, mixed>
+     */
+    public function profileReview(EntityId $person, PersonProfileAccess $authorization): array
+    {
+        $actor = $authorization->actor();
+        $authorization->person($actor, $person, true);
+        $this->requirePhotoReader($actor);
+        $result = $this->linkedNotice($person);
+        $authorization->person($actor, $person, true);
         $this->requirePhotoReader($actor);
         return $result;
     }

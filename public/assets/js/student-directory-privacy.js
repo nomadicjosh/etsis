@@ -25,7 +25,8 @@ window.createStudentDirectoryPrivacyNotice = function (ui) {
     function waiting(host) { frame(host, L.loading).refresh.disabled = true; }
     function unavailable(host) { frame(host, L.unavailable).refresh.disabled = true; }
     function mount(host, student, person = null, {
-        application = null, account = null, holdSubject = false, photoImport = false, onDenied = ui.onDenied,
+        application = null, account = null, holdSubject = false, photoImport = false, profileReview = false,
+        onDenied = ui.onDenied,
     } = {}) {
         const { identity, status, general, date, refresh, panel } = frame(host, L.loading);
         const selected = generation;
@@ -56,6 +57,7 @@ window.createStudentDirectoryPrivacyNotice = function (ui) {
                 if (intake) path = holdSubject ? `/sis/offices/people/${encodeURIComponent(person)}/directory-privacy/`
                     : `/sis/people/${encodeURIComponent(person)}/admissions/directory-privacy/`;
                 if (photoImport) path = `/sis/people/${encodeURIComponent(person)}/photo-import/directory-privacy/`;
+                if (profileReview) path = `/sis/ui/people/${encodeURIComponent(person)}/profile-review/directory-privacy/`;
                 if (application) path = `/sis/applications/${encodeURIComponent(application)}/directory-privacy/`;
                 if (account) {
                     const expected = student === null ? '' : '?student_id=' + encodeURIComponent(student);
@@ -73,6 +75,7 @@ window.createStudentDirectoryPrivacyNotice = function (ui) {
                 }
                 if (intake && data?.person_id === person && data.student_id === null) {
                     if (photoImport) status.textContent = L.unlinked_photo;
+                    else if (profileReview) status.textContent = L.unlinked_person;
                     else clear();
                     return;
                 }
@@ -132,7 +135,9 @@ window.createStudentPrivacyChecks = function (ui, root, active) {
         selected = null;
     }
     close.addEventListener("click", () => { if (current(close)) collapse(); });
-    function button(reference, name, { application = false, person = null, account = false, photoImport = false, expectedStudent = null } = {}) {
+    function button(reference, name, {
+        application = false, person = null, account = false, photoImport = false, profileReview = false, expectedStudent = null,
+    } = {}) {
         const check = node("button", { type: "button", class: "btn btn-link btn-sm text-wrap",
             "aria-expanded": "false", "aria-label": labels.privacy_check.replace("{name}", () => name) },
             labels.check);
@@ -144,6 +149,7 @@ window.createStudentPrivacyChecks = function (ui, root, active) {
             selected.setAttribute("aria-expanded", "true");
             if (application) notice.mount(host, null, null, { application: reference });
             else if (photoImport) notice.mount(host, null, reference, { photoImport: true });
+            else if (profileReview) notice.mount(host, null, reference, { profileReview: true });
             else if (account) notice.mount(host, expectedStudent, null, { account: reference });
             else notice.mount(host, reference, person);
             close.hidden = false;

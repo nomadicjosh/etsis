@@ -845,6 +845,10 @@ window.createWorkspacePeople = function (ui) {
         const list = node('ul', { class: 'list-unstyled', 'aria-label': labels.review_queue });
         const pages = node('nav', { class: 'd-flex flex-wrap gap-2', 'aria-label': labels.profile_pages });
         body.append(node('p', { class: 'form-text' }, labels.review_queue_help), status, list, pages);
+        // One listed person's directory notice at a time, only for readers who also hold student read.
+        const privacy = window.createStudentPrivacyChecks({ node, request, can, privacyLabels: ui.privacyLabels }, body,
+            root => window.privateWorkflowActive(root));
+        if (privacy) body.append(privacy.panel);
         const validId = value => typeof value === 'string' && /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(value);
         const text = value => typeof value === 'string' && value.length > 0 && value.length <= 191;
         const valid = result => result && result.before === before && Array.isArray(result.items) && result.items.length <= 10
@@ -871,14 +875,18 @@ window.createWorkspacePeople = function (ui) {
                 ui.invalidate(body, { retiredTitle: ui.privacyLabels.record_unavailable });
                 return;
             }
+            privacy?.clear();
             list.replaceChildren(...result.items.map(row => node('li', { class: 'border rounded p-3 mb-2' },
                 node('h3', { class: 'h6 mb-1' }, `${row.person.given_name} ${row.person.family_name}`),
                 node('p', { class: 'mb-1 text-break' }, [row.person.institutional_id, row.area_label,
                     labels.review_origin[row.origin], ...(row.owner_changed ? [labels.review_account_changed] : []),
                     row.ready_at ? new Date(row.ready_at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : '']
                     .filter(Boolean).join(' · ')),
-                button(labels.review_open, () => contact({ id: { value: row.person.id },
-                    givenName: row.person.given_name, familyName: row.person.family_name })))));
+                node('div', { class: 'd-flex flex-wrap gap-2' },
+                    button(labels.review_open, () => contact({ id: { value: row.person.id },
+                        givenName: row.person.given_name, familyName: row.person.family_name })),
+                    ...(privacy ? [privacy.button(row.person.id, `${row.person.given_name} ${row.person.family_name}`,
+                        { profileReview: true })] : [])))));
             if (!result.items.length) list.append(node('li', {}, labels.review_empty));
             if (before) pages.append(button(labels.review_first, () => profileReviewQueue(null)));
             if (result.next_before) pages.append(button(labels.review_older, () => profileReviewQueue(result.next_before)));

@@ -5,7 +5,7 @@ async function accessible(page) {
     const result = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze();
     expect(result.violations.map(item => ({ id: item.id, targets: item.nodes.map(node => node.target) }))).toEqual([]);
 }
-async function fixture(page, owner = false, { stale = false, delayed = null, area = 'addresses', denyRefresh = false, workspace = 'contact', identityRows = false, identityDelay = null, denyIdentity = false, profileFailure = false, denyProfile = null, initialRows = null, reviewQueue = null, askFailure = null } = {}) {
+async function fixture(page, owner = false, { stale = false, delayed = null, area = 'addresses', denyRefresh = false, workspace = 'contact', identityRows = false, identityDelay = null, denyIdentity = false, profileFailure = false, denyProfile = null, initialRows = null, reviewQueue = null, askFailure = null, reviewPrivacy = null } = {}) {
     const calls = [], errors = [], fetches = [], person = id(10), user = id(11);
     const endpoint = owner ? '/portal/api/profile-update-requests/' : `/sis/ui/people/${person}/update-requests/`;
     let rows = initialRows ? initialRows.map(row => ({ ...row })) : (owner || identityRows) ? [{ id: id(30), area, status: 'requested', version: 0,
@@ -31,6 +31,10 @@ async function fixture(page, owner = false, { stale = false, delayed = null, are
         else if (path === '/sis/ui/profile-review-requests/') {
             if (!reviewQueue) return route.fulfill({ status: 403, json: { error: 'Access denied.' } });
             result = reviewQueue(url.searchParams.get('before'));
+        }
+        else if (/^\/sis\/ui\/people\/[^/]+\/profile-review\/directory-privacy\/$/.test(path)) {
+            if (!reviewPrivacy) return route.fulfill({ status: 403, json: { error: 'Access denied.' } });
+            result = reviewPrivacy(path.split('/')[4]);
         }
         else if (path.startsWith('/sis/ui/data/')) result = { items: [{ id: person, owner_user_id: user,
             given_name: 'Fictional', family_name: 'Person', institutional_id: 'S-FICTIONAL' }], next_after: null };
@@ -1047,6 +1051,66 @@ test('staff find an owner request in the review list, open the person and close 
     await expect(f.panel).toContainText('No active profile update requests.');
     expect(f.calls.map(call => [call.path, call.data.action, call.data.version])).toEqual([
         [`/sis/ui/people/${person}/update-requests/${id(31)}/resolve/`, 'close', 0]]);
+    expect(f.errors).toEqual([]);
+});
+
+
+test('staff check one listed person\'s directory privacy from the review list', async ({ page }) => {
+    const person = id(10), unlinked = id(12), student = id(13);
+    const row = (key, who, given, family) => ({ id: key, area: 'identity', area_label: 'Recorded identity', origin: 'owner',
+        ready_at: '2026-11-21T09:00:00Z', owner_changed: false,
+        person: { id: who, given_name: given, family_name: family, institutional_id: `S-${family.toUpperCase()}` } });
+    const f = await fixture(page, false, { initialRows: [], workspace: 'none',
+        reviewQueue: before => ({ items: before ? [row(id(31), unlinked, 'Fictional', 'Applicant')]
+            : [row(id(33), person, 'Fictional', 'Person')], before, next_before: before ? null : id(33) }),
+        reviewPrivacy: who => who === person ? { person_id: person, student_id: student, name: 'Fictional Person',
+            institutional_id: 'S-PERSON', directory_sharing_restricted: false, status: 'restricted', as_of: '2026-11-21',
+            timezone: 'America/Chicago' } : { person_id: unlinked, student_id: null } });
+    await page.getByRole('button', { name: 'Profile requests to review' }).first().click();
+    const list = page.getByRole('list', { name: 'Profile requests to review' });
+    await expect(list.getByRole('listitem')).toHaveCount(1);
+    expect(f.fetches.filter(path => path.includes('/directory-privacy/'))).toEqual([]);
+    const check = list.getByRole('button', { name: 'Check directory privacy for Fictional Person', exact: true });
+    await check.click();
+    await expect(check).toHaveAttribute('aria-expanded', 'true');
+    const notice = page.getByRole('region', { name: 'Student directory privacy', exact: true });
+    await expect(notice).toContainText('Fictional Person · S-PERSON');
+    await expect(notice).toContainText('FERPA directory restriction recorded');
+    await accessible(page);
+    await page.getByRole('button', { name: 'Close privacy notice', exact: true }).click();
+    await expect(notice).toHaveCount(0);
+    await expect(check).toBeFocused();
+    await expect(check).toHaveAttribute('aria-expanded', 'false');
+    await check.click();
+    await expect(notice).toContainText('FERPA directory restriction recorded');
+    await page.getByRole('button', { name: 'Older requests to review', exact: true }).click();
+    await expect(page.getByRole('list', { name: 'Profile requests to review' })).toContainText('Fictional Applicant');
+    await expect(page.getByRole('region', { name: 'Student directory privacy', exact: true })).toHaveCount(0);
+    await page.getByRole('list', { name: 'Profile requests to review' })
+        .getByRole('button', { name: 'Check directory privacy for Fictional Applicant', exact: true }).click();
+    await expect(page.getByText('No student record is linked to this person.')).toBeVisible();
+    expect(f.fetches.filter(path => path.includes('/directory-privacy/'))).toEqual([
+        `/sis/ui/people/${person}/profile-review/directory-privacy/`,
+        `/sis/ui/people/${person}/profile-review/directory-privacy/`,
+        `/sis/ui/people/${unlinked}/profile-review/directory-privacy/`]);
+    await page.setViewportSize({ width: 375, height: 812 });
+    await accessible(page);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0);
+    expect(f.errors).toEqual([]);
+});
+
+test('a denied directory notice in the review list clears its identity', async ({ page }) => {
+    const person = id(10);
+    const f = await fixture(page, false, { initialRows: [], workspace: 'none',
+        reviewQueue: before => ({ items: [{ id: id(31), area: 'photo', area_label: 'Profile photo', origin: 'owner',
+            ready_at: '2026-11-21T09:00:00Z', owner_changed: false, person: { id: person, given_name: 'Fictional',
+                family_name: 'Person', institutional_id: 'S-FICTIONAL' } }], before, next_before: null }) });
+    await page.getByRole('button', { name: 'Profile requests to review' }).first().click();
+    await page.getByRole('button', { name: 'Check directory privacy for Fictional Person', exact: true }).click();
+    const notice = page.getByRole('region', { name: 'Student directory privacy', exact: true });
+    await expect(notice).toContainText('Student privacy status is no longer available to this account.');
+    await expect(notice).not.toContainText('S-FICTIONAL');
     expect(f.errors).toEqual([]);
 });
 

@@ -128,7 +128,7 @@ test('registrar reviews connected catalog and student academics without leaving 
     await expect.poll(() => f.sent.some(item => item.path.endsWith('/children/') && item.data.after === f.external)).toBe(true);
     await page.getByRole('button', { name: 'Previous catalog page', exact: true }).click();
     await page.getByRole('button', { name: 'Edit institution', exact: true }).click();
-    await page.getByLabel('Institution name', { exact: false }).fill('Updated Fictional College');
+    await page.getByRole('textbox', { name: 'Institution name', exact: true }).fill('Updated Fictional College');
     await page.getByRole('button', { name: 'Save transfer catalog record', exact: true }).click();
     await expect(page.locator('#drawer-body')).toContainText('Updated Fictional College');
     expect(f.sent.find(item => item.path.endsWith('/edit/'))).toMatchObject({ data: { code: 'EXT.1', name: 'Updated Fictional College', revision: 'a'.repeat(64) }, csrf: 'fictional-test-token' });

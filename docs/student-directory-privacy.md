@@ -2,7 +2,7 @@
 
 Students can record and rescind an online directory-information request. Authorized staff can record requests and rescissions received outside the portal or void an erroneous received record with a reason. Staff notices combine these protected sources with existing FERPA-coded restrictions. Staff can reconcile a legacy restriction against verified institutional evidence. Individual cases awaiting that evidence stay pending.
 
-Independent transcript, grade-correction and posted-transfer processing use the student on the selected record. Initial transfer entry follows the selected recipient. The current roster, simple report and Report Studio CSV paths have been verified. Additional worklists and institution-selected disclosure paths remain open.
+Independent transcript, grade-correction and posted-transfer processing use the student on the selected record. Initial transfer entry follows the selected recipient. The current roster, simple report and Report Studio CSV paths have been verified. Every staff worklist that lists students, applicants or people with a student record now offers the notice, as listed in [worklist coverage](#worklist-coverage). Disclosure paths that depend on an institutional decision are described under [disclosure outside the office](#disclosure-outside-the-office).
 
 ## Meaning and scope
 
@@ -334,6 +334,10 @@ With student read access, use **Check directory privacy** on the relevant queue 
 
 In [opening-position conversion](student-ledger-opening-positions.md#inspect-accepted-positions-and-later-corrections), staff with separate student-read access can check one account in the review or recorded positions list. The notice must match the protected opening position's student and the selected account. A changed account assignment prevents the recorded position from using another student's current labels.
 
+## Profile requests to review
+
+In **People → Profile requests to review**, staff with both person management and student read access can choose **Check directory privacy** on one listed person. The list itself loads no notices. The check reads the person's linked student record, applies the same super administrator boundary as the list and checks both duties again after the read. A person without a student record shows that no student record is linked. **Close privacy notice** returns focus to the same row, and moving to another page clears the notice. **Open profile requests** opens the person, where the workspace checks the notice again as described under [person workspace and contact details](#person-workspace-and-contact-details). Staff with person management alone see no check.
+
 ## Photo import matches
 
 Staff with photo import authority and student-read access can open **Check directory privacy** for one matched person before queuing an [institution photo import](profile-photos.md#import-institution-photos). Only a verified student link shows a named notice. Duplicate or unmatched rows have no check. Changing pages, revising the review or queuing the job clears the notice. The check is independent of the photo decision and stays out of the job.
@@ -469,8 +473,20 @@ The confirmation, its retry and the private receipt lookup verify the protected 
 
 The connected fictional hold verification and retraction exercise keyboard confirmation in the staff drawer. The review screen passed the automated accessibility check for the selected WCAG 2.2 AA rules.
 
+## Worklist coverage
+
+A December 2026 review checked every staff list that names students, applicants or people with a student record. Each offers the notice for one selected row, or follows the selected record's student, as described in the sections above: student and account search, applications and the admissions follow-up and withdrawal queues, assisted intake, transcript requests, grade corrections, class worksheets and certification rosters, Moodle grade intake, section waitlists and bypass history, group registration, graduation candidates and group conferral, standing and advisor assignments, **My advisees**, hiatus and prerequisite exceptions, posted transfer awards, the finance review queue, term billing, tuition, refund credits and payment plans, opening positions, 1098-T requests, hold placement and the office hold worklist, photo import matches, institutional identity links, student reports, Report Studio and report shortlists, and profile requests.
+
+Some lists do not show student context and need no notice. Website form submissions and colleague assignment show inquiries and staff. Employment, HR setup and the report request queue concern staff work. Import previews show rows that are not yet records. Federal aid exchanges and ISIR matching belong to the optional aid module, and directory privacy does not change a federal exchange.
+
+## Disclosure outside the office
+
+No public student directory, honors list, commencement program or other release of student information to the public is built into the system. If an institution adds one, it must check the current notice and follow its approved directory-information procedure.
+
+Moodle synchronization sends enrolled students to their course sections, where the course's own settings decide whether classmates can see participant names. FERPA does not let an opt-out keep a student anonymous in their own class. Whether to hide a restricted student from Moodle participant lists is an institutional decision and is not configured here. Parents and payers see only what the student's separate consent and payer links allow. Campus updates and notices go to the student and never list other students.
+
 ## Remaining work
 
-- Connect remaining independent student worklists and institution-selected disclosure paths to the correct current privacy context.
+- Apply the institution's decisions on disclosure outside the office, such as Moodle participant visibility for restricted students or any public directory, and connect any new worklist to the current notice when it is added.
 - Review remaining real legacy records against institutional evidence. Refer any needed correction of a blocking setting to the restriction workflow and preserve its historical effects.
 - Qualify the institution's notice, scope, retention, accessibility and actual disclosure practices. No public student-directory release is enabled here.

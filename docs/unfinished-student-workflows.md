@@ -455,7 +455,8 @@ See [enrollment load](enrollment-load.md), [academic standing](academic-standing
 - [x] [Check the selected student during 1098-T review](student-directory-privacy.md#private-1098-t-requests) and clear the notice on a competing cancellation.
 - [x] [Keep the notice with institutional identity links](student-directory-privacy.md#institutional-identity-links). Clear it on loss of account authority and keep an uncertain confirmation available for exact retry.
 - [x] Verify [directory privacy for photo matches](student-directory-privacy.md#photo-import-matches) and [recover a photo queue confirmation](profile-photos.md#import-institution-photos) without resubmitting files or reprocessing completed photos.
-- [ ] Complete directory privacy coverage for any remaining independent worklists and institution-selected disclosure paths.
+- [x] [Check directory privacy from every staff worklist that lists students](student-directory-privacy.md#worklist-coverage), including profile requests to review.
+- [ ] Apply the institution's choices for [disclosure outside the office](student-directory-privacy.md#disclosure-outside-the-office), such as Moodle participant visibility for restricted students or a public directory.
 - [x] [Recheck the private job at complete student CSV download](student-directory-privacy.md#staff-csv-export-coverage). Refuse the download if ownership changes during the required audit.
 - [x] [Recheck the reviewed roster or simple student report page at CSV download](student-directory-privacy.md#staff-csv-export-coverage). Refuse a changed page or revoked report share during the required audit.
 - [x] [Recheck the reviewed Report Studio page at CSV download](student-directory-privacy.md#staff-csv-export-coverage). Refuse changes to live results or the retained capture during the required audit.

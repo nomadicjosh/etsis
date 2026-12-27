@@ -147,6 +147,7 @@ return static function (Psr7Router $router): void {
     $router->post('/sis/ui/people/{id}/contact-receipts/', [$contactReceipts, 'staff']);
     $profileRequests = \Application\Http\Controller\ProfileUpdateRequestController::class;
     $router->get('/sis/ui/profile-review-requests/', [$profileRequests, 'reviewQueue']);
+    $router->get('/sis/ui/people/{id}/profile-review/directory-privacy/', [$profileRequests, 'reviewPrivacy']);
     $router->get('/sis/ui/people/{id}/update-requests/', [$profileRequests, 'staff']);
     $router->post('/sis/ui/people/{id}/update-requests/receipts/', [$profileRequests, 'staffReceipts']);
     $router->get('/sis/ui/people/{id}/update-requests/identity/', [$profileRequests, 'staffIdentity']);

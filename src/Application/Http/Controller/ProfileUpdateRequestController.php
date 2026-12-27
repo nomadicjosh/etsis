@@ -11,6 +11,7 @@ use Domain\Person\Command\ActOnProfileUpdateRequestCommand;
 use Domain\Person\Command\AskProfileUpdateCommand;
 use Domain\Person\Command\RequestProfileUpdateCommand;
 use Domain\Person\Query\ProfileIdentityQuery;
+use Domain\Person\Query\ProfileReviewPrivacyQuery;
 use Domain\Person\Query\ProfileReviewQueueQuery;
 use Domain\Person\Query\ProfileUpdateRequestOutcomeQuery;
 use Domain\Person\Query\ProfileUpdateRequestReceiptsQuery;
@@ -128,6 +129,12 @@ final readonly class ProfileUpdateRequestController
         return new JsonResponse($this->queries->execute(
             new ProfileReviewQueueQuery($before === null || $before === '' ? null : new EntityId($before)),
         ));
+    }
+
+    /** One listed person's current student directory notice, read only when staff ask for it. */
+    public function reviewPrivacy(string $id): ResponseInterface
+    {
+        return new JsonResponse($this->queries->execute(new ProfileReviewPrivacyQuery(new EntityId($id))));
     }
 
     public function respond(ServerRequest $request, string $requestId): ResponseInterface

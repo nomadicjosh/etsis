@@ -16,6 +16,7 @@ return [
     'privacy_check' => trans('Check directory privacy for {name}'),
     'unlinked_photo' => trans('No student record is linked to this photo match.'),
     'unlinked' => trans('No student record is linked to this applicant.'),
+    'unlinked_person' => trans('No student record is linked to this person.'),
     'privacy_close' => trans('Close privacy notice'),
     'check' => trans('Check directory privacy'),
     'record_title' => trans('Student record'),
