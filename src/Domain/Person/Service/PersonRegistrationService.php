@@ -260,12 +260,11 @@ final readonly class PersonRegistrationService
                 }
                 $token = bin2hex(random_bytes(32));
                 $now = $this->clock->now()->setTimezone(new DateTimeZone('UTC'));
-                $notice = [
-                    'recipient' => $email,
-                    'body' => "A campus account has been created for you. Set your password within 48 hours:\n"
-                        . $origin . '/portal/password-setup/#' . $token
-                        . "\nIf you did not expect this account, contact the institution.",
-                ];
+                $notice = AccountSetupService::notice(
+                    $email,
+                    'created',
+                    $origin . '/portal/password-setup/#' . $token
+                );
                 $setup = [
                     'id' => $operation->value,
                     'person_id' => $personId->value,

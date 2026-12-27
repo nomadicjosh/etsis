@@ -31,6 +31,7 @@ use PersonManagementFixture;
 final class PersonAccountFoundationTest extends TestCase
 {
     private const string PASSWORD = 'a-fictional-campus-password-with-enough-length';
+    private const string SETUP_URL = 'https://fictional.example.invalid/portal/password-setup/#';
     public static function setUpBeforeClass(): void
     {
         require_once dirname(__DIR__) . '/Support/PersonManagementFixture.php';
@@ -179,8 +180,11 @@ final class PersonAccountFoundationTest extends TestCase
             $s->accountSecurityNotices(),
         );
     }
-    private function onboarding(SisFixture $s, ?MailTransport $mail = null): AccountSetupService
-    {
+    private function onboarding(
+        SisFixture $s,
+        ?MailTransport $mail = null,
+        ?\Domain\Shared\Service\InstitutionIdentity $institution = null,
+    ): AccountSetupService {
         return new AccountSetupService(
             new SqlAccountSetupRepository($s->sql),
             $this->users($s),
@@ -193,14 +197,15 @@ final class PersonAccountFoundationTest extends TestCase
             $s->access,
             $s->audit,
             new \Domain\User\Service\UserAccountAccess(new SqlAccessRepository($s->sql), $s->access, $s->transactions),
-            'https://fictional.example.invalid'
+            'https://fictional.example.invalid',
+            institution: $institution,
         );
     }
     private function token(SisFixture $s, EntityId $person): string
     {
         $row = $s->sql->one('sis_account_setup', ['person_id' => $person->value]);
         $notice = json_decode($s->dropCipher->open($row['encrypted_notice']), true, flags: JSON_THROW_ON_ERROR);
-        preg_match('/#([a-f0-9]{64})/', $notice['body'], $m);
+        preg_match('/#([a-f0-9]{64})/', $notice['link'] ?? $notice['body'], $m);
         return $m[1];
     }
     public function testCleanedUpInvitationRemainsExpiredAndCanBeDeliberatelyReissuedAndUsed(): void
@@ -441,6 +446,116 @@ final class PersonAccountFoundationTest extends TestCase
         self::assertNull($s->sql->one('sis_account_setup', ['person_id' => $p->id->value])['encrypted_notice']);
         $setup->complete($token, self::PASSWORD);
         self::assertFalse($setup->status($p->id)['pending']);
+    }
+    public function testInvitationsNameTheInstitutionWhenTheyAreSent(): void
+    {
+        $s = new SisFixture();
+        $p = $s->registrationService()->staff(EntityId::generate(), 'Fictional', 'Person', 'named@example.invalid');
+        $token = $this->token($s, $p->id);
+        $link = 'https://fictional.example.invalid/portal/password-setup/#' . $token;
+        $sent = [];
+        $mail = $this->createMock(MailTransport::class);
+        $mail->expects(self::exactly(2))->method('send')->willReturnCallback(
+            static function (EntityId $id, string $to, string $subject, string $body) use (&$sent): void {
+                $sent[] = [$to, $subject, $body];
+            }
+        );
+        // The name is read when the invitation is sent, not when it was issued.
+        $setup = $this->onboarding($s, $mail, $this->institution('Fictional {link} Harbor College'));
+        self::assertSame(1, $setup->dispatch()['sent']);
+        self::assertSame([
+            'named@example.invalid',
+            'Set up your Fictional {link} Harbor College password',
+            "A Fictional {link} Harbor College account has been created for you. "
+            . "Set your password within 48 hours:\n" . $link . "\n"
+            . 'If you did not expect this account, contact Fictional {link} Harbor College.',
+        ], $sent[0]);
+        $s->clock->time = $s->clock->time->modify('+2 minutes');
+        $setup->reissue($p->id);
+        $fresh = $this->token($s, $p->id);
+        self::assertNotSame($token, $fresh);
+        self::assertSame(1, $setup->dispatch()['sent']);
+        self::assertSame('Set up your Fictional {link} Harbor College password', $sent[1][1]);
+        self::assertSame(
+            "Set your Fictional {link} Harbor College password within 48 hours:\n"
+            . 'https://fictional.example.invalid/portal/password-setup/#' . $fresh,
+            $sent[1][2]
+        );
+        $setup->complete($fresh, self::PASSWORD);
+        self::assertFalse($setup->status($p->id)['pending']);
+    }
+    public function testUnnamedInvitationsKeepTheGeneralWording(): void
+    {
+        $s = new SisFixture();
+        $p = $s->registrationService()->staff(EntityId::generate(), 'Fictional', 'Person', 'plain@example.invalid');
+        $token = $this->token($s, $p->id);
+        $mail = $this->createMock(MailTransport::class);
+        $mail->expects(self::once())->method('send')->with(
+            self::isInstanceOf(EntityId::class),
+            'plain@example.invalid',
+            'Set up your campus password',
+            "A campus account has been created for you. Set your password within 48 hours:\n"
+            . 'https://fictional.example.invalid/portal/password-setup/#' . $token
+            . "\nIf you did not expect this account, contact the institution."
+        );
+        self::assertSame(1, $this->onboarding($s, $mail, $this->institution(null))->dispatch()['sent']);
+    }
+    public function testInvitationsSealedWithTheirWordingAreStillSentAsWritten(): void
+    {
+        $s = new SisFixture();
+        $p = $s->registrationService()->staff(EntityId::generate(), 'Fictional', 'Person', 'earlier@example.invalid');
+        $token = $this->token($s, $p->id);
+        $row = $s->sql->one('sis_account_setup', ['person_id' => $p->id->value]);
+        $body = "Set your campus password within 48 hours:\n" . self::SETUP_URL . $token;
+        $s->sql->update('sis_account_setup', ['encrypted_notice' => $s->dropCipher->seal(json_encode(
+            ['recipient' => 'earlier@example.invalid', 'body' => $body],
+            JSON_THROW_ON_ERROR
+        ))], ['id' => $row['id']]);
+        $mail = $this->createMock(MailTransport::class);
+        $mail->expects(self::once())->method('send')->with(
+            self::isInstanceOf(EntityId::class),
+            'earlier@example.invalid',
+            'Set up your Fictional Harbor College password',
+            $body
+        );
+        $setup = $this->onboarding($s, $mail, $this->institution('Fictional Harbor College'));
+        self::assertSame(1, $setup->dispatch()['sent']);
+    }
+    public function testAnAlteredInvitationLinkIsNeverSent(): void
+    {
+        foreach (
+            [
+                ['kind' => 'created', 'suffix' => ' https://elsewhere.example.invalid/'],
+                ['kind' => 'welcome', 'suffix' => ''],
+                ['kind' => 'created', 'prefix' => 'http://fictional.example.invalid'],
+            ] as $case
+        ) {
+            $s = new SisFixture();
+            $p = $s->registrationService()->staff(EntityId::generate(), 'Fictional', 'Pat', 'altered@example.invalid');
+            $token = $this->token($s, $p->id);
+            $row = $s->sql->one('sis_account_setup', ['person_id' => $p->id->value]);
+            $origin = $case['prefix'] ?? 'https://fictional.example.invalid';
+            $link = $origin . '/portal/password-setup/#' . $token . ($case['suffix'] ?? '');
+            $s->sql->update('sis_account_setup', ['encrypted_notice' => $s->dropCipher->seal(json_encode(
+                ['recipient' => 'altered@example.invalid', 'kind' => $case['kind'], 'link' => $link],
+                JSON_THROW_ON_ERROR
+            ))], ['id' => $row['id']]);
+            $mail = $this->createMock(MailTransport::class);
+            $mail->expects(self::never())->method('send');
+            self::assertSame(1, $this->onboarding($s, $mail)->dispatch()['uncertain']);
+        }
+    }
+    private function institution(?string $name): \Domain\Shared\Service\InstitutionIdentity
+    {
+        return new class ($name) implements \Domain\Shared\Service\InstitutionIdentity {
+            public function __construct(private ?string $name)
+            {
+            }
+            public function name(): ?string
+            {
+                return $this->name;
+            }
+        };
     }
     public function testQueuedDeliveryIsBoundedAndUncertainDeliveryNeedsAnExplicitFreshLink(): void
     {

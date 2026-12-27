@@ -28,16 +28,17 @@ Set `PORTAL_THEME` in the environment; Campus Harbor is the default. Administrat
 
 ## Name the institution
 
-Open **Institution name** in the staff workspace (under Tools) to set the name students and staff know, on one line and up to 120 characters. It requires the protected `admin:institution:configure` duty; see [Authorization](authorization.md). Saving records who changed it and when in the audit trail, sends no message, and refuses a save made against an older version.
+Open **Institution name** in the staff workspace (under Tools) to set the name students and staff know, on one line and up to 120 characters. It requires the protected `admin:institution:configure` duty, which the system `admin` role and super administrators hold; see [Authorization](authorization.md). Saving records who changed it and when in the audit trail, sends no message, and refuses a save made against an older version.
 
 The saved name appears in:
 
 - the campus portal header and page titles, in place of `PORTAL_NAME`;
-- [account security notices](person-identity-and-accounts.md#account-security-notices) and campus update emails, for example "your Fictional Harbor College account".
+- [account security notices](person-identity-and-accounts.md#account-security-notices) and campus update emails, for example "your Fictional Harbor College account";
+- [account setup invitations](person-identity-and-accounts.md#initial-password-setup), for example "Set up your Fictional Harbor College password".
 
 Leave the field empty to clear it. Until a name is saved, an explicitly configured `PORTAL_NAME` stands in, except the product default `etsis`; with neither, emails keep general wording such as "your campus account" and the portal shows `PORTAL_NAME` as before. The name is plain text: line breaks, tabs and other control or invisible formatting characters are refused, and pages escape it.
 
-Documents already issued, such as transcripts, receipts and saved reviews, keep what they were issued with. Account setup invitations are written when they are issued and do not yet use the name; the staff workspace keeps its product title.
+Documents already issued, such as transcripts, receipts and saved reviews, keep what they were issued with. The staff workspace keeps its product title.
 
 ## Find the right application program
 

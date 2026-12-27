@@ -13,12 +13,15 @@ use Domain\Person\ValueObject\AccountSetupGrant;
 use Domain\Shared\Exception\ValidationException;
 use Domain\Shared\Persistence\UnitOfWork;
 use Domain\Shared\Service\Clock;
+use Domain\Shared\Service\InstitutionIdentity;
 use Domain\Shared\ValueObject\EntityId;
 use Domain\User\Repository\UserAggregateRepository;
 use Domain\User\User;
 use Domain\User\ValueObject\UserId;
 use Domain\User\ValueObject\UserToken;
 use Qubus\ValueObjects\StringLiteral\StringLiteral;
+
+use function Codefy\Framework\Helpers\trans;
 
 final readonly class AccountSetupService
 {
@@ -35,8 +38,22 @@ final readonly class AccountSetupService
         private \Domain\Audit\Repository\AuditTrail $audit,
         private \Domain\User\Service\UserAccountAccess $accounts,
         private string $baseUrl,
-        private int $minimumPasswordLength = 26
+        private int $minimumPasswordLength = 26,
+        private ?InstitutionIdentity $institution = null,
     ) {
+    }
+    /**
+     * The sealed invitation: the recipient, which invitation it is and the private link. Its wording is written at
+     * send time, so the institution's current name applies to invitations still waiting.
+     *
+     * @return array{recipient:string,kind:string,link:string}
+     */
+    public static function notice(string $recipient, string $kind, #[\SensitiveParameter] string $link): array
+    {
+        if (!in_array($kind, ['created', 'reissued'], true)) {
+            throw new \InvalidArgumentException('Unknown setup notice.');
+        }
+        return ['recipient' => $recipient, 'kind' => $kind, 'link' => $link];
     }
     public function reissue(EntityId $person): void
     {
@@ -65,11 +82,11 @@ final readonly class AccountSetupService
                 throw new \DomainException('Configure the HTTPS application URL.');
             }
             $token = bin2hex(random_bytes(32));
-            $notice = [
-                'recipient' => (string) $user->emailAddress(),
-                'body' => "Set your campus password within 48 hours:\n"
-                    . $origin . '/portal/password-setup/#' . $token,
-            ];
+            $notice = self::notice(
+                (string) $user->emailAddress(),
+                'reissued',
+                $origin . '/portal/password-setup/#' . $token
+            );
             $changes = [
                 'credential_hash' => $credential,
                 'token_hash' => hash('sha256', $token),
@@ -194,16 +211,10 @@ final readonly class AccountSetupService
                             4,
                             JSON_THROW_ON_ERROR
                         );
+                        $message = is_array($notice) ? $this->message($notice) : null;
                         if (
-                            !is_array($notice) || ($notice['recipient'] ?? null) !== (string) $user->emailAddress()
-                            || !is_string($notice['body'] ?? null)
-
-                                || preg_match(
-                                    '~\/portal/password-setup/#([a-f0-9]{64})(?:\s|$)~',
-                                    $notice['body'],
-                                    $match
-                                ) !== 1
-                            || !hash_equals($row['token_hash'], hash('sha256', $match[1]))
+                            $message === null || ($notice['recipient'] ?? null) !== (string) $user->emailAddress()
+                            || !hash_equals($row['token_hash'], hash('sha256', $message['token']))
                         ) {
                             throw new \DomainException('This setup notice is unavailable.');
                         }
@@ -211,8 +222,8 @@ final readonly class AccountSetupService
                         $this->mail->send(
                             $delivery,
                             $notice['recipient'],
-                            'Set up your campus password',
-                            $notice['body']
+                            $message['subject'],
+                            $message['body']
                         );
                         $state = 'sent';
                     }
@@ -224,6 +235,48 @@ final readonly class AccountSetupService
             ++$result[$state];
         }
         return $result;
+    }
+    /**
+     * Writes the invitation. Invitations sealed before their wording moved to send time carry a finished body and
+     * are sent as they were written; only the subject names the institution.
+     *
+     * @param array<mixed> $notice
+     * @return array{subject:string,body:string,token:string}|null
+     */
+    private function message(#[\SensitiveParameter] array $notice): ?array
+    {
+        $kind = $notice['kind'] ?? null;
+        $text = $kind === null ? ($notice['body'] ?? null) : ($notice['link'] ?? null);
+        $link = '~/portal/password-setup/#([a-f0-9]{64})' . ($kind === null ? '(?:\s|$)~' : '$~D');
+        if (
+            !is_string($text) || preg_match($link, $text, $match) !== 1
+            || ($kind !== null && (!in_array($kind, ['created', 'reissued'], true)
+                || !str_starts_with($text, 'https://') || preg_match('/\s/', $text) === 1))
+        ) {
+            return null;
+        }
+        $institution = $this->institution?->name();
+        $fill = static fn(string $wording): string => strtr($wording, [
+            '{institution}' => $institution ?? '',
+            '{link}' => $text,
+        ]);
+        $subject = $institution === null ? trans('Set up your campus password') : $fill(
+            trans('Set up your {institution} password')
+        );
+        $body = match (true) {
+            $kind === null => $text,
+            $kind === 'created' && $institution === null => $fill(trans(
+                "A campus account has been created for you. Set your password within 48 hours:\n{link}\n"
+                . 'If you did not expect this account, contact the institution.'
+            )),
+            $kind === 'created' => $fill(trans(
+                "A {institution} account has been created for you. Set your password within 48 hours:\n{link}\n"
+                . 'If you did not expect this account, contact {institution}.'
+            )),
+            $institution === null => $fill(trans("Set your campus password within 48 hours:\n{link}")),
+            default => $fill(trans("Set your {institution} password within 48 hours:\n{link}")),
+        };
+        return ['subject' => $subject, 'body' => $body, 'token' => $match[1]];
     }
     private function utc(): string
     {

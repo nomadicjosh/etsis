@@ -88,6 +88,7 @@ final class PersonServiceProvider extends ContextServiceProvider
                 $this->codefy->make(\Domain\User\Service\UserAccountAccess::class),
                 $this->codefy->configContainer->string('app.url', ''),
                 $this->codefy->configContainer->integer('auth.password_min_length', 26),
+                $this->codefy->make(\Domain\Shared\Service\InstitutionIdentity::class),
             );
         });
     }

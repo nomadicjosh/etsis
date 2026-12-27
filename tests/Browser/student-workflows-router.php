@@ -1490,7 +1490,7 @@ try {
     if ($path === '/fixture/invitation/' && $_SERVER['REQUEST_METHOD'] === 'GET' && $state['authentication']) {
         $setup = $httpSis->sql->one('sis_account_setup', ['person_id' => $state['person']]);
         $notice = json_decode($httpSis->dropCipher->open($setup['encrypted_notice']), true, 4, JSON_THROW_ON_ERROR);
-        if (preg_match('/#([a-f0-9]{64})/', $notice['body'], $match) !== 1) {
+        if (preg_match('/#([a-f0-9]{64})/', $notice['link'] ?? $notice['body'], $match) !== 1) {
             throw new RuntimeException('The fictional setup invitation is unavailable.');
         }
         header('Cache-Control: private, no-store');
