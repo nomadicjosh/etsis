@@ -180,6 +180,25 @@ final class FeeSchema
                 self::amount($d['minor']);
                 new \Domain\Finance\ValueObject\Money($d['minor'], $d['currency']);
                 break;
+            case 'void_payment':
+                self::keys($d, ['payment_id', 'minor']);
+                new EntityId($d['payment_id']);
+                self::amount($d['minor']);
+                break;
+            case 'void_refund':
+                self::keys($d, ['refund_id', 'payment_id', 'minor']);
+                new EntityId($d['refund_id']);
+                new EntityId($d['payment_id']);
+                self::amount($d['minor']);
+                break;
+            case 'void_credit':
+                self::keys($d, ['credit_id', 'payment_id', 'minor', 'currency', 'account_id', 'student_id']);
+                foreach (['credit_id', 'payment_id', 'account_id', 'student_id'] as $key) {
+                    new EntityId($d[$key]);
+                }
+                self::amount($d['minor']);
+                new \Domain\Finance\ValueObject\Money($d['minor'], $d['currency']);
+                break;
             case 'bank_return':
                 self::keys($d, ['payment_id', 'minor', 'session', 'intent']);
                 self::amount($d['minor']);

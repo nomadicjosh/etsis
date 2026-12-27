@@ -22,6 +22,13 @@ use Domain\Shared\ValueObject\EntityId;
 /** Internal source port. Caller owns authorization, the person lock and the shared transaction. */
 final readonly class ServiceFeeLedger
 {
+    /** Staff decisions whose receipt shows the fee balance immediately afterwards. */
+    private const array ADJUSTMENTS = [
+        'payment', 'waive', 'void_waiver', 'refund', 'credit', 'void_payment', 'void_refund', 'void_credit',
+    ];
+    /** Decisions that draw on, restore or remove one recorded receipt. */
+    private const array RECEIPT_ADJUSTMENTS = ['refund', 'credit', 'void_payment', 'void_refund', 'void_credit'];
+
     public function __construct(
         private ServiceFeeRepository $records,
         private HistoricalEventStore $history,
@@ -116,7 +123,7 @@ final readonly class ServiceFeeLedger
                     $action = $payload['action'];
                     if (
                         $stored->context->actor?->value !== $actor->value
-                        || !in_array($action, ['payment', 'waive', 'void_waiver', 'refund', 'credit', 'reassess'], true)
+                        || !in_array($action, [...self::ADJUSTMENTS, 'reassess'], true)
                         || ($action === 'payment' && ($details['channel'] ?? null) !== 'staff')
                     ) {
                         throw new RecordNotFoundException();
@@ -138,10 +145,14 @@ final readonly class ServiceFeeLedger
                             'currency' => $details['policy']['currency'],
                         ] : []),
                         ...($action === 'void_waiver' ? ['waiver_id' => $details['waiver_id']] : []),
-                        'payment_id' => in_array($action, ['refund', 'credit'], true) ? $details['payment_id'] : null,
-                        ...($action === 'credit' ? ['account_id' => $details['account_id']] : []),
+                        'payment_id' => in_array($action, self::RECEIPT_ADJUSTMENTS, true)
+                            ? $details['payment_id'] : null,
+                        ...(in_array($action, ['credit', 'void_credit'], true)
+                            ? ['account_id' => $details['account_id']] : []),
+                        ...(in_array($action, ['void_refund', 'void_credit'], true)
+                            ? ['corrected_id' => $details[substr($action, 5) . '_id']] : []),
                         'net_minor' => $state->net(),
-                        ...(in_array($action, ['payment', 'waive', 'void_waiver', 'refund', 'credit'], true)
+                        ...(in_array($action, self::ADJUSTMENTS, true)
                             ? ['balance_after' => self::adjustmentBalance($state)] : []),
                         'recorded_at' => $stored->recordedAt->format(DATE_ATOM),
                     ];
@@ -178,6 +189,7 @@ final readonly class ServiceFeeLedger
         $items = [];
         $payments = [];
         $waivers = [];
+        $adjustments = [];
         $due = 0;
         $root = $this->replay(
             $fee,
@@ -189,6 +201,7 @@ final readonly class ServiceFeeLedger
                 &$items,
                 &$payments,
                 &$waivers,
+                &$adjustments,
                 &$due,
                 $before,
                 $includeReasons,
@@ -205,6 +218,8 @@ final readonly class ServiceFeeLedger
                     $payments[$details['payment_id']] = $version;
                 } elseif ($action === 'waive') {
                     $waivers[$payload['operation_id']] = $version;
+                } elseif (in_array($action, ['refund', 'credit'], true)) {
+                    $adjustments[$payload['operation_id']] = $version;
                 }
                 $item = [
                     'version' => $version,
@@ -213,11 +228,12 @@ final readonly class ServiceFeeLedger
                     'reason' => $includeReasons ? $stored->context->reason : null,
                     'minor' => match ($action) {
                         'waive' => $due,
-                        'payment', 'refund', 'credit', 'bank_return', 'void_waiver' => $details['minor'],
+                        'payment', 'refund', 'credit', 'bank_return', 'void_waiver',
+                        'void_payment', 'void_refund', 'void_credit' => $details['minor'],
                         default => null,
                     },
                     'net_minor' => $state->net(),
-                    ...(in_array($action, ['payment', 'waive', 'void_waiver', 'refund', 'credit', 'bank_return'], true)
+                    ...(in_array($action, [...self::ADJUSTMENTS, 'bank_return'], true)
                         ? [
                             'currency' => $state->state()['assessment']['policy']['currency'],
                             'balance_after' => self::adjustmentBalance($state),
@@ -230,9 +246,15 @@ final readonly class ServiceFeeLedger
                     'waiver_version' => $action === 'void_waiver'
                         ? $waivers[$details['waiver_id']] ?? throw new CorruptHistoryException()
                         : null,
-                    'payment_version' => in_array($action, ['refund', 'credit', 'bank_return'], true)
+                    'payment_version' => in_array($action, [...self::RECEIPT_ADJUSTMENTS, 'bank_return'], true)
                         ? $payments[$details['payment_id']] ?? throw new CorruptHistoryException()
                         : null,
+                    // A correction names the version of the entry recorded in error.
+                    ...(in_array($action, ['void_payment', 'void_refund', 'void_credit'], true) ? [
+                        'corrects_version' => $action === 'void_payment'
+                            ? $payments[$details['payment_id']]
+                            : $adjustments[$details[substr($action, 5) . '_id']] ?? throw new CorruptHistoryException(),
+                    ] : []),
                 ];
                 $due = $state->due();
                 if (

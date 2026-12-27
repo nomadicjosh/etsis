@@ -36,7 +36,11 @@ final readonly class ServiceFeeService
     public const string CONFIGURE = "sis:fees:configure";
     /** Moving fee money to a student account also changes that account. */
     public const string CREDIT = 'sis:finance:post';
-    private const array DECISIONS = ['payment', 'waive', 'void_waiver', 'refund', 'credit', 'reassess'];
+    private const array DECISIONS = [
+        'payment', 'waive', 'void_waiver', 'refund', 'credit', 'reassess', 'void_payment', 'void_refund', 'void_credit',
+    ];
+    /** Corrections of a staff payment, completed refund or account credit recorded in error. */
+    private const array CORRECTIONS = ['void_payment', 'void_refund', 'void_credit'];
     public function __construct(
         private ServiceFeeRepository $records,
         private ServiceFeeLedger $ledger,
@@ -367,6 +371,7 @@ final readonly class ServiceFeeService
             }
             if ($channel === 'staff') {
                 $context += $this->creditOptions($root, $person, $actor);
+                $context += $this->correctionOptions($root, $actor);
                 $ended = $s['applied_to'] === null
                     ? null : $this->records->serviceEnded($a['purpose'], new EntityId($s['applied_to']));
                 if ($ended !== null) {
@@ -424,7 +429,7 @@ final readonly class ServiceFeeService
                                 ],
                         ),
                     ),
-                    array_values($s["payments"]),
+                    array_values(array_diff_key($s["payments"], $s['corrected']['payment'] ?? [])),
                 ),
                 "refunds" => array_values(
                     array_map(
@@ -436,17 +441,71 @@ final readonly class ServiceFeeService
                                     : ["payment_id", "minor"],
                             ),
                         ),
-                        $s["refunds"],
+                        array_diff_key($s["refunds"], $s['corrected']['refund'] ?? []),
                     ),
                 ),
                 'credits' => array_values(array_map(
                     static fn(array $r): array => array_intersect_key($r, array_flip(
                         $channel === 'staff' ? ['payment_id', 'minor', 'account_id'] : ['payment_id', 'minor']
                     )),
-                    $s['credits'] ?? [],
+                    array_diff_key($s['credits'] ?? [], $s['corrected']['credit'] ?? []),
                 )),
+                ...($this->correctedEntries($s, $channel) === []
+                    ? [] : ['corrected' => $this->correctedEntries($s, $channel)]),
             ];
         });
+    }
+
+    /**
+     * Payments, completed refunds and account credits corrected as recorded in error. They stay in history but
+     * no longer count toward the fee; owners see the amount and kind without staff reasons or references.
+     *
+     * @return list<array<string, mixed>>
+     */
+    private function correctedEntries(array $s, string $channel): array
+    {
+        $items = [];
+        foreach (['payment' => 'payments', 'refund' => 'refunds', 'credit' => 'credits'] as $kind => $key) {
+            foreach (array_keys($s['corrected'][$kind] ?? []) as $id) {
+                $entry = $s[$key][$id];
+                $items[] = ['action' => $kind, 'payment_id' => $entry['payment_id'], 'minor' => $entry['minor']]
+                + ($channel !== 'staff' ? [] : ['id' => $id] + array_intersect_key(
+                    $entry,
+                    array_flip(['reference', 'account_id']),
+                ));
+            }
+        }
+        return $items;
+    }
+
+    /**
+     * Entries staff may correct as recorded in error now. Correcting account credit also changes the student
+     * account, so those entries appear only for staff who may post to accounts and read the student.
+     *
+     * @return array<string, mixed>
+     */
+    private function correctionOptions(ServiceFee $root, EntityId $actor): array
+    {
+        try {
+            $this->creditDuty($actor);
+            $accounts = true;
+        } catch (AccessDeniedException) {
+            $accounts = false;
+        }
+        $s = $root->state();
+        $items = [];
+        foreach ($root->correctable() as $item) {
+            if ($item['action'] === 'void_credit' && !$accounts) {
+                continue;
+            }
+            $entry = match ($item['action']) {
+                'void_payment' => $s['payments'][$item['id']],
+                'void_refund' => $s['refunds'][$item['id']],
+                default => $s['credits'][$item['id']],
+            };
+            $items[] = $item + array_intersect_key($entry, array_flip(['reference', 'account_id']));
+        }
+        return $items === [] ? [] : ['correctable' => $items];
     }
 
     /**
@@ -613,7 +672,7 @@ final readonly class ServiceFeeService
                 if (($payment['action'] ?? null) !== 'payment' || $payment['version'] !== $paymentVersion) {
                     throw new RecordNotFoundException();
                 }
-                $refund = $credit = $return = 0;
+                $refund = $credit = $return = $corrected = 0;
                 $selected = [];
                 $adjustments = [];
                 foreach (array_reverse($events) as $item) {
@@ -624,16 +683,21 @@ final readonly class ServiceFeeService
                         'recorded_at' => $item['recorded_at'],
                         'minor' => $item['minor'],
                         'currency' => $item['currency'],
+                        ...(isset($item['corrects_version']) ? ['corrects_version' => $item['corrects_version']] : []),
                     ];
+                    // Corrections restore a refund or credit recorded in error, or remove the payment itself.
                     match ($item['action']) {
                         'refund' => $refund += $item['minor'],
+                        'void_refund' => $refund -= $item['minor'],
                         'credit' => $credit += $item['minor'],
+                        'void_credit' => $credit -= $item['minor'],
+                        'void_payment' => $corrected += $item['minor'],
                         default => $return += $item['minor'],
                     };
                     if ($item['version'] === $adjustmentVersion) {
                         $selected = [
                             'adjustment' => $item,
-                            'payment_net_after_minor' => $payment['minor'] - $refund - $credit - $return,
+                            'payment_net_after_minor' => $payment['minor'] - $refund - $credit - $return - $corrected,
                         ];
                     }
                 }
@@ -647,6 +711,7 @@ final readonly class ServiceFeeService
                     'refund_minor' => $refund,
                     ...($credit === 0 ? [] : ['credit_minor' => $credit]),
                     'bank_return_minor' => $return,
+                    ...($corrected === 0 ? [] : ['corrected_minor' => $corrected]),
                     ...$selected,
                 ];
             }
@@ -693,6 +758,13 @@ final readonly class ServiceFeeService
             $details = match ($action) {
                 'reassess' => $this->reassessment($root, $fee, $person),
                 'credit' => $this->creditDetails($root, $details, $person, $actor),
+                'void_payment', 'void_refund', 'void_credit' => $this->correctionDetails(
+                    $root,
+                    $action,
+                    $details,
+                    $person,
+                    $actor,
+                ),
                 default => $this->details(
                     $action,
                     $details,
@@ -851,7 +923,7 @@ final readonly class ServiceFeeService
         ): array {
             $this->admissions->lockPerson($person);
             $this->authorize($person, "staff", $actor);
-            if ($action === 'credit') {
+            if (in_array($action, ['credit', 'void_credit'], true)) {
                 $this->creditDuty($actor);
             }
             $root = $this->ledger->load($fee);
@@ -925,9 +997,16 @@ final readonly class ServiceFeeService
                         $details,
                         array_flip(['payment_id', 'minor', 'account_id'])
                     ), $person, $actor),
+                    'void_payment', 'void_refund', 'void_credit' => $this->correctionDetails(
+                        $root,
+                        $action,
+                        array_intersect_key($details, array_flip([substr($action, 5) . '_id'])),
+                        $person,
+                        $actor,
+                    ),
                     default => $details,
                 };
-                if ($action === 'credit') {
+                if ($action === 'credit' || in_array($action, self::CORRECTIONS, true)) {
                     $this->same(FeeSchema::hash($details), FeeSchema::hash($posted));
                 }
                 if ($action === 'reassess') {
@@ -981,8 +1060,11 @@ final readonly class ServiceFeeService
             if ($action === 'credit' && !$accepted) {
                 $this->postCredit($fee, $operation, $details, $context);
             }
+            if ($action === 'void_credit' && !$accepted) {
+                $this->reverseCredit($fee, $operation, $details, $context);
+            }
             $this->authorize($person, "staff", $actor);
-            if ($action === 'credit') {
+            if (in_array($action, ['credit', 'void_credit'], true)) {
                 $this->creditDuty($actor);
             }
             return $result;
@@ -1317,6 +1399,81 @@ final readonly class ServiceFeeService
             new \Domain\Finance\ValueObject\Money($details['minor'], $details['currency']),
             $context->actor ?? throw new AccessDeniedException(),
             source: $credit->accountSource(),
+        );
+        $this->accounts->save($account, $context);
+    }
+
+    /**
+     * The recorded facts of a staff payment, completed refund or account credit being corrected as recorded in
+     * error. Staff choose only the entry; the amount and links come from the fee's history.
+     *
+     * @return array<string, mixed>
+     */
+    private function correctionDetails(
+        ServiceFee $root,
+        string $action,
+        array $input,
+        EntityId $person,
+        EntityId $actor,
+    ): array {
+        $kind = substr($action, 5);
+        $key = $kind . '_id';
+        if ($kind === 'credit') {
+            $this->creditDuty($actor);
+        }
+        $id = count($input) === 1 && is_string($input[$key] ?? null) ? $input[$key] : null;
+        $item = $id === null ? null : array_find(
+            $root->correctable(),
+            static fn (array $item): bool => $item['action'] === $action && $item['id'] === $id,
+        );
+        if ($item === null) {
+            throw new ValidationException([['field' => $key, 'message' => trans(
+                'This entry cannot be corrected now. Correct any refund or account credit taken from a payment '
+                . 'before the payment itself. Checkout payments and bank returns are resolved through '
+                . 'payment reconciliation.'
+            )]]);
+        }
+        $s = $root->state();
+        if ($kind === 'payment') {
+            return ['payment_id' => $id, 'minor' => $item['minor']];
+        }
+        if ($kind === 'refund') {
+            return ['refund_id' => $id, 'payment_id' => $item['payment_id'], 'minor' => $item['minor']];
+        }
+        $credit = $s['credits'][$id];
+        try {
+            $account = $this->accounts->get(new \Domain\Finance\ValueObject\AccountId($credit['account_id']));
+            $account->reversalBalance(new EntityId($id), true);
+        } catch (RecordNotFoundException | \InvalidArgumentException | \DomainException) {
+            $account = null;
+        }
+        if (
+            $account === null || $account->studentId()->value !== $credit['student_id']
+            || $this->admissions->studentForPerson($person)?->value !== $credit['student_id']
+        ) {
+            throw new ValidationException([['field' => $key, 'message' => trans(
+                'The student account entry for this credit cannot be reversed now. Check the student account.'
+            )]]);
+        }
+        return ['credit_id' => $id] + $credit;
+    }
+
+    /** Reverses the account credit in the same transaction and context as the fee correction that names it. */
+    private function reverseCredit(EntityId $fee, EntityId $operation, array $details, EventContext $context): void
+    {
+        $decision = $this->ledger->latest($fee);
+        $payload = $decision->event->payload();
+        if ($payload['operation_id'] !== $operation->value || $payload['action'] !== 'void_credit') {
+            throw new ConcurrentModificationException('This fee changed. Review it again.');
+        }
+        $account = $this->accounts->get(new \Domain\Finance\ValueObject\AccountId($details['account_id']));
+        if ($account->studentId()->value !== $details['student_id']) {
+            throw new ConcurrentModificationException('This fee changed. Review it again.');
+        }
+        $account->reverse(
+            new EntityId($details['credit_id']),
+            $context->actor ?? throw new AccessDeniedException(),
+            sourceReturn: new EntityId((string) $decision->event->eventId()),
         );
         $this->accounts->save($account, $context);
     }

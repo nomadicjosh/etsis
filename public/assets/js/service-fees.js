@@ -37,6 +37,9 @@ window.createServiceFees = function (ui) {
             node('div', {}, node('dt', {}, label),
                 node('dd', {}, money(policy.minor, policy.currency) + ' · ' +
                     (policy.waivers ? l.reassess_waivers_allowed : l.reassess_waivers_disallowed)))));
+    /** Corrections of a staff payment, completed refund or account credit recorded in error. */
+    const corrections = ['void_payment', 'void_refund', 'void_credit'];
+    const adjustments = ['payment', 'refund', 'credit', 'bank_return', 'waive', 'void_waiver', ...corrections];
     const heading = (data) => `${l[data.purpose]} · ${data.labels.title}${data.labels.term ? ` · ${data.labels.term}` : ''}`;
     function activityAmount(items) {
         if (!Array.isArray(items) || items.length === 0 ||
@@ -46,6 +49,8 @@ window.createServiceFees = function (ui) {
     }
     const remainingPayment = (data, net) => data.waived || (data.applied_to && !data.bank_returns?.length)
         ? 0 : Math.max(0, data.policy.minor - net);
+    const correctedEntries = data => Array.isArray(data?.corrected) ? data.corrected.filter(item =>
+        ['payment', 'refund', 'credit'].includes(item?.action) && Number.isSafeInteger(item.minor) && item.minor > 0) : [];
     function summary(data, publishedPolicy = null) {
         const box = node('section', { class: 'service-fee-summary bg-white border rounded p-3 mb-3', 'aria-label': l.title });
         box.append(node('h3', { class: 'h5' }, heading(data)));
@@ -87,6 +92,13 @@ window.createServiceFees = function (ui) {
         }
         if (data.bank_returns?.length) box.append(node('p', { class: 'alert alert-warning mt-3 mb-0' }, l.return_help));
         if (credits !== null) box.append(node('p', { class: 'form-text mb-0 mt-2' }, l.credit_summary_help));
+        const corrected = correctedEntries(data);
+        if (corrected.length) {
+            box.append(node('h4', { class: 'h6 mt-3' }, l.corrected),
+                node('ul', { class: 'mb-1', 'aria-label': l.corrected }, ...corrected.map(item =>
+                    node('li', {}, `${l['corrected_' + item.action]} · ${money(item.minor, data.policy.currency)}`))),
+                node('p', { class: 'form-text mb-0' }, l.corrected_help));
+        }
         if (excess > 0) box.append(node('p', { class: 'alert alert-warning mt-3' }, l.overpaid));
         return box;
     }
@@ -191,7 +203,7 @@ window.createServiceFees = function (ui) {
     }
     function validAdjustmentBalance(item) {
         const balance = item.balance_after;
-        if (!['payment', 'refund', 'credit', 'bank_return', 'waive', 'void_waiver'].includes(item.action)) return balance === undefined;
+        if (!adjustments.includes(item.action)) return balance === undefined;
         if (['waive', 'void_waiver'].includes(item.action)
             && (balance?.basis !== (item.action === 'waive' ? 'waived' : 'quote')
                 || balance.quote_minor - item.net_minor !== item.minor)) return false;
@@ -210,17 +222,22 @@ window.createServiceFees = function (ui) {
             ...(balance.basis === 'quote' || item.action === 'waive' ? [] : [l['refund_' + balance.basis]])].join(' · ');
     }
     const historyItem = (item, before) => Number.isInteger(item?.version) && item.version >= 1 && item.version < before
-        && ['assess', 'reassess', 'payment', 'waive', 'void_waiver', 'refund', 'credit', 'apply', 'capture_reserve', 'capture_progress', 'bank_return'].includes(item.action)
+        && ['assess', 'reassess', 'apply', 'capture_reserve', 'capture_progress', ...adjustments].includes(item.action)
         && (item.action !== 'assess' || item.version === 1 && validQuote(item.policy))
         && (item.action !== 'reassess' || revisedQuote(item))
         && Number.isSafeInteger(item.net_minor) && validAdjustmentBalance(item)
-        && (['payment', 'waive', 'void_waiver', 'refund', 'credit', 'bank_return'].includes(item.action)
+        && (adjustments.includes(item.action)
             ? Number.isSafeInteger(item.minor) && item.minor > 0
                 && typeof item.currency === 'string' && /^[A-Z]{3}$/.test(item.currency)
             : item.minor === null)
-        && (['refund', 'credit', 'bank_return'].includes(item.action)
+        && (['refund', 'credit', 'bank_return', ...corrections].includes(item.action)
             ? Number.isInteger(item.payment_version) && item.payment_version > 1 && item.payment_version < item.version
             : item.payment_version === null)
+        && (corrections.includes(item.action)
+            ? Number.isInteger(item.corrects_version) && item.corrects_version >= item.payment_version
+                && item.corrects_version < item.version
+                && (item.action !== 'void_payment' || item.corrects_version === item.payment_version)
+            : item.corrects_version === undefined)
         && (item.action === 'void_waiver'
             ? Number.isInteger(item.waiver_version) && item.waiver_version > 1 && item.waiver_version < item.version
             : item.waiver_version == null)
@@ -238,32 +255,37 @@ window.createServiceFees = function (ui) {
         && result.payment.version === version
         && Number.isSafeInteger(result.refund_minor) && result.refund_minor >= 0
         && (result.credit_minor === undefined || Number.isSafeInteger(result.credit_minor) && result.credit_minor > 0)
+        && [undefined, result.payment.minor].includes(result.corrected_minor)
         && taken(result) <= result.payment.minor
         && [0, result.payment.minor].includes(result.bank_return_minor)
         && verifiedAdjustments(result);
     function verifiedAdjustments(result) {
         const { payment, adjustments, adjustment } = result;
         if (!Array.isArray(adjustments) || adjustments.length > 200 - payment.version) return false;
-        let previous = payment.version, refunded = 0, moved = 0, returned = 0, selected = false;
+        let previous = payment.version, refunded = 0, moved = 0, returned = 0, corrected = 0, selected = false;
         for (const entry of adjustments) {
             if (!Number.isInteger(entry?.version) || entry.version <= previous || entry.version > 200
                 || entry.payment_version !== payment.version || entry.currency !== payment.currency
-                || !Number.isSafeInteger(entry.minor) || entry.minor <= 0 || returned
+                || !Number.isSafeInteger(entry.minor) || entry.minor <= 0 || returned || corrected
                 || typeof entry.recorded_at !== 'string' || entry.recorded_at.length > 40
                 || !Number.isFinite(Date.parse(entry.recorded_at))) return false;
             previous = entry.version;
             if (entry.action === 'refund') refunded += entry.minor;
             else if (entry.action === 'credit') moved += entry.minor;
+            else if (entry.action === 'void_refund') refunded -= entry.minor;
+            else if (entry.action === 'void_credit') moved -= entry.minor;
+            else if (entry.action === 'void_payment' && entry.minor === payment.minor && !refunded && !moved) corrected = entry.minor;
             else if (entry.action === 'bank_return') returned = entry.minor;
             else return false;
+            if (refunded < 0 || moved < 0) return false;
             if (entry.version === adjustment?.version) {
                 if (!['action', 'minor', 'currency', 'payment_version', 'recorded_at'].every(key => entry[key] === adjustment[key])
-                    || result.payment_net_after_minor !== payment.minor - refunded - moved - returned) return false;
+                    || result.payment_net_after_minor !== payment.minor - refunded - moved - returned - corrected) return false;
                 selected = true;
             }
         }
         return selected === Boolean(adjustment) && refunded === result.refund_minor && moved === credited(result)
-            && returned === result.bank_return_minor;
+            && returned === result.bank_return_minor && corrected === (result.corrected_minor ?? 0);
     }
     const matchesDecision = (actual, expected) => historyItem(actual, 201)
         && ['version', 'action', 'recorded_at', 'minor', 'net_minor', 'payment_version', 'currency']
@@ -285,6 +307,9 @@ window.createServiceFees = function (ui) {
         if (item.action === 'payment') return matchesDecision(result.payment, item);
         if (result.payment.currency !== item.currency || !matchesDecision(result.adjustment, item)) return false;
         const after = result.payment_net_after_minor;
+        // A correction restores the receipt or removes it; the verified breakdown already fixes its amount.
+        if (corrections.includes(item.action)) return Number.isSafeInteger(after) && after >= 0
+            && after <= result.payment.minor && (item.action !== 'void_payment' || after === 0);
         const current = result.payment.minor - taken(result) - result.bank_return_minor;
         return Number.isSafeInteger(after) && (item.action === 'bank_return'
             ? result.bank_return_minor === item.minor && after === current
@@ -296,14 +321,16 @@ window.createServiceFees = function (ui) {
                 [l.payment_refunds, result.refund_minor],
                 ...(credited(result) ? [[l.payment_credits, credited(result)]] : []),
                 [l.payment_returns, result.bank_return_minor],
-                [l.payment_net, result.payment.minor - taken(result) - result.bank_return_minor]]
+                [l.payment_net, result.payment.minor - taken(result) - result.bank_return_minor - (result.corrected_minor ?? 0)]]
                 .map(([label, minor]) => node('div', {}, node('dt', {}, label), node('dd', {}, money(minor, result.payment.currency)))));
 
+        if (result.corrected_minor) totals.append(node('div', {}, node('dt', {}, l.payment_corrected),
+            node('dd', {}, money(result.corrected_minor, result.payment.currency))));
         if (!result.adjustments.length) return totals;
         let remaining = result.payment.minor;
         const list = node('ol', { class: 'text-break', 'aria-label': l.payment_changes });
         for (const item of result.adjustments) {
-            remaining -= item.minor;
+            remaining += ['void_refund', 'void_credit'].includes(item.action) ? item.minor : -item.minor;
             list.append(node('li', { class: 'mb-2' }, [l.decision_number + ' ' + item.version,
                 l['decision_' + item.action] || l[item.action], item.recorded_at.slice(0, 10),
                 money(item.minor, item.currency), l.payment_left, money(remaining, item.currency)].join(' · ')));
@@ -848,6 +875,11 @@ window.createServiceFees = function (ui) {
             node('p', {}, l.waiver_reference + ' ', node('code', {}, change.waiver_id)),
             node('p', { class: 'fw-semibold mb-0' }, l.waiver_reopen + ' · ' + money(change.minor, data.policy.currency)));
     }
+    /** Staff entries the server says may be corrected as recorded in error now. */
+    const correctable = data => Array.isArray(data?.correctable) ? data.correctable.filter(item =>
+        corrections.includes(item?.action) && reference(item.id) && reference(item.payment_id)
+        && Number.isSafeInteger(item.minor) && item.minor > 0
+        && (item.action !== 'void_payment' || item.id === item.payment_id)) : [];
     const creditBlocks = ['no_student', 'no_account', 'accounting'];
     const creditAccounts = data => Array.isArray(data?.credit_accounts) ? data.credit_accounts.filter(a =>
         reference(a?.id) && reference(a.term_id) && typeof a.term_code === 'string' && a.term_code.length <= 40) : [];
@@ -910,6 +942,21 @@ window.createServiceFees = function (ui) {
         if (receipts.length && creditBlocks.includes(data.credit_block)) {
             host.append(node('p', { class: 'form-text' }, l[`credit_block_${data.credit_block}`]));
         }
+        const fixes = correctable(data);
+        if (fixes.length) {
+            const section = node('section', { class: 'border rounded p-3 mb-3', 'aria-label': l.correctable },
+                node('h3', { class: 'h6' }, l.correctable), node('p', { class: 'form-text' }, l.correctable_help));
+            const list = node('ul', { class: 'list-unstyled mb-0' });
+            for (const item of fixes) {
+                const kind = item.action.slice(5);
+                const text = `${l['corrected_' + kind]} · ${money(item.minor, data.policy.currency)}${item.reference ? ` · ${item.reference}` : ''} · ${item.id.slice(-6)}`;
+                const fix = button(l['correct_' + kind], () => decision(data, item.action, back, { id: item.id }, recordBack, backLabel), 'x-circle');
+                fix.setAttribute('aria-label', `${l['correct_' + kind]}: ${text}`);
+                list.append(node('li', { class: 'd-flex flex-wrap align-items-center gap-2 mb-2' }, node('span', {}, text), fix));
+            }
+            section.append(list);
+            host.append(section);
+        }
         host.append(findReceipt(host, data));
         for (const key of ['payments', 'refunds', 'credits', 'bank_returns']) {
             if (!data[key]?.length) continue;
@@ -935,15 +982,16 @@ window.createServiceFees = function (ui) {
             && (openAssessment ? receipt.person_id === data.person_id && /^[A-Z]{3}$/.test(receipt.currency)
                 && (receipt.linked_student_id === undefined || reference.test(receipt.linked_student_id))
                 : receipt.fee_id === data.fee_id && (receipt.action === 'reassess' || receipt.currency === data.policy.currency))
-            && ['waive', 'void_waiver', 'payment', 'refund', 'credit', 'reassess'].includes(receipt.action)
+            && ['waive', 'void_waiver', 'payment', 'refund', 'credit', 'reassess', ...corrections].includes(receipt.action)
             && Number.isSafeInteger(receipt.version) && receipt.version > 1
             && (receipt.action === 'reassess'
                 ? revisedQuote(receipt) && receipt.minor === receipt.policy.minor && receipt.currency === receipt.policy.currency
                 : Number.isSafeInteger(receipt.minor) && receipt.minor > 0)
             && Number.isSafeInteger(receipt.net_minor) && validAdjustmentBalance(receipt)
             && (receipt.action !== 'void_waiver' || reference.test(receipt.waiver_id))
-            && (['refund', 'credit'].includes(receipt.action) ? reference.test(receipt.payment_id) : receipt.payment_id === null)
-            && (receipt.action === 'credit' ? reference.test(receipt.account_id) : receipt.account_id === undefined)
+            && (['refund', 'credit', ...corrections].includes(receipt.action) ? reference.test(receipt.payment_id) : receipt.payment_id === null)
+            && (['credit', 'void_credit'].includes(receipt.action) ? reference.test(receipt.account_id) : receipt.account_id === undefined)
+            && (['void_refund', 'void_credit'].includes(receipt.action) ? reference.test(receipt.corrected_id) : receipt.corrected_id === undefined)
             && typeof receipt.recorded_at === 'string' && Number.isFinite(Date.parse(receipt.recorded_at));
         const fail = text => result.replaceChildren(node('p', { role: 'alert' }, text));
         let revision = 0;
@@ -985,6 +1033,7 @@ window.createServiceFees = function (ui) {
                 if (receipt.balance_after) result.append(node('p', {}, adjustmentBalanceText(receipt, receipt.currency)));
                 if (receipt.payment_id) result.append(node('p', {}, l.receipt + ' ' + receipt.payment_id));
                 if (receipt.account_id) result.append(node('p', {}, l.credit_account_reference + ' ' + receipt.account_id));
+                if (receipt.corrected_id) result.append(node('p', {}, l.correction_entry + ' ' + receipt.corrected_id));
                 if (openAssessment) result.append(node('p', {}, l.assessment_reference + ' ' + receipt.fee_id),
                     button(l.open_assessment, () => openAssessment(receipt.fee_id), 'receipt'));
                 if (privacy && receipt.linked_student_id) {
@@ -1038,6 +1087,12 @@ window.createServiceFees = function (ui) {
         });
         return form;
     }
+    function entrySummary(data, entry) {
+        return node('section', { class: 'alert alert-warning text-break', 'aria-label': l.correction_entry },
+            node('p', { class: 'fw-semibold' }, l.correction_entry),
+            node('p', {}, `${l['corrected_' + entry.action.slice(5)]} · ${money(entry.minor, data.policy.currency)}${entry.reference ? ` · ${entry.reference}` : ''}`),
+            node('p', { class: 'mb-0' }, l.receipt + ' ', node('code', {}, entry.payment_id)));
+    }
     async function decision(data, action, back, draft = {}, recordBack = null, backLabel = l.back_fees) {
         const host = ui.openDrawer(l[action]); host.classList.add('service-fee-workbench'); host.append(button(l.edit, () => detail(data, back, recordBack, backLabel), 'arrow-left'), summary(data));
         bindPrivacy(host, data);
@@ -1058,7 +1113,18 @@ window.createServiceFees = function (ui) {
             warning.focus();
         }
         const correction = action === 'void_waiver' ? waiverCorrection(data) : null;
-        if (action === 'void_waiver') {
+        const entry = corrections.includes(action) ? correctable(data).find(item => item.action === action && item.id === draft.id) : null;
+        const entryKey = entry ? `${action.slice(5)}_id` : null;
+        if (corrections.includes(action)) {
+            if (!entry) {
+                const notice = node('p', { role: 'alert', tabindex: '-1', class: 'alert alert-warning' }, l.correction_changed);
+                host.append(notice);
+                notice.focus();
+                return;
+            }
+            host.append(entrySummary(data, entry), node('p', { class: 'alert alert-info' }, l.correction_help),
+                ...(action === 'void_credit' ? [node('p', { class: 'form-text' }, l.correction_credit_help)] : []));
+        } else if (action === 'void_waiver') {
             if (!correction || (draft.waiver_id && (draft.waiver_id !== correction.waiver_id || draft.minor !== correction.minor))) {
                 host.append(node('p', { role: 'alert' }, l.waiver_changed));
                 return;
@@ -1092,6 +1158,7 @@ window.createServiceFees = function (ui) {
         fields.push(['reason', l.reason, 'textarea']);
         const digits = new Intl.NumberFormat(undefined, { style: 'currency', currency: data.policy.currency }).resolvedOptions().maximumFractionDigits;
         const preset = { ...draft };
+        delete preset.id;
         if (preset.minor !== undefined) preset.minor = (preset.minor / 10 ** digits).toFixed(digits);
         const form = await ui.buildForm(fields, preset); form.dataset.currency = data.policy.currency;
         if (!active(host)) return;
@@ -1142,6 +1209,7 @@ window.createServiceFees = function (ui) {
             if (!active(host) || !form.isConnected || !form.reportValidity()) return;
             const values = ui.formData(form, fields), reason = values.reason; delete values.reason;
             if (correction) Object.assign(values, correction);
+            if (entry) values[entryKey] = entry.id;
             if (action === 'payment') values.reference ??= null;
             const ticket = ++revision, inputs = [...form.querySelectorAll('input, select, textarea')].map(input => [input, input.disabled]);
             inputs.forEach(([input]) => { input.disabled = true; });
@@ -1160,6 +1228,9 @@ window.createServiceFees = function (ui) {
                     || correction && (waiverCorrection(reviewed.summary)?.waiver_id !== correction.waiver_id
                         || waiverCorrection(reviewed.summary)?.minor !== correction.minor
                         || reviewed.summary.policy.currency !== data.policy.currency)
+                    || entry && (reviewed.details.minor !== entry.minor || reviewed.details.payment_id !== entry.payment_id
+                        || reviewed.summary.policy.currency !== data.policy.currency
+                        || !correctable(reviewed.summary).some(item => item.action === action && item.id === entry.id))
                     || takesReceipt && (!reviewedPayment || reviewedPayment.available < values.minor
                         || reviewedPayment.currency !== data.policy.currency
                         || reviewed.summary.policy?.currency !== data.policy.currency)
@@ -1197,6 +1268,8 @@ window.createServiceFees = function (ui) {
             confirmHost.append(node('p', { class: 'text-break' }, l.decision_reference + ' ' + result.operation_id),
                 node('p', { class: 'form-text' }, l.decision_keep));
             if (correction) confirmHost.append(correctionSummary(result.summary, correction));
+            else if (entry) confirmHost.append(entrySummary(result.summary, entry),
+                ...(action === 'void_credit' ? [node('p', { class: 'form-text' }, l.correction_credit_help)] : []));
             else if (action === 'reassess') {
                 confirmHost.append(quoteComparison(result.details),
                     node('p', {}, reassessmentBalance(result.details.policy, result.summary.net_minor)));

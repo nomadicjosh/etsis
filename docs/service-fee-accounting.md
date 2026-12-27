@@ -51,6 +51,18 @@ Moving paid fee money to the student account returns no cash. The fee decision p
 
 Income moves exactly as a completed refund of the same amount would, under either recognition method. The difference is the credit side: accounts receivable instead of the original receipt asset. The student account then holds an ordinary credit balance. A later account refund uses the account’s refund counterpart. Moving money is refused when the fee has no accounting assignment for an active ledger. Period-close verification checks the journal against the recorded fee decision.
 
+### Correct an entry recorded in error
+
+A correction never edits the original journal. It posts a separate journal in the current open period, in the same transaction as the fee decision:
+
+| Corrected entry | Debit | Credit |
+| --- | --- | --- |
+| Staff payment | Unearned fees and/or selected fee income, as a refund of the same amount would split them | Original receipt asset: amount |
+| Completed refund | Original receipt asset: amount | Unearned fees and/or selected fee income, as the fee stands after the correction |
+| Account credit (posted by the student account reversal) | Accounts receivable: amount | The original credit's counterpart, with paired lines that move value between unearned fees and selected fee income as the fee stands after the correction |
+
+An unmapped fee posts no journal for a payment or refund correction. Period-close verification checks each correction journal against the recorded fee decision, and the account reversal against the fee correction it names.
+
 Online receipts debit the **clearing asset retained by their checkout**, overriding the staff receipt asset. Staff receipts use the asset retained by their quote. Refund entries use the original receipt's asset. These are gross accounting entries; recording a completed refund does not ask Stripe or a bank to send money. Subsequent bank transfers, payouts, processor charges and fee credits require their own reconciled accounting effects.
 
 In **Journals**, an automatic fee journal offers **Open service fee** when the staff member also has the existing person/fee management duties. The fee opens with a **Back to journal** control; the journal retains its return to period verification. Automatic journals cannot be reversed independently of their fee source. Existing completed-refund workflows remain available; further fee correction/exception-disposition tools are separate work.

@@ -589,6 +589,11 @@ final readonly class LedgerControl
             );
             foreach (AccountSource::RETURN_KEYS as $returnKey) {
                 if (isset($event->metadata()[$returnKey])) {
+                    // Fee credit corrections belong to the core fee context; other returns to their context.
+                    if ($returnKey === 'service_fee_correction') {
+                        $offsets = $this->feeCreditReversal($event, $definition, $original);
+                        continue;
+                    }
                     $target = $this->sources->reversal($event, $returnKey, $definition, $original);
                     if ($original['counterpart_id'] !== $target['id']) {
                         throw new CorruptHistoryException();
@@ -986,6 +991,40 @@ final readonly class LedgerControl
             throw new CorruptHistoryException();
         }
         return new \Domain\Finance\ValueObject\SourcePostingTarget($counterpart, $offsets);
+    }
+
+    /**
+     * Verifies the reversal of a fee credit against the fee correction that names it, and returns the paired
+     * offsets between unearned fees and recognized income as the fee stands after that correction.
+     *
+     * @param array{type:string,minor:int,counterpart_id:string} $original
+     * @return list<LedgerLine>
+     */
+    private function feeCreditReversal(DomainEvent $event, array $definition, array $original): array
+    {
+        $decision = $this->evidence->recordedEvent(new EntityId($event->metadata()['service_fee_correction']));
+        $posting = $this->evidence->recordedEvent(new EntityId((string) $event->eventId()));
+        [$before, $after, $payload] = $this->feeDecision($decision);
+        $d = $payload['details'];
+        if (
+            $payload['action'] !== 'void_credit' || $d['credit_id'] !== $event->payload()['operation_id']
+            || $d['account_id'] !== (string) $event->aggregateId() || $d['minor'] !== $original['minor']
+            || $original['type'] !== 'payment' || $d['currency'] !== $definition['currency']
+            || $decision->context->describe() !== $posting->context->describe()
+            || $original['counterpart_id'] === $definition['receivable']['id']
+        ) {
+            throw new CorruptHistoryException();
+        }
+        try {
+            return \Domain\ServiceFee\ValueObject\FeeAccounting::creditReversal(
+                $before,
+                $after,
+                $payload,
+                $original['counterpart_id'],
+            );
+        } catch (\DomainException) {
+            throw new CorruptHistoryException();
+        }
     }
 
     /** @return array{array<string, mixed>, array<string, mixed>, array<string, mixed>} */

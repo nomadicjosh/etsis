@@ -27,7 +27,11 @@ final readonly class AccountSource implements \JsonSerializable
     public const array KEYS = ['aid_receipt', 'pell_receipt', 'pell_cash_receipt', 'service_fee_credit'];
 
     /** Reversal metadata keys that retain an originating return, keyed by the returnable source key. */
-    public const array RETURN_KEYS = ['aid_receipt' => 'aid_return'];
+    public const array RETURN_KEYS = [
+        'aid_receipt' => 'aid_return',
+        // A fee credit recorded in error is reversed only by the fee correction that names it.
+        'service_fee_credit' => 'service_fee_correction',
+    ];
 
     /** @param array<string, mixed> $facts */
     public function __construct(public string $key, #[\SensitiveParameter] public array $facts)

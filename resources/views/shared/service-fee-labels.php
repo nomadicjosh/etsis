@@ -315,6 +315,52 @@ return [
         . 'applies, record a completed refund or move the money to the student account.'
     ),
     'service_ended_settled' => trans('No paid money remains on this fee to refund.'),
+    'void_payment' => trans('Correct a payment recorded in error'),
+    'void_refund' => trans('Correct a refund recorded in error'),
+    'void_credit' => trans('Correct an account credit recorded in error'),
+    'decision_void_payment' => trans('Payment corrected as recorded in error'),
+    'decision_void_refund' => trans('Refund corrected as recorded in error'),
+    'decision_void_credit' => trans('Account credit corrected as recorded in error'),
+    'void_payment_quote' => trans('Fee at the time of the payment correction'),
+    'void_payment_due' => trans('Remaining payment on this fee after the payment correction'),
+    'void_payment_excess' => trans('Excess payment on this fee after the payment correction'),
+    'void_refund_quote' => trans('Fee at the time of the refund correction'),
+    'void_refund_due' => trans('Remaining payment on this fee after the refund correction'),
+    'void_refund_excess' => trans('Excess payment on this fee after the refund correction'),
+    'void_credit_quote' => trans('Fee at the time of the account credit correction'),
+    'void_credit_due' => trans('Remaining payment on this fee after the account credit correction'),
+    'void_credit_excess' => trans('Excess payment on this fee after the account credit correction'),
+    'correctable' => trans('Entries recorded in error'),
+    'correctable_help' => trans(
+        'Correct a staff entry only when it was recorded by mistake. The original entry stays in fee history, '
+        . 'marked as corrected, and a reversing entry undoes its effect. Correct any refund or account credit '
+        . 'taken from a payment before the payment itself. Checkout payments and bank returns are resolved '
+        . 'through payment reconciliation.'
+    ),
+    'correct_payment' => trans('Correct payment'),
+    'correct_refund' => trans('Correct refund'),
+    'correct_credit' => trans('Correct account credit'),
+    'correction_help' => trans(
+        'This records that the entry was made in error. It moves no money: complete any actual return of money '
+        . 'through the institution\'s payment process first. The original entry stays recorded.'
+    ),
+    'correction_credit_help' => trans(
+        'The matching credit on the student account is reversed in the same step. If the credit already paid '
+        . 'charges or was refunded from the account, the account shows that amount as due again.'
+    ),
+    'correction_changed' => trans(
+        'This entry can no longer be corrected. Reload the fee to see its current entries.'
+    ),
+    'correction_entry' => trans('Entry recorded in error'),
+    'corrected' => trans('Corrected as recorded in error'),
+    'corrected_payment' => trans('Payment'),
+    'corrected_refund' => trans('Completed refund'),
+    'corrected_credit' => trans('Moved to the student account'),
+    'corrected_help' => trans(
+        'These entries were corrected as recorded in error. They remain in fee history but no longer count '
+        . 'toward the fee.'
+    ),
+    'payment_corrected' => trans('This payment was corrected as recorded in error'),
     "overpaid" => trans(
         "The excess remains on this fee. Contact the institution to review it for a refund or account credit.",
     ),

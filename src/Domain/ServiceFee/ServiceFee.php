@@ -22,6 +22,13 @@ final class ServiceFee extends EventSourcedAggregate
     private array $credits = [];
     private array $paymentVersions = [];
     private array $bankReturns = [];
+    /**
+     * Staff-recorded payments, completed refunds and account credits later corrected as recorded in error,
+     * by kind and entry, naming the correcting decision. The original entries stay recorded.
+     *
+     * @var array{payment: array<string, string>, refund: array<string, string>, credit: array<string, string>}
+     */
+    private array $corrected = ['payment' => [], 'refund' => [], 'credit' => []];
     private ?string $waiverId = null;
     private ?string $applied = null;
     private ?array $appliedReference = null;
@@ -97,7 +104,7 @@ final class ServiceFee extends EventSourcedAggregate
         } else {
             $this->reassessmentBlocked = $this->reassessmentBlocked || match ($p['action']) {
                 'payment' => $d['channel'] !== 'staff',
-                'refund', 'credit', 'waive', 'void_waiver' => false,
+                'refund', 'credit', 'waive', 'void_waiver', 'void_payment', 'void_refund', 'void_credit' => false,
                 default => true,
             };
             if ($this->assessment === null) {
@@ -187,6 +194,8 @@ final class ServiceFee extends EventSourcedAggregate
                     "waived" => $this->waiverId !== null,
                     "version" => $e->playhead(),
                 ];
+            } elseif (in_array($p['action'], ['void_payment', 'void_refund', 'void_credit'], true)) {
+                $this->correct($p['action'], $d, $p['operation_id']);
             } elseif ($p['action'] === 'bank_return') {
                 $capture = $this->captureStates[$d['payment_id']] ?? throw new CorruptHistoryException();
                 $payment = $this->payments[$d['payment_id']] ?? throw new CorruptHistoryException();
@@ -212,7 +221,7 @@ final class ServiceFee extends EventSourcedAggregate
                 throw new CorruptHistoryException();
                 // Completed refunds and account credits share the original receipt's remaining amount.
                 if (
-                    isset($this->bankReturns[$d['payment_id']])
+                    isset($this->bankReturns[$d['payment_id']]) || isset($this->corrected['payment'][$d['payment_id']])
                     || $this->paymentAdjusted($d['payment_id']) > $payment["minor"] - $d["minor"]
                 ) {
                     throw new CorruptHistoryException();
@@ -230,16 +239,96 @@ final class ServiceFee extends EventSourcedAggregate
         $this->assertCaptureBudget();
         $this->previous = $p["operation_id"];
     }
-    /** Completed refunds and account credits already taken from one receipt. */
+    /** Completed refunds and account credits already taken from one receipt, excluding corrected ones. */
     public function paymentAdjusted(string $payment): int
     {
         $total = 0;
-        foreach ([...array_values($this->refunds), ...array_values($this->credits)] as $adjustment) {
-            if ($adjustment['payment_id'] === $payment) {
-                $total += $adjustment['minor'];
+        foreach (['refund' => $this->refunds, 'credit' => $this->credits] as $kind => $adjustments) {
+            foreach ($adjustments as $id => $adjustment) {
+                if ($adjustment['payment_id'] === $payment && !isset($this->corrected[$kind][$id])) {
+                    $total += $adjustment['minor'];
+                }
             }
         }
         return $total;
+    }
+
+    /**
+     * Records that a staff entry was recorded in error. Only an uncorrected entry with exactly its recorded
+     * amount can be corrected; a payment only once nothing still draws on it, and never one a provider captured.
+     */
+    private function correct(string $action, array $d, string $operation): void
+    {
+        $kind = substr($action, 5);
+        if ($kind === 'payment') {
+            $payment = $this->payments[$d['payment_id']] ?? throw new CorruptHistoryException();
+            if (
+                $payment['channel'] !== 'staff' || $payment['minor'] !== $d['minor']
+                || isset($this->corrected['payment'][$d['payment_id']])
+                || isset($this->bankReturns[$d['payment_id']])
+                || $this->paymentAdjusted($d['payment_id']) !== 0
+            ) {
+                throw new CorruptHistoryException();
+            }
+            $this->corrected['payment'][$d['payment_id']] = $operation;
+            return;
+        }
+        $id = $d[$kind . '_id'];
+        $entry = ($kind === 'refund' ? $this->refunds : $this->credits)[$id] ?? throw new CorruptHistoryException();
+        $recorded = $kind === 'refund'
+        ? ['payment_id' => $entry['payment_id'], 'minor' => $entry['minor']]
+        : $entry;
+        $claimed = $d;
+        unset($claimed[$kind . '_id']);
+        if (
+            FeeSchema::hash($recorded) !== FeeSchema::hash($claimed)
+            || isset($this->corrected[$kind][$id])
+            || isset($this->corrected['payment'][$entry['payment_id']])
+            || isset($this->bankReturns[$entry['payment_id']])
+        ) {
+            throw new CorruptHistoryException();
+        }
+        $this->corrected[$kind][$id] = $operation;
+    }
+
+    /**
+     * Entries staff could correct as recorded in error now: staff payments nothing draws on, and uncorrected
+     * completed refunds and account credits on receipts without a bank return.
+     *
+     * @return list<array{action:string,id:string,payment_id:string,minor:int}>
+     */
+    public function correctable(): array
+    {
+        if ($this->assessment === null || $this->pendingReturn()) {
+            return [];
+        }
+        $items = [];
+        foreach ($this->payments as $id => $payment) {
+            if (
+                $payment['channel'] === 'staff' && !isset($this->corrected['payment'][$id])
+                && !isset($this->bankReturns[$id]) && $this->paymentAdjusted($id) === 0
+            ) {
+                $items[] = ['action' => 'void_payment', 'id' => $id, 'payment_id' => $id, 'minor' => $payment['minor']];
+            }
+        }
+        foreach (['refund' => $this->refunds, 'credit' => $this->credits] as $kind => $entries) {
+            foreach ($entries as $id => $entry) {
+                if (
+                    !isset($this->corrected[$kind][$id]) && !isset($this->corrected['payment'][$entry['payment_id']])
+                    && !isset($this->bankReturns[$entry['payment_id']])
+                ) {
+                    $items[] = ['action' => 'void_' . $kind, 'id' => $id, 'payment_id' => $entry['payment_id'],
+                        'minor' => $entry['minor']];
+                }
+            }
+        }
+        return $items;
+    }
+
+    /** The correcting decision for a payment, refund or credit recorded in error, if any. */
+    public function correction(string $kind, string $id): ?string
+    {
+        return $this->corrected[$kind][$id] ?? null;
     }
 
     public function paymentVersion(string $payment): ?int
@@ -302,9 +391,12 @@ final class ServiceFee extends EventSourcedAggregate
     }
     public function net(): int
     {
-        return array_sum(array_column($this->payments, "minor")) -
-        array_sum(array_column($this->refunds, "minor")) - array_sum(array_column($this->credits, 'minor'))
-        - array_sum(array_column($this->bankReturns, 'minor'));
+        $active = fn (array $entries, string $kind): int => array_sum(array_column(
+            array_diff_key($entries, $this->corrected[$kind]),
+            'minor',
+        ));
+        return $active($this->payments, 'payment') - $active($this->refunds, 'refund')
+        - $active($this->credits, 'credit') - array_sum(array_column($this->bankReturns, 'minor'));
     }
     public function state(): array
     {
@@ -321,7 +413,8 @@ final class ServiceFee extends EventSourcedAggregate
             "version" => $this->playhead(),
         ] + ($this->captureStates === [] ? [] : ['captures' => $this->captureStates])
         + ($this->credits === [] ? [] : ['credits' => $this->credits])
-        + ($this->bankReturns === [] ? [] : ['bank_returns' => $this->bankReturns]);
+        + ($this->bankReturns === [] ? [] : ['bank_returns' => $this->bankReturns])
+        + (array_filter($this->corrected) === [] ? [] : ['corrected' => array_filter($this->corrected)]);
     }
     public function receipt(string $operation): ?array
     {

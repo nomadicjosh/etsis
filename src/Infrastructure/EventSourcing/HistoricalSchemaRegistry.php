@@ -2298,7 +2298,7 @@ final readonly class HistoricalSchemaRegistry
                     }
                     continue;
                 }
-                if ($name === 'aid_return') {
+                if ($name === 'aid_return' || $name === 'service_fee_correction') {
                     if ($class !== \Domain\Finance\Event\AccountEntryWasReversed::class || !is_string($value)) {
                         throw new CorruptHistoryException();
                     }

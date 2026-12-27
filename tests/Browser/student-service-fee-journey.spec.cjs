@@ -1300,3 +1300,57 @@ test('a returning student reopens the exact fee after tab closure without mixing
     expect(await facts(tab)).toEqual(before);
     expect(await tab.evaluate(() => sessionStorage.length + localStorage.length)).toBe(0);
 });
+
+test('staff correct a refund and then a payment recorded in error while both originals stay in history', async ({ page }) => {
+    test.setTimeout(150000);
+    const { before, office, base, fee } = await setup(page);
+    await review(office, 'payment', '25', null, 'Fictional mistaken receipt reference.');
+    const paid = await confirm(office, base);
+    await review(office, 'refund', '10', paid.command.operation_id, 'Fictional mistaken refund reference.');
+    const refund = await confirm(office, base);
+    const fixes = body(office).getByRole('region', { name: 'Entries recorded in error' });
+    await expect(fixes.getByRole('button', { name: /^Correct payment/ })).toHaveCount(0);
+    await fixes.getByRole('button', { name: /^Correct refund: Completed refund · \$10\.00/ }).press('Enter');
+    await expect(body(office).getByRole('region', { name: 'Entry recorded in error' })).toContainText('Fictional mistaken refund reference.');
+    await body(office).getByLabel('Reason', { exact: false }).fill(reason);
+    await button(office, 'Review decision').press('Enter');
+    const restored = await confirm(office, base, 'lost');
+    expect(restored.command.details).toEqual({ refund_id: refund.command.operation_id,
+        payment_id: paid.command.operation_id, minor: 1000 });
+    expect(await minimized(page, fee)).toMatchObject({ net_minor: 2500, refunds: [],
+        corrected: [{ action: 'refund', payment_id: paid.command.operation_id, minor: 1000 }] });
+    await body(office).getByRole('region', { name: 'Entries recorded in error' })
+        .getByRole('button', { name: /^Correct payment: Payment · \$25\.00/ }).press('Enter');
+    await body(office).getByLabel('Reason', { exact: false }).fill(reason);
+    await button(office, 'Review decision').press('Enter');
+    const removed = await confirm(office, base, 'current');
+    expect(removed.command.details).toEqual({ payment_id: paid.command.operation_id, minor: 2500 });
+    expect(await json(office, base + 'confirm/', removed.command)).toEqual(removed.receipt);
+    const owner = await minimized(page, fee);
+    expect(owner).toMatchObject({ net_minor: 0, cleared: false, payments: [], refunds: [] });
+    expect(owner.corrected.map(item => item.action)).toEqual(['payment', 'refund']);
+    expect(JSON.stringify(owner)).not.toContain('Fictional mistaken');
+    await page.goto('/portal/student/transcripts/?fee=' + fee);
+    const summary = page.locator('.service-fee-summary');
+    await expect(summary.getByRole('list', { name: 'Corrected as recorded in error' })).toContainText('Payment · $25.00');
+    await expect(summary.getByRole('list', { name: 'Corrected as recorded in error' })).toContainText('Completed refund · $10.00');
+    await page.getByRole('button', { name: 'Fee decision history', exact: true }).press('Enter');
+    const items = page.getByRole('listitem');
+    await expect(items.filter({ hasText: 'Payment corrected as recorded in error' })).toHaveCount(1);
+    await expect(items.filter({ hasText: 'Refund corrected as recorded in error' })).toHaveCount(1);
+    await expect(items.filter({ hasText: /^Refund recorded/ })).toHaveCount(1);
+    await expect(items.filter({ hasText: /^Payment recorded|^Payment received/ })).toHaveCount(1);
+    await items.filter({ hasText: 'Payment corrected as recorded in error' })
+        .getByRole('button', { name: 'View original payment 2' }).press('Enter');
+    await expect(page.getByRole('heading', { name: 'Original fee payment' })).toBeFocused();
+    await expect(page.locator('#campus-service-content')).toContainText('This payment was corrected as recorded in error');
+    await page.setViewportSize({ width: 320, height: 900 });
+    expect((await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
+    // The office can still read the original refund decision by reference.
+    const lookup = body(office).getByLabel('Fee decision reference', { exact: true });
+    await lookup.fill(refund.command.operation_id);
+    await lookup.press('Enter');
+    await expect(body(office).getByRole('heading', { name: 'Recorded fee decision', exact: true }).locator('..'))
+        .toContainText('Refund recorded · $10.00');
+    expect((await facts(page)).balance_minor).toEqual(before.balance_minor);
+});

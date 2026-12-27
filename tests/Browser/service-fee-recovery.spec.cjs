@@ -621,3 +621,68 @@ for (const [ended, text] of [['cancelled', 'The transcript request this fee paid
     expect(s.calls.filter(c => c.path.endsWith('/confirm/'))).toHaveLength(0);
     expect((await new AxeBuilder({ page }).include('#record-drawer').withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
 });
+
+for (const kind of ['refund', 'credit']) test(`staff correct a ${kind} recorded in error by keyboard and the original stays listed as corrected`, async ({ page }) => {
+    const s = await fixture(page, 'transcript');
+    s.cleared = true; s.netMinor = 2500;
+    s.payments = [{ payment_id: id(7), minor: 3000, currency: 'USD', method: 'cash', reference: 'Fictional original receipt.' }];
+    s.creditAccounts = [{ id: accountId, term_id: id(31), term_code: '26/FA' }];
+    const mistaken = { action: `void_${kind}`, id: id(12), payment_id: id(7), minor: 500,
+        ...(kind === 'refund' ? { reference: 'Fictional mistaken refund.' } : { account_id: accountId }) };
+    if (kind === 'refund') s.refunds = [{ payment_id: id(7), minor: 500, reference: 'Fictional mistaken refund.' }];
+    else s.credits = [{ payment_id: id(7), minor: 500, account_id: accountId }];
+    s.correctable = [mistaken];
+    await open(page, s);
+    const section = body(page).getByRole('region', { name: 'Entries recorded in error' });
+    await expect(section).toContainText('Correct any refund or account credit taken from a payment before the payment itself.');
+    const label = kind === 'refund' ? 'Correct refund' : 'Correct account credit';
+    await section.getByRole('button', { name: new RegExp(`^${label}: .*\\$5\\.00`) }).press('Enter');
+    const entry = body(page).getByRole('region', { name: 'Entry recorded in error' });
+    await expect(entry).toContainText(kind === 'refund' ? 'Completed refund · $5.00 · Fictional mistaken refund.' : 'Moved to the student account · $5.00');
+    await expect(body(page)).toContainText('It moves no money');
+    if (kind === 'credit') await expect(body(page)).toContainText('The matching credit on the student account is reversed in the same step.');
+    await expect(body(page).getByLabel('Amount', { exact: false })).toHaveCount(0);
+    await body(page).getByLabel('Reason', { exact: false }).fill(reason);
+    await page.setViewportSize({ width: 320, height: 1000 });
+    expect((await new AxeBuilder({ page }).include('#record-drawer').withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
+    expect(await body(page).evaluate(e => e.scrollWidth <= e.clientWidth + 1)).toBe(true);
+    await button(page, 'Review decision').press('Enter');
+    await expect(body(page).getByRole('region', { name: 'Entry recorded in error' })).toBeVisible();
+    await expect(body(page)).toContainText(kind === 'refund' ? 'Correct a refund recorded in error' : 'Correct an account credit recorded in error');
+    await button(page, 'Confirm decision').press('Enter');
+    const corrected = body(page).getByRole('list', { name: 'Corrected as recorded in error' });
+    await expect(corrected).toContainText(`${kind === 'refund' ? 'Completed refund' : 'Moved to the student account'} · $5.00`);
+    await expect(body(page)).toContainText('They remain in fee history but no longer count toward the fee.');
+    await expect(body(page).getByRole('region', { name: 'Entries recorded in error' })).toHaveCount(0);
+    await expect(body(page).getByRole('heading', { name: kind === 'refund' ? 'Completed refunds' : 'Moved to the student account', exact: true })).toHaveCount(0);
+    const paid = body(page).locator('dt').filter({ hasText: /^Net payments$/ }).first().locator('xpath=following-sibling::dd[1]');
+    await expect(paid).toHaveText('$30.00');
+    const commit = s.calls.find(c => c.path.endsWith('/confirm/'));
+    expect(commit.data.action).toBe(`void_${kind}`);
+    expect(commit.data.details).toMatchObject({ [`${kind}_id`]: id(12), payment_id: id(7), minor: 500 });
+    expect(commit.csrf).toBe('fictional-test-token');
+    expect(s.errors).toEqual([]);
+});
+
+test('a payment correction recovers an uncertain confirmation without a second command', async ({ page }) => {
+    const s = await fixture(page, 'transcript');
+    s.cleared = true; s.netMinor = 2500;
+    s.payments = [{ payment_id: id(7), minor: 2500, currency: 'USD', method: 'cash', reference: 'Fictional mistaken receipt.' }];
+    s.correctable = [{ action: 'void_payment', id: id(7), payment_id: id(7), minor: 2500, reference: 'Fictional mistaken receipt.' }];
+    await open(page, s);
+    await body(page).getByRole('button', { name: /^Correct payment: / }).click();
+    await body(page).getByLabel('Reason', { exact: false }).fill(reason);
+    await review(page);
+    s.faults.confirm = 503;
+    await button(page, 'Confirm decision').click();
+    await expect(button(page, 'Retry original request')).toBeEnabled();
+    // The server accepted the correction but its reply was lost.
+    delete s.faults.confirm;
+    s.receipts.add(s.calls.filter(c => c.path.endsWith('/confirm/')).at(-1).data.operation_id);
+    Object.assign(s, { version: s.version + 1, payments: [], correctable: [], netMinor: 0, cleared: false,
+        corrected: [{ action: 'payment', payment_id: id(7), minor: 2500, id: id(7) }] });
+    await button(page, 'Check recorded fee decision').click();
+    await expect(body(page).getByRole('list', { name: 'Corrected as recorded in error' })).toContainText('Payment · $25.00');
+    expect(s.calls.filter(c => c.path.endsWith('/confirm/'))).toHaveLength(1);
+    expect(s.errors).toEqual([]);
+});

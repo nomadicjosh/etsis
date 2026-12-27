@@ -776,3 +776,26 @@ test('owners see money moved to their student account separately from refunds, i
     await expect(history).toContainText('Remaining payment on this fee after the credit');
     await accessible(page); expect(s.errors).toEqual([]);
 });
+test('owners see a payment corrected as recorded in error in summary and history without staff details', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 900 });
+    const s = await fixture(page);
+    s.netMinor = 0;
+    s.corrected = [{ action: 'payment', payment_id: id(7), minor: 2500 }];
+    s.historyItems = [
+        { version: 3, action: 'void_payment', currency: 'USD', minor: 2500, net_minor: 0, payment_version: 2, corrects_version: 2,
+            reason: null, balance_after: { basis: 'quote', quote_minor: 2500, due_minor: 2500, excess_minor: 0 }, recorded_at: '2026-08-12T10:00:00Z' },
+        { version: 2, action: 'payment', currency: 'USD', minor: 2500, net_minor: 2500, payment_version: null, reason: null,
+            balance_after: { basis: 'quote', quote_minor: 2500, due_minor: 0, excess_minor: 0 }, recorded_at: '2026-08-11T10:00:00Z' },
+        { version: 1, action: 'assess', policy: { revision: 1, minor: 2500, currency: 'USD', waivers: true }, minor: null,
+            net_minor: 0, payment_version: null, reason: null, recorded_at: '2026-08-10T10:00:00Z' },
+    ];
+    await page.goto('/portal/apply/');
+    const scope = page.locator('section.service-fee-summary').first();
+    await expect(scope.getByRole('list', { name: 'Corrected as recorded in error' })).toContainText('Payment · $25.00');
+    await expect(scope).toContainText('They remain in fee history but no longer count toward the fee.');
+    await page.getByRole('button', { name: 'Fee decision history', exact: true }).first().click();
+    const history = page.locator('#campus-service-content');
+    await expect(history).toContainText('Payment corrected as recorded in error · 2026-08-12 · $25.00 · Payment number 2');
+    await expect(history).toContainText('Remaining payment on this fee after the payment correction · $25.00');
+    await accessible(page); expect(s.errors).toEqual([]);
+});

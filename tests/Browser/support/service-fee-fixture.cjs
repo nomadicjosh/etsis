@@ -1,6 +1,15 @@
 const id = n => String(n).padStart(26, '0');
 const person = id(3), student = id(4), feeId = id(5);
 const program = '01K00000000000000000000001', term = '01K00000000000000000000002';
+/** Server-shaped facts of a staff entry corrected as recorded in error. */
+function correctionDetails(state, data) {
+    const kind = data.action.slice(5), key = `${kind}_id`;
+    const entry = (state.correctable || []).find(item => item.action === data.action && item.id === data.details[key]);
+    if (!entry) return data.details;
+    if (kind === 'payment') return { payment_id: entry.id, minor: entry.minor };
+    if (kind === 'refund') return { refund_id: entry.id, payment_id: entry.payment_id, minor: entry.minor };
+    return { credit_id: entry.id, payment_id: entry.payment_id, minor: entry.minor, currency: 'USD', account_id: entry.account_id, student_id: student };
+}
 async function fixture(page, purpose = 'application') {
     const state = { calls: [], errors: [], cleared: false, waived: false, used: false, methods: ['card'], pending: null, denied: false, bankReturns: [], faults: {}, gates: {}, payments: [], refunds: [], credits: [], receipts: new Set(), netMinor: null, version: 1, reviews: 0, transcriptRequests: [] };
     const policy = { revision: 1, minor: 2500, currency: 'USD', waivers: true };
@@ -13,7 +22,9 @@ async function fixture(page, purpose = 'application') {
         cleared: state.cleared, waived: state.waived, net_minor: state.netMinor ?? (state.cleared && !state.waived ? 2500 : 0),
         applied_to: state.used ? id(6) : null, version: state.version, payments: state.payments, refunds: state.refunds, credits: state.credits, bank_returns: state.bankReturns, methods: state.methods, pending: state.pending, available_minor: state.pending ? 0 : 2500,
         ...(state.creditAccounts ? { credit_accounts: state.creditAccounts } : {}), ...(state.creditBlock ? { credit_block: state.creditBlock } : {}),
-        ...(state.serviceEnded ? { service_ended: state.serviceEnded } : {}) });
+        ...(state.serviceEnded ? { service_ended: state.serviceEnded } : {}),
+        ...(state.correctable?.length ? { correctable: state.correctable } : {}),
+        ...(state.corrected?.length ? { corrected: state.corrected } : {}) });
     page.on('pageerror', error => state.errors.push(error.message));
     await page.route(/\/(sis|portal\/api)\//, async route => {
         const r = route.request(), path = new URL(r.url()).pathname;
@@ -84,7 +95,8 @@ async function fixture(page, purpose = 'application') {
             }
         }
         else if (path.endsWith(`/service-fees/${feeId}/review/`)) result = { fee_id: feeId, operation_id: id(20 + ++state.reviews), action: data.action,
-            details: data.action === 'credit' ? { ...data.details, currency: 'USD', student_id: student } : data.details,
+            details: data.action === 'credit' ? { ...data.details, currency: 'USD', student_id: student }
+                : data.action?.startsWith('void_') && data.action !== 'void_waiver' ? correctionDetails(state, data) : data.details,
             reason: data.reason, revision: 'a'.repeat(64), review_token: `fictional-fee-review-${state.reviews}`, summary: fee() };
         else if (path.endsWith(`/service-fees/${feeId}/confirm/`)) {
             if (!state.receipts.has(data.operation_id)) {
@@ -94,6 +106,13 @@ async function fixture(page, purpose = 'application') {
                 else if (data.action === 'payment') {
                     state.payments.push({ ...data.details, payment_id: data.operation_id, currency: 'USD' });
                     state.netMinor = (state.netMinor || 0) + data.details.minor;
+                } else if (data.action?.startsWith('void_')) {
+                    const entry = state.correctable.find(item => item.action === data.action && item.id === Object.values(data.details).find(v => v === item.id));
+                    const kind = data.action.slice(5), list = state[kind === 'payment' ? 'payments' : kind + 's'];
+                    state.correctable = state.correctable.filter(item => item !== entry);
+                    list.splice(list.findIndex(item => item.payment_id === entry.payment_id && item.minor === entry.minor), 1);
+                    state.corrected = [...(state.corrected || []), { action: kind, payment_id: entry.payment_id, minor: entry.minor, id: entry.id }];
+                    state.netMinor += kind === 'payment' ? -entry.minor : entry.minor;
                 } else if (data.action === 'credit') {
                     const { payment_id, minor, account_id } = data.details;
                     state.credits.push({ payment_id, minor, account_id }); state.netMinor -= minor;

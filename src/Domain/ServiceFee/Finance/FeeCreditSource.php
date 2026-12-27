@@ -14,8 +14,9 @@ use Domain\Shared\ValueObject\EntityId;
 
 /**
  * Account credit moved from a paid application or transcript fee. It stays tied to that fee: it cannot be
- * reversed, corrected or linked to a refund from the account side. Like any other credit on the account it
- * can later be refunded through the ordinary account refund.
+ * reversed, corrected or linked to a refund from the account side. Only the fee correction that records the
+ * credit as made in error reverses it, naming that correction. Like any other credit on the account it can
+ * later be refunded through the ordinary account refund.
  */
 final readonly class FeeCreditSource implements AccountSourceKind
 {

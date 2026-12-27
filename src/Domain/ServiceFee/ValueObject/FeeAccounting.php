@@ -82,18 +82,53 @@ final class FeeAccounting
         ]];
     }
 
+    /**
+     * Paired offsets for the student-account reversal of a fee credit corrected as recorded in error. The
+     * reversal returns the receivable to the original credit's counterpart; offsets settle the difference
+     * between unearned fees and recognized income as the fee stands after the correction.
+     *
+     * @return list<LedgerLine>
+     */
+    public static function creditReversal(array $before, array $after, array $p, string $counterpart): array
+    {
+        $a = $after['assessment'];
+        $map = $a['accounting']['definition'] ?? null;
+        $liability = $map['liability']['id'] ?? null;
+        $earned = $map[$a['purpose']]['id'] ?? null;
+        if ($map === null || $p['action'] !== 'void_credit' || !in_array($counterpart, [$liability, $earned], true)) {
+            throw new \DomainException('Only a mapped fee credit correction has a ledger placement.');
+        }
+        $minor = $p['details']['minor'];
+        $income = self::income($after) - self::income($before);
+        $parts = [
+            $liability => -($minor - $income) + ($counterpart === $liability ? $minor : 0),
+            $earned => -$income + ($counterpart === $earned ? $minor : 0),
+        ];
+        $lines = [];
+        foreach ($parts as $id => $amount) {
+            if ($amount !== 0) {
+                $lines[] = new LedgerLine(new EntityId($id), new Money($amount, $a['policy']['currency']));
+            }
+        }
+        return $lines;
+    }
+
     /** @return list<LedgerLine> */
     public static function lines(array $before, array $after, array $p): array
     {
         $a = $after['assessment'];
         $map = $a['accounting']['definition'] ?? null;
-        if ($map === null || !in_array($p['action'], ['payment', 'refund', 'bank_return', 'apply', 'reassess'], true)) {
+        $actions = ['payment', 'refund', 'bank_return', 'apply', 'reassess', 'void_payment', 'void_refund'];
+        if ($map === null || !in_array($p['action'], $actions, true)) {
             return [];
         }
         $d = $p['details'];
         $income = self::income($after) - self::income($before);
+        // A correction undoes the cash effect of the entry recorded in error, without editing its journal.
         $cash = match ($p['action']) {
-            'payment' => $d['minor'], 'refund', 'bank_return' => -$d['minor'], default => 0,
+            'payment', 'void_refund' => $d['minor'],
+            'refund', 'bank_return', 'void_payment' => -$d['minor'],
+            default => 0,
         };
         $parts = [];
         if ($cash !== 0) {

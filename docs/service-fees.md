@@ -151,9 +151,26 @@ Staff can move money already paid on a fee to the student’s account as a credi
 - **Who can receive it.** Only a person with a student record can receive account credit, and only in a student account in the fee’s currency. An applicant with no student record can receive only a completed refund. The fee explains why the choice is unavailable.
 - **Accounting.** The fee must have an accounting assignment when its currency has an active ledger. The fee itself posts no journal. The student account posts one journal, described in [service-fee accounting](service-fee-accounting.md#move-money-to-the-student-account).
 - **The request stays.** Before acceptance, the move reopens any unpaid amount, as a refund would. After an application or official transcript request used the fee, the move keeps that request and reduces income recognized from the fee.
-- **Afterward.** The account cannot reverse or correct the moved entry. It becomes ordinary account credit that pays charges or can be refunded from the account under the usual rules.
+- **Afterward.** The account cannot reverse or correct the moved entry. It becomes ordinary account credit that pays charges or can be refunded from the account under the usual rules. Only [correcting the credit on its fee](#correct-an-entry-recorded-in-error) reverses it.
 
 The applicant or student sees the amount and date in fee history, without the staff reason or account identifier. Expected versions, idempotent confirmation and **Check recorded fee decision** recovery work as for other staff decisions. A retry returns the original decision without posting another account entry.
+
+### Correct an entry recorded in error
+
+When staff recorded a payment, completed refund or account credit by mistake, correct it on the fee rather than recording an opposite entry. **Entries recorded in error** lists what can be corrected now, with each entry's amount and reference. Choose **Correct payment**, **Correct refund** or **Correct account credit**, give a reason, review it, then confirm.
+
+- **The original stays.** The entry remains in fee history and in the original decision lookup. The fee lists it under **Corrected as recorded in error**, and it no longer counts toward net payments. History shows the correction as its own dated decision with the reviewer's reason, linked to the original payment.
+- **Staff entries only.** Only payments staff recorded by hand can be corrected. Checkout payments and bank returns go through [payment reconciliation](processor-reconciliation.md). A refund or credit on a receipt with a bank return cannot be corrected here.
+- **Order.** Correct any refund or account credit taken from a payment before the payment itself. A corrected payment cannot be refunded or moved afterward.
+- **What each correction does.**
+  - A corrected **payment** removes that receipt from net payments. Before acceptance, the fee can become payable again. After an application or official transcript request used the fee, the request stays, as it would after a refund.
+  - A corrected **refund** restores the receipt's refundable amount and net payments.
+  - A corrected **account credit** returns the amount to the fee and reverses the matching credit on the student account in the same transaction. If that credit had already paid charges or been refunded from the account, the account shows the amount as due again, as an aid return would. Staff need `sis:finance:post` and permission to read the student, as for the move itself.
+- **No money moves.** A correction records that the entry was made in error. Complete any actual return of money through the institution's payment process first.
+- **Final.** A correction cannot itself be corrected. If a correction was wrong, record a new payment, refund or credit with its own reason.
+- **Accounting.** A separate journal reverses the original entry's effect; the original journal is never edited. See [service-fee accounting](service-fee-accounting.md#correct-an-entry-recorded-in-error). Corrections post in the current open period.
+
+The applicant or student sees the corrected entry's kind and amount, and the correction in fee history, without the staff reason, receipt reference or account identifier. Expected versions, idempotent confirmation and **Check recorded fee decision** recovery work as for other staff decisions. A retry returns the original decision without posting another journal or account entry.
 
 ### Resolve an excess payment
 
