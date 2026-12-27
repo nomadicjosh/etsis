@@ -1,0 +1,11 @@
+<?php
+
+declare(strict_types=1);
+
+use function Codefy\Framework\Helpers\trans_html;
+?>
+<section data-panel="securitynotices" id="security-notice-review" hidden aria-labelledby="security-notice-heading">
+    <h1 id="security-notice-heading" class="text-break"><?= trans_html('Uncertain security notices') ?></h1>
+    <div id="security-notice-status" class="mb-3" role="status" aria-live="polite" tabindex="-1"></div>
+    <div id="security-notice-content"></div>
+</section>

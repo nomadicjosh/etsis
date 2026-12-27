@@ -36,6 +36,13 @@ return static function (Psr7Router $router): void {
     $router->post('/sis/ui/sso/{provider}/review/', [$sso, 'review'])->name('sis.ui.sso.review');
     $router->post('/sis/ui/sso/{provider}/confirm/', [$sso, 'confirm'])->name('sis.ui.sso.confirm');
 
+    $notices = \Application\Http\Controller\SecurityNoticeReviewController::class;
+    $router->get('/sis/ui/security-notices/', [$notices, 'index'])->name('sis.ui.security-notices');
+    $router->post('/sis/ui/security-notices/{notice}/review/', [$notices, 'review'])
+        ->name('sis.ui.security-notices.review');
+    $router->post('/sis/ui/security-notices/{notice}/confirm/', [$notices, 'confirm'])
+        ->name('sis.ui.security-notices.confirm');
+
     $institution = \Application\Http\Controller\InstitutionProfileController::class;
     $router->get('/sis/ui/institution/profile/', [$institution, 'view'])->name('sis.ui.institution.profile');
     $router->post('/sis/ui/institution/profile/', [$institution, 'save'])->name('sis.ui.institution.save');

@@ -38,4 +38,42 @@ interface AccountSecurityNoticeRepository
 
     /** Remove at most $limit notices staged before $before, whatever their state. */
     public function expire(int $before, int $limit): int;
+
+    /** Remove at most $limit operator review receipts recorded before $before. */
+    public function expireReviews(int $before, int $limit): int;
+
+    /**
+     * Notices whose delivery is uncertain, oldest staged first, after the given position.
+     *
+     * @param array{created_at:int,id:string}|null $after
+     * @return list<array<string,mixed>>
+     */
+    public function uncertain(?array $after, int $limit): array;
+
+    /**
+     * One notice; with $lock, the current row locked within the caller's transaction.
+     *
+     * @return array<string,mixed>|null
+     */
+    public function notice(EntityId $id, bool $lock = false): ?array;
+
+    /**
+     * Display names of account owners, keyed by user ID.
+     *
+     * @param list<string> $users
+     * @return array<string,array{given:?string,family:?string}>
+     */
+    public function owners(array $users): array;
+
+    /** Queue an uncertain notice again with a new handoff attempt. False when it changed since review. */
+    public function resend(EntityId $id, int $version, int $now): bool;
+
+    /** Remove an uncertain notice the operator dismissed. False when it changed since review. */
+    public function dismiss(EntityId $id, int $version): bool;
+
+    /** @return array<string,mixed>|null */
+    public function review(EntityId $operation): ?array;
+
+    /** @param array<string,mixed> $review */
+    public function recordReview(array $review): void;
 }

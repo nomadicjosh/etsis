@@ -10,6 +10,9 @@ return [
         "admin:institution:configure" => [
             "description" => "Maintain the institution name shown in messages and pages.",
         ],
+        "admin:security-notices:review" => [
+            "description" => "Review account security notices whose delivery was uncertain.",
+        ],
         "sis:history:verify" => [
             "description" => "Run bounded selected-record history checks and read their support receipts.",
         ],
@@ -200,7 +203,9 @@ return [
         ],
         "admin" => [
             "description" => "Administrator",
-            "permissions" => ["admin", "webmaster", "sis", "admin:institution:configure"],
+            "permissions" => [
+                "admin", "webmaster", "sis", "admin:institution:configure", "admin:security-notices:review",
+            ],
         ],
     ],
 ];

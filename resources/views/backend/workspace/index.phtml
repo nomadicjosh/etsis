@@ -47,6 +47,8 @@ $navigation = [
         ["access", trans("Roles & access"), "shield-check", "admin:access:manage"],
         ["sso", trans("Institutional sign-in"), "key", "admin:sso:configure"],
         ["institution", trans("Institution name"), "building", "admin:institution:configure"],
+        ["securitynotices", trans("Uncertain security notices"), "envelope-exclamation",
+            "admin:security-notices:review"],
         ["pell", trans("Pell grants"), "cash-coin", "admin:pell:configure"],
         ["moodle", trans("Moodle integration"), "plug", "sis:moodle:manage"],
         ["website", trans("Page builder"), "layout-text-window-reverse", "vihzhuo:manage"],
@@ -85,6 +87,7 @@ $client = [
     'institutional_ownership_labels' => require dirname(__DIR__, 2) . '/shared/institutional-ownership-labels.php',
     'sso_labels' => require dirname(__DIR__, 2) . '/shared/institutional-sso-labels.php',
     'institution_labels' => require dirname(__DIR__, 2) . '/shared/institution-profile-labels.php',
+    'security_notice_labels' => require dirname(__DIR__, 2) . '/shared/security-notice-review-labels.php',
     'pell_participation_labels' => require dirname(__DIR__, 2) . '/shared/pell-participation-labels.php',
     'console_available' => $consoleAvailable ?? false,
     'online_meeting_labels' => require dirname(__DIR__, 2) . '/shared/online-meeting-labels.php',
@@ -301,6 +304,7 @@ $client = [
         <script defer src="/assets/js/moodle-grade-imports.js"></script>
         <script defer src="/assets/js/institutional-sso-settings.js"></script>
         <script defer src="/assets/js/institution-profile.js"></script>
+        <script defer src="/assets/js/security-notice-review.js"></script>
         <script defer src="/assets/js/pell-participation.js"></script>
         <script defer src="/assets/js/institutional-identity-bindings.js"></script>
         <script defer src="/assets/js/institutional-ownership-correction.js"></script>
@@ -998,6 +1002,7 @@ $client = [
                     <?php $this->insert("framework::backend/workspace/moodle"); ?>
                     <?php $this->insert("framework::backend/workspace/institutional-sso"); ?>
                     <?php $this->insert("framework::backend/workspace/institution-profile"); ?>
+                    <?php $this->insert("framework::backend/workspace/security-notice-review"); ?>
                     <?php $this->insert("framework::backend/workspace/pell-participation"); ?>
                     <?php if ($consoleAvailable ?? false): ?>
                         <section data-panel="operations" hidden aria-labelledby="operations-console-heading">

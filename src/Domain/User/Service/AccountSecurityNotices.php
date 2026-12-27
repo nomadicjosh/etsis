@@ -87,21 +87,8 @@ final readonly class AccountSecurityNotices
      */
     public function message(array $job, string $origin): ?array
     {
-        try {
-            $sealed = is_string($job['sealed_notice'] ?? null) && strlen($job['sealed_notice']) <= 8192
-            ? json_decode($this->cipher->open($job['sealed_notice']), true, 4, JSON_THROW_ON_ERROR)
-            : null;
-        } catch (Throwable) {
-            return null;
-        }
-        if (
-            !is_array($sealed) || ($sealed['purpose'] ?? null) !== self::PURPOSE
-            || ($sealed['user_id'] ?? null) !== ($job['user_id'] ?? false)
-            || ($sealed['kind'] ?? null) !== ($job['kind'] ?? false)
-            || ($sealed['change'] ?? null) !== ($job['change_ref'] ?? false)
-            || !is_string($sealed['recipient'] ?? null)
-            || filter_var($sealed['recipient'], FILTER_VALIDATE_EMAIL) === false
-        ) {
+        $sealed = $this->binding($job);
+        if ($sealed === null) {
             return null;
         }
         $hint = is_string($sealed['hint'] ?? null) ? $sealed['hint'] : '';
@@ -175,6 +162,43 @@ final readonly class AccountSecurityNotices
             'subject' => $subject,
             'body' => $lead . "\n\n" . $unexpected . "\n\n" . $origin . '/portal/',
         ];
+    }
+
+    /**
+     * The address a notice was written for, checked exactly as delivery checks it. Null when the sealed binding
+     * does not match the row, so an operator never sees or resends a notice the worker would refuse.
+     *
+     * @param array<string,mixed> $job
+     */
+    public function recipient(array $job): ?string
+    {
+        return $this->binding($job)['recipient'] ?? null;
+    }
+
+    /**
+     * @param array<string,mixed> $job
+     * @return array<string,mixed>|null
+     */
+    private function binding(array $job): ?array
+    {
+        try {
+            $sealed = is_string($job['sealed_notice'] ?? null) && strlen($job['sealed_notice']) <= 8192
+            ? json_decode($this->cipher->open($job['sealed_notice']), true, 4, JSON_THROW_ON_ERROR)
+            : null;
+        } catch (Throwable) {
+            return null;
+        }
+        if (
+            !is_array($sealed) || ($sealed['purpose'] ?? null) !== self::PURPOSE
+            || ($sealed['user_id'] ?? null) !== ($job['user_id'] ?? false)
+            || ($sealed['kind'] ?? null) !== ($job['kind'] ?? false)
+            || ($sealed['change'] ?? null) !== ($job['change_ref'] ?? false)
+            || !is_string($sealed['recipient'] ?? null)
+            || filter_var($sealed['recipient'], FILTER_VALIDATE_EMAIL) === false
+        ) {
+            return null;
+        }
+        return $sealed;
     }
 
     /** First character and domain only, as the verification card shows an address. */

@@ -46,7 +46,8 @@ final readonly class SisWorkspaceController
             'employees', 'timesheets', 'accounts', 'journals',
             'reports', 'campaigns',
             'sharedreports', 'grades', 'teaching', 'billing', 'ledger', 'institutions', 'external', 'equivalencies',
-            'transcripts', 'portal', 'forms', 'imports', 'rules', 'access', 'sso', 'institution', 'pell', 'moodle',
+            'transcripts', 'portal', 'forms', 'imports', 'rules', 'access', 'sso', 'institution', 'securitynotices',
+            'pell', 'moodle',
             'operations',
             'apply'];
         if (!in_array($section, $sections, true)) {
@@ -74,6 +75,9 @@ final readonly class SisWorkspaceController
             throw new AccessDeniedException();
         }
         if ($section === 'institution' && !in_array('admin:institution:configure', $permissions, true)) {
+            throw new AccessDeniedException();
+        }
+        if ($section === 'securitynotices' && !in_array('admin:security-notices:review', $permissions, true)) {
             throw new AccessDeniedException();
         }
         if ($section === 'pell' && !in_array('admin:pell:configure', $permissions, true)) {

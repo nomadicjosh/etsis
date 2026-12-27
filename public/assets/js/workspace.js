@@ -593,9 +593,11 @@
         root: $one('#institutional-sso-settings'), labels: config.sso_labels });
     const institutionProfile = window.createInstitutionProfile({ node, request, can, campusTime: window.campusTime,
         root: $one('#institution-profile'), labels: config.institution_labels });
+    const securityNotices = window.createSecurityNoticeReview({ node, request, can, campusTime: window.campusTime,
+        root: $one('#security-notice-review'), labels: config.security_notice_labels });
     const pellParticipation = window.createPellParticipation({ node, request, can,
         root: $one('#pell-participation'), labels: config.pell_participation_labels });
-    const pageNames = { sso: config.sso_labels.title, institution: config.institution_labels.title, pell: config.pell_participation_labels.title, operations: config.console_labels.title, holds: 'Holds & restrictions', overview: 'Overview', forms: 'Application forms', imports: 'Import data', rules: 'Rules & audiences', access: 'Roles & access', moodle: 'Moodle integration', apply: 'Application', ...Object.fromEntries(Object.entries(datasets).map(([key, value]) => [key, value.title])) };
+    const pageNames = { sso: config.sso_labels.title, institution: config.institution_labels.title, securitynotices: config.security_notice_labels.title, pell: config.pell_participation_labels.title, operations: config.console_labels.title, holds: 'Holds & restrictions', overview: 'Overview', forms: 'Application forms', imports: 'Import data', rules: 'Rules & audiences', access: 'Roles & access', moodle: 'Moodle integration', apply: 'Application', ...Object.fromEntries(Object.entries(datasets).map(([key, value]) => [key, value.title])) };
     const catalogTabs = [['courses', 'Courses'], ['sections', 'Sections'], ['programs', 'Programs'], ['terms', 'Terms'], ['grades', 'Grade definitions']];
 
     function navigationParent(section) {
@@ -612,6 +614,7 @@
         if (dirty && current === 'forms' && section !== 'forms') { pendingNavigation = () => navigate(section, push); leaveModal.show(); return; }
         if (section !== 'sso') ssoSettings.leave();
         if (section !== 'institution') institutionProfile.leave();
+        if (section !== 'securitynotices') securityNotices.leave();
         if (section !== 'pell') pellParticipation.leave();
         if (section !== 'moodle') moodleStudio.leave();
         if (section !== 'operations') operationsConsole.leave();
@@ -660,6 +663,7 @@
         else if (section === 'access') loading = loadAccess();
         else if (section === 'sso') loading = ssoSettings.load();
         else if (section === 'institution') loading = institutionProfile.load();
+        else if (section === 'securitynotices') loading = securityNotices.load();
         else if (section === 'pell') loading = pellParticipation.load();
         else if (section === 'moodle') loading = moodleStudio.load();
         else if (section === 'operations' && config.console_available) loading = operationsConsole.load();

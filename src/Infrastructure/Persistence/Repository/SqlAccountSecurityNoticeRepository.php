@@ -12,6 +12,7 @@ use Infrastructure\Persistence\SqlRecords;
 final readonly class SqlAccountSecurityNoticeRepository implements AccountSecurityNoticeRepository
 {
     private const string NOTICES = 'sis_account_security_notices';
+    private const string REVIEWS = 'sis_account_security_notice_reviews';
 
     public function __construct(private SqlRecords $sql)
     {
@@ -79,11 +80,13 @@ final readonly class SqlAccountSecurityNoticeRepository implements AccountSecuri
             return null;
         }
         // A lease that ran out while sending may have reached the provider: never hand it off again.
-        $values = [
-            'state' => $row['state'] === 'sending' ? 'uncertain' : 'checking',
+        $values = $row['state'] === 'sending' ? [
+            'state' => 'uncertain',
             'version' => (int) $row['version'] + 1,
-            'lease_until' => $row['state'] === 'sending' ? 0 : $now + 120,
-        ];
+            'lease_until' => 0,
+            'uncertain_at' => $now,
+            'uncertain_reason' => 'interrupted',
+        ] : ['state' => 'checking', 'version' => (int) $row['version'] + 1, 'lease_until' => $now + 120];
         if (
             $this->sql->update(self::NOTICES, $values, ['id' => $row['id'], 'version' => $row['version']]) !== 1
         ) {
@@ -106,6 +109,7 @@ final readonly class SqlAccountSecurityNoticeRepository implements AccountSecuri
         } elseif ($state === 'uncertain') {
             $this->sql->update(self::NOTICES, [
                 'state' => 'uncertain', 'version' => $version + 1, 'lease_until' => 0, 'due_at' => $now,
+                'uncertain_at' => $now, 'uncertain_reason' => 'handoff_failed',
             ], ['id' => $id->value, 'version' => $version, 'state' => 'sending']);
         } else {
             throw new \InvalidArgumentException('Invalid security notice outcome.');
@@ -138,5 +142,108 @@ final readonly class SqlAccountSecurityNoticeRepository implements AccountSecuri
             );
         }
         return $removed;
+    }
+
+    public function expireReviews(int $before, int $limit): int
+    {
+        $q = $this->sql->quote(...);
+        $removed = 0;
+        $rows = $this->sql->fetch(
+            'SELECT ' . $q('id') . ' FROM ' . $q(self::REVIEWS) . ' WHERE ' . $q('created_at') . ' < ? ORDER BY '
+            . $q('created_at') . ', ' . $q('id'),
+            [$before],
+            $limit,
+        );
+        foreach ($rows as $row) {
+            $removed += $this->sql->execute(
+                'DELETE FROM ' . $q(self::REVIEWS) . ' WHERE ' . $q('id') . ' = ? AND ' . $q('created_at') . ' < ?',
+                [$row['id'], $before],
+            );
+        }
+        return $removed;
+    }
+
+    public function uncertain(?array $after, int $limit): array
+    {
+        $q = $this->sql->quote(...);
+        $sql = 'SELECT * FROM ' . $q(self::NOTICES) . ' WHERE ' . $q('state') . ' = ?';
+        $args = ['uncertain'];
+        if ($after !== null) {
+            $sql .= ' AND (' . $q('created_at') . ' > ? OR (' . $q('created_at') . ' = ? AND ' . $q('id') . ' > ?))';
+            array_push($args, $after['created_at'], $after['created_at'], $after['id']);
+        }
+        return $this->sql->fetch($sql . ' ORDER BY ' . $q('created_at') . ', ' . $q('id'), $args, $limit);
+    }
+
+    public function notice(EntityId $id, bool $lock = false): ?array
+    {
+        // Inside the caller's transaction the current read also locks the row.
+        return $lock ? $this->sql->current(self::NOTICES, $id->value)
+        : $this->sql->rows(self::NOTICES, ['id' => $id->value], 1)[0] ?? null;
+    }
+
+    public function owners(array $users): array
+    {
+        if ($users === []) {
+            return [];
+        }
+        $q = $this->sql->quote(...);
+        $rows = $this->sql->fetch(
+            'SELECT u.' . $q('user_id') . ' AS ' . $q('user_id') . ', p.' . $q('given_name') . ' AS '
+            . $q('given') . ', p.' . $q('family_name') . ' AS ' . $q('family') . ', u.' . $q('first_name')
+            . ' AS ' . $q('first') . ', u.' . $q('last_name') . ' AS ' . $q('last') . ' FROM ' . $q('users')
+            . ' u LEFT JOIN ' . $q('sis_persons') . ' p ON p.' . $q('owner_user_id') . ' = u.' . $q('user_id')
+            . ' WHERE u.' . $q('user_id') . ' IN (' . implode(', ', array_fill(0, count($users), '?')) . ')',
+            array_values($users),
+            count($users) + 1,
+        );
+        $names = [];
+        foreach ($rows as $row) {
+            $given = $row['given'] ?? null;
+            $family = $row['family'] ?? null;
+            $names[(string) $row['user_id']] = [
+                'given' => is_string($given) && $given !== '' ? $given : ($row['first'] ?? null),
+                'family' => is_string($family) && $family !== '' ? $family : ($row['last'] ?? null),
+            ];
+        }
+        return $names;
+    }
+
+    public function resend(EntityId $id, int $version, int $now): bool
+    {
+        $row = $this->sql->current(self::NOTICES, $id->value);
+        if ($row === null || $row['state'] !== 'uncertain' || (int) $row['version'] !== $version) {
+            return false;
+        }
+        return $this->sql->update(self::NOTICES, [
+            'state' => 'queued',
+            'version' => $version + 1,
+            'attempt_id' => EntityId::generate()->value,
+            'due_at' => $now,
+            'lease_until' => 0,
+            'uncertain_at' => 0,
+            'uncertain_reason' => null,
+            'resends' => (int) $row['resends'] + 1,
+        ], ['id' => $id->value, 'version' => $version, 'state' => 'uncertain']) === 1;
+    }
+
+    public function dismiss(EntityId $id, int $version): bool
+    {
+        $q = $this->sql->quote(...);
+        return $this->sql->execute(
+            'DELETE FROM ' . $q(self::NOTICES) . ' WHERE ' . $q('id') . ' = ? AND ' . $q('version') . ' = ? AND '
+            . $q('state') . ' = ?',
+            [$id->value, $version, 'uncertain'],
+        ) === 1;
+    }
+
+    public function review(EntityId $operation): ?array
+    {
+        return $this->sql->rows(self::REVIEWS, ['id' => $operation->value], 1)[0] ?? null;
+    }
+
+    public function recordReview(array $review): void
+    {
+        $this->sql->insert(self::REVIEWS, $review);
     }
 }

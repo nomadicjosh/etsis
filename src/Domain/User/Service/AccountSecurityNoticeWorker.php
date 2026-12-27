@@ -12,12 +12,14 @@ use Domain\User\Repository\AccountSecurityNoticeRepository;
 
 /**
  * Explicit bounded delivery of staged account security notices. SMTP cannot promise exactly-once delivery: a notice
- * whose handoff began but was not confirmed is kept as uncertain and never handed off again, so a change is never
- * reported twice. Notices are removed once sent, and any notice older than thirty days is discarded.
+ * whose handoff began but was not confirmed is kept as uncertain and never handed off again by the worker; only an
+ * operator can queue it again after review. Notices are removed once sent, and any notice older than thirty days is
+ * discarded whatever its state. Operator review receipts are discarded after a year.
  */
 final readonly class AccountSecurityNoticeWorker
 {
     public const int RETENTION_SECONDS = 2592000;
+    public const int REVIEW_RETENTION_SECONDS = 31536000;
 
     public function __construct(
         private AccountSecurityNoticeRepository $records,
@@ -36,10 +38,11 @@ final readonly class AccountSecurityNoticeWorker
             throw new \InvalidArgumentException();
         }
         $result = ['examined' => 0, 'sent' => 0, 'uncertain' => 0, 'discarded' => 0, 'expired' => 0, 'waiting' => 0];
+        $now = $this->clock->now()->getTimestamp();
         $result['expired'] = $this->transactions->run(fn (): int => $this->records->expire(
-            $this->clock->now()->getTimestamp() - self::RETENTION_SECONDS,
+            $now - self::RETENTION_SECONDS,
             $limit,
-        ));
+        ) + $this->records->expireReviews($now - self::REVIEW_RETENTION_SECONDS, $limit));
         if (!$this->policy->deliveryEnabled()) {
             return $result;
         }

@@ -131,6 +131,7 @@ try {
                 'check-timetable-export',
                 'check-transcript-worklist',
                 'check-profile-requests',
+                'check-security-notice-review',
                 'check-portal',
                 'check-admission-readiness',
                 'check-admission-intake',
@@ -1163,6 +1164,10 @@ try {
             $status = 0;
         } elseif (($argv[1] ?? '') === 'check-moodle-resolution') {
             require __DIR__ . '/MoodleResolutionBootChecks.php';
+            $status = 0;
+        } elseif (($argv[1] ?? '') === 'check-security-notice-review') {
+            $kernel->bootstrap();
+            require __DIR__ . '/SecurityNoticeReviewBootChecks.php';
             $status = 0;
         } elseif (($argv[1] ?? '') === 'check-profile-requests') {
             $kernel->bootstrap();

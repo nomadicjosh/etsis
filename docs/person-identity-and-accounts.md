@@ -376,7 +376,28 @@ Completing a staff-issued first-password setup is not reported: it sets a passwo
 php codex sis:accounts:security-notices --apply --limit=10
 ```
 
-It sends at most twenty notices a run, removes each one once sent and reports only counts. If mail is not ready, nothing is claimed and staged notices wait. If a handoff begins but cannot be confirmed, the notice is kept as uncertain and never sent again, so nobody receives the same notice twice; a notice can therefore be lost when the mail provider fails mid-send. Any notice still staged after thirty days is discarded. The command is paused during maintenance like the other mail workers.
+It sends at most twenty notices a run, removes each one once sent and reports only counts. If mail is not ready, nothing is claimed and staged notices wait. If a handoff begins but cannot be confirmed, the notice is kept as uncertain with the time and what happened (the mail service did not confirm the handoff, or sending stopped before it finished). The worker never sends it again on its own, because the original may have arrived; an operator can review it instead. Any notice still staged after thirty days is discarded, whatever its state, including uncertain notices nobody reviewed. The command is paused during maintenance like the other mail workers.
+
+### Review uncertain notices
+
+Administrators with the `admin:security-notices:review` duty open **Uncertain security notices** in the workspace. The system administrator role has it; see [authorization](authorization.md). The list shows 25 notices a page, oldest staged first. Each shows:
+
+- the kind of notice, such as **Password changed**
+- the account owner's name
+- the address it was written for, masked, for example `a…@example.edu`, and whether that is still the sign-in email
+- when it was staged, when delivery became uncertain and what happened
+- how many times it was resent, and when it will be discarded
+
+The message itself, the full address and any mail service response are never shown or kept. Reading the list records nothing.
+
+Choose **Resend** or **Dismiss**, give a reason and choose **Review**. The review checks the notice as it is now, then **Confirm resend** or **Confirm dismissal** applies it:
+
+- **Resend** queues the same sealed notice for the next scheduled run; the page never sends mail itself. The original may already have arrived, so the owner could receive it twice. It goes to the address it was written for, even if the sign-in email changed since; the screen says so. A notice that comes back uncertain returns to the list with its count. After three resends it can only be dismissed.
+- **Dismiss** removes the notice. It is final.
+
+A notice that cannot be read (its sealed binding no longer matches) can only be dismissed. If the notice changed, was sent or was discarded since the review, the decision is refused and the list refreshes. Reviews expire after twenty minutes and belong to the operator who made them.
+
+If the reply to a confirmation is lost, choose **Retry original request**. It sends the identical decision, which is applied at most once; the same reference cannot be reused for a different decision. Each decision is audited with the operator, and its reason is kept encrypted with the decision for one year, then discarded by the same scheduled command. Owners never see the reason.
 
 Notices for other account events, such as sign-ins from new devices or changes to sign-in access, are not sent.
 
