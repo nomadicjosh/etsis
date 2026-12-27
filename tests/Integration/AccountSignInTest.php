@@ -283,7 +283,8 @@ final class AccountSignInTest extends TestCase
             $this->createStub(\Codefy\Domain\EventSourcing\TransactionalEventStore::class),
             $this->createStub(\Domain\User\Service\UserProjection::class),
             $f->sis->connection->queryBuilder(),
-            $history
+            $history,
+            $f->sis->accountSecurityNotices(),
         );
         $this->expectException(\Domain\Shared\EventSourcing\HistoryReadLimitException::class);
         $repo->loadAggregateRoot(new UserId());

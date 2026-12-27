@@ -151,6 +151,7 @@ final class ProfileEmailRequestTest extends TestCase
             $s->transactions,
             $s->audit,
             $s->clock,
+            $s->accountSecurityNotices(),
         );
     }
 

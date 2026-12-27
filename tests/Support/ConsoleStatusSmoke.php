@@ -1264,6 +1264,9 @@ try {
         } elseif (($argv[1] ?? '') === 'check-waitlist-offers') {
             require __DIR__ . '/WaitlistOfferBootChecks.php';
             $status = 0;
+        } elseif (($argv[1] ?? '') === 'check-security-notices') {
+            require __DIR__ . '/SecurityNoticeBootChecks.php';
+            $status = 0;
         } elseif (($argv[1] ?? '') === 'check-session-retention') {
             require __DIR__ . '/SessionRetentionBootChecks.php';
             $status = 0;

@@ -238,6 +238,7 @@ final class ProfileOwnerRequestTest extends TestCase
             $s->transactions,
             $audit ?? $s->audit,
             $s->clock,
+            $s->accountSecurityNotices(),
         );
     }
 

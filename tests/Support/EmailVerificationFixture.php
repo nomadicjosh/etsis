@@ -49,7 +49,8 @@ final class EmailVerificationFixture implements EmailVerificationPolicy, MailTra
                 $links
             ),
             $s->connection->queryBuilder(),
-            \EventStoreFixture::history($s->connection->queryBuilder())
+            \EventStoreFixture::history($s->connection->queryBuilder()),
+            $s->accountSecurityNotices(),
         );
         $this->records = new SqlEmailVerificationRepository($s->sql);
         $s->access->actor = $this->owner;

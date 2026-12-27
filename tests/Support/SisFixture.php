@@ -96,6 +96,8 @@ final class SisFixture
     public DatabaseUnitOfWork $transactions;
     public FixtureAccess $access;
     public FixtureClock $clock;
+    /** Whether account security notices are staged, as when live mail is enabled. */
+    public bool $securityMail = false;
     public EntityId $office;
     public SqlAuditTrail $audit;
     public PdoAdmissionsRepository $admissions;
@@ -2315,7 +2317,8 @@ final class SisFixture
                 $links
             ),
             $db,
-            $history
+            $history,
+            $this->accountSecurityNotices(),
         );
         return new \Domain\Person\Service\PersonRegistrationService(
             $this->admissions,
@@ -2659,6 +2662,40 @@ final class SisFixture
             $priority ?? $this->waitlistPriorityFacts(),
             $this->offerWindows($audit),
         );
+    }
+
+    public function accountSecurityNotices(): \Domain\User\Service\AccountSecurityNotices
+    {
+        return new \Domain\User\Service\AccountSecurityNotices(
+            new \Infrastructure\Persistence\Repository\SqlAccountSecurityNoticeRepository($this->sql),
+            $this->dropCipher,
+            $this->securityMailPolicy(),
+            $this->clock,
+        );
+    }
+
+    public function securityMailPolicy(): \Domain\User\Service\EmailVerificationPolicy
+    {
+        return new class ($this) implements \Domain\User\Service\EmailVerificationPolicy {
+            public function __construct(private readonly \SisFixture $fixture)
+            {
+            }
+
+            public function requiredForApplications(): bool
+            {
+                return false;
+            }
+
+            public function deliveryEnabled(): bool
+            {
+                return $this->fixture->securityMail;
+            }
+
+            public function origin(): string
+            {
+                return 'https://campus.example.invalid';
+            }
+        };
     }
 
     public function waitlistOffers(

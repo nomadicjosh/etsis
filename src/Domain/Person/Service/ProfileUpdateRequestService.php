@@ -27,6 +27,7 @@ final readonly class ProfileUpdateRequestService
         private UnitOfWork $transactions,
         private AuditTrail $audit,
         private Clock $clock,
+        private \Domain\User\Service\AccountSecurityNotices $securityNotices,
     ) {
     }
 
@@ -343,6 +344,10 @@ final readonly class ProfileUpdateRequestService
                 }
                 $this->requests->save($candidate, null);
                 $this->audit->record($actor, "person.profile_update_asked", $id);
+                if ($proposed !== null) {
+                    // A signed-in session does not prove who asked: tell the current address in the same commit.
+                    $this->securityNotices->requested($owner, $proposed, $id);
+                }
                 $result = $candidate->retry("ask", $actor, $candidate->intent("ask", 0, $message));
             }
             if ($result === null) {

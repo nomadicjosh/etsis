@@ -77,6 +77,7 @@ final class MaintenanceCommandPolicyTest extends TestCase
             'sis:communications:send --apply', 'sis:accounts:send-setup --apply',
             'sis:accounts:email-verification --send --apply',
             'sis:notifications:email --apply --limit=1',
+            'sis:accounts:security-notices --apply --limit=10',
             'sis:accounts:email-verification --prune --send --apply',
             'sis:admissions:documents --apply', 'sis:reports:export --apply', 'sis:reports:prune --apply',
             'sis:waitlists:offers --apply', 'sis:moodle:sync', 'sis:moodle:provision', 'queue:run', 'schedule:run', 'migrate:fresh',

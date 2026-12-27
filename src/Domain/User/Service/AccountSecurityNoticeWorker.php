@@ -1,0 +1,98 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Domain\User\Service;
+
+use Domain\Communications\Service\MailTransport;
+use Domain\Shared\Persistence\UnitOfWork;
+use Domain\Shared\Service\Clock;
+use Domain\Shared\ValueObject\EntityId;
+use Domain\User\Repository\AccountSecurityNoticeRepository;
+
+/**
+ * Explicit bounded delivery of staged account security notices. SMTP cannot promise exactly-once delivery: a notice
+ * whose handoff began but was not confirmed is kept as uncertain and never handed off again, so a change is never
+ * reported twice. Notices are removed once sent, and any notice older than thirty days is discarded.
+ */
+final readonly class AccountSecurityNoticeWorker
+{
+    public const int RETENTION_SECONDS = 2592000;
+
+    public function __construct(
+        private AccountSecurityNoticeRepository $records,
+        private AccountSecurityNotices $notices,
+        private MailTransport $mail,
+        private UnitOfWork $transactions,
+        private Clock $clock,
+        private EmailVerificationPolicy $policy,
+    ) {
+    }
+
+    /** @return array{examined:int,sent:int,uncertain:int,discarded:int,expired:int,waiting:int} */
+    public function run(int $limit = 10): array
+    {
+        if ($limit < 1 || $limit > 20) {
+            throw new \InvalidArgumentException();
+        }
+        $result = ['examined' => 0, 'sent' => 0, 'uncertain' => 0, 'discarded' => 0, 'expired' => 0, 'waiting' => 0];
+        $result['expired'] = $this->transactions->run(fn (): int => $this->records->expire(
+            $this->clock->now()->getTimestamp() - self::RETENTION_SECONDS,
+            $limit,
+        ));
+        if (!$this->policy->deliveryEnabled()) {
+            return $result;
+        }
+        // Configuration problems stop the batch before anything is claimed, so staged notices wait unchanged.
+        $origin = $this->policy->origin();
+        $this->mail->assertReady();
+        $until = microtime(true) + 20;
+        while ($result['examined'] < $limit && microtime(true) < $until) {
+            $job = $this->transactions->run(fn () => $this->records->claim($this->clock->now()->getTimestamp()));
+            if ($job === null) {
+                break;
+            }
+            $result['examined']++;
+            if ($job['state'] === 'uncertain') {
+                $result['uncertain']++;
+                continue;
+            }
+            $id = new EntityId($job['id']);
+            $message = $this->notices->message($job, $origin);
+            if ($message === null) {
+                $this->transactions->run(fn () => $this->records->discard($id, (int) $job['version']));
+                $result['discarded']++;
+                continue;
+            }
+            $started = $this->transactions->run(fn (): bool => $this->records->beginSend(
+                $id,
+                (int) $job['version'],
+                $this->clock->now()->getTimestamp(),
+            ));
+            if (!$started) {
+                $result['waiting']++;
+                continue;
+            }
+            $state = 'sent';
+            try {
+                $this->mail->send(
+                    new EntityId($job['attempt_id']),
+                    $message['recipient'],
+                    $message['subject'],
+                    $message['body'],
+                );
+            } catch (\Throwable) {
+                $state = 'uncertain';
+            }
+            unset($message);
+            $this->transactions->run(fn () => $this->records->finish(
+                $id,
+                (int) $job['version'] + 1,
+                $state,
+                $this->clock->now()->getTimestamp(),
+            ));
+            $result[$state]++;
+        }
+        return $result;
+    }
+}

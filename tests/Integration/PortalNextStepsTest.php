@@ -1004,6 +1004,7 @@ final class PortalNextStepsTest extends TestCase
             $s->transactions,
             $s->audit,
             $s->clock,
+            $s->accountSecurityNotices(),
         );
     }
 

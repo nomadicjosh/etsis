@@ -26,6 +26,7 @@ final class EventSourcedUserRepository implements UserAggregateRepository
         protected UserProjection $projection,
         private readonly Database $db,
         private readonly \Domain\Shared\EventSourcing\HistoricalEventStore $history,
+        private readonly \Domain\User\Service\AccountSecurityNotices $notices,
     ) {
     }
 
@@ -111,9 +112,23 @@ final class EventSourcedUserRepository implements UserAggregateRepository
             if ($events !== [] && $events[array_key_last($events)]->playhead() > 2000) {
                 throw new \Domain\Shared\EventSourcing\HistoryReadLimitException();
             }
-            \Infrastructure\Persistence\PortableTransactions::run($this->db, function () use ($events, $context): void {
+            $write = function () use ($events, $context, $aggregate): void {
                 if ($events === []) {
                     return;
+                }
+                if ($aggregate instanceof User) {
+                    // Read the sign-in email before the projection moves it; notices commit with the change.
+                    $previous = new \Infrastructure\Persistence\SqlRecords($this->db)->rows(
+                        'users',
+                        ['user_id' => (string) $events[0]->aggregateId()],
+                        1,
+                    )[0]['email'] ?? null;
+                    $this->notices->recorded(
+                        new \Domain\Shared\ValueObject\EntityId((string) $events[0]->aggregateId()),
+                        is_string($previous) && $previous !== '' ? $previous : null,
+                        (string) $aggregate->emailAddress(),
+                        $events,
+                    );
                 }
                 $this->history->append(
                     new \Domain\Shared\EventSourcing\StreamReference($events[0]->aggregateId(), 'user'),
@@ -123,7 +138,8 @@ final class EventSourcedUserRepository implements UserAggregateRepository
                     $events
                 );
                 $this->projection->project(...$events);
-            });
+            };
+            \Infrastructure\Persistence\PortableTransactions::run($this->db, $write);
             $aggregate->clearRecordedEvents();
         } finally {
             // A failed projection must not leave an uncommitted account in the identity map.

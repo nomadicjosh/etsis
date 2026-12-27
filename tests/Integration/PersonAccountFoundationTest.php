@@ -175,7 +175,8 @@ final class PersonAccountFoundationTest extends TestCase
                 new SqlPersonAccountRepository($s->sql, $s->admissions, new RandomInstitutionalIdGenerator())
             ),
             $db,
-            $this->history($s)
+            $this->history($s),
+            $s->accountSecurityNotices(),
         );
     }
     private function onboarding(SisFixture $s, ?MailTransport $mail = null): AccountSetupService

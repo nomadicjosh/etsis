@@ -167,6 +167,7 @@ final class ProfileUpdateRequestTest extends TestCase
             $s->transactions,
             $audit ?? $s->audit,
             $s->clock,
+            $s->accountSecurityNotices(),
         );
     }
     private function journal(CampusFixture $c): array

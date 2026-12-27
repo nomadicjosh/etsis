@@ -52,6 +52,7 @@ final class PersonManagementFixture
             new ExpressiveDbalUserProjection($db, $this->access, $people),
             $db,
             $history,
+            $f->accountSecurityNotices(),
         );
         $this->guard = new UserAccountAccess($this->access, $f->access, $f->transactions);
         $this->admissions = new AdmissionsService(

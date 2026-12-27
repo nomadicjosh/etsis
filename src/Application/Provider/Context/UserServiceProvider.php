@@ -42,6 +42,8 @@ final class UserServiceProvider extends ContextServiceProvider
                 \Infrastructure\Security\FrameworkLoginCookieReader::class,
             \Domain\User\Repository\UserAggregateRepository::class =>
                 \Infrastructure\Persistence\Repository\EventSourcedUserRepository::class,
+            \Domain\User\Repository\AccountSecurityNoticeRepository::class =>
+                \Infrastructure\Persistence\Repository\SqlAccountSecurityNoticeRepository::class,
             \Domain\User\Service\UserProjection::class =>
                 \Infrastructure\Projection\ExpressiveDbalUserProjection::class,
         ];
