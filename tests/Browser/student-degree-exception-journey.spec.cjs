@@ -13,8 +13,8 @@ async function json(page, path, data, headers = staff, status = 200) {
     expect(response.status(), path).toBe(status); expect(response.headers()['cache-control']).toContain('no-store');
     expect(response.headers()['phpdebugbar-id']).toBeUndefined(); return response.json();
 }
-async function setup(page) {
-    const ids = await start(page, '?degree_exceptions=1'); await page.clock.setFixedTime(new Date('2027-08-20T17:00:00Z'));
+async function setup(page, extra = '') {
+    const ids = await start(page, '?degree_exceptions=1' + extra); await page.clock.setFixedTime(new Date('2027-08-20T17:00:00Z'));
     await page.goto('/portal/student/');
     const office = await page.context().newPage(); await office.setExtraHTTPHeaders(staff); await office.goto('/admin/');
     await office.clock.setFixedTime(new Date('2027-08-20T17:00:00Z'));
@@ -439,3 +439,69 @@ test('competing exceptions and revoked approval authority refuse unfinished conf
     const after = await facts(page); await json(office, adjustments + 'commit/', approved); expect(await facts(page)).toEqual(after);
     expect((await json(office, adjustments)).effective_minimums.waived_course_ids).toEqual([]);
 });
+
+test('a required course order and a transfer credit limit change only through approved, retained exceptions', async ({ page }) => {
+    test.setTimeout(180000);
+    const state = await setup(page, '&group_rules=1'), { office, adjustments, base, records } = state;
+    const before = await facts(page);
+    const initial = await json(office, base + 'degree-requirements/combined/', {});
+    const group = () => initial.components[0].progress.allocation.groups[0];
+    expect(initial.outcome).toBe('infeasible');
+    expect(group().sequences[0]).toMatchObject({ status: 'not_followed', same_term: false });
+    expect(group().credit_limits.transfer).toMatchObject({ limit_milli: 0, adjusted: false });
+    const owner = await ownerProgress(page, state);
+    expect(owner.allocation.groups[0].sequences[0]).not.toHaveProperty('id');
+    await page.goto('/portal/student/progress/');
+    await page.getByRole('button', { name: /^Review progress ·/ }).click();
+    await page.locator('summary').filter({ hasText: 'Course-group details' }).click();
+    await expect(page.locator('[data-course-sequence="not_followed"]')).toContainText('was not completed first');
+    await expect(page.locator('[data-credit-limit="transfer"]')).toContainText('At most 0 transfer credits count toward this group.');
+    await exceptions(state);
+    const targets = (await json(office, adjustments)).targets;
+    const sequence = targets.find(item => String(item.minimum).startsWith('sequence:'));
+    expect(sequence).toMatchObject({ original_milli: 1000, label: 'Fictional introductory requirement' });
+    await studio(office).getByRole('button', { name: 'Approve an exception', exact: true }).click();
+    await studio(office).getByRole('button', { name: 'Requirement minimum', exact: true }).click();
+    const order = studio(office).getByRole('button', {
+        name: `Fictional introductory requirement · Course sequence · ${sequence.sequence.first_code} before ${sequence.sequence.then_code}`, exact: true });
+    await order.focus(); await office.keyboard.press('Enter');
+    await expect(studio(office)).toContainText('Waive this required order for this student.');
+    await expect(studio(office).getByLabel('New required minimum', { exact: true })).toBeHidden();
+    await studio(office).getByLabel('Reason for student exception', { exact: true }).fill('Fictional confidential order waiver.');
+    await studio(office).getByRole('button', { name: 'Review exception', exact: true }).click();
+    await expect(studio(office)).toContainText(`Course sequence · ${sequence.sequence.first_code} before ${sequence.sequence.then_code} · waived`);
+    await studio(office).getByRole('button', { name: 'Approve reviewed exception', exact: true }).click();
+    await expect(studio(office).getByRole('button', { name: 'Approve reviewed exception', exact: true })).toHaveCount(0);
+    await expect(studio(office)).toContainText('Applies to this pursuit');
+    await studio(office).getByRole('button', { name: 'Approve an exception', exact: true }).click();
+    await studio(office).getByRole('button', { name: 'Requirement minimum', exact: true }).click();
+    await studio(office).getByRole('button', { name: 'Fictional introductory requirement · Most transfer credits that count · 0', exact: true }).click();
+    const limit = studio(office).getByLabel('New required minimum', { exact: true });
+    await expect(limit).toHaveAttribute('min', '0.001');
+    await limit.fill('3');
+    await studio(office).getByLabel('Reason for student exception', { exact: true }).fill('Fictional confidential limit raise.');
+    await studio(office).getByRole('button', { name: 'Review exception', exact: true }).click();
+    await expect(studio(office)).toContainText('Most transfer credits that count: 3');
+    await office.setViewportSize({ width: 375, height: 900 });
+    expect((await new AxeBuilder({ page: office }).include('dialog.degree-audit-studio').withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
+    expect(await office.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await studio(office).getByRole('button', { name: 'Approve reviewed exception', exact: true }).click();
+    await expect(studio(office).getByRole('button', { name: 'Approve reviewed exception', exact: true })).toHaveCount(0);
+    await expect(studio(office)).toContainText('Group minimums for this student');
+    await expect(studio(office)).toContainText('Most transfer credits that count: 3');
+    const ready = await json(office, base + 'degree-requirements/combined/', {});
+    const readyGroup = ready.components[0].progress.allocation.groups[0];
+    expect(readyGroup.sequences[0].status).toBe('waived');
+    expect(readyGroup.credit_limits.transfer).toMatchObject({ limit_milli: 3000, published_milli: 0, adjusted: true });
+    expect(preserved(await facts(page))).toEqual(preserved(before));
+    // The retained review keeps the rule and the exception as evaluated, without internal identities.
+    await recordProgress(state);
+    const recorded = await recover(office, '**/records/confirm/', 'Confirm recorded progress', '**/records/*/', 'Check saved progress review');
+    const saved = JSON.stringify((await json(office, records + recorded.operation_id + '/')).summary);
+    expect(saved).toContain('"sequences":[{');
+    expect(saved).toContain('"status":"waived"');
+    expect(saved).toContain('"published_milli":0');
+    expect(saved).not.toContain(sequence.minimum.slice('sequence:'.length));
+    expect(saved).not.toMatch(/confidential/);
+});
+

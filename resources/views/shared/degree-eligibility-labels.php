@@ -133,6 +133,9 @@ return [
         'course_version_differs' => trans("The accepted course publication needs an equivalence review."),
         'scale_unknown' => trans("The retained grading policy needed for the grade minimum is unavailable."),
         'scale_differs' => trans("The grading publications need review before comparing the grade minimum."),
+        'sequence_not_followed' => trans(
+            "This group requires another course first, and the recorded terms show it was not completed earlier."
+        ),
         'insufficient_grade' => trans("Below this group's required per-course grade points."),
         'waived' => trans("This course requirement is waived. No credit is created."),
     ],
@@ -235,6 +238,43 @@ return [
     ),
     'group_average_placement_incomplete' => trans(
         'The group average is checked once a complete course-group placement is found.'
+    ),
+    'credit_limit_pass_fail' => trans(
+        'At most {limit} pass/fail credits count toward this group. Pass/fail credit is passing credit whose grade ' .
+        'does not count toward GPA, such as pass, satisfactory or credit.'
+    ),
+    'credit_limit_transfer' => trans('At most {limit} transfer credits count toward this group.'),
+    'credit_limit_raised' => trans('Raised for you from {published} by an approved exception.'),
+    'credit_limit_counted' => trans('{counted} of the {placed} {kind} credits placed here count.'),
+    'credit_limit_surplus' => trans(
+        'The other {surplus} credits stay earned and can count elsewhere, but not toward this group.'
+    ),
+    'credit_limit_eligible' => trans(
+        'You have {eligible} eligible {kind} credits for this group; only {limit} can count toward it.'
+    ),
+    'credit_limit_kind_pass_fail' => trans('pass/fail'),
+    'credit_limit_kind_transfer' => trans('transfer'),
+    'credit_limit_institutional_first' => trans(
+        'Institutional credits with grades always count in full; only credits over a limit are left out.'
+    ),
+    'sequence_rule' => trans('Take {first} before {then}.'),
+    'sequence_rule_same_term' => trans('Take {first} before {then}, or in the same term.'),
+    'sequence_met' => trans('Met: {first} was completed in an earlier term.'),
+    'sequence_met_same_term' => trans('Met: {first} was completed in an earlier or the same term.'),
+    'sequence_not_followed' => trans(
+        '{then} cannot count here yet because {first} was not completed first. Ask the registrar about your options.'
+    ),
+    'sequence_needs_review' => trans(
+        'The recorded terms do not show which course came first. Ask the registrar to review the order.'
+    ),
+    'sequence_not_applicable' => trans('Applies once {then} is completed.'),
+    'sequence_waived' => trans('This order does not apply to you because of an approved exception or waiver.'),
+    'sequence_order_unknown' => trans(
+        'A required course order could not be confirmed from the recorded terms. Ask the registrar to review it.'
+    ),
+    'credit_limit_alternatives_differ' => trans(
+        'Equally eligible attempts differ in grading basis or origin, so a credit limit depends on which ' .
+        'attempt counts. Ask the registrar to review it.'
     ),
     'group_average_gpa_review' => trans(
         'This group requires a minimum average GPA of {gpa}. Ask the registrar to review this requirement.'

@@ -6,6 +6,7 @@ namespace Domain\DegreeAudit\Service;
 
 use Domain\DegreeAudit\ValueObject\AllocationProblem;
 use Domain\DegreeAudit\ValueObject\CourseGroupReuse;
+use Domain\DegreeAudit\ValueObject\GroupCreditLimits;
 
 /** Necessary bounds only: eligible evidence is not an assigned or achievable placement. */
 final readonly class AllocationGapAnalyzer
@@ -16,12 +17,24 @@ final readonly class AllocationGapAnalyzer
         $resources = [];
         $targets = [];
         $choicesByGroup = [];
+        $limited = [];
+        $ordinaryMaximum = [];
         foreach ($problem->courses as $course) {
             foreach ($course["choices"] as $choice) {
                 $g = $choice["group_id"];
                 $c = $course["course_id"];
                 $t = $choice["target_course_id"];
                 $credits = $choice["credits_milli"];
+                if (isset($choice["limited_credits_milli"])) {
+                    // Optimistic per category: the most any choice of this course could add to it.
+                    foreach ($choice["limited_credits_milli"] as $category => $amount) {
+                        $limited[$g][$c][$category] = max($limited[$g][$c][$category] ?? 0, $amount);
+                    }
+                    $ordinaryMaximum[$g][$c] = max(
+                        $ordinaryMaximum[$g][$c] ?? 0,
+                        $credits - array_sum($choice["limited_credits_milli"]),
+                    );
+                }
                 $resources[$g][$c] = max($resources[$g][$c] ?? 0, $credits);
                 $targets[$g][$t] = max($targets[$g][$t] ?? 0, $credits);
                 $choicesByGroup[$g][] = [$c, $choice];
@@ -41,6 +54,25 @@ final readonly class AllocationGapAnalyzer
                 $this->sum($actual, $group["min_credits_milli"]),
                 $this->sum($eligible, $group["min_credits_milli"]),
             );
+            if (isset($group["credit_limits"])) {
+                // Capped credit cannot count past its limit however the work is arranged.
+                $sums = ["pass_fail" => 0, "transfer" => 0, "both" => 0];
+                $limitedTotal = 0;
+                foreach ($limited[$id] ?? [] as $amounts) {
+                    foreach ($amounts as $category => $amount) {
+                        $sums[$category] += $amount;
+                        $limitedTotal += $amount;
+                    }
+                }
+                $ordinary = array_sum($ordinaryMaximum[$id] ?? []);
+                $credits = min($credits, GroupCreditLimits::count(
+                    $ordinary + $limitedTotal,
+                    $sums["pass_fail"],
+                    $sums["transfer"],
+                    $sums["both"],
+                    $group["credit_limits"],
+                )["counted"]);
+            }
             $courses = min(count($actual), count($eligible));
             $creditShortfall = $group["min_credits_milli"] - $credits;
             $courseShortfall = max(0, $group["min_courses"] - $courses);

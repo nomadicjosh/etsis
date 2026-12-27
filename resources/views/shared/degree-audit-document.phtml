@@ -388,6 +388,28 @@ $rowStatus = static function (array $row) use ($labels, $credits, $fill): string
                                 ?>
                                 · <?= $escape($fill($labels[$averageLabel], $averageValues)) ?>
                             <?php endif; ?>
+                            <?php foreach (['pass_fail', 'transfer'] as $limitKind) : ?>
+                                <?php $limit = $group['credit_limits'][$limitKind] ?? null; ?>
+                                <?php if (is_array($limit)) : ?>
+                                    · <?= $escape($fill($labels['group_limit_' . $limitKind], [
+                                        'limit' => $credits($limit['limit_milli']),
+                                    ])) ?>
+                                    <?php if (($limit['placed_milli'] ?? 0) > 0) : ?>
+                                        (<?= $escape($fill($labels['group_limit_counted'], [
+                                            'counted' => $credits($limit['counted_milli']),
+                                            'placed' => $credits($limit['placed_milli']),
+                                        ])) ?>)
+                                    <?php endif; ?>
+                                <?php endif; ?>
+                            <?php endforeach; ?>
+                            <?php foreach ($group['sequences'] ?? [] as $sequence) : ?>
+                                <?php
+                                $sequenceValues = ['first' => $sequence['first_code'], 'then' => $sequence['then_code']];
+                                $sequenceRule = $sequence['same_term'] ? 'group_sequence_same_term' : 'group_sequence';
+                                ?>
+                                · <?= $escape($fill($labels[$sequenceRule], $sequenceValues)) ?>:
+                                <?= $escape($fill($labels['group_sequence_status'][$sequence['status']] ?? '', $sequenceValues)) ?>
+                            <?php endforeach; ?>
                         </div>
                         <?php if (is_array($group['still_needed'] ?? null)) : ?>
                             <p class="group-needed"><?= $escape($groupNeeded($group['still_needed'])) ?></p>

@@ -1193,6 +1193,16 @@ final readonly class RequirementAdjustmentService
                         ? "Specialization " . $source["specialization"]["code"]
                         : "Degree")
             : $source["group_details"][$definition["group_id"]]["definition"]["name"];
+            if ($definition["group_id"] !== null && Definition::isSequence($definition["minimum"] ?? null)) {
+                $group = $source["group_details"][$definition["group_id"]];
+                foreach ($group["definition"]["sequences"] ?? [] as $sequence) {
+                    if ("sequence:" . $sequence["id"] === $definition["minimum"]) {
+                        $first = $group["course_details"][$sequence["first_course_id"]];
+                        $then = $group["course_details"][$sequence["then_course_id"]];
+                        $labels["subject_label"] = "Course sequence · " . $first["code"] . " before " . $then["code"];
+                    }
+                }
+            }
         }
         if (isset($source["specialization"])) {
             $labels["component_label"] =
@@ -1458,6 +1468,40 @@ final readonly class RequirementAdjustmentService
                     ];
                 }
             }
+            // A credit limit of zero is still a limit an exception can raise.
+            foreach (Definition::GROUP_LIMITS as $key) {
+                if (isset($g["definition"]["requirement_type"]) && is_int($g["definition"][$key] ?? null)) {
+                    $targets[] = [
+                        "group_id" => $id,
+                        "group_version_id" => $g["version_id"],
+                        "minimum" => $key,
+                        "original_milli" => $g["definition"][$key],
+                        "label" => $g["definition"]["name"],
+                    ];
+                }
+            }
+            $sequences = isset($g["definition"]["requirement_type"]) ? $g["definition"]["sequences"] ?? [] : [];
+            foreach ($sequences as $sequence) {
+                $first = $g["course_details"][$sequence["first_course_id"]] ?? null;
+                $then = $g["course_details"][$sequence["then_course_id"]] ?? null;
+                if ($first === null || $then === null) {
+                    throw new CorruptHistoryException();
+                }
+                $targets[] = [
+                    "group_id" => $id,
+                    "group_version_id" => $g["version_id"],
+                    "minimum" => "sequence:" . $sequence["id"],
+                    "original_milli" => 1000,
+                    "label" => $g["definition"]["name"],
+                    "sequence" => [
+                        "first_code" => $first["code"],
+                        "first_title" => $first["title"],
+                        "then_code" => $then["code"],
+                        "then_title" => $then["title"],
+                        "same_term" => $sequence["same_term"],
+                    ],
+                ];
+            }
             foreach ($g["course_details"] as $course => $detail) {
                 $courses[$course] ??= [
                     "course_id" => $course,
@@ -1556,6 +1600,7 @@ final readonly class RequirementAdjustmentService
                 $g["definition"],
                 array_flip([
                     ...Definition::GROUP_MINIMUMS,
+                    ...Definition::GROUP_LIMITS,
                     "requirement_type",
                     "min_courses",
                     "min_course_grade_points_milli",
@@ -1635,6 +1680,13 @@ final readonly class RequirementAdjustmentService
             $d["group_id"] === null
             ? $r["definition"][$d["minimum"]] ?? null
             : $r["group_details"][$d["group_id"]]["definition"][$d["minimum"]] ?? null;
+            if ($d["group_id"] !== null && Definition::isSequence($d["minimum"])) {
+                $sequenceIds = array_column(
+                    $r["group_details"][$d["group_id"]]["definition"]["sequences"] ?? [],
+                    "id",
+                );
+                $base = in_array(substr($d["minimum"], 9), $sequenceIds, true) ? 1000 : null;
+            }
             if ($d["minimum"] === "min_courses" && is_int($base)) {
                 $base *= 1000;
             }

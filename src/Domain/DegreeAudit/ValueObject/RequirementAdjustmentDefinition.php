@@ -23,6 +23,11 @@ final readonly class RequirementAdjustmentDefinition
         "min_courses",
         "min_course_grade_points_milli",
     ];
+    /** Group credit limits: an approved exception raises one for the student, never lowers it. */
+    public const array GROUP_LIMITS = [
+        GroupCreditLimits::PASS_FAIL,
+        GroupCreditLimits::TRANSFER,
+    ];
     /** @param array<string, mixed> $definition */
     public function __construct(public array $definition)
     {
@@ -42,6 +47,13 @@ final readonly class RequirementAdjustmentDefinition
             "original_milli",
             "required_milli",
         ]);
+        if (
+            $definition["kind"] === "minimum" && $definition["group_id"] !== null &&
+            (in_array($definition["minimum"], self::GROUP_LIMITS, true) || self::isSequence($definition["minimum"]))
+        ) {
+            self::groupRule($definition);
+            return;
+        }
         $maximum = match ($definition["minimum"]) {
             "min_courses" => 200000,
             "min_course_grade_points_milli",
@@ -79,6 +91,32 @@ final readonly class RequirementAdjustmentDefinition
             self::invalid();
         }
     }
+    /** A required course sequence, waived for the student as `sequence:<id>` from one required to none. */
+    public static function isSequence(mixed $minimum): bool
+    {
+        return is_string($minimum) && preg_match('/^sequence:[0-7][0-9A-HJKMNP-TV-Z]{25}$/D', $minimum) === 1;
+    }
+
+    /** @param array<string, mixed> $definition */
+    private static function groupRule(array $definition): void
+    {
+        $original = $definition["original_milli"];
+        $required = $definition["required_milli"];
+        if (
+            !is_int($original) || !is_int($required) ||
+            (self::isSequence($definition["minimum"])
+                ? $original !== 1000 || $required !== 0
+                : $original < 0 || $required <= $original || $required > GroupCreditLimits::MAXIMUM_MILLI) ||
+            !is_string($definition["group_id"]) || !is_string($definition["group_version_id"])
+        ) {
+            throw new InvalidArgumentException(
+                "Raise a group credit limit above its published value, or waive a required course sequence.",
+            );
+        }
+        new EntityId($definition["group_id"]);
+        new EntityId($definition["group_version_id"]);
+    }
+
     public function key(): string
     {
         $d = $this->definition;

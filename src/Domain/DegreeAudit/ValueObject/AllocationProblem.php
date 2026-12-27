@@ -13,10 +13,13 @@ use JsonException;
  * @phpstan-type AllocationRule array{
  *     id:string,mode:string,minimum_courses:int,course_ids:list<string>,minimum_credits_milli?:int
  * }
- * @phpstan-type AllocationGroup array{id:string,min_credits_milli:int,min_courses:int,rules:list<AllocationRule>}
+ * @phpstan-type AllocationGroup array{
+ *     id:string,min_credits_milli:int,min_courses:int,rules:list<AllocationRule>,
+ *     credit_limits?:array{pass_fail:?int,transfer:?int}
+ * }
  * @phpstan-type AllocationChoice array{
  *     group_id:string,target_course_id:string,credits_milli:int,work_ids:list<string>,
- *     rule_credits_milli?:array<string,int>
+ *     rule_credits_milli?:array<string,int>,limited_credits_milli?:array{pass_fail:int,transfer:int,both:int}
  * }
  * @phpstan-type AllocationCourse array{course_id:string,choices:list<AllocationChoice>}
  */
@@ -62,8 +65,29 @@ final readonly class AllocationProblem
         }
         $targets = [];
         $memberships = [];
+        $limited = [];
         foreach ($groups as &$group) {
-            self::keys($group, ["id", "min_credits_milli", "min_courses", "rules"]);
+            $groupKeys = ["id", "min_credits_milli", "min_courses", "rules"];
+            if (array_key_exists("credit_limits", $group)) {
+                $groupKeys[] = "credit_limits";
+                $caps = $group["credit_limits"];
+                if (
+                    !is_array($caps) || array_keys($caps) !== ["pass_fail", "transfer"] ||
+                    ($caps["pass_fail"] === null && $caps["transfer"] === null)
+                ) {
+                    self::invalid();
+                }
+                foreach ($caps as $cap) {
+                    if ($cap !== null) {
+                        if (!is_int($cap)) {
+                            self::invalid();
+                        }
+                        self::quantity($cap, 9999999);
+                    }
+                }
+                $limited[$group["id"]] = true;
+            }
+            self::keys($group, $groupKeys);
             self::listing($group["rules"], 100);
             self::id($group["id"]);
             self::quantity($group["min_credits_milli"], 9999999);
@@ -153,6 +177,27 @@ final readonly class AllocationProblem
                         $contributionCount,
                     );
                 }
+                if (isset($limited[$choice["group_id"]])) {
+                    $keys[] = 'limited_credits_milli';
+                    $amounts = $choice['limited_credits_milli'] ?? null;
+                    if (
+                        !is_array($amounts) || array_keys($amounts) !== ['pass_fail', 'transfer', 'both'] ||
+                        !is_int($choice['credits_milli'])
+                    ) {
+                        self::invalid();
+                    }
+                    $sum = 0;
+                    foreach ($amounts as $amount) {
+                        if (!is_int($amount)) {
+                            self::invalid();
+                        }
+                        self::quantity($amount, $choice['credits_milli']);
+                        $sum += $amount;
+                    }
+                    if ($sum > $choice['credits_milli']) {
+                        self::invalid();
+                    }
+                }
                 self::keys($choice, $keys);
                 self::listing($choice["work_ids"], 200);
                 self::id($choice["group_id"]);
@@ -212,6 +257,33 @@ final readonly class AllocationProblem
         $this->groups = $groups;
         $this->courses = $courses;
         $this->memberships = $memberships;
+    }
+
+    /**
+     * Credit that counts toward a group's total from the choices placed in it, applying any credit limits.
+     * @param array<string,mixed> $group
+     * @param list<array<string,mixed>> $choices
+     */
+    public static function countedCredits(array $group, #[\SensitiveParameter] array $choices): int
+    {
+        $total = 0;
+        $amounts = ['pass_fail' => 0, 'transfer' => 0, 'both' => 0];
+        foreach ($choices as $choice) {
+            $total += $choice['credits_milli'];
+            foreach ($amounts as $category => $sum) {
+                $amounts[$category] = $sum + ($choice['limited_credits_milli'][$category] ?? 0);
+            }
+        }
+        if (!isset($group['credit_limits'])) {
+            return $total;
+        }
+        return GroupCreditLimits::count(
+            $total,
+            $amounts['pass_fail'],
+            $amounts['transfer'],
+            $amounts['both'],
+            $group['credit_limits'],
+        )['counted'];
     }
 
     /** @param list<string> $usedGroups */

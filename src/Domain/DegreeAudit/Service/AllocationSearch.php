@@ -6,6 +6,7 @@ namespace Domain\DegreeAudit\Service;
 
 use Domain\DegreeAudit\Exception\AllocationBudgetExhaustedException;
 use Domain\DegreeAudit\ValueObject\AllocationProblem;
+use Domain\DegreeAudit\ValueObject\GroupCreditLimits;
 use JsonException;
 
 /**
@@ -141,11 +142,7 @@ final class AllocationSearch
             unset($amount);
             ksort($contributions, SORT_STRING);
             $next[$g]["targets"][$target] = $contributions;
-            // Surplus cannot affect feasibility; actual awarded amounts remain in the returned evidence.
-            $next[$g]["credits"] = min(
-                $this->groups[$g]["min_credits_milli"],
-                $state[$g]["credits"] + min($this->groups[$g]["min_credits_milli"], $choice["credits_milli"]),
-            );
+            $next[$g] = $this->credit($g, $next[$g], $choice);
             $assigned = $placements;
             $assigned[] = ["course_id" => $course["course_id"]] + $choice;
             $found = !$this->multipleGroups
@@ -194,10 +191,7 @@ final class AllocationSearch
             unset($amount);
             ksort($contributions, SORT_STRING);
             $next[$g]['targets'][$target] = $contributions;
-            $next[$g]['credits'] = min(
-                $this->groups[$g]['min_credits_milli'],
-                $state[$g]['credits'] + min($this->groups[$g]['min_credits_milli'], $choice['credits_milli'])
-            );
+            $next[$g] = $this->credit($g, $next[$g], $choice);
             $assigned = $placements;
             $assigned[] = ['course_id' => $course['course_id']] + $choice;
             $found = $this->shared($index, $i + 1, $next, $assigned, [...$usedGroups, $g]);
@@ -206,6 +200,50 @@ final class AllocationSearch
             }
         }
         return $this->search($index + 1, $state, $placements);
+    }
+
+    /**
+     * Add one choice's credit to a group's state. Surplus cannot affect feasibility, so totals stop at the
+     * group minimum; actual awarded amounts remain in the returned evidence. A group with credit limits keeps
+     * its category totals so capped credit is counted the same way whatever order work is placed in.
+     * @param array<string,mixed> $state
+     * @param array<string,mixed> $choice
+     * @return array<string,mixed>
+     */
+    private function credit(string $g, array $state, #[\SensitiveParameter] array $choice): array
+    {
+        $required = $this->groups[$g]["min_credits_milli"];
+        $caps = $this->groups[$g]["credit_limits"] ?? null;
+        if ($caps === null) {
+            $state["credits"] = min($required, $state["credits"] + min($required, $choice["credits_milli"]));
+            return $state;
+        }
+        $limited = $choice["limited_credits_milli"];
+        $sums = $state["limited"] ?? ["ordinary" => 0, "pass_fail" => 0, "transfer" => 0, "both" => 0];
+        $ordinary = $choice["credits_milli"] - $limited["pass_fail"] - $limited["transfer"] - $limited["both"];
+        // Each category stops where more of it could not change whether the group is met.
+        $sums["ordinary"] = min($required, $sums["ordinary"] + $ordinary);
+        $sums["pass_fail"] = min(
+            $required,
+            $caps["pass_fail"] ?? $required,
+            $sums["pass_fail"] + $limited["pass_fail"],
+        );
+        $sums["transfer"] = min($required, $caps["transfer"] ?? $required, $sums["transfer"] + $limited["transfer"]);
+        $sums["both"] = min(
+            $required,
+            $caps["pass_fail"] ?? $required,
+            $caps["transfer"] ?? $required,
+            $sums["both"] + $limited["both"],
+        );
+        $state["limited"] = $sums;
+        $state["credits"] = min($required, GroupCreditLimits::count(
+            $sums["ordinary"] + $sums["pass_fail"] + $sums["transfer"] + $sums["both"],
+            $sums["pass_fail"],
+            $sums["transfer"],
+            $sums["both"],
+            $caps,
+        )["counted"]);
+        return $state;
     }
 
     /**

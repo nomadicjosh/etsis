@@ -27,6 +27,7 @@ final class StudentJourneyAcademicSetup
         bool $exceptionRequirements = false,
         ?int $courseGradeMinimum = null,
         bool $receiving = false,
+        bool $groupRules = false,
     ): array {
         $sis->clock->time = new DateTimeImmutable('2027-08-10T10:00:00-07:00');
         $sis->gradeScale([
@@ -56,6 +57,16 @@ final class StudentJourneyAcademicSetup
         ]];
         if ($courseGradeMinimum !== null) {
             $group['rules'][0]['min_course_grade_points_milli'] = $courseGradeMinimum;
+        }
+        if ($groupRules && count($group['courses']) === 2) {
+            // The unregistered required course must come first; transfer credit counts only by exception.
+            $group['max_transfer_credits_milli'] = 0;
+            $group['sequences'] = [[
+                'id' => EntityId::generate()->value,
+                'first_course_id' => $group['courses'][1]['course_id'],
+                'then_course_id' => $group['courses'][0]['course_id'],
+                'same_term' => false,
+            ]];
         }
         $saved = $catalog->groups->view($catalog->group);
         $catalog->groups->save($catalog->group, $saved['revision'], new CourseGroupDefinitionV2($group));

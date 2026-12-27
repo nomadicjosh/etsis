@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Domain\DegreeAudit\ValueObject;
 
+use Domain\Shared\EventSourcing\CorruptHistoryException;
+
 /**
  * A readable degree audit derived only from an already evaluated progress view.
  *
@@ -45,6 +47,7 @@ final readonly class DegreeAuditReport
         'completion_too_old' => 'time_rule',
         'component_excluded' => 'reserved_elsewhere',
         'placement_restricted' => 'reserved_elsewhere',
+        'sequence_not_followed' => 'sequence_rule',
     ];
 
     /**
@@ -543,6 +546,8 @@ final readonly class DegreeAuditReport
                 'minimum_grade_points_milli' => self::int($group['minimum_grade_points_milli'] ?? null),
                 'minimum_average_gpa_milli' => self::int($group['minimum_average_gpa_milli'] ?? null),
                 'average_gpa' => self::averageGpa($group['average_gpa'] ?? null),
+                'credit_limits' => self::creditLimits($group['credit_limits'] ?? null),
+                'sequences' => self::sequences($group['sequences'] ?? null),
                 'adjusted' => $adjustments !== [],
                 'still_needed' => $stillNeeded[0] ?? null,
                 'rows' => $rows,
@@ -551,6 +556,52 @@ final readonly class DegreeAuditReport
             'adjustments' => $adjustments,
             'records' => $used,
         ];
+    }
+
+    /**
+     * Pass/fail and transfer credit limits: fixed codes and credit numbers only.
+     * @return array<string,mixed>|null
+     */
+    private static function creditLimits(mixed $limits): ?array
+    {
+        if ($limits === null) {
+            return null;
+        }
+        try {
+            $limits = GroupCreditLimits::explanation($limits);
+        } catch (CorruptHistoryException) {
+            return null;
+        }
+        $result = ['status' => $limits['status']];
+        foreach (['pass_fail', 'transfer'] as $category) {
+            if (isset($limits[$category])) {
+                $result[$category] = array_intersect_key(
+                    $limits[$category],
+                    array_flip(['limit_milli', 'published_milli', 'placed_milli', 'counted_milli', 'eligible_milli']),
+                );
+            }
+        }
+        return $result;
+    }
+
+    /**
+     * Required course sequences: retained course labels and fixed status codes only.
+     * @return list<array<string,mixed>>|null
+     */
+    private static function sequences(mixed $sequences): ?array
+    {
+        if ($sequences === null) {
+            return null;
+        }
+        try {
+            $sequences = GroupCourseSequences::explanations($sequences);
+        } catch (CorruptHistoryException) {
+            return null;
+        }
+        return array_map(static fn(array $row): array => array_intersect_key(
+            $row,
+            array_flip(['first_code', 'first_title', 'then_code', 'then_title', 'same_term', 'status']),
+        ), $sequences);
     }
 
     /**

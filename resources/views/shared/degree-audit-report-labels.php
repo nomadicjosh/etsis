@@ -116,6 +116,9 @@ return [
         ),
         'time_rule' => trans('Completed outside the time limit this group allows.'),
         'reserved_elsewhere' => trans('An approved plan reserves this course for another requirement.'),
+        'sequence_rule' => trans(
+            'This group requires another course to be completed in an earlier term first, and it was not.'
+        ),
         'needs_review' => trans('The registrar needs to review this course before it can count here.'),
         'not_on_any_list' => trans(
             'Not on the list for any course group. It may still count toward total credits and GPA.'
@@ -172,6 +175,18 @@ return [
     'group_average_below' => trans('Group GPA {gpa} is below the minimum of {required}; best eligible grade {best}'),
     'group_average_review' => trans('Minimum group GPA {required}: needs review'),
     'group_average_pending' => trans('Minimum group GPA {required}: checked after courses are placed'),
+    'group_limit_pass_fail' => trans('At most {limit} pass/fail credits count'),
+    'group_limit_transfer' => trans('At most {limit} transfer credits count'),
+    'group_limit_counted' => trans('{counted} of {placed} placed here count'),
+    'group_sequence' => trans('{first} before {then}'),
+    'group_sequence_same_term' => trans('{first} before or with {then}'),
+    'group_sequence_status' => [
+        'met' => trans('met'),
+        'not_followed' => trans('not followed'),
+        'needs_review' => trans('needs review'),
+        'not_applicable' => trans('applies once {then} is completed'),
+        'waived' => trans('waived by an approved exception'),
+    ],
     'group_adjusted' => trans('Exception applied'),
     'group_toggle_show' => trans('Show courses for {group}'),
     'group_toggle_hide' => trans('Hide courses for {group}'),

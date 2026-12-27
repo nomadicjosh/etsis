@@ -12,6 +12,7 @@ final readonly class RequirementAdjustmentDefinitionV2
 {
     public const array DEGREE_MINIMUMS = RequirementAdjustmentDefinition::DEGREE_MINIMUMS;
     public const array GROUP_MINIMUMS = RequirementAdjustmentDefinition::GROUP_MINIMUMS;
+    public const array GROUP_LIMITS = RequirementAdjustmentDefinition::GROUP_LIMITS;
     /** @param array<string, mixed> $definition */
     public function __construct(public array $definition)
     {
@@ -141,6 +142,11 @@ final readonly class RequirementAdjustmentDefinitionV2
             );
         }
     }
+    public static function isSequence(mixed $minimum): bool
+    {
+        return RequirementAdjustmentDefinition::isSequence($minimum);
+    }
+
     public function key(): string
     {
         if (isset($this->definition["component"])) {

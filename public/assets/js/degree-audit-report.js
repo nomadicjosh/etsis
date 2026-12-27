@@ -204,6 +204,18 @@
             facts.push(fill(t.group_average, { gpa: credits(group.minimum_average_gpa_milli) }));
         const average = averageFact(group.average_gpa, t);
         if (average) facts.push(average);
+        for (const kind of ['pass_fail', 'transfer']) {
+            const limit = group.credit_limits?.[kind];
+            if (!limit) continue;
+            let fact = fill(t['group_limit_' + kind], { limit: credits(limit.limit_milli) });
+            if (limit.placed_milli != null && limit.placed_milli > 0)
+                fact += ` (${fill(t.group_limit_counted, { counted: credits(limit.counted_milli), placed: credits(limit.placed_milli) })})`;
+            facts.push(fact);
+        }
+        for (const sequence of group.sequences || []) {
+            const values = { first: sequence.first_code, then: sequence.then_code };
+            facts.push(`${fill(sequence.same_term ? t.group_sequence_same_term : t.group_sequence, values)}: ${fill(t.group_sequence_status?.[sequence.status] ?? '', values)}`);
+        }
         return facts;
     }
 

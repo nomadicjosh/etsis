@@ -465,6 +465,12 @@ window.createWorkspaceDegreeAudit = function (ui) {
                     `The courses applied to this group must average at least ${(d.min_gpa_milli / 1000).toFixed(3)} out of ${scaleText(item.effective_grade_point_scale?.maximum_milli ?? d.max_course_grade_points_milli)} GPA, weighted by attempted credits.`,
                 ),
             );
+        if (d.max_pass_fail_credits_milli != null)
+            tree.append(node("p", { class: "form-text" }, `At most ${text(d.max_pass_fail_credits_milli)} pass/fail credits count toward this group.`));
+        if (d.max_transfer_credits_milli != null)
+            tree.append(node("p", { class: "form-text" }, `At most ${text(d.max_transfer_credits_milli)} transfer credits count toward this group.`));
+        for (const item of d.sequences || [])
+            tree.append(node("p", { class: "form-text" }, `Required order: ${details[item.first_course_id] ? courseLabel(details[item.first_course_id]) : "Selected course"} before ${details[item.then_course_id] ? courseLabel(details[item.then_course_id]) : "Selected course"}${item.same_term ? ", or in the same term" : ""}.`));
         if (d.min_course_grade_points_milli != null)
             tree.append(
                 node(
@@ -954,6 +960,15 @@ window.createWorkspaceDegreeAudit = function (ui) {
         else if (average < 1 || average > d.max_course_grade_points_milli)
             throw new Error("Enter a group GPA minimum above zero and no higher than the grading scale maximum, or leave it blank.");
         else d.min_gpa_milli = average;
+        // Credit limits and sequences are saved only when set, so earlier groups keep their definition.
+        for (const key of ["max_pass_fail_credits_milli", "max_transfer_credits_milli"]) {
+            const limit = d[key] == null || d[key] === "" ? null : milli(String(d[key]));
+            if (limit === null) delete d[key];
+            else if (d.requirement_type !== "credits")
+                throw new Error("Pass/fail and transfer credit limits apply only to groups that require credits.");
+            else d[key] = limit;
+        }
+        if (!d.sequences?.length) delete d.sequences;
         if (d.work_eligibility) {
             d.work_eligibility.completed_from = d.work_eligibility.completed_from || null;
             d.work_eligibility.completed_through = d.work_eligibility.completed_through || null;
@@ -986,6 +1001,10 @@ window.createWorkspaceDegreeAudit = function (ui) {
             r.course_ids.forEach((id) => used.add(id));
         }
         d.courses = d.courses.filter((c) => used.has(c.course_id));
+        for (const sequence of d.sequences || []) {
+            if (!used.has(sequence.first_course_id) || !used.has(sequence.then_course_id))
+                throw new Error("Remove the course sequence that uses a removed course, then save again.");
+        }
         return d;
     }
     // Both builders share one consent and stale-editor workflow. No browser storage.
@@ -1164,6 +1183,9 @@ window.createWorkspaceDegreeAudit = function (ui) {
             min_courses: String(saved.definition.min_courses),
             min_course_grade_points_milli: text(saved.definition.min_course_grade_points_milli),
             min_gpa_milli: text(saved.definition.min_gpa_milli),
+            max_pass_fail_credits_milli: text(saved.definition.max_pass_fail_credits_milli),
+            max_transfer_credits_milli: text(saved.definition.max_transfer_credits_milli),
+            sequences: structuredClone(saved.definition.sequences || []),
         };
         const details = state?.details || structuredClone(saved.course_details || {});
         let active = state?.active || model.rules[0]?.id || null;
@@ -1245,10 +1267,66 @@ window.createWorkspaceDegreeAudit = function (ui) {
         function quantity() {
             creditsField.hidden = model.requirement_type !== "credits";
             coursesField.hidden = model.requirement_type !== "courses";
+            limitFields.hidden = model.requirement_type !== "credits";
             creditMode.setAttribute("aria-pressed", String(model.requirement_type === "credits"));
             courseMode.setAttribute("aria-pressed", String(model.requirement_type === "courses"));
             updatePlan();
         }
+        const limitFields = node("fieldset", { class: "mt-3" },
+            node("legend", { class: "h6" }, "Credit limits (optional)"),
+            field("Most pass/fail credits that count (optional)", model.max_pass_fail_credits_milli,
+                (v) => (model.max_pass_fail_credits_milli = v), { inputmode: "decimal" }),
+            node("p", { class: "form-text" }, "Pass/fail credit is passing credit whose grade definition does not count toward GPA, such as P, S or CR. Credit over the limit stays earned and can count in other groups."),
+            field("Most transfer credits that count (optional)", model.max_transfer_credits_milli,
+                (v) => (model.max_transfer_credits_milli = v), { inputmode: "decimal" }),
+            node("p", { class: "form-text" }, "Institutional credit always counts in full; only transfer credit over the limit is left out. Leave a limit blank for none, or enter 0 to count none of that credit. Each limit must be below the group total."));
+        const sequenceList = node("ul", { class: "list-unstyled", "aria-live": "polite" });
+        const firstCourse = node("select", { id: `audit-sequence-first-${++sequence}`, class: "form-select" });
+        const thenCourse = node("select", { id: `audit-sequence-then-${++sequence}`, class: "form-select" });
+        const sameTerm = node("input", { id: `audit-sequence-same-${++sequence}`, type: "checkbox", class: "form-check-input" });
+        const courseName = (id) => (details[id] ? courseLabel(details[id]) : "Selected course");
+        function sequenceOptions() {
+            for (const select of [firstCourse, thenCourse]) {
+                const current = select.value;
+                select.replaceChildren(node("option", { value: "" }, "Choose a course"),
+                    ...model.courses.map((c) => node("option", { value: c.course_id }, courseName(c.course_id))));
+                select.value = model.courses.some((c) => c.course_id === current) ? current : "";
+            }
+        }
+        function renderSequences() {
+            sequenceList.replaceChildren(...(model.sequences || []).map((item, index) => node("li", { class: "mb-2" },
+                `${courseName(item.first_course_id)} before ${courseName(item.then_course_id)}${item.same_term ? ", or in the same term" : ""}. `,
+                button(`Remove sequence ${courseName(item.first_course_id)} before ${courseName(item.then_course_id)}`, () => {
+                    model.sequences.splice(index, 1);
+                    renderSequences();
+                    firstCourse.focus();
+                }))));
+            if (!model.sequences?.length) sequenceList.append(node("li", { class: "form-text" }, "No required course sequences."));
+        }
+        const sequenceFields = node("fieldset", { class: "mt-3" },
+            node("legend", { class: "h6" }, "Required course sequences (optional)"),
+            node("p", { class: "form-text" }, "The first course must be completed in an earlier term before the second can count in this group. Order comes from recorded terms and transfer completion dates; missing dates go to registrar review."),
+            sequenceList,
+            node("label", { for: firstCourse.id, class: "form-label" }, "Complete first"), firstCourse,
+            node("label", { for: thenCourse.id, class: "form-label mt-2" }, "Before this course counts"), thenCourse,
+            node("div", { class: "form-check mt-2" }, sameTerm,
+                node("label", { for: sameTerm.id, class: "form-check-label" }, "Also allow both in the same term")),
+            button("Add course sequence", async () => {
+                if (!firstCourse.value || !thenCourse.value || firstCourse.value === thenCourse.value)
+                    throw new Error("Choose two different courses from this group for the sequence.");
+                if ((model.sequences || []).some((item) => item.first_course_id === firstCourse.value && item.then_course_id === thenCourse.value))
+                    throw new Error("That course sequence is already listed.");
+                if ((model.sequences || []).length >= 20) throw new Error("Use at most 20 course sequences in a group.");
+                model.sequences = [...(model.sequences || []), { id: await op(), first_course_id: firstCourse.value,
+                    then_course_id: thenCourse.value, same_term: sameTerm.checked }];
+                sameTerm.checked = false;
+                renderSequences();
+            }));
+        sequenceFields.addEventListener("focusin", (event) => {
+            if (event.target === firstCourse || event.target === thenCourse) sequenceOptions();
+        });
+        sequenceOptions();
+        renderSequences();
         const eligibility = model.work_eligibility || { credit_origin: "any", completed_from: null, completed_through: null };
         const origin = node("select", { id: `audit-origin-${++sequence}`, class: "form-select" },
             ...Object.entries({ any: "Institutional or transfer work", institutional: "Institutional work only", transfer: "Transfer work only" })
@@ -1368,6 +1446,8 @@ window.createWorkspaceDegreeAudit = function (ui) {
                 },
             ),
             node("p", { class: "form-text" }, "Averages the grade points of the courses placed in this group, weighted by attempted credits. Only grades that count toward GPA are used. This is separate from the per-course minimum and from cumulative GPA."),
+            limitFields,
+            sequenceFields,
             button("Choose grading context", () =>
                 gradingContext((program, chosen) => {
                     model.grade_scale_program_id = program;
@@ -4197,6 +4277,10 @@ window.createWorkspaceDegreeAudit = function (ui) {
             "An earlier group uses an average-GPA rule. This placement review cannot yet evaluate that constraint.",
         group_average_gpa_review:
             "A group's minimum average GPA could not be decided from this placement. Each affected group explains why.",
+        sequence_order_unknown:
+            "A required course order could not be confirmed from the recorded terms. Verify the term or completion dates of the affected courses.",
+        credit_limit_alternatives_differ:
+            "Equally eligible attempts differ in grading basis or origin, so a group's credit limit depends on which attempt counts. Review the repeat policy.",
     };
     const placementStatuses = {
         component_excluded: "Reserved for another curriculum component by an approved course route",
@@ -4209,6 +4293,7 @@ window.createWorkspaceDegreeAudit = function (ui) {
         voided: "Voided award",
         repeat_not_selected: "Another eligible repeat supplies the credit contribution",
         placement_work_not_selected: "The placement exception selects different supporting coursework",
+        sequence_not_followed: "A course this group requires first was not completed in an earlier term",
     };
     let placementReads = null;
     function placementButton(label, run, style = "btn-outline-primary") {
@@ -4347,6 +4432,7 @@ window.createWorkspaceDegreeAudit = function (ui) {
                     ...window.degreeGroupReductionNotes(node, group, ui.graduationLabels?.evaluation_summary?.exceptions),
                     node("p", { class: "form-text" }, [window.degreeGroupEligibilityText(group.work_eligibility, group.work_eligibility_context, group.work_evaluation_context), window.degreeRequirementPoliciesText(group)].filter(Boolean).join(" ")),
                     ...[window.degreeGroupAverageNote(node, group, text)].filter(Boolean),
+                    ...window.degreeGroupLimitNotes(node, group, text),
                     node(
                         "p",
                         {},
@@ -4530,6 +4616,7 @@ window.createWorkspaceDegreeAudit = function (ui) {
         body.append(node("p", {}, [window.degreeGroupEligibilityText(group.work_eligibility, group.work_eligibility_context, group.work_evaluation_context), window.degreeRequirementPoliciesText(group)].filter(Boolean).join(" ")));
         const average = window.degreeGroupAverageNote(node, group, text);
         if (average) body.append(average);
+        body.append(...window.degreeGroupLimitNotes(node, group, text));
         body.append(
             node(
                 "p",
@@ -5247,7 +5334,14 @@ window.createWorkspaceDegreeAudit = function (ui) {
         min_gpa_milli: "Minimum GPA",
         min_courses: "Required courses",
         min_course_grade_points_milli: "Minimum grade points per course",
+        max_pass_fail_credits_milli: "Most pass/fail credits that count",
+        max_transfer_credits_milli: "Most transfer credits that count",
     };
+    const isLimit = (key) => key === "max_pass_fail_credits_milli" || key === "max_transfer_credits_milli";
+    const isSequence = (key) => /^sequence:[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(String(key));
+    const minimumLabel = (key, target = null) => isSequence(key)
+        ? (target?.sequence ? `Course sequence · ${target.sequence.first_code} before ${target.sequence.then_code}` : "Course sequence")
+        : minimumLabels[key];
     function groupMinimums(data, title = "Group minimums for this student") {
         const entries = Object.entries(data.effective_minimums.groups || {});
         if (!entries.length) return null;
@@ -5321,6 +5415,8 @@ window.createWorkspaceDegreeAudit = function (ui) {
             return `Course waiver · ${c ? courseLabel(c) : "Retained course reference"}`;
         }
         const t = data?.targets?.find((t) => t.group_id === d.group_id && t.minimum === d.minimum);
+        if (isSequence(d.minimum))
+            return `${p.scope_label || t?.label || "Course group"} · ${p.subject_label || minimumLabel(d.minimum, t)} · waived`;
         return `${p.scope_label || t?.label || (d.group_id ? "Course group" : "Degree")} · ${minimumLabels[d.minimum]}: ${text(d.original_milli)} → ${text(d.required_milli)}`;
     }
     function previewCourseApprovals(data) {
@@ -5456,9 +5552,10 @@ window.createWorkspaceDegreeAudit = function (ui) {
                 || saved.kind !== expected?.definition?.kind))) {
             throw new Error(exceptionLabels.receipt_missing);
         }
-        if (saved.kind === "minimum" && (!Object.hasOwn(minimumLabels, saved.minimum)
+        if (saved.kind === "minimum" && (!(Object.hasOwn(minimumLabels, saved.minimum) || isSequence(saved.minimum))
             || !Number.isSafeInteger(saved.original_milli) || !Number.isSafeInteger(saved.required_milli)
-            || saved.required_milli < 0 || saved.original_milli <= saved.required_milli
+            || saved.required_milli < 0
+            || (isLimit(saved.minimum) ? saved.original_milli >= saved.required_milli : saved.original_milli <= saved.required_milli)
             || (expected && ["minimum", "original_milli", "required_milli"]
                 .some(key => expected.definition[key] !== saved[key])))) {
             throw new Error(exceptionLabels.receipt_missing);
@@ -5474,8 +5571,11 @@ window.createWorkspaceDegreeAudit = function (ui) {
         for (const line of [saved.component_label, saved.scope_label, saved.subject_label, saved.replacement_label]) {
             if (typeof line === "string" && line) body.append(node("p", { class: "text-break" }, line));
         }
-        if (saved.kind === "minimum") {
-            body.append(node("p", {}, minimumLabels[saved.minimum], " · ", labels.reduction
+        if (saved.kind === "minimum" && isSequence(saved.minimum)) {
+            body.append(node("p", {}, "Course sequence waived for this student."));
+        } else if (saved.kind === "minimum") {
+            body.append(node("p", {}, minimumLabels[saved.minimum], " · ", (isLimit(saved.minimum)
+                ? "Raised from {published} to {required}." : labels.reduction)
                 .replaceAll("{published}", text(saved.original_milli))
                 .replaceAll("{required}", text(saved.required_milli))));
         }
@@ -5942,7 +6042,7 @@ window.createWorkspaceDegreeAudit = function (ui) {
                                                 kind,
                                                 group_id: selected.group_id,
                                                 minimum: selected.minimum,
-                                                required_milli: milli(value),
+                                                required_milli: isSequence(selected.minimum) ? 0 : milli(value),
                                             };
                         if (["placement", "rule_placement"].includes(kind) && supportingWork)
                             definition.work_id = supportingWork.id;
@@ -5977,9 +6077,23 @@ window.createWorkspaceDegreeAudit = function (ui) {
                           ? `Accept an additional publication of ${courseLabel(t)} for this student's selected degree. The course record and earlier publications remain unchanged.`
                           : kind === "substitution"
                             ? `Replace required ${courseLabel(t)}. Appears in: ${t.groups.join(", ")}.`
-                            : `${t.label} · ${minimumLabels[t.minimum]}. Published minimum: ${text(t.original_milli)}.`;
-            valueField.hidden = kind !== "minimum";
-            if (kind === "minimum") {
+                            : isSequence(t.minimum)
+                              ? `${t.label} · ${minimumLabel(t.minimum, t)}. Waive this required order for this student. The courses, grades and credits stay as recorded.`
+                              : isLimit(t.minimum)
+                                ? `${t.label} · ${minimumLabels[t.minimum]}. Published limit: ${text(t.original_milli)}. Enter a higher limit; enter the group total to remove the limit for this student.`
+                                : `${t.label} · ${minimumLabels[t.minimum]}. Published minimum: ${text(t.original_milli)}.`;
+            valueField.hidden = kind !== "minimum" || isSequence(t.minimum);
+            if (kind === "minimum" && isLimit(t.minimum)) {
+                if (!preserve) value = text(t.original_milli + 1000);
+                const input = valueField.querySelector("input");
+                input.type = "number";
+                input.min = text(t.original_milli + 1);
+                input.removeAttribute("max");
+                input.step = "0.001";
+                input.inputMode = "decimal";
+                input.value = value;
+                input.focus();
+            } else if (kind === "minimum" && !isSequence(t.minimum)) {
                 if (!preserve) value = text(t.original_milli);
                 const input = valueField.querySelector("input");
                 input.type = "number";
@@ -6034,7 +6148,7 @@ window.createWorkspaceDegreeAudit = function (ui) {
                     ? `${t.name} ${t.specialization?.code || "Degree"}`
                     : kind !== "minimum"
                       ? `${t.code} ${t.title}`
-                      : `${t.label} ${minimumLabels[t.minimum]}`
+                      : `${t.label} ${minimumLabel(t.minimum, t)}`
                 )
                     .toLowerCase()
                     .includes(query.toLowerCase()),
@@ -6045,7 +6159,9 @@ window.createWorkspaceDegreeAudit = function (ui) {
                         ? `${t.specialization ? `Specialization ${t.specialization.code}` : "Degree"} · ${t.name}`
                         : kind !== "minimum"
                           ? `${courseLabel(t)}${t.substitution_adjustment_id ? ` · Approved substitute version ${t.version} for ${t.required_course_code}` : ""}`
-                          : `${t.label} · ${minimumLabels[t.minimum]} · ${text(t.original_milli)}`;
+                          : isSequence(t.minimum)
+                            ? `${t.label} · ${minimumLabel(t.minimum, t)}`
+                            : `${t.label} · ${minimumLabels[t.minimum]} · ${text(t.original_milli)}`;
                 list.append(
                     node(
                         "article",

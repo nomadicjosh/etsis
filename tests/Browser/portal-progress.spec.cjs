@@ -67,6 +67,7 @@ async function fixture(page,options={}) {
                 reason: null, gpa_milli: null, credits_milli: null, quality_points_milli: null,
                 best_possible_milli: null, ...options.groupAverage };
         }
+        if (options.groupLimits && data.allocation) Object.assign(data.allocation.groups[0], options.groupLimits);
         if (options.requirementOrigins && data.allocation) data.allocation.groups[0].requirement_origins=options.requirementOrigins;
         if (options.groupEligibility && data.allocation) data.allocation.groups[0].work_eligibility = options.groupEligibility;
         if (options.evaluationContext && data.allocation) data.allocation.groups[0].work_evaluation_context = options.evaluationContext;
@@ -951,6 +952,29 @@ for (const [name, average, expected] of [
         expect(f.errors).toEqual([]);
     });
 }
+
+test('student progress explains credit limits and required course order with retained labels only', async ({page}) => {
+    const f=await fixture(page,{groupLimits:{
+        credit_limits:{status:'surplus_not_counted',placed_credits_milli:9000,counted_credits_milli:6000,
+            pass_fail:{limit_milli:3000,published_milli:0,adjusted:true,eligible_milli:6000,placed_milli:6000,counted_milli:3000}},
+        sequences:[{first_code:'FICT.101',first_title:'Fictional <b>one</b>',then_code:'FICT.201',
+            then_title:'Fictional two',same_term:false,status:'not_followed'}],
+    }});
+    await page.getByRole('button',{name:'Review progress · BSCS · 26/FA',exact:true}).click();
+    const content=page.locator('#campus-service-content');
+    await expect(content).toContainText('At most 3 pass/fail credits count toward this group.');
+    await expect(content).toContainText('Raised for you from 0 by an approved exception.');
+    await expect(content).toContainText('3 of the 6 pass/fail credits placed here count.');
+    await expect(content).toContainText('The other 3 credits stay earned and can count elsewhere');
+    await expect(content).toContainText('Take FICT.101 · Fictional <b>one</b> before FICT.201 · Fictional two.');
+    await expect(content).toContainText('was not completed first');
+    await expect(content.locator('[data-course-sequence]')).toHaveAttribute('data-course-sequence','not_followed');
+    expect(await content.locator('b').count()).toBe(0);
+    await page.setViewportSize({width:375,height:1000});await accessible(page);
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+    expect(await page.evaluate(()=>localStorage.length+sessionStorage.length)).toBe(0);
+    expect(f.errors).toEqual([]);
+});
 
 test('student progress explains independent card grade floors with accessible point units', async ({page}) => {
     const f=await fixture(page,{requirementGradeFloors:[{requirement:1,minimum_points_milli:2675},

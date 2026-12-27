@@ -312,6 +312,17 @@ final readonly class StudentDegreeProgress
             if (array_key_exists('average_gpa', $value)) {
                 $group['average_gpa'] = self::averageGpa($value['average_gpa']);
             }
+            if (array_key_exists('credit_limits', $value)) {
+                $group['credit_limits'] = \Domain\DegreeAudit\ValueObject\GroupCreditLimits::explanation(
+                    $value['credit_limits'],
+                );
+            }
+            if (array_key_exists('sequences', $value)) {
+                $group['sequences'] = array_map(
+                    static fn(array $row): array => array_diff_key($row, ['id' => true]),
+                    \Domain\DegreeAudit\ValueObject\GroupCourseSequences::explanations($value['sequences']),
+                );
+            }
             $group["gaps"] = self::groupGaps($value, $review["allocation"]["outcome"]);
             $group["coverage"] = null;
             $group["course_review"] = self::courseReview(

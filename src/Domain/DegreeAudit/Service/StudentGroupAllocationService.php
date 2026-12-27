@@ -27,6 +27,7 @@ final readonly class StudentGroupAllocationService
         private UnitOfWork $transactions,
         private SavedCourseRulePreview $rulePreview,
         private GradingRepublicationVerifier $grading,
+        private RetainedAttemptReader $attempts,
     ) {
     }
 
@@ -63,6 +64,12 @@ final readonly class StudentGroupAllocationService
                     $requirements,
                     $context["effective_minimums"],
                     $this->rulePreview->preview($inputs->items, $requirements, $budget),
+                    $this->attempts->sequencePeriods(
+                        $inputs,
+                        $requirements,
+                        $context["effective_minimums"],
+                        $budget,
+                    ),
                 );
                 $this->requirements->authorizeRead($student, $assignment);
                 return [

@@ -11,8 +11,9 @@ use JsonException;
 use function Codefy\Framework\Helpers\trans;
 
 /**
- * Group quantity, per-course grade eligibility and an optional minimum average GPA of the placed coursework.
- * The earlier format's average is never reinterpreted as either of these.
+ * Group quantity, per-course grade eligibility, an optional minimum average GPA of the placed coursework,
+ * optional pass/fail and transfer credit limits and optional required course sequences.
+ * The earlier format's average is never reinterpreted as any of these.
  */
 final readonly class CourseGroupDefinitionV2
 {
@@ -54,6 +55,16 @@ final readonly class CourseGroupDefinitionV2
                 ));
             }
             $keys[] = "min_gpa_milli";
+        }
+        GroupCreditLimits::validate($definition);
+        foreach (GroupCreditLimits::KEYS as $key) {
+            if (array_key_exists($key, $definition)) {
+                $keys[] = $key;
+            }
+        }
+        if (array_key_exists("sequences", $definition)) {
+            GroupCourseSequences::validate($definition);
+            $keys[] = "sequences";
         }
         if (
             count($definition) !== count($keys) ||
@@ -143,6 +154,7 @@ final readonly class CourseGroupDefinitionV2
             }
         }
         $d = $this->definition;
+        GroupCreditLimits::assertPublishable($d);
         $dynamic = count(array_filter($d['rules'], static fn(array $r): bool => isset($r['eligibility']))) > 0;
         if (
             $d["rules"] === [] ||

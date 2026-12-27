@@ -98,4 +98,86 @@ final readonly class RetainedAttemptReader
         }
         return $attempts;
     }
+
+    /**
+     * Recorded periods of the work that required course sequences compare, read only when a group has one.
+     * Institutional work uses its retained section's instructional period and term; work recorded without a
+     * section uses its retained academic date and actual completion. A transfer award uses its source period
+     * start and actual completion. A missing date stays null so the sequence remains in review.
+     * @param array<string,mixed> $requirements
+     * @param array<string,mixed> $effective
+     * @return array<string,array{term_id:?string,starts_on:?string,ends_on:?string}>
+     */
+    public function sequencePeriods(
+        AcademicInputSet $inputs,
+        array $requirements,
+        array $effective,
+        HistoryReadBudget $budget,
+    ): array {
+        $courses = [];
+        foreach ($requirements['group_details'] ?? [] as $group) {
+            foreach ($group['definition']['sequences'] ?? [] as $sequence) {
+                foreach ([$sequence['first_course_id'], $sequence['then_course_id']] as $course) {
+                    $courses[$course] = true;
+                    $replacement = $effective['substitutions'][$course]['course_id'] ?? null;
+                    if (is_string($replacement)) {
+                        $courses[$replacement] = true;
+                    }
+                }
+            }
+        }
+        if ($courses === []) {
+            return [];
+        }
+        $sources = array_column($inputs->references, null, 'credit_id');
+        $references = [];
+        $selected = [];
+        $result = [];
+        foreach ($inputs->items as $item) {
+            if (!isset($courses[$item['course_id']]) || ($item['basis'] ?? null) === 'audit') {
+                continue;
+            }
+            if ($item['credit_type'] === 'transfer') {
+                $result[$item['id']] = [
+                    'term_id' => null,
+                    'starts_on' => $item['academic_on'] ?? null,
+                    'ends_on' => $item['completed_on'] ?? null,
+                ];
+                continue;
+            }
+            $version = $item['section_version_id'] ?? null;
+            if ($version === null) {
+                $result[$item['id']] = [
+                    'term_id' => $item['registration_term_id'] ?? $item['term_id'] ?? null,
+                    'starts_on' => $item['academic_on'] ?? null,
+                    'ends_on' => $item['completed_on'] ?? null,
+                ];
+                continue;
+            }
+            $section = $sources[$item['id']]['section_id'] ?? null;
+            if (!is_string($section) || !is_string($version)) {
+                throw new CorruptHistoryException();
+            }
+            $references[] = ['section_id' => $section, 'version_id' => $version];
+            $selected[$item['id']] = ['section_id' => $section, 'version_id' => $version, 'item' => $item];
+        }
+        $periods = $references === [] ? [] : $this->sections->periods($references, $budget);
+        foreach ($selected as $id => $reference) {
+            $period = $periods[$reference['section_id']][$reference['version_id']]
+            ?? throw new CorruptHistoryException();
+            $item = $reference['item'];
+            if (
+                $period['course_id'] !== ($item['registration_course_id'] ?? $item['course_id']) ||
+                $period['term_id'] !== ($item['registration_term_id'] ?? $item['term_id'])
+            ) {
+                throw new CorruptHistoryException();
+            }
+            $result[$id] = [
+                'term_id' => $period['term_id'],
+                'starts_on' => $period['starts_on'],
+                'ends_on' => $period['ends_on'],
+            ];
+        }
+        return $result;
+    }
 }

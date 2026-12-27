@@ -474,6 +474,48 @@ The check counts institutional credits completed **after the most recent counted
 
 The check appears with the other general minimums for staff, students, saved progress reviews, graduation evaluations and the printable audit. A registrar can reduce it for one student through **Student exceptions**; the published value stays visible. It is independent of the total **Institutional resident credits required**.
 
+## Pass/fail and transfer credit limits
+
+A credit-total group can limit how much of two kinds of credit count toward it. Use **Most pass/fail credits that count (optional)** and **Most transfer credits that count (optional)** under **Credit limits** in the group builder. Leave a field blank for no limit, or enter 0 to count none of that credit. Each limit must be below the group's required credits before publication. Course-count groups have no credit limits. A limit is saved only when entered, so earlier groups and publications keep their original definition.
+
+- **Pass/fail credit** is passing credit whose retained grade definition does not count toward GPA, such as P, S or CR. The classification comes only from the recorded grade definition and is never guessed from a grade code.
+- **Transfer credit** is credit whose recorded origin is transfer. A transfer pass/fail award uses up both limits.
+- Institutional graded credit always counts in full. Only credit over a limit is left out, so institutional credit is always preferred.
+- Credit over a limit stays earned. It counts toward the degree's total credits and can count in another group. It just does not count toward this group's credits.
+
+How the counted credit is worked out:
+
+1. The search places courses exactly as before. It then adds up the placed credit that is pass/fail only, transfer only, and both.
+2. Single-kind credit is counted first, up to each limit. Credit that is both pass/fail and transfer then counts only where it fits under both limits.
+3. The result does not depend on placement order, so the same work always gives the same count. When the limit leaves a group short, **What remains** shows the shortfall like any other credit gap.
+
+Some cases go to review rather than to a chosen answer. When equally eligible repeat attempts differ in grading basis or origin, the result names that reason, because the count would depend on which attempt counts. The review returns no speculative placement.
+
+Students and staff see each limit, the placed and counted credit, and any surplus that does not count, with the reason. Saved progress reviews, graduation evaluations and the printable audit keep the limit as evaluated. A registrar can raise a limit for one student through [Student exceptions](student-degree-exceptions.md#credit-limit-raises-and-course-sequence-waivers). Raising it to the group total removes the limit for that student. A limit can never be lowered by an exception.
+
+## Required course sequences
+
+Under **Required course sequences (optional)**, choose a course to **Complete first** and a course in the same group that counts only after it (**Before this course counts**). Select **Also allow both in the same term** when the two can be taken together. A group can have up to 20 sequences. Each must name two different courses in the group, and a pair can't be listed twice or form a loop. The requirements preview lists each one as **Required order**.
+
+The check uses recorded chronology only:
+
+- Institutional work with a section uses the retained term and the section's retained instruction dates. Two sections in the same recorded term are the same term.
+- Other work uses its recorded academic start and actual completion dates. Transfer work uses its recorded source start and completion dates, and an approved substitute stands in for the first course only through existing equivalence evidence.
+- The first course must end before the second begins. When **Also allow both in the same term** is selected, the same recorded term is also accepted.
+- When dates are missing, overlap across different terms, or cannot be verified, the order is unknown. The review then reports **needs review** and returns no speculative placement.
+
+When the order is not followed, the second course's attempt stays recorded but does not count toward this group. Its course review explains that a course the group requires first was not completed earlier. Any completed passing attempt of the first course, or of its approved substitute, can meet the order.
+
+| Status | When |
+| --- | --- |
+| **Met** | A completed first course ended in an earlier term, or the same term where allowed. |
+| **Not followed** | The second course was taken without the first completed beforehand. |
+| **Needs review** | The recorded terms do not show which came first. |
+| **Applies once completed** | The second course has not been taken, so nothing is checked yet. |
+| **Waived** | The first course is waived for the student, or a registrar waived this order for the student. |
+
+Students and staff see each sequence with retained course codes and titles only. Saved progress reviews, graduation evaluations and the printable audit keep the status as evaluated. A later group publication does not change an earlier one or a saved review. In-progress first courses are not treated as completed, and no option to allow concurrent enrollment across different terms is offered.
+
 ## Restore course group and degree requirements publication pointers
 
 Use the original course group or requirements template ULID. A curriculum ID identifies either a degree

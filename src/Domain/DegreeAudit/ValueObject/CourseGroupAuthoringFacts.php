@@ -33,6 +33,8 @@ final readonly class CourseGroupAuthoringFacts
                     "min_course_grade_points_milli",
                     "max_course_grade_points_milli",
                     "min_gpa_milli",
+                    GroupCreditLimits::PASS_FAIL,
+                    GroupCreditLimits::TRANSFER,
                     "work_eligibility",
                 ]),
             );
@@ -95,6 +97,13 @@ final readonly class CourseGroupAuthoringFacts
             + (isset($rule['eligibility']) ? [
                     'saved_rule_selected' => true, 'saved_rule_requires_student_work' => true,
                 ] : []);
+        }
+        foreach ($d["sequences"] ?? [] as $sequence) {
+            $facts["sequences"][] = [
+                "first_course_position" => $positions[$sequence["first_course_id"]],
+                "then_course_position" => $positions[$sequence["then_course_id"]],
+                "same_term_allowed" => $sequence["same_term"],
+            ];
         }
         $this->facts = $facts;
     }

@@ -69,6 +69,12 @@ async function fixture(page, options = {}) {
         courses: [{ course_id: course, version_id: courseVersion }],
         rules: [{ id: id(10), mode: "all", minimum_courses: 1, course_ids: [course] }],
     };
+    if (options.secondCourse) {
+        courses[id(18)] = { code: "PHYS.201", title: "Physics <b>fictional</b>", credits_milli: 3000 };
+        baseGroup.min_credits_milli = 6000;
+        baseGroup.courses.push({ course_id: id(18), version_id: id(19) });
+        baseGroup.rules[0] = { id: id(10), mode: "pool", minimum_courses: 0, course_ids: [course, id(18)] };
+    }
     if (options.ruleBacked) {
         baseGroup.courses=[];
         baseGroup.rules=[{id:id(10),mode:"credits",minimum_courses:0,minimum_credits_milli:3000,course_ids:[],eligibility:savedRules.get(id(80))}];
@@ -940,6 +946,60 @@ test("a group GPA minimum is a separate optional rule bounded by the grading sca
     await expect(page.getByRole("dialog")).toContainText(
         "The courses applied to this group must average at least 2.500 out of 4.0 GPA, weighted by attempted credits.",
     );
+    await accessible(page);
+    expect(f.errors).toEqual([]);
+});
+
+test("credit limits and required course sequences are optional group rules saved only when set", async ({ page }) => {
+    const f = await fixture(page, { secondCourse: true });
+    await workspaceTool(page, "Course group library");
+    await page.getByRole("button", { name: "Build General education", exact: true }).click();
+    const passFail = page.getByLabel("Most pass/fail credits that count (optional)", { exact: true });
+    const transfer = page.getByLabel("Most transfer credits that count (optional)", { exact: true });
+    await expect(passFail).toHaveValue("");
+    await expect(page.getByText("No required course sequences.", { exact: true })).toBeVisible();
+    await passFail.fill("3");
+    await transfer.fill("0");
+    // Keyboard only: choose both courses, allow the same term, and add the sequence.
+    await page.getByLabel("Complete first", { exact: true }).focus();
+    await page.getByLabel("Complete first", { exact: true }).selectOption({ label: "MATH.101 · Algebra" });
+    await page.getByLabel("Before this course counts", { exact: true }).selectOption({ label: "PHYS.201 · Physics <b>fictional</b>" });
+    await page.getByLabel("Also allow both in the same term", { exact: true }).focus();
+    await page.keyboard.press("Space");
+    const add = page.getByRole("button", { name: "Add course sequence", exact: true });
+    await add.focus();
+    await page.keyboard.press("Enter");
+    const listed = page.getByText("MATH.101 · Algebra before PHYS.201 · Physics <b>fictional</b>, or in the same term.");
+    await expect(listed).toBeVisible();
+    await add.click();
+    await expect(page.locator("dialog [role=alert]")).toContainText("That course sequence is already listed.");
+    await page.setViewportSize({ width: 375, height: 812 });
+    await accessible(page);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await page.getByRole("button", { name: "Save group draft", exact: true }).click();
+    let definition = f.calls.filter((c) => c.path.endsWith("/save/")).at(-1).body.definition;
+    expect(definition).toMatchObject({
+        max_pass_fail_credits_milli: 3000,
+        max_transfer_credits_milli: 0,
+        sequences: [{ first_course_id: f.course, then_course_id: id(18), same_term: true }],
+    });
+    expect(definition.sequences[0].id).toMatch(/^[0-9A-Z]{26}$/);
+    await page.getByRole("button", { name: "Requirements preview", exact: true }).click();
+    await expect(page.locator("dialog.degree-audit-studio")).toContainText("At most 3 pass/fail credits count toward this group.");
+    await expect(page.locator("dialog.degree-audit-studio")).toContainText("Required order: MATH.101 · Algebra before PHYS.201");
+    await page.getByRole("button", { name: "Back to builder", exact: true }).click();
+    await page.getByRole("button", { name: "Remove sequence MATH.101 · Algebra before PHYS.201 · Physics <b>fictional</b>", exact: true }).click();
+    await expect(page.getByLabel("Complete first", { exact: true })).toBeFocused();
+    await passFail.fill("");
+    await transfer.fill("");
+    await page.getByRole("button", { name: "Save group draft", exact: true }).click();
+    definition = f.calls.filter((c) => c.path.endsWith("/save/")).at(-1).body.definition;
+    for (const key of ["max_pass_fail_credits_milli", "max_transfer_credits_milli", "sequences"]) {
+        expect(definition).not.toHaveProperty(key);
+    }
+    // A course-count group has no credit limits to set.
+    await page.getByRole("button", { name: "Require courses", exact: true }).click();
+    await expect(passFail).toBeHidden();
     await accessible(page);
     expect(f.errors).toEqual([]);
 });

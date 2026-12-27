@@ -42,6 +42,7 @@ enum CourseMatchStatus: string
     case ScaleUnknown = "scale_unknown";
     case ScaleDiffers = "scale_differs";
     case InsufficientGrade = "insufficient_grade";
+    case SequenceNotFollowed = "sequence_not_followed";
 
     /**
      * @throws Exception
@@ -117,6 +118,9 @@ enum CourseMatchStatus: string
             ),
             self::InsufficientGrade
             => trans_html("The retained grade points are below this group’s per-course minimum."),
+            self::SequenceNotFollowed => trans_html(
+                "This group requires another course to be completed first, and the recorded terms show it was not."
+            ),
         };
     }
 }

@@ -30,7 +30,7 @@ final readonly class AllocationCoverageReview
             }
         }
         $waived = array_fill_keys($problem->waivedCourseIds, true);
-        $totals = $targets = $resources = $contributions = $courseGroups = [];
+        $totals = $targets = $resources = $contributions = $courseGroups = $placedChoices = [];
         foreach ($result->placements as $placement) {
             $course = $placement["course_id"];
             $group = $placement["group_id"];
@@ -53,6 +53,7 @@ final readonly class AllocationCoverageReview
             $targets[$group][$target] = true;
             $resources[$group][$course] = true;
             $totals[$group] = self::add($totals[$group] ?? 0, $choice["credits_milli"]);
+            $placedChoices[$group][] = $choice;
             foreach ($problem->ruleCredits($choice) as $rule => $credits) {
                 $amount = $contributions[$group][$rule] ?? ["credits" => 0, "courses" => 0, "unwaived" => 0];
                 $amount["credits"] = self::add($amount["credits"], $credits);
@@ -66,7 +67,8 @@ final readonly class AllocationCoverageReview
             $id = $group["id"];
             $credits = $totals[$id] ?? 0;
             $count = count($targets[$id] ?? []);
-            if ($credits < $group["min_credits_milli"] || $count < $group["min_courses"]) {
+            $counted = AllocationProblem::countedCredits($group, $placedChoices[$id] ?? []);
+            if ($counted < $group["min_credits_milli"] || $count < $group["min_courses"]) {
                 self::invalid();
             }
             $rules = [];
@@ -109,7 +111,7 @@ final readonly class AllocationCoverageReview
                 "applied_credits_milli" => $credits,
                 "applied_courses" => $count,
                 "rules" => $rules,
-            ];
+            ] + (isset($group["credit_limits"]) ? ["counted_credits_milli" => $counted] : []);
         }
         return $coverage;
     }

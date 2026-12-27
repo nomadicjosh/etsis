@@ -62,6 +62,45 @@ window.degreeGroupAverageNote = function (node, group, amount) {
     return node('p', { class: 'form-text', 'data-group-average': average.status },
         [fill(labels.group_average_required), fill(result), labels.group_average_basis].filter(Boolean).join(' '));
 };
+/* A group's pass/fail and transfer credit limits and required course order, from the retained explanation. */
+window.degreeGroupLimitNotes = function (node, group, amount) {
+    const labels = window.degreeEligibilityLabels || {};
+    const fill = (template, values) => String(template || '').replace(/\{(\w+)\}/g, (_, key) => values[key] ?? '');
+    const notes = [];
+    const limits = group?.credit_limits;
+    if (limits && labels.credit_limit_pass_fail) {
+        for (const kind of ['pass_fail', 'transfer']) {
+            const entry = limits[kind];
+            if (!entry) continue;
+            const values = { limit: amount(entry.limit_milli), published: amount(entry.published_milli),
+                kind: labels['credit_limit_kind_' + kind], eligible: amount(entry.eligible_milli),
+                placed: entry.placed_milli == null ? '' : amount(entry.placed_milli),
+                counted: entry.counted_milli == null ? '' : amount(entry.counted_milli),
+                surplus: entry.placed_milli == null ? '' : amount(entry.placed_milli - entry.counted_milli) };
+            const parts = [fill(labels['credit_limit_' + kind], values)];
+            if (entry.adjusted) parts.push(fill(labels.credit_limit_raised, values));
+            if (entry.placed_milli != null && entry.placed_milli > 0) {
+                parts.push(fill(labels.credit_limit_counted, values));
+                if (entry.placed_milli > entry.counted_milli) parts.push(fill(labels.credit_limit_surplus, values));
+            } else if (entry.placed_milli == null && entry.eligible_milli > entry.limit_milli) {
+                parts.push(fill(labels.credit_limit_eligible, values));
+            }
+            notes.push(node('p', { class: 'form-text', 'data-credit-limit': kind }, parts.join(' ')));
+        }
+        if (limits.transfer) notes.push(node('p', { class: 'form-text' }, labels.credit_limit_institutional_first));
+    }
+    for (const sequence of group?.sequences || []) {
+        const values = { first: `${sequence.first_code} · ${sequence.first_title}`,
+            then: `${sequence.then_code} · ${sequence.then_title}` };
+        const result = sequence.status === 'met'
+            ? (sequence.same_term ? labels.sequence_met_same_term : labels.sequence_met)
+            : labels['sequence_' + sequence.status];
+        notes.push(node('p', { class: 'form-text', 'data-course-sequence': sequence.status },
+            [fill(sequence.same_term ? labels.sequence_rule_same_term : labels.sequence_rule, values),
+                fill(result, values)].filter(Boolean).join(' ')));
+    }
+    return notes;
+};
 /* Retained curriculum labels, shared by staff and private student progress. */
 window.curriculumOrganizationText = function (choice) {
     const labels = window.curriculumOwnershipLabels || {};
@@ -1440,6 +1479,7 @@ window.renderRecordedDegreeProgress = function ({ node, labels = {} }, data) {
             if (group.work_eligibility || group.requirement_origins?.length || group.requirement_grade_floors?.length) card.append(node("p", {}, [window.degreeGroupEligibilityText(group.work_eligibility, group.work_eligibility_context, group.work_evaluation_context), window.degreeRequirementPoliciesText(group)].filter(Boolean).join(" ")));
             const average = window.degreeGroupAverageNote(node, group, amount);
             if (average) card.append(average);
+            card.append(...window.degreeGroupLimitNotes(node, group, amount));
             card.append(node("p", {}, `${group.name}: ${group.requirement_type === "courses" ? format(t.courses, { count: group.required_courses }) : format(t.credits, { count: amount(group.required_credits_milli) })}. ${group.coverage ? format(t.coverage, { courses: group.coverage.applied_courses, credits: amount(group.coverage.applied_credits_milli) }) : t.no_coverage}`));
             const checklist = window.createDegreeRequirementChecklist(node, group.coverage?.rules, true);
             if (checklist) card.append(checklist);

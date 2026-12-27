@@ -200,6 +200,7 @@ try {
                 ($_GET['degree_exceptions'] ?? '') === '1',
                 ($_GET['substitute_grade_floor'] ?? '') === '1' ? 3500 : null,
                 receiving: ($_GET['internal_transfer'] ?? '') === '1',
+                groupRules: ($_GET['group_rules'] ?? '') === '1',
             );
         }
         if (($_GET['timetable'] ?? '') === '1') {

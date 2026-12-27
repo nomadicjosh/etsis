@@ -2341,6 +2341,7 @@
                     ...window.degreeGroupReductionNotes(el, group, config.graduation_labels?.evaluation_summary?.exceptions),
                     el("p", {}, [window.degreeGroupEligibilityText(group.work_eligibility, group.work_eligibility_context, group.work_evaluation_context), window.degreeRequirementPoliciesText(group)].filter(Boolean).join(" ")),
                     ...[window.degreeGroupAverageNote(el, group, milli)].filter(Boolean),
+                    ...window.degreeGroupLimitNotes(el, group, milli),
                     el(
                         "p",
                         {},

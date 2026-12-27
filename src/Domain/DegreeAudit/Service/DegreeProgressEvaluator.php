@@ -112,7 +112,13 @@ final readonly class DegreeProgressEvaluator
             $check["adjusted"] = $check["required_milli"] !== $check["published_milli"];
         }
         unset($check);
-        $allocation = $this->groups->prepare($inputs->items, $requirements, $effective, $ruleEligibility);
+        $allocation = $this->groups->prepare(
+            $inputs->items,
+            $requirements,
+            $effective,
+            $ruleEligibility,
+            $this->attempts->sequencePeriods($inputs, $requirements, $effective, $budget),
+        );
         $finish = function (#[\SensitiveParameter] ?AllocationResult $planned) use (
             $allocation,
             $inputs,

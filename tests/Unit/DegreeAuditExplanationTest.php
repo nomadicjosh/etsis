@@ -155,6 +155,34 @@ final class DegreeAuditExplanationTest extends TestCase
         }
     }
 
+    public function testThePdfExplainsCreditLimitsAndRequiredOrderWithoutInternalIdentities(): void
+    {
+        $group = $this->group('Core', [$this->placement(0, 'FIC.101', 3000)], []);
+        $group['credit_limits'] = ['status' => 'surplus_not_counted', 'placed_credits_milli' => 9000,
+            'counted_credits_milli' => 6000, 'transfer' => ['limit_milli' => 3000, 'published_milli' => 3000,
+                'adjusted' => false, 'eligible_milli' => 6000, 'placed_milli' => 6000, 'counted_milli' => 3000]];
+        $group['sequences'] = [['id' => '01J0000000000000000000SEQ1', 'first_code' => 'FIC.101',
+            'first_title' => 'Fictional one', 'then_code' => 'FIC.201', 'then_title' => 'Fictional two',
+            'same_term' => false, 'status' => 'not_followed']];
+        $report = DegreeAuditReport::fromProgress($this->view('feasible', [$group]));
+        self::assertArrayNotHasKey('adjusted', $report['groups'][0]['credit_limits']['transfer']);
+        self::assertArrayNotHasKey('id', $report['groups'][0]['sequences'][0]);
+        $html = new DegreeAuditPdfRenderer()->html([
+            'institution' => 'Fictional College',
+            'student' => ['name' => 'Fictional Learner', 'institutional_id' => 'FIX-0001'],
+            'as_of' => '2026-12-24',
+            'reports' => [['label' => null] + $report],
+        ]);
+        self::assertStringContainsString('At most 3 transfer credits count', $html);
+        self::assertStringContainsString('3 of 6 placed here count', $html);
+        self::assertStringContainsString('FIC.101 before FIC.201', $html);
+        self::assertStringContainsString('not followed', $html);
+        self::assertStringNotContainsString('01J0000000000000000000SEQ1', $html);
+        // A damaged explanation is left out instead of printed.
+        $group['sequences'][0]['status'] = 'skipped';
+        self::assertNull(DegreeAuditReport::fromProgress($this->view('feasible', [$group]))['groups'][0]['sequences']);
+    }
+
     public function testARowAppliedToAnotherGroupNamesThatGroupOnceInThePdf(): void
     {
         $report = DegreeAuditReport::fromProgress($this->view('feasible', [

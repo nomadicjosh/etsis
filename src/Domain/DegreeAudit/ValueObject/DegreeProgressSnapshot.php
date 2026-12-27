@@ -167,6 +167,8 @@ final readonly class DegreeProgressSnapshot implements \JsonSerializable
                         "required_courses",
                         "minimum_grade_points_milli",
                         "average_gpa",
+                        "credit_limits",
+                        "sequences",
                         "minimum_reductions",
                         "work_eligibility",
                         "work_evaluation_context",

@@ -246,6 +246,39 @@ final class StudentDegreeProgressTest extends TestCase
             }
         }
     }
+    public function testGroupCreditLimitsAndSequencesCopyOnlyFixedCodesNumbersAndRetainedCourseLabels(): void
+    {
+        $review = $this->review('infeasible');
+        $limits = ['status' => 'surplus_not_counted', 'placed_credits_milli' => 9000, 'counted_credits_milli' => 6000,
+            'pass_fail' => ['limit_milli' => 3000, 'published_milli' => 0, 'adjusted' => true,
+                'eligible_milli' => 6000, 'placed_milli' => 6000, 'counted_milli' => 3000]];
+        $sequence = ['id' => '01J0000000000000000000SEQ1', 'first_code' => 'FICT.101', 'first_title' => 'Fictional one',
+            'then_code' => 'FICT.201', 'then_title' => 'Fictional two', 'same_term' => false,
+            'status' => 'not_followed'];
+        $review['allocation']['groups'][0]['credit_limits'] = $limits;
+        $review['allocation']['groups'][0]['sequences'] = [$sequence];
+        $group = new StudentDegreeProgress($review)->describe()['allocation']['groups'][0];
+        self::assertSame($limits, $group['credit_limits']);
+        unset($sequence['id']);
+        self::assertSame([$sequence], $group['sequences']);
+        foreach (
+            [
+                ['credit_limits', ['status' => 'other'] + $limits],
+                ['credit_limits', $limits + ['work_ids' => ['fictional']]],
+                ['sequences', [['status' => 'skipped'] + $sequence + ['id' => '01J0000000000000000000SEQ1']]],
+                ['sequences', [$sequence + ['id' => '01J0000000000000000000SEQ1', 'student' => 'Fictional']]],
+            ] as [$key, $change]
+        ) {
+            $altered = $review;
+            $altered['allocation']['groups'][0][$key] = $change;
+            try {
+                new StudentDegreeProgress($altered);
+                self::fail('An altered group rule explanation was projected.');
+            } catch (\Domain\Shared\EventSourcing\CorruptHistoryException) {
+                self::assertTrue(true);
+            }
+        }
+    }
     public function testMissingDuplicateAndUnboundedEvidenceReferencesAreRejected(): void
     {
         $cases = [

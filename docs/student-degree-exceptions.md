@@ -85,6 +85,19 @@ The review and current-exception screens show group minimums separately from deg
 
 The existing event/projection shape is unchanged. New minimum names are validated explicitly. In the recorded `original_milli`/`required_milli` quantities, whole course counts use multiples of 1,000 (three courses = 3,000); effective `min_courses` remains the ordinary integer 3. Grade-point fields remain their existing integer thousandths. Earlier recorded values keep their original units and meaning; no event is rewritten or inferred, and no migration is needed. Approval authority and actor identity are rechecked after replay and before returning a committed result, including accepted retries.
 
+## Credit limit raises and course sequence waivers
+
+When a selected group publishes a [pass/fail or transfer credit limit](degree-audit-builder.md#passfail-and-transfer-credit-limits), **Requirement minimum** offers it as a target with its published value. Enter a higher limit; the field starts above the published value and accepts no lower value. Entering the group total removes the limit for this student. The review shows the raised limit with the published one, and student progress says the limit was raised by an approved exception.
+
+Each published [required course sequence](degree-audit-builder.md#required-course-sequences) is offered as **Course sequence · first before then**. Approving it waives that order for this student. It needs only a reason, and the confirmation and current exceptions list it as waived. A course waiver of the first course also waives the order.
+
+Neither decision changes a grade, award, completion date, earned credit or another group. Both use the existing protected approval stream with replacement, revocation, history and exact retries. They apply only to the selected degree publication's group and are not inherited by a later publication. Saved progress reviews and graduation evaluations keep the rule and the exception as evaluated, so a later revocation or group change leaves them unchanged.
+
+Both are recorded as ordinary minimum exceptions; no migration is needed:
+
+- A limit raise records the published limit as `original_milli` and the raised value as `required_milli`. The required value must be higher.
+- A sequence waiver records `sequence:<sequence id>` with `original_milli` 1,000 and `required_milli` 0.
+
 ## Preview requirements with approved exceptions
 
 Open **Degree requirements → Preview with approvals**, or **Student exceptions → Preview requirements with approvals**. The full-width view defaults to **With approved exceptions**. Switch to **Published baseline** to compare the same selected publication; switching views makes no request and changes no student record. **Refresh preview** rereads the current selection and approvals together.

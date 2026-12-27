@@ -98,7 +98,8 @@ final class CourseGroupQuantityTest extends TestCase
         self::assertSame(2, $published["schema_version"]);
         self::assertSame(6000, $published["definition"]["rules"][0]["minimum_credits_milli"]);
         $facts = new \Domain\DegreeAudit\ValueObject\CourseGroupAuthoringFacts(
-            new CourseGroupDefinitionV2($d), $published["course_details"],
+            new CourseGroupDefinitionV2($d),
+            $published["course_details"],
         )->describe();
         self::assertSame(6000, $facts["rules"][0]["minimum_credits_milli"]);
         self::assertArrayNotHasKey("course_ids", $facts["rules"][0]);
@@ -217,6 +218,40 @@ final class CourseGroupQuantityTest extends TestCase
             $f->groups->version($f->group, new EntityId($next["operation_id"]))["definition"],
         );
         self::assertSame($published, $f->groups->version($f->group, new EntityId($receipt["operation_id"]))["definition"]);
+    }
+    public function testCreditLimitsAndSequencesPublishAsTheirOwnRulesWithoutChangingEarlierVersions(): void
+    {
+        $f = new ReusableGroupFixture();
+        $d = $this->definition($f);
+        $d["max_pass_fail_credits_milli"] = 3000;
+        $d["max_transfer_credits_milli"] = 6000;
+        $d["sequences"] = [[
+            "id" => EntityId::generate()->value,
+            "first_course_id" => $d["courses"][0]["course_id"],
+            "then_course_id" => $d["courses"][1]["course_id"],
+            "same_term" => true,
+        ]];
+        $f->groups->save($f->group, 0, new CourseGroupDefinitionV2($d));
+        $receipt = $f->groups->publish($f->group, $f->groups->review($f->group, "Fictional rules.")["review_token"]);
+        $published = $f->groups->version($f->group, new EntityId($receipt["operation_id"]))["definition"];
+        self::assertSame([3000, 6000], [
+            $published["max_pass_fail_credits_milli"], $published["max_transfer_credits_milli"],
+        ]);
+        self::assertEquals($d["sequences"], $published["sequences"]);
+        $d["max_pass_fail_credits_milli"] = 0;
+        unset($d["sequences"], $d["max_transfer_credits_milli"]);
+        $f->groups->save($f->group, 1, new CourseGroupDefinitionV2($d));
+        $next = $f->groups->publish($f->group, $f->groups->review($f->group, "Fictional change.")["review_token"]);
+        $later = $f->groups->version($f->group, new EntityId($next["operation_id"]))["definition"];
+        self::assertSame(0, $later["max_pass_fail_credits_milli"]);
+        self::assertArrayNotHasKey("sequences", $later);
+        // The earlier publication, and any audit selecting it, keeps its own limits and order.
+        $earlier = $f->groups->version($f->group, new EntityId($receipt["operation_id"]))["definition"];
+        self::assertSame($published, $earlier);
+        $d["max_pass_fail_credits_milli"] = $d["min_credits_milli"];
+        $f->groups->save($f->group, 2, new CourseGroupDefinitionV2($d));
+        $this->expectException(\InvalidArgumentException::class);
+        $f->groups->review($f->group, "Fictional limit equal to the total.");
     }
     public function testSchemaOneDoesNotReinterpretNewThresholdsAndAcceptedOldReceiptsRemainValid(): void
     {

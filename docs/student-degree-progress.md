@@ -617,6 +617,12 @@ Recorded reviews retain the actual group/card definitions, verified work and res
 
 A group with a [GPA minimum](degree-audit-builder.md#group-gpa-minimum) shows the required average, and once a complete placement exists, the average of the placed courses with its quality points and GPA credits. When the average is below the minimum, the card says whether current coursework can still reach it or why the registrar needs to review it. Students and staff see the same explanation. Averages keep three decimals and are never rounded up; the student portal and saved summaries receive only the numbers and a fixed reason code, never the attempts behind them.
 
+## Credit limits and course order
+
+A group with a [pass/fail or transfer credit limit](degree-audit-builder.md#passfail-and-transfer-credit-limits) shows each limit and how much placed credit of that kind counts. Credit over a limit stays earned and can count elsewhere, and the card says so. A limit raised by an approved exception shows the published value it replaced. Before a complete placement exists, the card shows how much eligible credit of that kind the student has and how much can count.
+
+A group with a [required course sequence](degree-audit-builder.md#required-course-sequences) shows each order with retained course codes and titles, and whether it is met, not followed, waived, needs review, or applies once the second course is completed. When the recorded terms can't show the order, the card asks the student to contact the registrar. The student portal and saved summaries receive only these numbers, fixed status codes and retained course labels, never other attempts, internal IDs or other students' work.
+
 ## Requirement-card grade minima
 
 In **Named-course review**, an approved substitute can appear alongside a failed eligibility check. For example, the review can recognize the approval and explain that the retained grade falls below the card’s minimum. A verified correction can make the same attempt eligible in a fresh review. An earlier saved review retains its result.

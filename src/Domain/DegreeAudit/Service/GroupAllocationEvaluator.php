@@ -13,6 +13,8 @@ use Domain\DegreeAudit\ValueObject\AcademicWorkEvidence;
 use Domain\DegreeAudit\ValueObject\AuditCalculationPolicy;
 use Domain\DegreeAudit\ValueObject\CourseGroupReuse;
 use Domain\DegreeAudit\ValueObject\GroupAverageGpa;
+use Domain\DegreeAudit\ValueObject\GroupCourseSequences;
+use Domain\DegreeAudit\ValueObject\GroupCreditLimits;
 use Domain\DegreeAudit\ValueObject\PolicyAttempt;
 use Domain\DegreeAudit\ValueObject\RepeatCreditPolicy;
 use Domain\DegreeAudit\ValueObject\TransferGpaPolicy;
@@ -40,6 +42,8 @@ final readonly class GroupAllocationEvaluator
      * @param array<string,mixed> $requirements
      * @param array<string,mixed> $effective
      * @param list<array<string,mixed>> $eligibility Complete captured saved-rule decisions for this work.
+     * @param array<string,array{term_id:?string,starts_on:?string,ends_on:?string}> $periods Recorded periods
+     *     of the work that required course sequences compare; work without one stays in review.
      * @return array<string,mixed>
      * @throws JsonException
      */
@@ -48,8 +52,9 @@ final readonly class GroupAllocationEvaluator
         #[\SensitiveParameter] array $requirements,
         #[\SensitiveParameter] array $effective,
         #[\SensitiveParameter] array $eligibility = [],
+        #[\SensitiveParameter] array $periods = [],
     ): array {
-        return $this->prepare($work, $requirements, $effective, $eligibility)->review();
+        return $this->prepare($work, $requirements, $effective, $eligibility, $periods)->review();
     }
 
     /**
@@ -58,6 +63,7 @@ final readonly class GroupAllocationEvaluator
      * @param array<string,mixed> $requirements
      * @param array<string,mixed> $effective
      * @param list<array<string,mixed>> $eligibility
+     * @param array<string,array{term_id:?string,starts_on:?string,ends_on:?string}> $periods
      * @throws JsonException
      */
     public function prepare(
@@ -65,6 +71,7 @@ final readonly class GroupAllocationEvaluator
         #[\SensitiveParameter] array $requirements,
         #[\SensitiveParameter] array $effective,
         #[\SensitiveParameter] array $eligibility = [],
+        #[\SensitiveParameter] array $periods = [],
     ): AllocationPreparation {
         if (count($work) > 200) {
             throw new AllocationBudgetExhaustedException();
@@ -83,6 +90,8 @@ final readonly class GroupAllocationEvaluator
         $restrictedGroups = [];
         $gradeRestrictedGroups = [];
         $averageRules = [];
+        $creditLimits = [];
+        $sequenceRules = [];
         $issues = [];
         $reuse = $requirements["definition"]["policies"]["group_reuse"] ?? null;
         $sharing = is_string($reuse) ? CourseGroupReuse::tryFrom($reuse) : null;
@@ -124,6 +133,15 @@ final readonly class GroupAllocationEvaluator
                     'required_milli' => $averageMinimum,
                     'published_milli' => $d["min_gpa_milli"],
                 ];
+            }
+            if (isset($d["requirement_type"])) {
+                $limits = GroupCreditLimits::fromGroup($d, $e);
+                if ($limits !== null) {
+                    $creditLimits[$id] = $limits;
+                }
+                if (($d["sequences"] ?? []) !== []) {
+                    $sequenceRules[$id] = $d["sequences"];
+                }
             }
             $labels[$id] = [
                 "id" => $id,
@@ -181,7 +199,7 @@ final readonly class GroupAllocationEvaluator
                     unset($rule['credit_origin'], $rule['min_course_grade_points_milli']);
                     return $rule;
                 }, $group['definition']['rules']),
-            ];
+            ] + (isset($creditLimits[$id]) ? ['credit_limits' => $creditLimits[$id]->caps()] : []);
             $label = $labels[$id] ?? throw new CorruptHistoryException();
             $label['courses'] = $group['course_details'];
             foreach ($label['rules'] as &$rule) {
@@ -201,6 +219,20 @@ final readonly class GroupAllocationEvaluator
         $candidates = [];
         $candidateMemberships = [];
         $items = $this->matches->allocation($work, $requirements, $effective);
+        $byWork = array_column($work, null, 'id');
+        $sequenceResults = [];
+        if ($sequenceRules !== []) {
+            [$items, $sequenceResults, $sequenceIssue] = $this->sequences(
+                $items,
+                $sequenceRules,
+                $byWork,
+                $effective,
+                $periods,
+            );
+            if ($sequenceIssue) {
+                $issues['sequence_order_unknown'] = true;
+            }
+        }
         foreach ($items as $item) {
             $id = $item["id"];
             $records[$id] = $observed[$id] + [
@@ -328,6 +360,21 @@ final readonly class GroupAllocationEvaluator
                     'credits_milli' => $pool['credits_milli'],
                     'work_ids' => $options[0],
                 ] + (isset($pool['rule_credits_milli']) ? ['rule_credits_milli' => $pool['rule_credits_milli']] : []);
+                if (isset($creditLimits[$pair['group_id']])) {
+                    $categories = null;
+                    foreach ($options as $option) {
+                        $amounts = $creditLimits[$pair['group_id']]->categories(array_map(
+                            static fn(string $workId): array => $byWork[$workId] ?? throw new CorruptHistoryException(),
+                            $option,
+                        ));
+                        if ($categories !== null && $categories !== $amounts) {
+                            // Tied attempts that differ in grading basis or origin: which applies decides the count.
+                            $issues['credit_limit_alternatives_differ'] = true;
+                        }
+                        $categories ??= $amounts;
+                    }
+                    $choice['limited_credits_milli'] = $categories ?? throw new CorruptHistoryException();
+                }
                 foreach ($options as $option) {
                     foreach ($option as $candidate) {
                         $groupCandidates[$pair['group_id']][$candidate] = true;
@@ -380,6 +427,9 @@ final readonly class GroupAllocationEvaluator
             $averageRules,
             $groupCandidates,
             $work,
+            $creditLimits,
+            $sequenceRules,
+            $sequenceResults,
         ): array {
             $outcome = 'needs_review';
             $competition = null;
@@ -483,6 +533,25 @@ final readonly class GroupAllocationEvaluator
                     }
                 }
             }
+            foreach ($creditLimits as $id => $limits) {
+                $placed = null;
+                if ($outcome === 'feasible' && $planned !== null) {
+                    $placed = array_values(array_filter(
+                        $planned->placements,
+                        static fn(array $placement): bool => $placement['group_id'] === $id,
+                    ));
+                }
+                $labels[$id]['credit_limits'] = $limits->review($placed, $this->eligibleCategories($problem, $id));
+            }
+            foreach ($sequenceRules as $id => $sequences) {
+                $labels[$id]['sequences'] = $this->sequenceLabels(
+                    $sequences,
+                    $sequenceResults[$id] ?? [],
+                    $namedRequirements['group_details'][$id]['course_details'] ?? [],
+                    $effective['groups'][$id] ?? [],
+                    $effective['waived_course_ids'] ?? [],
+                );
+            }
             foreach ($records as &$record) {
                 $record["statuses"] = array_keys($record["statuses"]);
                 sort($record["statuses"], SORT_STRING);
@@ -511,6 +580,145 @@ final readonly class GroupAllocationEvaluator
                 "issues" => array_keys($issues),
             ];
         });
+    }
+
+    /**
+     * Apply each group's required course sequences to the work matched to its second course. Work completed out
+     * of order cannot count in that group; work whose order cannot be verified keeps the review open.
+     * @param list<array<string,mixed>> $items
+     * @param array<string,list<array<string,mixed>>> $rules
+     * @param array<string,array<string,mixed>> $work
+     * @param array<string,mixed> $effective
+     * @param array<string,array<string,mixed>> $periods
+     * @return array{0:list<array<string,mixed>>,1:array<string,array<string,list<string>>>,2:bool}
+     */
+    private function sequences(
+        #[\SensitiveParameter] array $items,
+        array $rules,
+        #[\SensitiveParameter] array $work,
+        #[\SensitiveParameter] array $effective,
+        #[\SensitiveParameter] array $periods,
+    ): array {
+        $completed = [];
+        foreach ($work as $item) {
+            $grade = $item['grade'] ?? null;
+            if (
+                ($item['basis'] ?? null) !== 'audit' && !in_array($item['status'] ?? null, ['V', 'W', 'D'], true) &&
+                is_array($grade) && ($grade['passes'] ?? false) === true && ($item['completed_milli'] ?? 0) > 0
+            ) {
+                $completed[$item['course_id']][] = $item['id'];
+            }
+        }
+        $waivedCourses = array_fill_keys($effective['waived_course_ids'] ?? [], true);
+        $results = [];
+        $unknown = false;
+        foreach ($items as &$item) {
+            foreach ($item['requirement_matches'] as &$match) {
+                if ($match['status'] !== CourseMatchStatus::Candidate->value) {
+                    continue;
+                }
+                foreach ($rules[$match['group_id']] ?? [] as $sequence) {
+                    if ($sequence['then_course_id'] !== $match['required_course_id']) {
+                        continue;
+                    }
+                    $first = $sequence['first_course_id'];
+                    if (
+                        ($effective['groups'][$match['group_id']]['sequence:' . $sequence['id']] ?? null) === 0 ||
+                        isset($waivedCourses[$first])
+                    ) {
+                        continue;
+                    }
+                    // An approved substitute satisfies the first course wherever that course is required.
+                    $replacement = isset($effective['substitution_conflicts'][$first])
+                    ? null : ($effective['substitutions'][$first]['course_id'] ?? null);
+                    $firsts = [
+                        ...$completed[$first] ?? [],
+                        ...($replacement === null ? [] : $completed[$replacement] ?? []),
+                    ];
+                    $result = GroupCourseSequences::evaluate(
+                        $periods[$item['id']] ?? null,
+                        array_map(static fn(string $id): ?array => $periods[$id] ?? null, $firsts),
+                        $sequence['same_term'],
+                    );
+                    $results[$match['group_id']][$sequence['id']][] = $result;
+                    if ($result === GroupCourseSequences::NOT_FOLLOWED) {
+                        $match['status'] = CourseMatchStatus::SequenceNotFollowed->value;
+                        break;
+                    }
+                    if ($result === GroupCourseSequences::UNKNOWN) {
+                        $unknown = true;
+                    }
+                }
+            }
+            unset($match);
+        }
+        unset($item);
+        return [$items, $results, $unknown];
+    }
+
+    /**
+     * One explanation per required sequence: course labels, the same-term choice and what applied.
+     * @param list<array<string,mixed>> $sequences
+     * @param array<string,list<string>> $results
+     * @param array<string,array<string,mixed>> $courses
+     * @param array<string,mixed> $group The student's effective group requirements.
+     * @param list<string> $waivedCourses
+     * @return list<array<string,mixed>>
+     */
+    private function sequenceLabels(
+        array $sequences,
+        array $results,
+        array $courses,
+        array $group,
+        array $waivedCourses,
+    ): array {
+        $labels = [];
+        foreach ($sequences as $sequence) {
+            $first = $courses[$sequence['first_course_id']] ?? throw new CorruptHistoryException();
+            $then = $courses[$sequence['then_course_id']] ?? throw new CorruptHistoryException();
+            $outcomes = $results[$sequence['id']] ?? [];
+            $labels[] = [
+                'id' => $sequence['id'],
+                'first_code' => $first['code'],
+                'first_title' => $first['title'],
+                'then_code' => $then['code'],
+                'then_title' => $then['title'],
+                'same_term' => $sequence['same_term'],
+                'status' => match (true) {
+                    ($group['sequence:' . $sequence['id']] ?? null) === 0,
+                    in_array($sequence['first_course_id'], $waivedCourses, true) => 'waived',
+                    in_array(GroupCourseSequences::MET, $outcomes, true) => 'met',
+                    in_array(GroupCourseSequences::UNKNOWN, $outcomes, true) => 'needs_review',
+                    $outcomes !== [] => 'not_followed',
+                    default => 'not_applicable',
+                },
+            ];
+        }
+        return $labels;
+    }
+
+    /**
+     * Optimistic category totals of every eligible choice in one group: the most each course could add.
+     * @return array{pass_fail:int,transfer:int,both:int}
+     */
+    private function eligibleCategories(?AllocationProblem $problem, string $group): array
+    {
+        $totals = ['pass_fail' => 0, 'transfer' => 0, 'both' => 0];
+        foreach ($problem?->courses ?? [] as $course) {
+            $most = ['pass_fail' => 0, 'transfer' => 0, 'both' => 0];
+            foreach ($course['choices'] as $choice) {
+                if ($choice['group_id'] !== $group) {
+                    continue;
+                }
+                foreach ($most as $category => $amount) {
+                    $most[$category] = max($amount, $choice['limited_credits_milli'][$category] ?? 0);
+                }
+            }
+            foreach ($most as $category => $amount) {
+                $totals[$category] += $amount;
+            }
+        }
+        return $totals;
     }
 
     /**

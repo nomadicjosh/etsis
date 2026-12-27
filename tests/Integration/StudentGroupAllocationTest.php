@@ -96,6 +96,9 @@ final class StudentGroupAllocationTest extends TestCase
             new \Domain\DegreeAudit\Service\GradingRepublicationVerifier(
                 new \Domain\Gradebook\Service\RetainedGradingReader($f->f->history),
             ),
+            new \Domain\DegreeAudit\Service\RetainedAttemptReader(
+                new \Domain\Registration\Service\RetainedSectionReader($f->f->history),
+            ),
         );
     }
     public function testSelectedRuleBackedRequirementsUseTheSameCapturedEligibilityAndWriteNothing(): void
@@ -656,6 +659,145 @@ final class StudentGroupAllocationTest extends TestCase
         self::assertCount(2, $result['groups'][0]['placements']);
         self::assertSame($credits, $f->f->digest('sis_academic_credits'));
         self::assertNotSame($events, $f->f->digest('sis_history_events'), 'Only the attributed exception is recorded.');
+    }
+
+    /** Publish one current group and select it as the student's only degree group. */
+    private function publishCurrentGroup(StudentRequirementsFixture $f, array $definition): EntityId
+    {
+        $id = EntityId::generate();
+        $f->f->groups->create($id, new CourseGroupDefinitionV2($definition));
+        $review = $f->f->groups->review($id, 'Fictional current group rule.');
+        $version = $f->f->groups->publish($id, $review['review_token'])['operation_id'];
+        $row = $f->f->degrees->view($f->f->degree);
+        $degree = $row['definition'];
+        $degree['groups'] = [['group_id' => $id->value, 'version_id' => $version]];
+        $f->f->degrees->save($f->f->degree, $row['revision'], new AuditRequirementsV3($degree));
+        $f->version = new EntityId($f->f->publishDegree()['operation_id']);
+        $f->assign();
+        return $id;
+    }
+
+    public function testPassFailLimitUsesRecordedGradeDefinitionsAndAnApprovedRaiseWithoutAcademicWrites(): void
+    {
+        $f = $this->institution();
+        $f->f->sis->gradeScale([
+            [
+                "code" => "A",
+                "min_score_milli" => 90000,
+                "max_score_milli" => 100000,
+                "points_milli" => 4000,
+                "passes" => true,
+                "counts_gpa" => true,
+            ],
+            [
+                "code" => "P",
+                "min_score_milli" => null,
+                "max_score_milli" => null,
+                "points_milli" => 0,
+                "passes" => true,
+                "counts_gpa" => false,
+            ],
+        ]);
+        $courses = array_slice($f->f->groupDefinition['courses'], 0, 3);
+        $d = CourseGroupDefinitionV2::blank('Fictional major credits')->definition;
+        $d['min_credits_milli'] = 6000;
+        $d['max_pass_fail_credits_milli'] = 0;
+        $d['courses'] = $courses;
+        $d['rules'] = [[
+            'id' => EntityId::generate()->value,
+            'mode' => 'pool',
+            'minimum_courses' => 0,
+            'course_ids' => array_column($courses, 'course_id'),
+        ]];
+        $id = $this->publishCurrentGroup($f, $d);
+        $this->work($f, 0, grade: 'P');
+        $this->work($f, 1, grade: 'P');
+        $this->work($f, 2, grade: 'A');
+        $events = $f->f->digest('sis_history_events');
+        $credits = $f->f->digest('sis_academic_credits');
+        $result = $this->service($f)->preview($f->student, $f->assignment);
+        self::assertSame('infeasible', $result['outcome']);
+        $limits = $result['groups'][0]['credit_limits'];
+        self::assertSame(['limited', 0, 6000], [
+            $limits['status'], $limits['pass_fail']['limit_milli'], $limits['pass_fail']['eligible_milli'],
+        ]);
+        self::assertSame(3000, $result['groups'][0]['gaps']['credit_upper_bound_milli']);
+        self::assertSame($events, $f->f->digest('sis_history_events'));
+        $this->grant($f, [
+            'kind' => 'minimum',
+            'group_id' => $id->value,
+            'minimum' => 'max_pass_fail_credits_milli',
+            'required_milli' => 3000,
+        ]);
+        $result = $this->service($f)->preview($f->student, $f->assignment);
+        self::assertSame('feasible', $result['outcome']);
+        $entry = $result['groups'][0]['credit_limits']['pass_fail'];
+        self::assertSame([3000, 0, true], [$entry['limit_milli'], $entry['published_milli'], $entry['adjusted']]);
+        self::assertSame(6000, $result['groups'][0]['credit_limits']['counted_credits_milli']);
+        self::assertSame($credits, $f->f->digest('sis_academic_credits'));
+        // A published limit can only be raised: lowering it is refused before anything is recorded.
+        $after = $f->f->digest('sis_history_events');
+        try {
+            $this->grant($f, [
+                'kind' => 'minimum',
+                'group_id' => $id->value,
+                'minimum' => 'max_pass_fail_credits_milli',
+                'required_milli' => 0,
+            ]);
+            self::fail('A credit limit was lowered by an exception.');
+        } catch (\InvalidArgumentException) {
+            self::assertSame($after, $f->f->digest('sis_history_events'));
+        }
+    }
+
+    public function testRequiredSequenceUsesRecordedTermsAndAnApprovedWaiverWithoutAcademicWrites(): void
+    {
+        $f = $this->institution();
+        $courses = array_slice($f->f->groupDefinition['courses'], 0, 2);
+        $sequence = EntityId::generate()->value;
+        $d = CourseGroupDefinitionV2::blank('Fictional ordered courses')->definition;
+        $d['requirement_type'] = 'courses';
+        $d['min_courses'] = 2;
+        $d['courses'] = $courses;
+        $d['rules'] = [[
+            'id' => EntityId::generate()->value,
+            'mode' => 'all',
+            'minimum_courses' => 2,
+            'course_ids' => array_column($courses, 'course_id'),
+        ]];
+        $d['sequences'] = [[
+            'id' => $sequence,
+            'first_course_id' => $courses[0]['course_id'],
+            'then_course_id' => $courses[1]['course_id'],
+            'same_term' => false,
+        ]];
+        $id = $this->publishCurrentGroup($f, $d);
+        // Both sections run in the same recorded term, which this sequence does not allow.
+        $this->work($f, 0);
+        [, , $second] = $this->work($f, 1);
+        $credits = $f->f->digest('sis_academic_credits');
+        $result = $this->service($f)->preview($f->student, $f->assignment);
+        self::assertSame('infeasible', $result['outcome']);
+        self::assertSame('not_followed', $result['groups'][0]['sequences'][0]['status']);
+        $records = array_column($result['records'], null, 'id');
+        self::assertContains('sequence_not_followed', $records[$second->value]['statuses']);
+        $choices = $this->adjustments($f)->view($f->student, $f->assignment)['targets'];
+        $target = array_values(array_filter(
+            $choices,
+            static fn(array $t): bool => $t['minimum'] === 'sequence:' . $sequence,
+        ))[0];
+        self::assertSame([1000, false], [$target['original_milli'], $target['sequence']['same_term']]);
+        $this->grant($f, [
+            'kind' => 'minimum',
+            'group_id' => $id->value,
+            'minimum' => 'sequence:' . $sequence,
+            'required_milli' => 0,
+        ]);
+        $result = $this->service($f)->preview($f->student, $f->assignment);
+        self::assertSame('feasible', $result['outcome']);
+        self::assertSame('waived', $result['groups'][0]['sequences'][0]['status']);
+        self::assertCount(2, $result['groups'][0]['placements']);
+        self::assertSame($credits, $f->f->digest('sis_academic_credits'));
     }
 
     private function institution(): StudentRequirementsFixture
