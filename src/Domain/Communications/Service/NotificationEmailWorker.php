@@ -22,6 +22,7 @@ final readonly class NotificationEmailWorker
         private UnitOfWork $transactions,
         private Clock $clock,
         private EmailVerificationPolicy $policy,
+        private ?\Domain\Shared\Service\InstitutionIdentity $institution = null,
     ) {
     }
 
@@ -76,9 +77,7 @@ final readonly class NotificationEmailWorker
                 $this->mail->send(
                     new EntityId($job['attempt_id']),
                     $message['recipient'],
-                    trans('A new campus update is available'),
-                    trans('Sign in to your campus account to review your notifications.')
-                        . "\n\n" . $message['origin'] . '/portal/',
+                    ...$this->wording($message['origin']),
                 );
             } catch (\Throwable) {
                 $state = 'uncertain';
@@ -92,5 +91,27 @@ final readonly class NotificationEmailWorker
             $result[$state]++;
         }
         return $result;
+    }
+
+    /**
+     * Subject and body, naming the institution when one is saved. The name is single-line plain text.
+     *
+     * @return array{0: string, 1: string}
+     */
+    private function wording(string $origin): array
+    {
+        $institution = $this->institution?->name();
+        if ($institution === null) {
+            return [
+                trans('A new campus update is available'),
+                trans('Sign in to your campus account to review your notifications.') . "\n\n" . $origin . '/portal/',
+            ];
+        }
+        $fill = static fn(string $text): string => strtr($text, ['{institution}' => $institution]);
+        return [
+            $fill(trans('A new {institution} update is available')),
+            $fill(trans('Sign in to your {institution} account to review your notifications.'))
+                . "\n\n" . $origin . '/portal/',
+        ];
     }
 }

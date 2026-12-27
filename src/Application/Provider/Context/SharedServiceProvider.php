@@ -24,6 +24,8 @@ final class SharedServiceProvider extends ContextServiceProvider
                 \Infrastructure\EventSourcing\SqlHistoricalEventStore::class,
             \Domain\Shared\Persistence\UnitOfWork::class => \Infrastructure\Persistence\DatabaseUnitOfWork::class,
             \Domain\Shared\Service\Clock::class => \Infrastructure\SystemClock::class,
+            \Domain\Shared\Service\InstitutionIdentity::class =>
+                \Infrastructure\Persistence\Repository\SqlInstitutionIdentity::class,
             \Codefy\Domain\EventSourcing\TransactionalEventStore::class =>
                 \Infrastructure\Persistence\PdoTransactionalEventStore::class,
             \Domain\Shared\Security\StudentAccess::class => \Infrastructure\Security\GateStudentAccess::class,
@@ -32,6 +34,11 @@ final class SharedServiceProvider extends ContextServiceProvider
 
     protected function wire(): void
     {
+        $this->codefy->delegate(\Infrastructure\Persistence\Repository\SqlInstitutionIdentity::class, fn () =>
+            new \Infrastructure\Persistence\Repository\SqlInstitutionIdentity(
+                $this->codefy->make(\Infrastructure\Persistence\SqlRecords::class),
+                $this->codefy->configContainer->getConfigKey('portal.name', ''),
+            ));
         $this->codefy->delegate(\Infrastructure\EventSourcing\SqlHistoricalEventStore::class, fn () =>
             new \Infrastructure\EventSourcing\SqlHistoricalEventStore(
                 $this->codefy->make(\Infrastructure\Persistence\SqlRecords::class),

@@ -28,6 +28,46 @@ final class PortalAuthenticationTest extends TestCase
 
     #[RunInSeparateProcess]
     #[PreserveGlobalState(false)]
+    public function testPortalShowsTheSavedInstitutionNameEscapedInsteadOfTheConfiguredPortalName(): void
+    {
+        $config = Collection::factory([]);
+        $config->setConfigKey('app', ['language' => 'en', 'charset' => 'UTF-8', 'locale_domain' => 'etsis']);
+        $config->setConfigKey('portal', ['name' => 'Fictional configured', 'theme' => 'campus-harbor',
+            'tagline' => '']);
+        $config->setConfigKey('auth', ['login_route' => 'campus-sign-in', 'password_min_length' => 26,
+            'username_min_length' => 6]);
+        $app = get_fresh_bootstrap();
+        $app->delegate(ConfigContainer::class, static fn () => $config);
+        $app->delegate('codefy.config', static fn () => $config);
+        $gate = $this->createStub(Gate::class);
+        $gate->method('isLoggedIn')->willReturn(false);
+        $named = new class implements \Domain\Shared\Service\InstitutionIdentity {
+            public function name(): ?string
+            {
+                return 'Fictional <Harbor> & College';
+            }
+        };
+        $html = (string) new CampusRenderer($config, $gate, institution: $named)
+            ->render('not-found', 'Fictional missing page')->getBody();
+        self::assertStringContainsString(
+            '<title>Fictional missing page · Fictional &lt;Harbor&gt; &amp; College</title>',
+            $html,
+        );
+        self::assertStringNotContainsString('Fictional <Harbor>', $html);
+        self::assertStringNotContainsString('Fictional configured', $html);
+        $unset = new class implements \Domain\Shared\Service\InstitutionIdentity {
+            public function name(): ?string
+            {
+                return null;
+            }
+        };
+        $fallback = (string) new CampusRenderer($config, $gate, institution: $unset)
+            ->render('not-found', 'Fictional missing page')->getBody();
+        self::assertStringContainsString('<title>Fictional missing page · Fictional configured</title>', $fallback);
+    }
+
+    #[RunInSeparateProcess]
+    #[PreserveGlobalState(false)]
     public function testPortalUsesTheConfiguredSignInRouteForLinksAndGuestRedirects(): void
     {
         $config = Collection::factory([]);

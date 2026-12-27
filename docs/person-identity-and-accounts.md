@@ -364,7 +364,7 @@ When the institution enables live mail, the system emails the account in these c
 | A sign-in email is changed, by staff or in the account's own profile | The old address, with the new address masked, and the new address, saying it now signs in to a campus account. |
 | A password is changed, by the owner or by staff | The account's sign-in address. |
 
-Each message tells the reader to contact the campus office using contact details they already trust if they did not expect it, and links only to the portal home page. It carries no request reference, link that grants access, password or full new address. These are security notices, not campus updates, so they do not depend on the person's campus-update email preference.
+Each message tells the reader to contact the campus office using contact details they already trust if they did not expect it, and links only to the portal home page. When the institution has [saved its name](campus-portal.md#name-the-institution), the subject and body use it instead, for example "Your Fictional Harbor College password was changed" and "contact Fictional Harbor College". Messages are written when they are sent, so a notice still waiting uses the current name. It carries no request reference, link that grants access, password or full new address. These are security notices, not campus updates, so they do not depend on the person's campus-update email preference.
 
 Completing a staff-issued first-password setup is not reported: it sets a password rather than changing one. Changes made while live mail was off, and changes from before this feature, are never reported later.
 

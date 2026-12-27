@@ -284,6 +284,60 @@ $accessRepository->assign(\Domain\Access\Enum\GrantKind::UserPermission, $sis->a
 if ($app->router->match($request($ssoPath, cookie: $first))->getStatusCode() !== 403) {
     throw new RuntimeException('Revoked sign-in configuration authority remained usable.');
 }
+// The institution name uses the same real Gate, its own configuration permission and CSRF.
+$institutionPermission = new \Domain\Shared\ValueObject\EntityId(
+    $sis->sql->one('sis_access_permissions', ['name' => 'admin:institution:configure'])['id']
+);
+$institutionPath = '/sis/ui/institution/profile/';
+if ($app->router->match($request($institutionPath, cookie: $first))->getStatusCode() !== 403) {
+    throw new RuntimeException('Workspace entry alone granted the institution name.');
+}
+$accessRepository->assign(
+    \Domain\Access\Enum\GrantKind::UserPermission,
+    $sis->access->actor,
+    $institutionPermission,
+    true,
+);
+$institutionView = $app->router->match($request($institutionPath, cookie: $first));
+if (
+    $institutionView->getStatusCode() !== 200 || $institutionView->hasHeader('phpdebugbar-id')
+    || !str_contains($institutionView->getHeaderLine('Cache-Control'), 'private, no-store')
+    || json_decode((string) $institutionView->getBody(), true)['version'] !== 0
+) {
+    throw new RuntimeException('The private institution name did not resolve through actual providers.');
+}
+$institutionCommand = ['version' => 0, 'name' => 'Fictional Route College'];
+$unprotected = $app->router->match($request($institutionPath, 'POST', $first, $institutionCommand, csrf: false));
+if ($unprotected->getStatusCode() !== 403) {
+    throw new RuntimeException('Saving the institution name lost CSRF protection.');
+}
+$unsafe = $app->router->match($request($institutionPath, 'POST', $first, ['version' => 0,
+    'name' => "Fictional\u{2028}Route"]));
+if ($unsafe->getStatusCode() < 400 || $unsafe->getStatusCode() >= 500) {
+    throw new RuntimeException('An unsafe institution name was not refused as invalid input.');
+}
+$institutionSaved = $app->router->match($request($institutionPath, 'POST', $first, $institutionCommand));
+$savedProfile = json_decode((string) $institutionSaved->getBody(), true, flags: JSON_THROW_ON_ERROR);
+if (
+    $institutionSaved->getStatusCode() !== 200 || $savedProfile['name'] !== 'Fictional Route College'
+    || $savedProfile['version'] !== 1
+    || !str_contains($institutionSaved->getHeaderLine('Cache-Control'), 'private, no-store')
+    || $app->make(\Domain\Shared\Service\InstitutionIdentity::class)->name() !== 'Fictional Route College'
+) {
+    throw new RuntimeException('The institution name was not saved through the actual providers.');
+}
+if ($app->router->match($request($institutionPath, 'POST', $first, $institutionCommand))->getStatusCode() !== 409) {
+    throw new RuntimeException('A stale institution name save was not refused.');
+}
+$accessRepository->assign(
+    \Domain\Access\Enum\GrantKind::UserPermission,
+    $sis->access->actor,
+    $institutionPermission,
+    false,
+);
+if ($app->router->match($request($institutionPath, cookie: $first))->getStatusCode() !== 403) {
+    throw new RuntimeException('Revoked institution name authority remained usable.');
+}
 $accessRepository->assign(\Domain\Access\Enum\GrantKind::UserRole, $sis->access->actor, $staffRole, false);
 
 // A real protected User/person supplies the identity-link workflow; the signed-in actor stays the same.

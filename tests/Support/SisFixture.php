@@ -100,6 +100,7 @@ final class SisFixture
     public bool $securityMail = false;
     public EntityId $office;
     public SqlAuditTrail $audit;
+    public ?\Domain\Shared\Service\InstitutionIdentity $institution = null;
     public PdoAdmissionsRepository $admissions;
     public SqlRegistrationRepository $registration;
     public EventSourcedAccountRepository $accounts;
@@ -2671,6 +2672,7 @@ final class SisFixture
             $this->dropCipher,
             $this->securityMailPolicy(),
             $this->clock,
+            $this->institution,
         );
     }
 

@@ -38,6 +38,7 @@ final class PortalServiceProvider extends ContextServiceProvider
             $this->codefy->make(\Codefy\Framework\Auth\Gate::class),
             $this->codefy->make(\Domain\Portal\Service\NavigationService::class),
             $this->codefy->make(\Application\Aid\PellFeature::class),
+            $this->codefy->make(\Domain\Shared\Service\InstitutionIdentity::class),
         ));
     }
 }

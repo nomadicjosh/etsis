@@ -54,6 +54,7 @@ final readonly class WorkspaceService
         'sis:agreements:read', 'sis:agreements:manage', 'sis:agreements:publish',
         'admin:sso:link',
         'admin:sso:configure',
+        'admin:institution:configure',
         'sis:finance:close',
         'sis:person:photo:manage',
         'sis:fees:configure',

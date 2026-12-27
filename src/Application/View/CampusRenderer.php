@@ -26,6 +26,7 @@ final readonly class CampusRenderer
         private Gate $gate,
         private ?\Domain\Portal\Service\NavigationService $navigation = null,
         private ?\Application\Aid\PellFeature $pell = null,
+        private ?\Domain\Shared\Service\InstitutionIdentity $institution = null,
     ) {
     }
 
@@ -74,7 +75,8 @@ final readonly class CampusRenderer
             "signedIn" => $signedIn,
             // Only the signed-in workspace offers Pell actions, so public pages skip this read.
             "pellEnabled" => $signedIn && $template === 'workspace' && $this->pell?->enabled() === true,
-            "name" => $this->config->string("portal.name", "etsis"),
+            // The saved institution name, else the configured portal name; escaped by the theme like before.
+            "name" => $this->institution?->name() ?? $this->config->string("portal.name", "etsis"),
             "loginUrl" => $this->loginUrl(),
             "passwordLength" => $this->config->integer("auth.password_min_length", 26),
             "usernameLength" => $this->config->integer("auth.username_min_length", 6),

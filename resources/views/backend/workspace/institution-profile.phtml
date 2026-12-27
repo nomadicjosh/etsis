@@ -1,0 +1,11 @@
+<?php
+
+declare(strict_types=1);
+
+use function Codefy\Framework\Helpers\trans_html;
+?>
+<section data-panel="institution" id="institution-profile" hidden aria-labelledby="institution-profile-heading">
+    <h1 id="institution-profile-heading" class="text-break"><?= trans_html('Institution name') ?></h1>
+    <div id="institution-profile-status" class="mb-3" role="status" aria-live="polite" tabindex="-1"></div>
+    <div id="institution-profile-content"></div>
+</section>

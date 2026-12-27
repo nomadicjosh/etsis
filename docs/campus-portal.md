@@ -24,7 +24,20 @@ See the consolidated [public campus event workflow](public-campus-events.md) for
 
 Apply the new `20261107000000_CreateCampusPortalTables.php` migration through the existing migration workflow before opening the portal. It adds audiences, encrypted contact information, transcript requests, and checkout checkpoints. It also adds the protected `sis:transcript:manage` permission. No live migration is run by the tests or by rendering a page.
 
-Set `PORTAL_NAME` and `PORTAL_THEME` in the environment. Campus Harbor is the default. Keep the existing application encryption key: contacts, transcript recipients, application answers, and payment checkpoints depend on it. Personal information belongs to the canonical person record; sign-in credentials remain attached through its owner account. Assigned institutional IDs continue to resolve from the person identity table.
+Set `PORTAL_THEME` in the environment; Campus Harbor is the default. Administrators name the institution on screen (see [Name the institution](#name-the-institution)); until a name is saved, an explicit `PORTAL_NAME` is used instead. Keep the existing application encryption key: contacts, transcript recipients, application answers, and payment checkpoints depend on it. Personal information belongs to the canonical person record; sign-in credentials remain attached through its owner account. Assigned institutional IDs continue to resolve from the person identity table.
+
+## Name the institution
+
+Open **Institution name** in the staff workspace (under Tools) to set the name students and staff know, on one line and up to 120 characters. It requires the protected `admin:institution:configure` duty; see [Authorization](authorization.md). Saving records who changed it and when in the audit trail, sends no message, and refuses a save made against an older version.
+
+The saved name appears in:
+
+- the campus portal header and page titles, in place of `PORTAL_NAME`;
+- [account security notices](person-identity-and-accounts.md#account-security-notices) and campus update emails, for example "your Fictional Harbor College account".
+
+Leave the field empty to clear it. Until a name is saved, an explicitly configured `PORTAL_NAME` stands in, except the product default `etsis`; with neither, emails keep general wording such as "your campus account" and the portal shows `PORTAL_NAME` as before. The name is plain text: line breaks, tabs and other control or invisible formatting characters are refused, and pages escape it.
+
+Documents already issued, such as transcripts, receipts and saved reviews, keep what they were issued with. Account setup invitations are written when they are issued and do not yet use the name; the staff workspace keeps its product title.
 
 ## Find the right application program
 

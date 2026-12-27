@@ -1,0 +1,45 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Application\Http\Controller;
+
+use Application\Http\FormInput;
+use Codefy\CommandBus\CommandBus;
+use Codefy\QueryBus\QueryBus;
+use Domain\Workspace\Command\SaveInstitutionProfileCommand;
+use Domain\Workspace\Query\InstitutionProfileQuery;
+use Laminas\Diactoros\Response\JsonResponse;
+use Psr\Http\Message\ResponseInterface;
+use Qubus\Http\ServerRequest;
+
+final readonly class InstitutionProfileController
+{
+    public function __construct(private CommandBus $commands, private QueryBus $queries)
+    {
+    }
+
+    public function view(): ResponseInterface
+    {
+        return $this->respond($this->queries->execute(new InstitutionProfileQuery()));
+    }
+
+    public function save(ServerRequest $request): ResponseInterface
+    {
+        $form = FormInput::from($request);
+        if (!$form->has('name')) {
+            throw new \InvalidArgumentException('An institution name field is required.');
+        }
+        // An empty name clears the setting; the domain value object applies the single-line and length rules.
+        $this->commands->execute(new SaveInstitutionProfileCommand(
+            $form->integer('version', 0, 2147483646),
+            $form->search('name', 480),
+        ));
+        return $this->respond($this->queries->execute(new InstitutionProfileQuery()));
+    }
+
+    private function respond(array $data): ResponseInterface
+    {
+        return new JsonResponse($data, 200, ['Cache-Control' => 'private, no-store, max-age=0']);
+    }
+}

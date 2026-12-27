@@ -14,6 +14,8 @@ final class WorkspaceServiceProvider extends ContextServiceProvider
                 \Infrastructure\Persistence\Repository\SqlOperationsRepository::class,
             \Domain\Workspace\Repository\WorkspaceRepository::class =>
                 \Infrastructure\Persistence\Repository\SqlWorkspaceRepository::class,
+            \Domain\Workspace\Repository\InstitutionProfileRepository::class =>
+                \Infrastructure\Persistence\Repository\SqlInstitutionProfileRepository::class,
         ];
     }
 }

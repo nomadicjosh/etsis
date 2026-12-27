@@ -46,7 +46,8 @@ final readonly class SisWorkspaceController
             'employees', 'timesheets', 'accounts', 'journals',
             'reports', 'campaigns',
             'sharedreports', 'grades', 'teaching', 'billing', 'ledger', 'institutions', 'external', 'equivalencies',
-            'transcripts', 'portal', 'forms', 'imports', 'rules', 'access', 'sso', 'pell', 'moodle', 'operations',
+            'transcripts', 'portal', 'forms', 'imports', 'rules', 'access', 'sso', 'institution', 'pell', 'moodle',
+            'operations',
             'apply'];
         if (!in_array($section, $sections, true)) {
             throw new InvalidArgumentException('Unknown workspace.');
@@ -70,6 +71,9 @@ final readonly class SisWorkspaceController
             throw new AccessDeniedException('Moodle administration permission is required.');
         }
         if ($section === 'sso' && !in_array('admin:sso:configure', $permissions, true)) {
+            throw new AccessDeniedException();
+        }
+        if ($section === 'institution' && !in_array('admin:institution:configure', $permissions, true)) {
             throw new AccessDeniedException();
         }
         if ($section === 'pell' && !in_array('admin:pell:configure', $permissions, true)) {

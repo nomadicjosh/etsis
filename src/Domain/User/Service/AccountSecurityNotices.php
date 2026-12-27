@@ -7,6 +7,7 @@ namespace Domain\User\Service;
 use Codefy\Domain\EventSourcing\DomainEvent;
 use Domain\Communications\Service\MessageCipher;
 use Domain\Shared\Service\Clock;
+use Domain\Shared\Service\InstitutionIdentity;
 use Domain\Shared\ValueObject\EntityId;
 use Domain\User\Event\EmailAddressWasChanged;
 use Domain\User\Event\PasswordWasChanged;
@@ -33,6 +34,7 @@ final readonly class AccountSecurityNotices
         private MessageCipher $cipher,
         private EmailVerificationPolicy $policy,
         private Clock $clock,
+        private ?InstitutionIdentity $institution = null,
     ) {
     }
 
@@ -103,21 +105,30 @@ final readonly class AccountSecurityNotices
             return null;
         }
         $hint = is_string($sealed['hint'] ?? null) ? $sealed['hint'] : '';
-        $unexpected = trans(
+        // Rendered at send time, so a later institution name change applies to notices still waiting.
+        $institution = $this->institution?->name();
+        $fill = static fn(string $text): string => strtr($text, [
+            '{address}' => $hint,
+            '{institution}' => $institution ?? '',
+        ]);
+        $unexpected = $fill($institution === null ? trans(
             'If you did not expect this, contact the campus office using contact details you already trust. '
             . 'Never share your password.'
-        );
-        [$subject, $lead] = match ($sealed['kind']) {
+        ) : trans(
+            'If you did not expect this, contact {institution} using contact details you already trust. '
+            . 'Never share your password.'
+        ));
+        [$subject, $lead] = $institution === null ? match ($sealed['kind']) {
             self::REQUESTED => [
                 trans('A change to your campus sign-in email was requested'),
-                str_replace('{address}', $hint, trans(
+                $fill(trans(
                     'Someone signed in to your campus account asked the office to move its sign-in to {address}. '
                     . 'Nothing has changed yet.'
                 )) . "\n\n" . trans('If this was not you, change your password as well.'),
             ],
             self::EMAIL_OLD => [
                 trans('Your campus sign-in email was changed'),
-                str_replace('{address}', $hint, trans(
+                $fill(trans(
                     'The sign-in email for your campus account was changed to {address}. '
                     . 'This address no longer signs in to the account.'
                 )),
@@ -129,6 +140,30 @@ final readonly class AccountSecurityNotices
             self::PASSWORD => [
                 trans('Your campus password was changed'),
                 trans('The password for your campus account was changed.'),
+            ],
+            default => [null, null],
+        } : match ($sealed['kind']) {
+            self::REQUESTED => [
+                $fill(trans('A change to your {institution} sign-in email was requested')),
+                $fill(trans(
+                    'Someone signed in to your {institution} account asked the office to move its sign-in to '
+                    . '{address}. Nothing has changed yet.'
+                )) . "\n\n" . trans('If this was not you, change your password as well.'),
+            ],
+            self::EMAIL_OLD => [
+                $fill(trans('Your {institution} sign-in email was changed')),
+                $fill(trans(
+                    'The sign-in email for your {institution} account was changed to {address}. '
+                    . 'This address no longer signs in to the account.'
+                )),
+            ],
+            self::EMAIL_NEW => [
+                $fill(trans('This address now signs in to a {institution} account')),
+                $fill(trans('This email address is now the sign-in email for a {institution} account.')),
+            ],
+            self::PASSWORD => [
+                $fill(trans('Your {institution} password was changed')),
+                $fill(trans('The password for your {institution} account was changed.')),
             ],
             default => [null, null],
         };

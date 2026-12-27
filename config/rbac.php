@@ -7,6 +7,9 @@ return [
     "permissions" => [
         "admin:sso:link" => ["description" => "Review provider identity links for existing institutional accounts."],
         "admin:sso:configure" => ["description" => "Configure institutional Google and Microsoft sign-in."],
+        "admin:institution:configure" => [
+            "description" => "Maintain the institution name shown in messages and pages.",
+        ],
         "sis:history:verify" => [
             "description" => "Run bounded selected-record history checks and read their support receipts.",
         ],

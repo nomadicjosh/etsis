@@ -56,8 +56,10 @@ final class NotificationEmailFixture
         );
     }
 
-    public function worker(?NotificationEmailService $service = null): NotificationEmailWorker
-    {
+    public function worker(
+        ?NotificationEmailService $service = null,
+        ?\Domain\Shared\Service\InstitutionIdentity $institution = null,
+    ): NotificationEmailWorker {
         $s = $this->sis;
         return new NotificationEmailWorker(
             $this->records,
@@ -66,6 +68,7 @@ final class NotificationEmailFixture
             $s->transactions,
             $s->clock,
             $this->email,
+            $institution,
         );
     }
 
