@@ -280,7 +280,7 @@ test('staff reassess a manually paid unapplied fee and record the completed exce
     await expect(amount('Quoted fee')).toHaveText('$15.00');
     await feePage.getByRole('button', { name: 'Fee decision history', exact: true }).press('Enter');
     const historical = feePage.getByRole('listitem').filter({ hasText: 'Fee reassessed' });
-    await expect(historical).toContainText('Payments less refunds and returns at that time $25.00');
+    await expect(historical).toContainText('Payments less refunds, account credits and returns at that time $25.00');
     await expect(historical).toContainText('Excess payment after reassessment · $10.00');
     await feePage.getByRole('button', { name: 'View payment breakdown 2', exact: true }).press('Enter');
     await expect(feePage.getByRole('heading', { name: 'Original fee payment', exact: true })).toBeFocused();
@@ -325,7 +325,7 @@ test('refund balances keep their own quotes through reassessment and a later ref
     const trace = body(office).locator('details').filter({ hasText: 'View original payment 2 · Fee decision 5' });
     await trace.locator('summary').press('Enter');
     const verifyRefunds = async host => {
-        const changes = host.getByRole('list', { name: 'Refunds and bank returns for this payment' }).getByRole('listitem');
+        const changes = host.getByRole('list', { name: 'Refunds, account credits and bank returns for this payment' }).getByRole('listitem');
         await expect(changes).toHaveCount(3);
         for (const [index, net] of ['20', '17', '10'].entries()) {
             await expect(changes.nth(index)).toContainText('Net from this payment after this decision · $' + net + '.00');
@@ -476,8 +476,8 @@ test('partial receipts and completed refunds gate official requests while later 
     await feeLink.click();
     await retry.press('Enter');
     const lastRefund = page.getByRole('listitem').filter({ hasText: /^Refund recorded · [\d-]+ · \$10\.00 · Payment number 4/ })
-        .filter({ hasText: 'Payments less refunds and returns at that time $0.00' });
-    await expect(lastRefund).toContainText('Payments less refunds and returns at that time $0.00');
+        .filter({ hasText: 'Payments less refunds, account credits and returns at that time $0.00' });
+    await expect(lastRefund).toContainText('Payments less refunds, account credits and returns at that time $0.00');
     await expect(lastRefund).toContainText('Remaining payment on this fee after the refund · $0.00');
     await expect(lastRefund).toContainText('The fee had already been used for an accepted request or application.');
     const earlierRefund = page.getByRole('listitem').filter({ hasText: /^Refund recorded .*Payment number 2/ });
@@ -499,7 +499,7 @@ test('partial receipts and completed refunds gate official requests while later 
     await expect(fromPayment('Net from this payment')).toHaveText('$0.00');
     await page.getByRole('button', { name: 'Back to fee history' }).press('Enter');
     await expect(link).toBeFocused();
-    const earlier = page.getByRole('listitem').filter({ hasText: 'Payments less refunds and returns at that time $15.00' })
+    const earlier = page.getByRole('listitem').filter({ hasText: 'Payments less refunds, account credits and returns at that time $15.00' })
         .getByRole('button', { name: 'View original payment 4', exact: true });
     await earlier.press('Enter');
     await expect(historical).toHaveText('$15.00');
@@ -1112,7 +1112,7 @@ test('a corrected waiver permits a separate same-currency review and keeps both 
     await page.getByRole('button', { name: 'Fee decision history', exact: true }).press('Enter');
     const history = page.getByRole('listitem').filter({ hasText: 'Fee reassessed' });
     await expect(history).toContainText('New quote $15.00');
-    await expect(history).toContainText('Payments less refunds and returns at that time $5.00');
+    await expect(history).toContainText('Payments less refunds, account credits and returns at that time $5.00');
     await expect(history).toContainText('Remaining fee after reassessment · $10.00');
     await page.getByRole('button', { name: 'View original waiver 3', exact: true }).press('Enter');
     const original = page.locator('#campus-service-content');

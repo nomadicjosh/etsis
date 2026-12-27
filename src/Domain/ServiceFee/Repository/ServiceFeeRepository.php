@@ -25,6 +25,16 @@ interface ServiceFeeRepository
         array $target,
     ): ?array;
     public function save(ServiceFee $root, int $expected): void;
+
+    /**
+     * Up to 25 of the student's accounts in one currency, newest term first, to receive fee credit.
+     *
+     * @return list<array{id:string,term_id:string,term_code:string}>
+     */
+    public function creditAccounts(EntityId $student, string $currency): array;
+
+    /** Whether the application or transcript request a fee paid for was later withdrawn or cancelled. */
+    public function serviceEnded(string $purpose, EntityId $target): ?string;
     public function page(
         EntityId $person,
         ?EntityId $owner,

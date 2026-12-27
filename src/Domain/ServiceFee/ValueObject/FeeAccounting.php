@@ -54,6 +54,34 @@ final class FeeAccounting
         return $enabled ? min($a['policy']['minor'], max(0, $s['net_minor'])) : 0;
     }
 
+    /**
+     * Where account credit moved from this fee lands in the general ledger. The student account posting debits
+     * the counterpart and credits receivables; offsets move any recognized income back, exactly as a cash refund
+     * would. The fee decision itself posts no journal.
+     *
+     * @return array{array{id:string}&array<string, mixed>, list<LedgerLine>}
+     */
+    public static function credit(array $before, array $after, array $p): array
+    {
+        $a = $after['assessment'];
+        $map = $a['accounting']['definition'] ?? null;
+        if ($map === null || $p['action'] !== 'credit') {
+            throw new \DomainException('Only a mapped fee credit has a ledger placement.');
+        }
+        $income = self::income($after) - self::income($before);
+        $currency = $a['policy']['currency'];
+        if ($income === 0) {
+            return [$map['liability'], []];
+        }
+        if ($income === -$p['details']['minor']) {
+            return [$map[$a['purpose']], []];
+        }
+        return [$map['liability'], [
+            new LedgerLine(new EntityId($map['liability']['id']), new Money($income, $currency)),
+            new LedgerLine(new EntityId($map[$a['purpose']]['id']), new Money(-$income, $currency)),
+        ]];
+    }
+
     /** @return list<LedgerLine> */
     public static function lines(array $before, array $after, array $p): array
     {

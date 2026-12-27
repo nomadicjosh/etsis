@@ -70,6 +70,16 @@ test('edits invalidate the review and automated or unknown entries offer no amou
     await expect(page.getByRole('button', { name: 'Confirm amount correction', exact: true })).toHaveCount(0);
 });
 
+test('credit moved from a fee is labelled and offers no account-side reversal or correction', async ({ page }) => {
+    await fixture(page, { serviceFee: true, eligible: false });
+    await expect(page.locator('#drawer-body')).toContainText('Moved from an application or transcript fee');
+    await expect(page.getByRole('button', { name: 'Reverse entry', exact: true, includeHidden: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Correct amount', exact: true, includeHidden: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Refund payment', exact: true, includeHidden: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Correct receipt details', exact: true, includeHidden: true })).toHaveCount(0);
+    await accessible(page);
+});
+
 test('read-only finance access offers statements without correction controls', async ({ page }) => {
     await fixture(page, { readOnly: true });
     await expect(page.locator('#drawer-body')).toContainText('Balance: -$10.00');

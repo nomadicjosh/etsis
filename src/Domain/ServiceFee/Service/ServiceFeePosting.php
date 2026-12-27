@@ -55,6 +55,18 @@ final readonly class ServiceFeePosting
         return $d;
     }
 
+    /**
+     * Account credit posts a student-account journal when the currency has a ledger. That journal needs the
+     * fee's retained accounting, and new postings need an active (not converting) ledger.
+     */
+    public function creditReady(ServiceFee $root): bool
+    {
+        $assessment = $root->state()['assessment'];
+        $book = $this->control->book($assessment['policy']['currency']);
+        return $book === null || (($assessment['accounting'] ?? null) !== null
+            && ($book['definition']['conversion']['status'] ?? 'active') === 'active');
+    }
+
     private function accounting(string $currency): ?array
     {
         $book = $this->control->book($currency);

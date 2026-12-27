@@ -1289,7 +1289,8 @@ window.createWorkspaceOperations = function (ui) {
             else if (!item.reversed && item.can_credit_charge) primary = button("Credit charge", () => reviewEntry(item, "credit"));
             if (primary !== history) secondary.push(history);
             if (item.can_correct_payment_details) secondary.push(button("Correct receipt details", () => reviewEntry(item, "receipt")));
-            if (!item.reversed && !item.aid_package_id) {
+            // Aid and fee credits are resolved through their originating record, not reversed here.
+            if (!item.reversed && !item.aid_package_id && !item.service_fee_id) {
                 if (item.can_correct_amount) secondary.push(button(item.type === "refund" ? "Correct refund" : "Correct amount", () => reviewEntry(item)));
                 const reverse = button("Reverse entry", () => reviewEntry(item, "reversal"), "btn-outline-danger");
                 secondary.push({ divider: true }, reverse);
@@ -1316,6 +1317,9 @@ window.createWorkspaceOperations = function (ui) {
                                 node("code", { title: item.operation_id }, item.operation_id.slice(-8)),
                                 ['charge', 'charge_credit'].includes(item.type)
                                     ? node("p", { class: "form-text mb-0" }, item.charge_source_label || "Detailed charge source not recorded")
+                                    : null,
+                                item.service_fee_id
+                                    ? node("p", { class: "form-text mb-0" }, "Moved from an application or transcript fee")
                                     : null,
                                 item.registration_price
                                     ? node("p", { class: "form-text mb-0" }, `${item.registration_price.name} · ${item.registration_price.credits_milli / 1000} credits × ${money(item.registration_price.rate_minor, item.currency)} per credit`)

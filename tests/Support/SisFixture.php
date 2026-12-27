@@ -1856,6 +1856,7 @@ final class SisFixture
                 ): void {}
             },
             new \Infrastructure\Persistence\Repository\SqlPaymentRepository($this->sql, $this->financeRecoveryCopies()),
+            $this->accounts,
         );
     }
     public function feeProvider(): \Domain\ServiceFee\Service\ServiceFeeProvider

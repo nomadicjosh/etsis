@@ -172,6 +172,14 @@ final class FeeSchema
                 self::amount($d["minor"]);
                 self::text($d["reference"], 120);
                 break;
+            case 'credit':
+                self::keys($d, ['payment_id', 'minor', 'currency', 'account_id', 'student_id']);
+                new EntityId($d['payment_id']);
+                new EntityId($d['account_id']);
+                new EntityId($d['student_id']);
+                self::amount($d['minor']);
+                new \Domain\Finance\ValueObject\Money($d['minor'], $d['currency']);
+                break;
             case 'bank_return':
                 self::keys($d, ['payment_id', 'minor', 'session', 'intent']);
                 self::amount($d['minor']);

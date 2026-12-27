@@ -14,4 +14,10 @@ final class ServiceFeeServiceProvider extends ContextServiceProvider
                 \Infrastructure\Persistence\Repository\SqlServiceFeeRepository::class,
         ];
     }
+
+    protected function wire(): void
+    {
+        // Finance records account credit moved from a paid fee; this context supplies its meaning.
+        \Domain\ServiceFee\Finance\ServiceFeeAccountSources::install();
+    }
 }

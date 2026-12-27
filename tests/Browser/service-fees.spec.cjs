@@ -147,7 +147,7 @@ for (const issue of ['', 'different payment', 'duplicate refund', 'inconsistent 
         await body.getByRole('button', { name: 'Retry fee read', exact: true }).press('Enter');
         if (issue) {
             await expect(body).toContainText('Private workflow details have been cleared');
-            await expect(body.getByRole('list', { name: 'Refunds and bank returns for this payment' })).toHaveCount(0);
+            await expect(body.getByRole('list', { name: 'Refunds, account credits and bank returns for this payment' })).toHaveCount(0);
             return;
         }
         await expect(body.getByRole('heading', { name: 'Original fee payment', exact: true })).toBeFocused();
@@ -425,7 +425,7 @@ test('a returned bank payment and earlier refund remain traceable across history
     await expect(root).toContainText('Payment received');
     const paymentAmount = label => root.getByText(label, { exact: true }).locator('xpath=following-sibling::dd[1]');
     await expect(paymentAmount('Net from this payment immediately after this decision')).toHaveText('-$5.00');
-    const changes = root.getByRole('list', { name: 'Refunds and bank returns for this payment' }).getByRole('listitem');
+    const changes = root.getByRole('list', { name: 'Refunds, account credits and bank returns for this payment' }).getByRole('listitem');
     await expect(changes).toHaveCount(2);
     await expect(changes.first()).toContainText('Net from this payment after this decision · $20.00');
     await expect(changes.last()).toContainText('Net from this payment after this decision · -$5.00');
@@ -749,3 +749,30 @@ for (const problem of ['incorrect remaining fee', 'changed original quote']) {
         expect(s.errors).toEqual([]);
     });
 }
+
+test('owners see money moved to their student account separately from refunds, in summary and history', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 900 });
+    const s = await fixture(page);
+    s.cleared = true; s.used = true; s.netMinor = 2500;
+    s.payments = [{ payment_id: id(7), minor: 3000, currency: 'USD', channel: 'staff' }];
+    s.credits = [{ payment_id: id(7), minor: 500 }];
+    s.historyItems = [
+        { version: 3, action: 'credit', currency: 'USD', minor: 500, net_minor: 2500, payment_version: 2, reason: null,
+            balance_after: { basis: 'quote', quote_minor: 2500, due_minor: 0, excess_minor: 0 }, recorded_at: '2026-08-12T10:00:00Z' },
+        { version: 2, action: 'payment', currency: 'USD', minor: 3000, net_minor: 3000, payment_version: null, reason: null,
+            balance_after: { basis: 'quote', quote_minor: 2500, due_minor: 0, excess_minor: 500 }, recorded_at: '2026-08-11T10:00:00Z' },
+        { version: 1, action: 'assess', policy: { revision: 1, minor: 2500, currency: 'USD', waivers: true }, minor: null,
+            net_minor: 0, payment_version: null, reason: null, recorded_at: '2026-08-10T10:00:00Z' },
+    ];
+    await page.goto('/portal/apply/');
+    const scope = page.locator('section.service-fee-summary');
+    const total = scope.locator('dt').filter({ hasText: 'Total moved to the student account' }).locator('xpath=following-sibling::dd[1]');
+    await expect(total).toHaveText('$5.00');
+    await expect(scope).toContainText('separate from completed refunds');
+    await expect(scope.locator('dt').filter({ hasText: 'Total completed refunds' })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Fee decision history', exact: true }).first().click();
+    const history = page.locator('#campus-service-content');
+    await expect(history).toContainText('Moved to student account · 2026-08-12 · $5.00 · Payment number 2');
+    await expect(history).toContainText('Remaining payment on this fee after the credit');
+    await accessible(page); expect(s.errors).toEqual([]);
+});

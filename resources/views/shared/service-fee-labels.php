@@ -31,7 +31,7 @@ return [
     'payment_details' => trans('View payment breakdown'),
     'payment_refunds' => trans('Completed refunds for this payment'),
     'payment_returns' => trans('Verified bank returns for this payment'),
-    'payment_changes' => trans('Refunds and bank returns for this payment'),
+    'payment_changes' => trans('Refunds, account credits and bank returns for this payment'),
     'payment_left' => trans('Net from this payment after this decision'),
     'payment_then' => trans('Net from this payment immediately after this decision'),
     'payment_net' => trans('Net from this payment'),
@@ -55,7 +55,7 @@ return [
     ),
     'decision_waive' => trans('Balance waived'),
     'decision_refund' => trans('Refund recorded'),
-    'decision_net' => trans('Payments less refunds and returns at that time'),
+    'decision_net' => trans('Payments less refunds, account credits and returns at that time'),
     'decision_date' => trans('Recorded on'),
     'decision_original' => trans('This receipt shows the original decision. Check the current fee for later changes.'),
     'decision_compare' => trans('Compare with the current fee'),
@@ -267,7 +267,55 @@ return [
     ),
     "minor_error" => trans("Enter a valid amount in this currency."),
     'excess_on_fee' => trans('Excess payment on this fee'),
+    'credit' => trans('Move to student account'),
+    'decision_credit' => trans('Moved to student account'),
+    'credits' => trans('Moved to the student account'),
+    'credit_total' => trans('Total moved to the student account'),
+    'credit_account' => trans('Student account for term'),
+    'credit_account_reference' => trans('Student account'),
+    'credit_help' => trans(
+        'This moves money already paid on this fee to the student\'s account as a credit. No money is returned '
+        . 'to the payer. The original payment and fee stay recorded, and an accepted application or transcript '
+        . 'request is not cancelled.'
+    ),
+    'credit_summary_help' => trans(
+        'Money moved to the student account is a credit on that account, separate from completed refunds.'
+    ),
+    'credit_changed' => trans(
+        'The receipt or student account is no longer available for this credit. Review the current fee.'
+    ),
+    'credit_quote' => trans('Fee at the time of the credit'),
+    'credit_due' => trans('Remaining payment on this fee after the credit'),
+    'credit_excess' => trans('Excess payment on this fee after the credit'),
+    'credit_left' => trans('Remaining on this receipt after the credit'),
+    'credit_net' => trans('Net payments on this fee after the credit'),
+    'credit_block_no_student' => trans(
+        'Only a person with a student record can receive account credit. Record a completed refund instead.'
+    ),
+    'credit_block_no_account' => trans(
+        'The student has no account in this fee\'s currency. Open one before moving money to it, or record a '
+        . 'completed refund.'
+    ),
+    'credit_block_accounting' => trans(
+        'This fee has no accounting assignment for the active ledger, so it cannot become account credit. '
+        . 'Record a completed refund instead.'
+    ),
+    'payment_credits' => trans('Moved to the student account from this payment'),
+    'excess_title' => trans('Resolve the excess payment'),
+    'excess_help' => trans('Return or move exactly the excess on this fee:'),
+    'excess_split' => trans(
+        'No single receipt covers the whole excess. Resolve the rest from another receipt afterward.'
+    ),
+    'excess_refund' => trans('Record a completed refund of the excess'),
+    'excess_credit' => trans('Move the excess to the student account'),
+    'service_cancelled' => trans('The transcript request this fee paid for was cancelled.'),
+    'service_withdrawn' => trans('The application this fee paid for was withdrawn.'),
+    'service_ended_refundable' => trans(
+        'Nothing is refunded automatically. Whether to refund the fee is the institution\'s decision; if it '
+        . 'applies, record a completed refund or move the money to the student account.'
+    ),
+    'service_ended_settled' => trans('No paid money remains on this fee to refund.'),
     "overpaid" => trans(
-        "The excess remains on this fee. Contact the institution to review it for a refund.",
+        "The excess remains on this fee. Contact the institution to review it for a refund or account credit.",
     ),
 ];

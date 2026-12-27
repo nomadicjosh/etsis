@@ -116,6 +116,7 @@ The person drawer lists ten assessments at a time. Select **View fee**, or prepa
 - **Record received payment:** enter money actually received, its method, an optional receipt reference, and a reason. Partial receipts reduce the remaining balance but do not clear it prematurely. References are for receipts; never enter card numbers, bank account details or credentials.
 - **Review fee waiver:** where the assessment’s retained policy permits waivers, enter the authorization/reason. A waiver can clear the remaining balance after a partial payment. The original charge and receipts remain recorded.
 - **Record completed refund:** select the original receipt, amount, completed refund reference and reason. Complete the actual refund through the institution’s payment process first. This action records that completed refund; it does not call Stripe to send money. Cumulative refunds cannot exceed the original receipt.
+- **Move to student account:** select the original receipt, amount and the student’s account for a term, then give a reason. No money is returned to the payer. See [Move paid money to the student account](#move-paid-money-to-the-student-account).
 
 Review the decision and confirm it within twenty minutes. A changed balance or lost staff authority requires fresh review. Returning from review preserves the draft fields. Retrying an already accepted decision returns its original receipt without adding another payment, waiver or refund.
 
@@ -131,7 +132,7 @@ The original waiver and all payments remain in history. Correcting a waiver reop
 
 After a verified correction, staff may separately review a newer policy for an unapplied fee in the original currency. A replacement waiver invalidates the review. Existing checkout, payment-provider and payer restrictions still apply.
 
-For example, correcting a mistaken $20 waiver on a $25 quote with $5 paid first restores a $20 balance. A separate reassessment to $15 leaves $10 due. Fee history keeps the $25 quote, the waiver, its correction, both payments when received and the reassessment. Any excess belongs to the fee until a completed refund is separately recorded. Neither decision moves cash or creates a student account credit.
+For example, correcting a mistaken $20 waiver on a $25 quote with $5 paid first restores a $20 balance. A separate reassessment to $15 leaves $10 due. Fee history keeps the $25 quote, the waiver, its correction, both payments when received and the reassessment. Any excess belongs to the fee until staff separately record a completed refund or [move it to the student account](#move-paid-money-to-the-student-account). Neither decision moves cash or creates a student account credit.
 
 ### Split a completed refund across decisions
 
@@ -140,6 +141,27 @@ Choose **Record completed refund** and select the receipt that funded the refund
 Record only money already returned through the institution’s payment process. If another decision exhausts the receipt while the review is open, **Back to fee** explains why the draft cannot continue. Return to the current fee and verify the evidence before starting any new entry. The system never transfers a draft to another payment.
 
 Use a distinct completed refund reference for each separate refund against the same receipt. The refund form and the review endpoint refuse a reference already recorded against that payment, even when there is money left to refund. Retry an interrupted confirmation with its original proof to recover the same decision. Earlier recorded decisions remain in history.
+
+### Move paid money to the student account
+
+Staff can move money already paid on a fee to the student’s account as a credit instead of returning it. The staff member needs the fee permissions above, plus `sis:finance:post` and permission to read the student. Choose **Move to student account**, select the receipt, amount and student account for a term, then give a reason. Review it, then confirm.
+
+- **Distinct from a refund.** No money leaves the institution. The fee lists the move under **Moved to the student account**, with its own total, separate from **Completed refunds**. The student account shows a payment entry labelled **Moved from an application or transcript fee**.
+- **Shared limit.** Refunds and moves draw on the same receipt. For a $30 receipt with a $10 completed refund, at most $20 can move. A bank return removes the receipt from both choices.
+- **Who can receive it.** Only a person with a student record can receive account credit, and only in a student account in the fee’s currency. An applicant with no student record can receive only a completed refund. The fee explains why the choice is unavailable.
+- **Accounting.** The fee must have an accounting assignment when its currency has an active ledger. The fee itself posts no journal. The student account posts one journal, described in [service-fee accounting](service-fee-accounting.md#move-money-to-the-student-account).
+- **The request stays.** Before acceptance, the move reopens any unpaid amount, as a refund would. After an application or official transcript request used the fee, the move keeps that request and reduces income recognized from the fee.
+- **Afterward.** The account cannot reverse or correct the moved entry. It becomes ordinary account credit that pays charges or can be refunded from the account under the usual rules.
+
+The applicant or student sees the amount and date in fee history, without the staff reason or account identifier. Expected versions, idempotent confirmation and **Check recorded fee decision** recovery work as for other staff decisions. A retry returns the original decision without posting another account entry.
+
+### Resolve an excess payment
+
+When net payments exceed the quoted fee, the fee shows **Resolve the excess payment** with the exact excess. **Record a completed refund of the excess** and **Move the excess to the student account** open the form prefilled with exactly the excess and the first receipt that can cover it. If no single receipt covers the whole excess, the form uses the receipt with the most money left, up to what it holds, and the box says so; resolve the rest from another receipt afterward. Staff still review and confirm each decision. The excess remains on the fee until one is recorded.
+
+### A cancelled request or withdrawn application
+
+When the official transcript request a fee paid for is cancelled, or the application is withdrawn, the staff fee view says so. Nothing is refunded automatically. Whether to refund is the institution’s decision. Where it applies, record a completed refund or move the money to the student account. The notice appears only to staff.
 
 ### Recover an interrupted staff decision
 

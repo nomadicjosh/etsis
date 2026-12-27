@@ -18,6 +18,8 @@ final class ServiceFee extends EventSourcedAggregate
     private ?string $previous = null;
     private array $payments = [];
     private array $refunds = [];
+    /** @var array<string, array<string, mixed>> Paid money moved to the student account, by decision. */
+    private array $credits = [];
     private array $paymentVersions = [];
     private array $bankReturns = [];
     private ?string $waiverId = null;
@@ -95,7 +97,7 @@ final class ServiceFee extends EventSourcedAggregate
         } else {
             $this->reassessmentBlocked = $this->reassessmentBlocked || match ($p['action']) {
                 'payment' => $d['channel'] !== 'staff',
-                'refund', 'waive', 'void_waiver' => false,
+                'refund', 'credit', 'waive', 'void_waiver' => false,
                 default => true,
             };
             if ($this->assessment === null) {
@@ -208,21 +210,38 @@ final class ServiceFee extends EventSourcedAggregate
                 $payment =
                 $this->payments[$d["payment_id"]] ??
                 throw new CorruptHistoryException();
-                $already = 0;
-                foreach ($this->refunds as $refund) {
-                    if ($refund["payment_id"] === $d["payment_id"]) {
-                        $already += $refund["minor"];
-                    }
-                }
-                if (isset($this->bankReturns[$d['payment_id']]) || $already > $payment["minor"] - $d["minor"]) {
+                // Completed refunds and account credits share the original receipt's remaining amount.
+                if (
+                    isset($this->bankReturns[$d['payment_id']])
+                    || $this->paymentAdjusted($d['payment_id']) > $payment["minor"] - $d["minor"]
+                ) {
                     throw new CorruptHistoryException();
                 }
-                $this->refunds[$p["operation_id"]] = $d;
+                if ($p['action'] === 'credit') {
+                    if ($d['currency'] !== $this->assessment['policy']['currency']) {
+                        throw new CorruptHistoryException();
+                    }
+                    $this->credits[$p["operation_id"]] = $d;
+                } else {
+                    $this->refunds[$p["operation_id"]] = $d;
+                }
             }
         }
         $this->assertCaptureBudget();
         $this->previous = $p["operation_id"];
     }
+    /** Completed refunds and account credits already taken from one receipt. */
+    public function paymentAdjusted(string $payment): int
+    {
+        $total = 0;
+        foreach ([...array_values($this->refunds), ...array_values($this->credits)] as $adjustment) {
+            if ($adjustment['payment_id'] === $payment) {
+                $total += $adjustment['minor'];
+            }
+        }
+        return $total;
+    }
+
     public function paymentVersion(string $payment): ?int
     {
         return $this->paymentVersions[$payment] ?? null;
@@ -284,7 +303,8 @@ final class ServiceFee extends EventSourcedAggregate
     public function net(): int
     {
         return array_sum(array_column($this->payments, "minor")) -
-        array_sum(array_column($this->refunds, "minor")) - array_sum(array_column($this->bankReturns, 'minor'));
+        array_sum(array_column($this->refunds, "minor")) - array_sum(array_column($this->credits, 'minor'))
+        - array_sum(array_column($this->bankReturns, 'minor'));
     }
     public function state(): array
     {
@@ -300,6 +320,7 @@ final class ServiceFee extends EventSourcedAggregate
             "net_minor" => $this->net(),
             "version" => $this->playhead(),
         ] + ($this->captureStates === [] ? [] : ['captures' => $this->captureStates])
+        + ($this->credits === [] ? [] : ['credits' => $this->credits])
         + ($this->bankReturns === [] ? [] : ['bank_returns' => $this->bankReturns]);
     }
     public function receipt(string $operation): ?array

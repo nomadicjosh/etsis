@@ -5,7 +5,8 @@ const { recordAction } = require('./support/workspace-actions.cjs');
 const body = page => page.locator('#drawer-body');
 const button = (page, name) => body(page).getByRole('button', { name, exact: true });
 const reason = 'Fictional private fee decision evidence.';
-const actions = { payment: 'Record received payment', waive: 'Review fee waiver', void_waiver: 'Correct a mistaken waiver', refund: 'Record completed refund' };
+const actions = { payment: 'Record received payment', waive: 'Review fee waiver', void_waiver: 'Correct a mistaken waiver', refund: 'Record completed refund', credit: 'Move to student account' };
+const accountId = id(30);
 async function open(page, state, stage = 'detail') {
     await page.goto('/admin/workspace/people/');
     await page.getByLabel('Search this workspace', { exact: true }).fill('Fictional');
@@ -24,16 +25,18 @@ async function setup(page, action) {
         s.waiverId = id(8);
         s.version = 2;
     }
-    if (action === 'refund') {
+    if (['refund', 'credit'].includes(action)) {
         s.cleared = true; s.netMinor = 2500;
         s.payments = [{ payment_id: id(7), minor: 2500, currency: 'USD', method: 'cash', reference: 'Fictional original receipt.' }];
+        s.creditAccounts = [{ id: accountId, term_id: id(31), term_code: '26/FA' }];
     }
     await open(page, s); await button(page, actions[action]).click();
-    if (['payment', 'refund'].includes(action)) {
+    if (['payment', 'refund', 'credit'].includes(action)) {
         await body(page).getByLabel('Amount', { exact: false }).fill('10');
         if (action === 'payment') await body(page).getByLabel('Payment method', { exact: false }).selectOption('check');
         else await body(page).locator('select[name="payment_id"]').selectOption(id(7));
-        await body(page).getByLabel(action === 'payment' ? 'Receipt reference' : 'Completed refund reference', { exact: false }).fill('Fictional retained reference.');
+        if (action === 'credit') await body(page).locator('select[name="account_id"]').selectOption(accountId);
+        else await body(page).getByLabel(action === 'payment' ? 'Receipt reference' : 'Completed refund reference', { exact: false }).fill('Fictional retained reference.');
     }
     await body(page).getByLabel('Reason', { exact: false }).fill(reason); return s;
 }
@@ -117,9 +120,10 @@ for (const action of Object.keys(actions)) {
         await expect(body(page)).toContainText(reason); await expect(button(page, 'Confirm decision')).toBeDisabled();
         delete s.faults.current; await button(page, 'Back to fee').click();
         await expect(body(page).getByLabel('Reason', { exact: false })).toHaveValue(reason);
-        if (['payment', 'refund'].includes(action)) {
+        if (['payment', 'refund', 'credit'].includes(action)) {
             await expect(body(page).getByLabel('Amount', { exact: false })).toHaveValue('10.00');
-            await expect(body(page).getByLabel(action === 'payment' ? 'Receipt reference' : 'Completed refund reference', { exact: false })).toHaveValue('Fictional retained reference.');
+            if (action === 'credit') await expect(body(page).locator('select[name="account_id"]')).toHaveValue(accountId);
+            else await expect(body(page).getByLabel(action === 'payment' ? 'Receipt reference' : 'Completed refund reference', { exact: false })).toHaveValue('Fictional retained reference.');
             if (action === 'payment') await expect(body(page).getByLabel('Payment method', { exact: false })).toHaveValue('check');
             else await expect(body(page).locator('select[name="payment_id"]')).toHaveValue(id(7));
         }
@@ -548,3 +552,72 @@ for (const [action, currency] of [['payment', 'JPY'], ['waive', 'USD']]) {
         expect(s.errors).toEqual([]);
     });
 }
+
+test('excess shortcuts prefill exactly the excess and an account credit stays separate from refunds', async ({ page }) => {
+    const s = await fixture(page, 'transcript');
+    s.cleared = true; s.netMinor = 3000; s.used = true;
+    s.payments = [{ payment_id: id(7), minor: 3000, currency: 'USD', method: 'cash', reference: 'Fictional original receipt.' }];
+    s.creditAccounts = [{ id: accountId, term_id: id(31), term_code: '26/FA' }];
+    await open(page, s);
+    const excess = body(page).getByRole('region', { name: 'Resolve the excess payment' });
+    await expect(excess).toContainText('Return or move exactly the excess on this fee: $5.00');
+    await excess.getByRole('button', { name: 'Record a completed refund of the excess', exact: true }).press('Enter');
+    await expect(body(page).locator('select[name="payment_id"]')).toHaveValue(id(7));
+    await expect(body(page).getByLabel('Amount', { exact: false })).toHaveValue('5.00');
+    await expect(body(page).getByLabel('Completed refund reference', { exact: false })).toHaveValue('');
+    await button(page, 'Back to fee').press('Enter');
+    await body(page).getByRole('region', { name: 'Resolve the excess payment' })
+        .getByRole('button', { name: 'Move the excess to the student account', exact: true }).press('Enter');
+    await expect(body(page)).toContainText('No money is returned to the payer.');
+    await expect(body(page).getByLabel('Amount', { exact: false })).toHaveValue('5.00');
+    await body(page).locator('select[name="account_id"]').selectOption(accountId);
+    await body(page).getByLabel('Reason', { exact: false }).fill(reason);
+    await page.setViewportSize({ width: 320, height: 1000 });
+    expect((await new AxeBuilder({ page }).include('#record-drawer').withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
+    await button(page, 'Review decision').press('Enter');
+    await expect(body(page)).toContainText('Student account for term 26/FA');
+    await expect(body(page)).toContainText('Remaining on this receipt after the credit: $25.00');
+    const amount = label => body(page).getByText(label, { exact: true }).locator('xpath=following-sibling::dd[1]');
+    await expect(amount('Net payments on this fee after the credit')).toHaveText('$25.00');
+    expect(await body(page).evaluate(e => e.scrollWidth <= e.clientWidth + 1)).toBe(true);
+    await button(page, 'Confirm decision').press('Enter');
+    await expect(body(page).getByRole('heading', { name: 'Moved to the student account', exact: true })).toBeVisible();
+    await expect(body(page)).toContainText('$5.00 · Student account for term 26/FA');
+    await expect(body(page).getByRole('region', { name: 'Resolve the excess payment' })).toHaveCount(0);
+    const total = body(page).locator('dt').filter({ hasText: 'Total moved to the student account' }).locator('xpath=following-sibling::dd[1]');
+    await expect(total).toHaveText('$5.00');
+    await expect(body(page).getByRole('heading', { name: 'Completed refunds', exact: true })).toHaveCount(0);
+    const commit = s.calls.find(c => c.path.endsWith('/confirm/'));
+    expect(commit.data.action).toBe('credit');
+    expect(commit.data.details).toMatchObject({ payment_id: id(7), minor: 500, account_id: accountId });
+    expect(s.errors).toEqual([]);
+});
+
+for (const [block, text] of [
+    ['no_student', 'Only a person with a student record can receive account credit.'],
+    ['no_account', 'The student has no account in this fee\'s currency.'],
+    ['accounting', 'This fee has no accounting assignment for the active ledger'],
+]) test(`account credit is unavailable and explained when ${block}`, async ({ page }) => {
+    const s = await fixture(page, 'transcript');
+    s.cleared = true; s.netMinor = 3000;
+    s.payments = [{ payment_id: id(7), minor: 3000, currency: 'USD', method: 'cash' }];
+    s.creditBlock = block;
+    await open(page, s);
+    await expect(body(page)).toContainText(text);
+    await expect(button(page, 'Move to student account')).toHaveCount(0);
+    await expect(button(page, 'Move the excess to the student account')).toHaveCount(0);
+    await expect(button(page, 'Record a completed refund of the excess')).toBeVisible();
+});
+
+for (const [ended, text] of [['cancelled', 'The transcript request this fee paid for was cancelled.'],
+    ['withdrawn', 'The application this fee paid for was withdrawn.']]) test(`staff see that a ${ended} service leaves the refund to the institution`, async ({ page }) => {
+    const s = await fixture(page, ended === 'cancelled' ? 'transcript' : 'application');
+    s.cleared = true; s.netMinor = 2500; s.used = true; s.serviceEnded = ended;
+    s.payments = [{ payment_id: id(7), minor: 2500, currency: 'USD', method: 'cash' }];
+    await open(page, s);
+    const notice = body(page).locator('.alert-info').filter({ hasText: text });
+    await expect(notice).toContainText('Nothing is refunded automatically.');
+    await expect(button(page, 'Record completed refund')).toBeVisible();
+    expect(s.calls.filter(c => c.path.endsWith('/confirm/'))).toHaveLength(0);
+    expect((await new AxeBuilder({ page }).include('#record-drawer').withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
+});

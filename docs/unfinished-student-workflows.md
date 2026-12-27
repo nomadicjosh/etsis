@@ -553,7 +553,8 @@ See the [admissions and student services roadmap](development-roadmap.md#4-admis
 - [x] [Verify the source of a selected partial refund after the history audit](service-fees.md#trace-a-payment-from-fee-history). Refuse inconsistent fee evidence and reopen the original refund after rollback.
 - [x] Trace [payments, waivers and corrections](service-fees.md#trace-a-payment-from-fee-history) through later refunds and reassessments. Verify the original currency and balance in owner and staff views.
 - [x] [Trace a service-fee journal to its fee](service-fees.md#open-the-original-fee-from-reconciliation), check the student privacy notice and return to reconciliation. Clear mismatched details before opening history.
-- [ ] Complete remaining service-fee refund and reassessment cases. Keep an account credit, cash refund and original charge distinct.
+- [x] [Move paid fee money to the student account](service-fees.md#move-paid-money-to-the-student-account) as a credit, distinct from a completed refund and the original charge. [Resolve exactly the excess](service-fees.md#resolve-an-excess-payment), and show staff when the [paid service was cancelled or withdrawn](service-fees.md#a-cancelled-request-or-withdrawn-application).
+- [ ] Correct a mistakenly recorded staff payment, completed refund or account credit on a service fee, with the original kept and the reason attributed.
 - [x] [Return to the selected 1098-T page](student-tax-form-requests.md#check-a-request) after review or cancellation. Verify earlier pages, empty queues, privacy clearing and keyboard focus.
 - [x] Verify the private 1098-T continuation against the linked student account and refuse the page if the continuation account changes during the audit.
 - [x] [Check saved 1098-T requests and office outcomes by reference](student-tax-form-requests.md#find-a-confirmation-by-reference) after an interrupted confirmation or closing the browser.

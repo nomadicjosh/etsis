@@ -143,6 +143,38 @@ final readonly class SqlServiceFeeRepository implements ServiceFeeRepository
             );
         }
     }
+    public function creditAccounts(EntityId $student, string $currency): array
+    {
+        $q = $this->sql->quote(...);
+        return array_map(static fn(array $row): array => [
+            'id' => (string) $row['id'],
+            'term_id' => (string) $row['term_id'],
+            'term_code' => (string) $row['term_code'],
+        ], $this->sql->fetch(
+            'SELECT a.' . $q('id') . ', a.' . $q('term_id') . ', t.' . $q('code') . ' AS ' . $q('term_code')
+            . ' FROM ' . $q('sis_student_accounts') . ' a JOIN ' . $q('sis_terms') . ' t ON t.' . $q('id')
+            . ' = a.' . $q('term_id') . ' WHERE a.' . $q('student_id') . ' = ? AND a.' . $q('currency') . ' = ?'
+            . ' ORDER BY a.' . $q('id') . ' DESC',
+            [$student->value, $currency],
+            25,
+        ));
+    }
+
+    public function serviceEnded(string $purpose, EntityId $target): ?string
+    {
+        FeeSchema::purpose($purpose);
+        $row = $this->sql->rows(
+            $purpose === 'application' ? 'sis_applications' : 'sis_transcript_requests',
+            ['id' => $target->value],
+            1,
+        )[0] ?? null;
+        return match ([$purpose, $row['status'] ?? null]) {
+            ['application', 'withdrawn'] => 'withdrawn',
+            ['transcript', 'cancelled'] => 'cancelled',
+            default => null,
+        };
+    }
+
     public function page(
         EntityId $person,
         ?EntityId $owner,

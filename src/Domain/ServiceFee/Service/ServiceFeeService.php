@@ -34,6 +34,9 @@ final readonly class ServiceFeeService
 {
     public const string MANAGE = "sis:fees:manage";
     public const string CONFIGURE = "sis:fees:configure";
+    /** Moving fee money to a student account also changes that account. */
+    public const string CREDIT = 'sis:finance:post';
+    private const array DECISIONS = ['payment', 'waive', 'void_waiver', 'refund', 'credit', 'reassess'];
     public function __construct(
         private ServiceFeeRepository $records,
         private ServiceFeeLedger $ledger,
@@ -49,6 +52,7 @@ final readonly class ServiceFeeService
         private ReviewProof $proofs,
         private \Domain\User\Service\OwnerEmailVerification $verification,
         private PaymentRepository $payments,
+        private \Domain\Finance\Repository\AccountRepository $accounts,
     ) {
     }
     public function policies(): array
@@ -361,6 +365,14 @@ final readonly class ServiceFeeService
                     }
                 }
             }
+            if ($channel === 'staff') {
+                $context += $this->creditOptions($root, $person, $actor);
+                $ended = $s['applied_to'] === null
+                    ? null : $this->records->serviceEnded($a['purpose'], new EntityId($s['applied_to']));
+                if ($ended !== null) {
+                    $context['service_ended'] = $ended;
+                }
+            }
             $currentPolicy = $this->records->policy($a['purpose']);
             $policyChanged = $currentPolicy->revision !== $a['policy']['revision'];
             if ($channel === 'staff' && $policyChanged) {
@@ -427,8 +439,41 @@ final readonly class ServiceFeeService
                         $s["refunds"],
                     ),
                 ),
+                'credits' => array_values(array_map(
+                    static fn(array $r): array => array_intersect_key($r, array_flip(
+                        $channel === 'staff' ? ['payment_id', 'minor', 'account_id'] : ['payment_id', 'minor']
+                    )),
+                    $s['credits'] ?? [],
+                )),
             ];
         });
+    }
+
+    /**
+     * Staff choices for moving paid money to the student account: the accounts in the fee currency, or why
+     * none can receive it. Only for staff who may also read the student and post to accounts.
+     *
+     * @return array<string, mixed>
+     */
+    private function creditOptions(ServiceFee $root, EntityId $person, EntityId $actor): array
+    {
+        try {
+            $this->creditDuty($actor);
+        } catch (AccessDeniedException) {
+            return [];
+        }
+        $state = $root->state();
+        if ($state['payments'] === []) {
+            return [];
+        }
+        $block = $this->creditBlock($root, $person);
+        if ($block !== null) {
+            return ['credit_block' => $block];
+        }
+        $student = $this->admissions->studentForPerson($person) ?? throw new AccessDeniedException();
+        $accounts = $this->records->creditAccounts($student, $state['assessment']['policy']['currency']);
+        $this->creditDuty($actor);
+        return $accounts === [] ? ['credit_block' => 'no_account'] : ['credit_accounts' => $accounts];
     }
     public function page(
         EntityId $person,
@@ -568,7 +613,7 @@ final readonly class ServiceFeeService
                 if (($payment['action'] ?? null) !== 'payment' || $payment['version'] !== $paymentVersion) {
                     throw new RecordNotFoundException();
                 }
-                $refund = $return = 0;
+                $refund = $credit = $return = 0;
                 $selected = [];
                 $adjustments = [];
                 foreach (array_reverse($events) as $item) {
@@ -580,15 +625,15 @@ final readonly class ServiceFeeService
                         'minor' => $item['minor'],
                         'currency' => $item['currency'],
                     ];
-                    if ($item['action'] === 'refund') {
-                        $refund += $item['minor'];
-                    } else {
-                        $return += $item['minor'];
-                    }
+                    match ($item['action']) {
+                        'refund' => $refund += $item['minor'],
+                        'credit' => $credit += $item['minor'],
+                        default => $return += $item['minor'],
+                    };
                     if ($item['version'] === $adjustmentVersion) {
                         $selected = [
                             'adjustment' => $item,
-                            'payment_net_after_minor' => $payment['minor'] - $refund - $return,
+                            'payment_net_after_minor' => $payment['minor'] - $refund - $credit - $return,
                         ];
                     }
                 }
@@ -600,6 +645,7 @@ final readonly class ServiceFeeService
                     'payment' => $payment,
                     'adjustments' => $adjustments,
                     'refund_minor' => $refund,
+                    ...($credit === 0 ? [] : ['credit_minor' => $credit]),
                     'bank_return_minor' => $return,
                     ...$selected,
                 ];
@@ -620,7 +666,7 @@ final readonly class ServiceFeeService
         string $reason,
     ): array {
         $this->reason($reason);
-        if (!in_array($action, ["payment", "waive", "void_waiver", "refund", "reassess"], true)) {
+        if (!in_array($action, self::DECISIONS, true)) {
             throw new AccessDeniedException();
         }
         $data = $this->show($fee, "staff");
@@ -644,14 +690,16 @@ final readonly class ServiceFeeService
                 throw new ValidationException([['field' => 'fee',
                     'message' => trans('Review the current published fee policy.')]]);
             }
-            $details = $action === 'reassess'
-                ? $this->reassessment($root, $fee, $person)
-                : $this->details(
+            $details = match ($action) {
+                'reassess' => $this->reassessment($root, $fee, $person),
+                'credit' => $this->creditDetails($root, $details, $person, $actor),
+                default => $this->details(
                     $action,
                     $details,
                     $operation,
                     $root->state()["assessment"]["policy"]["currency"],
-                );
+                ),
+            };
             $this->probe($root, $operation, $action, $details, $reason, $actor);
             if ($action === 'reassess') {
                 $details = $this->publicReassessment($details);
@@ -777,7 +825,7 @@ final readonly class ServiceFeeService
     ): array {
         $this->reason($reason);
         if (
-            !in_array($action, ["payment", "waive", "void_waiver", "refund", "reassess"], true) ||
+            !in_array($action, self::DECISIONS, true) ||
             ($action === "payment" &&
                 (($details["channel"] ?? null) !== "staff" ||
                     ($details["payment_id"] ?? null) !== $operation->value))
@@ -803,6 +851,9 @@ final readonly class ServiceFeeService
         ): array {
             $this->admissions->lockPerson($person);
             $this->authorize($person, "staff", $actor);
+            if ($action === 'credit') {
+                $this->creditDuty($actor);
+            }
             $root = $this->ledger->load($fee);
             if ($root->state()['assessment']['person_id'] !== $person->value) {
                 throw new AccessDeniedException();
@@ -868,7 +919,17 @@ final readonly class ServiceFeeService
                     $this->records->lockPolicy($root->state()['assessment']['purpose']);
                 }
                 $this->same($revision, FeeSchema::hash($root->state()));
-                $posted = $action === 'reassess' ? $this->reassessment($root, $fee, $person) : $details;
+                $posted = match ($action) {
+                    'reassess' => $this->reassessment($root, $fee, $person),
+                    'credit' => $this->creditDetails($root, array_intersect_key(
+                        $details,
+                        array_flip(['payment_id', 'minor', 'account_id'])
+                    ), $person, $actor),
+                    default => $details,
+                };
+                if ($action === 'credit') {
+                    $this->same(FeeSchema::hash($details), FeeSchema::hash($posted));
+                }
                 if ($action === 'reassess') {
                     $this->same(FeeSchema::hash($details), FeeSchema::hash($this->publicReassessment($posted)));
                 }
@@ -902,21 +963,28 @@ final readonly class ServiceFeeService
                 $details = $posted;
             }
             $s = $root->state();
+            $context = new EventContext(
+                $actor,
+                $this->clock->now(),
+                $operation,
+                new EntityId($s["decision_id"]),
+                trim($reason),
+            );
             $this->ledger->record(
                 $fee,
                 $operation,
                 $action,
                 $details,
                 $root->playhead(),
-                new EventContext(
-                    $actor,
-                    $this->clock->now(),
-                    $operation,
-                    new EntityId($s["decision_id"]),
-                    trim($reason),
-                ),
+                $context,
             );
+            if ($action === 'credit' && !$accepted) {
+                $this->postCredit($fee, $operation, $details, $context);
+            }
             $this->authorize($person, "staff", $actor);
+            if ($action === 'credit') {
+                $this->creditDuty($actor);
+            }
             return $result;
         });
     }
@@ -1162,6 +1230,97 @@ final readonly class ServiceFeeService
             ]);
         }
     }
+    /** Same-actor student read and account posting duties, in addition to fee and person management. */
+    private function creditDuty(EntityId $actor): void
+    {
+        if (
+            $this->access->requirePermission(self::CREDIT)->value !== $actor->value
+            || $this->access->requirePermission('sis:student:read')->value !== $actor->value
+        ) {
+            throw new AccessDeniedException();
+        }
+    }
+
+    /** Why paid money on this fee cannot move to a student account now, or null when it can. */
+    private function creditBlock(ServiceFee $root, EntityId $person): ?string
+    {
+        if ($this->admissions->studentForPerson($person) === null) {
+            return 'no_student';
+        }
+        return $this->ledger->creditReady($root) ? null : 'accounting';
+    }
+
+    /** @return array{payment_id:string,minor:int,currency:string,account_id:string,student_id:string} */
+    private function creditDetails(ServiceFee $root, array $input, EntityId $person, EntityId $actor): array
+    {
+        $this->creditDuty($actor);
+        if (
+            count($input) !== 3 || array_diff(array_keys($input), ['payment_id', 'minor', 'account_id']) !== []
+            || !is_string($input['payment_id']) || !is_string($input['account_id']) || !is_int($input['minor'])
+        ) {
+            throw new ValidationException([['field' => 'account_id',
+                'message' => trans('Choose the receipt, amount and student account for this credit.')]]);
+        }
+        $student = $this->admissions->studentForPerson($person);
+        $block = $this->creditBlock($root, $person);
+        $currency = $root->state()['assessment']['policy']['currency'];
+        try {
+            $account = $this->accounts->get(new \Domain\Finance\ValueObject\AccountId($input['account_id']));
+        } catch (RecordNotFoundException | \InvalidArgumentException) {
+            $account = null;
+        }
+        if (
+            $block !== null || $student === null || $account === null
+            || $account->studentId()->value !== $student->value || $account->balance()->currency !== $currency
+        ) {
+            throw new ValidationException([['field' => 'account_id', 'message' => match ($block) {
+                'no_student' => trans('Only a person with a student record can receive account credit.'),
+                'accounting' => trans(
+                    'This fee has no accounting assignment for the active ledger. Record a completed refund instead.'
+                ),
+                default => trans('Choose one of this student\'s accounts in the fee currency.'),
+            }]]);
+        }
+        return [
+            'payment_id' => $input['payment_id'],
+            'minor' => $input['minor'],
+            'currency' => $currency,
+            'account_id' => $input['account_id'],
+            'student_id' => $student->value,
+        ];
+    }
+
+    /** Posts the credit to the student account in the same transaction and context as the fee decision. */
+    private function postCredit(EntityId $fee, EntityId $operation, array $details, EventContext $context): void
+    {
+        $decision = $this->ledger->latest($fee);
+        $payload = $decision->event->payload();
+        if ($payload['operation_id'] !== $operation->value || $payload['action'] !== 'credit') {
+            throw new ConcurrentModificationException('This fee changed. Review it again.');
+        }
+        $credit = new \Domain\ServiceFee\ValueObject\FeeCredit([
+            'fee_id' => $fee->value,
+            'event_id' => (string) $decision->event->eventId(),
+            'operation_id' => $operation->value,
+            'payment_id' => $details['payment_id'],
+            'account_id' => $details['account_id'],
+            'minor' => $details['minor'],
+            'currency' => $details['currency'],
+        ]);
+        $account = $this->accounts->get(new \Domain\Finance\ValueObject\AccountId($details['account_id']));
+        if ($account->studentId()->value !== $details['student_id']) {
+            throw new ConcurrentModificationException('This fee changed. Review it again.');
+        }
+        $account->post(
+            $credit->operation(),
+            \Domain\Finance\Enum\EntryType::Payment,
+            new \Domain\Finance\ValueObject\Money($details['minor'], $details['currency']),
+            $context->actor ?? throw new AccessDeniedException(),
+            source: $credit->accountSource(),
+        );
+        $this->accounts->save($account, $context);
+    }
+
     private function reason(string $reason): void
     {
         if (

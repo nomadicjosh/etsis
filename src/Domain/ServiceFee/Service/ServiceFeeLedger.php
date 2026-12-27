@@ -80,7 +80,10 @@ final readonly class ServiceFeeLedger
         return $root;
     }
 
-    /** The fee balance immediately after a payment, waiver, correction, refund or bank return, before any later decisions. */
+    /**
+     * The fee balance immediately after a payment, waiver, correction, refund, account credit or bank return,
+     * before any later decisions.
+     */
     private static function adjustmentBalance(ServiceFee $state): array
     {
         $facts = $state->state();
@@ -113,7 +116,7 @@ final readonly class ServiceFeeLedger
                     $action = $payload['action'];
                     if (
                         $stored->context->actor?->value !== $actor->value
-                        || !in_array($action, ['payment', 'waive', 'void_waiver', 'refund', 'reassess'], true)
+                        || !in_array($action, ['payment', 'waive', 'void_waiver', 'refund', 'credit', 'reassess'], true)
                         || ($action === 'payment' && ($details['channel'] ?? null) !== 'staff')
                     ) {
                         throw new RecordNotFoundException();
@@ -135,9 +138,10 @@ final readonly class ServiceFeeLedger
                             'currency' => $details['policy']['currency'],
                         ] : []),
                         ...($action === 'void_waiver' ? ['waiver_id' => $details['waiver_id']] : []),
-                        'payment_id' => $action === 'refund' ? $details['payment_id'] : null,
+                        'payment_id' => in_array($action, ['refund', 'credit'], true) ? $details['payment_id'] : null,
+                        ...($action === 'credit' ? ['account_id' => $details['account_id']] : []),
                         'net_minor' => $state->net(),
-                        ...(in_array($action, ['payment', 'waive', 'void_waiver', 'refund'], true)
+                        ...(in_array($action, ['payment', 'waive', 'void_waiver', 'refund', 'credit'], true)
                             ? ['balance_after' => self::adjustmentBalance($state)] : []),
                         'recorded_at' => $stored->recordedAt->format(DATE_ATOM),
                     ];
@@ -209,11 +213,11 @@ final readonly class ServiceFeeLedger
                     'reason' => $includeReasons ? $stored->context->reason : null,
                     'minor' => match ($action) {
                         'waive' => $due,
-                        'payment', 'refund', 'bank_return', 'void_waiver' => $details['minor'],
+                        'payment', 'refund', 'credit', 'bank_return', 'void_waiver' => $details['minor'],
                         default => null,
                     },
                     'net_minor' => $state->net(),
-                    ...(in_array($action, ['payment', 'waive', 'void_waiver', 'refund', 'bank_return'], true)
+                    ...(in_array($action, ['payment', 'waive', 'void_waiver', 'refund', 'credit', 'bank_return'], true)
                         ? [
                             'currency' => $state->state()['assessment']['policy']['currency'],
                             'balance_after' => self::adjustmentBalance($state),
@@ -226,7 +230,7 @@ final readonly class ServiceFeeLedger
                     'waiver_version' => $action === 'void_waiver'
                         ? $waivers[$details['waiver_id']] ?? throw new CorruptHistoryException()
                         : null,
-                    'payment_version' => in_array($action, ['refund', 'bank_return'], true)
+                    'payment_version' => in_array($action, ['refund', 'credit', 'bank_return'], true)
                         ? $payments[$details['payment_id']] ?? throw new CorruptHistoryException()
                         : null,
                 ];
@@ -308,6 +312,18 @@ final readonly class ServiceFeeLedger
         $this->posting->advance($before, $root, $stored, $context);
         $this->records->save($root, $expected);
         return $root;
+    }
+
+    /** Whether account credit from this fee can be placed in the ledger for its currency. */
+    public function creditReady(ServiceFee $root): bool
+    {
+        return $this->posting->creditReady($root);
+    }
+
+    /** The fee's latest protected decision, read in the caller's transaction. */
+    public function latest(EntityId $fee): StoredEvent
+    {
+        return $this->history->latest(self::stream($fee)) ?? throw new CorruptHistoryException();
     }
 
     public function details(ServiceFee $root, string $action, array $details): array

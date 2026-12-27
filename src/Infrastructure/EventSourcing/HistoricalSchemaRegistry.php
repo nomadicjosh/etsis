@@ -2277,6 +2277,27 @@ final readonly class HistoricalSchemaRegistry
                     }
                     continue;
                 }
+                if ($name === 'service_fee_credit') {
+                    if (
+                        !is_array($value) || $class !== \Domain\Finance\Event\AccountEntryWasPosted::class ||
+                        $payload['type'] !== 'payment' || ($metadata['staff_recorded'] ?? false) ||
+                        isset($metadata['aid_receipt']) || isset($metadata['pell_receipt']) ||
+                        isset($metadata['pell_cash_receipt']) || isset($metadata['gateway_receipt']) ||
+                        isset($metadata['payment_details']) || isset($metadata['invoice_charge']) ||
+                        isset($metadata['refund_allocations'])
+                    ) {
+                        throw new CorruptHistoryException();
+                    }
+                    $credit = new \Domain\ServiceFee\ValueObject\FeeCredit($value);
+                    if (
+                        $credit->operation()->value !== $payload['operation_id'] ||
+                        $value['account_id'] !== (string) $stream->aggregateId ||
+                        $value['minor'] !== $payload['minor'] || $value['currency'] !== $payload['currency']
+                    ) {
+                        throw new CorruptHistoryException();
+                    }
+                    continue;
+                }
                 if ($name === 'aid_return') {
                     if ($class !== \Domain\Finance\Event\AccountEntryWasReversed::class || !is_string($value)) {
                         throw new CorruptHistoryException();

@@ -482,7 +482,10 @@ final readonly class LedgerControl
             }
             $external = AccountSource::recorded($event->metadata());
             if ($external !== null) {
-                $placement = $this->sources->posting($event, $external, $definition);
+                // Fee credits belong to the core fee context; other sources to their installed context.
+                $placement = $external->key === \Domain\ServiceFee\ValueObject\FeeCredit::KEY
+                ? $this->feeCredit($event, $external, $definition)
+                : $this->sources->posting($event, $external, $definition);
                 if ($placement->counterpart['id'] === $receivable) {
                     throw new CorruptHistoryException();
                 }
@@ -950,6 +953,44 @@ final readonly class LedgerControl
 
     private function feeLines(StoredEvent $source): array
     {
+        [$before, $after, $payload] = $this->feeDecision($source);
+        return \Domain\ServiceFee\ValueObject\FeeAccounting::lines($before, $after, $payload);
+    }
+
+    /** Verifies account credit moved from a paid fee against that fee's protected decision. */
+    private function feeCredit(
+        DomainEvent $event,
+        #[\SensitiveParameter] AccountSource $source,
+        array $definition,
+    ): \Domain\Finance\ValueObject\SourcePostingTarget {
+        $credit = new \Domain\ServiceFee\ValueObject\FeeCredit($source->facts);
+        $f = $credit->facts;
+        $decision = $this->evidence->recordedEvent(new EntityId($f['event_id']));
+        $posting = $this->evidence->recordedEvent(new EntityId((string) $event->eventId()));
+        [$before, $after, $payload] = $this->feeDecision($decision);
+        $d = $payload['details'];
+        $p = $event->payload();
+        if (
+            $payload['action'] !== 'credit' || (string) $decision->event->aggregateId() !== $f['fee_id']
+            || $payload['operation_id'] !== $f['operation_id'] || $p['operation_id'] !== $f['operation_id']
+            || $d['payment_id'] !== $f['payment_id'] || $d['account_id'] !== $f['account_id']
+            || $d['account_id'] !== (string) $event->aggregateId() || $d['minor'] !== $f['minor']
+            || $p['type'] !== 'payment' || $p['minor'] !== $d['minor'] || $p['currency'] !== $d['currency']
+            || $d['currency'] !== $f['currency'] || $definition['currency'] !== $d['currency']
+            || $decision->context->describe() !== $posting->context->describe()
+        ) {
+            throw new CorruptHistoryException();
+        }
+        [$counterpart, $offsets] = \Domain\ServiceFee\ValueObject\FeeAccounting::credit($before, $after, $payload);
+        if ($counterpart['id'] === $definition['receivable']['id']) {
+            throw new CorruptHistoryException();
+        }
+        return new \Domain\Finance\ValueObject\SourcePostingTarget($counterpart, $offsets);
+    }
+
+    /** @return array{array<string, mixed>, array<string, mixed>, array<string, mixed>} */
+    private function feeDecision(StoredEvent $source): array
+    {
         if (!$source->event instanceof \Domain\ServiceFee\Event\ServiceFeeDecisionWasRecorded) {
             throw new CorruptHistoryException();
         }
@@ -977,11 +1018,7 @@ final readonly class LedgerControl
                         throw new CorruptHistoryException();
                     }
                     $this->validateDecision($configuration);
-                    return \Domain\ServiceFee\ValueObject\FeeAccounting::lines(
-                        $before,
-                        $after,
-                        $stored->event->payload()
-                    );
+                    return [$before, $after, $stored->event->payload()];
                 }
                 if ($stored->event->playhead() >= $source->event->playhead()) {
                     throw new CorruptHistoryException();

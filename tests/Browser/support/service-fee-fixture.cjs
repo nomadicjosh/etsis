@@ -2,7 +2,7 @@ const id = n => String(n).padStart(26, '0');
 const person = id(3), student = id(4), feeId = id(5);
 const program = '01K00000000000000000000001', term = '01K00000000000000000000002';
 async function fixture(page, purpose = 'application') {
-    const state = { calls: [], errors: [], cleared: false, waived: false, used: false, methods: ['card'], pending: null, denied: false, bankReturns: [], faults: {}, gates: {}, payments: [], refunds: [], receipts: new Set(), netMinor: null, version: 1, reviews: 0, transcriptRequests: [] };
+    const state = { calls: [], errors: [], cleared: false, waived: false, used: false, methods: ['card'], pending: null, denied: false, bankReturns: [], faults: {}, gates: {}, payments: [], refunds: [], credits: [], receipts: new Set(), netMinor: null, version: 1, reviews: 0, transcriptRequests: [] };
     const policy = { revision: 1, minor: 2500, currency: 'USD', waivers: true };
     state.policy = policy;
     state.policies = { application: { ...policy, purpose: 'application' }, transcript: { ...policy, purpose: 'transcript' } };
@@ -11,7 +11,9 @@ async function fixture(page, purpose = 'application') {
         target: purpose === 'application' ? { program_id: program, term_id: term } : { student_id: student }, policy,
         ...(state.waived && state.waiverId ? { correctable_waiver_id: state.waiverId } : {}),
         cleared: state.cleared, waived: state.waived, net_minor: state.netMinor ?? (state.cleared && !state.waived ? 2500 : 0),
-        applied_to: state.used ? id(6) : null, version: state.version, payments: state.payments, refunds: state.refunds, bank_returns: state.bankReturns, methods: state.methods, pending: state.pending, available_minor: state.pending ? 0 : 2500 });
+        applied_to: state.used ? id(6) : null, version: state.version, payments: state.payments, refunds: state.refunds, credits: state.credits, bank_returns: state.bankReturns, methods: state.methods, pending: state.pending, available_minor: state.pending ? 0 : 2500,
+        ...(state.creditAccounts ? { credit_accounts: state.creditAccounts } : {}), ...(state.creditBlock ? { credit_block: state.creditBlock } : {}),
+        ...(state.serviceEnded ? { service_ended: state.serviceEnded } : {}) });
     page.on('pageerror', error => state.errors.push(error.message));
     await page.route(/\/(sis|portal\/api)\//, async route => {
         const r = route.request(), path = new URL(r.url()).pathname;
@@ -73,6 +75,7 @@ async function fixture(page, purpose = 'application') {
             result = { items: [{ version: 1, action: 'assess', policy: fee().policy, minor: null, net_minor: 0, payment_version: null, recorded_at: '2026-08-10T10:00:00Z',
                 reason: path.startsWith('/sis/') ? 'Fictional assessment.' : null }], next_before: null };
             Object.assign(result, { fee_id: state.wrongHistory ? id(99) : path.split('/').at(-3), before: data.before ?? 201 });
+            if (state.historyItems) result.items = state.historyItems;
             if (state.historyPages && data.before === 201) {
                 result.items = Array.from({ length: 20 }, (_, i) => ({ version: 21 - i, action: 'payment', currency: 'USD', minor: 10, net_minor: (20 - i) * 10, payment_version: null,
                     balance_after: { basis: 'quote', quote_minor: 2500, due_minor: 2500 - (20 - i) * 10, excess_minor: 0 },
@@ -80,7 +83,8 @@ async function fixture(page, purpose = 'application') {
                 result.next_before = 2;
             }
         }
-        else if (path.endsWith(`/service-fees/${feeId}/review/`)) result = { fee_id: feeId, operation_id: id(20 + ++state.reviews), action: data.action, details: data.details,
+        else if (path.endsWith(`/service-fees/${feeId}/review/`)) result = { fee_id: feeId, operation_id: id(20 + ++state.reviews), action: data.action,
+            details: data.action === 'credit' ? { ...data.details, currency: 'USD', student_id: student } : data.details,
             reason: data.reason, revision: 'a'.repeat(64), review_token: `fictional-fee-review-${state.reviews}`, summary: fee() };
         else if (path.endsWith(`/service-fees/${feeId}/confirm/`)) {
             if (!state.receipts.has(data.operation_id)) {
@@ -90,6 +94,9 @@ async function fixture(page, purpose = 'application') {
                 else if (data.action === 'payment') {
                     state.payments.push({ ...data.details, payment_id: data.operation_id, currency: 'USD' });
                     state.netMinor = (state.netMinor || 0) + data.details.minor;
+                } else if (data.action === 'credit') {
+                    const { payment_id, minor, account_id } = data.details;
+                    state.credits.push({ payment_id, minor, account_id }); state.netMinor -= minor;
                 } else {
                     state.refunds.push(data.details); state.netMinor -= data.details.minor;
                 }

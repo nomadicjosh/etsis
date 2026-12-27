@@ -12,7 +12,8 @@ use InvalidArgumentException;
 use LogicException;
 
 /**
- * Protected facts for an account posting funded outside the student account, such as aid or grants.
+ * Protected facts for an account posting funded outside the student account, such as aid, grants or
+ * money moved from a paid application or transcript fee.
  * Finance recognizes the recorded metadata keys and enforces the generic posting contract. The context that
  * owns a source registers its meaning through AccountSourceKind; Finance never depends on that context.
  */
@@ -23,7 +24,7 @@ final readonly class AccountSource implements \JsonSerializable
      * them remains source-bound when its originating context is not installed, so it is never treated as an
      * ordinary refundable payment.
      */
-    public const array KEYS = ['aid_receipt', 'pell_receipt', 'pell_cash_receipt'];
+    public const array KEYS = ['aid_receipt', 'pell_receipt', 'pell_cash_receipt', 'service_fee_credit'];
 
     /** Reversal metadata keys that retain an originating return, keyed by the returnable source key. */
     public const array RETURN_KEYS = ['aid_receipt' => 'aid_return'];

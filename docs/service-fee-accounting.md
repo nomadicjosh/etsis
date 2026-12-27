@@ -39,6 +39,18 @@ For a USD 25.00 fee with the default acceptance policy:
 
 Under receipt-time recognition, the initial receipt credits income directly, up to the quoted amount. Excess receipts stay in the liability account. A refund first reduces excess liability as applicable, then recognized income. Before acceptance under the default policy, refunds reduce the liability. Recognition is always limited to actual net collected money and the original quoted fee. For example, a USD 10.00 receipt plus an authorized waiver of the remaining USD 15.00 recognizes only USD 10.00 when accepted; it does not invent income for the waived balance.
 
+### Move money to the student account
+
+Moving paid fee money to the student account returns no cash. The fee decision posts no journal of its own. The student account posts one balanced journal in the same transaction:
+
+| Fee state at the move | Debit | Credit |
+| --- | --- | --- |
+| Before recognition, or excess beyond the quote | Unearned fees: amount | Accounts receivable: amount |
+| After recognition, reducing recognized income | Selected fee income: amount | Accounts receivable: amount |
+| Partly excess, partly recognized | Unearned fees and selected fee income, split as a refund would be | Accounts receivable: amount |
+
+Income moves exactly as a completed refund of the same amount would, under either recognition method. The difference is the credit side: accounts receivable instead of the original receipt asset. The student account then holds an ordinary credit balance. A later account refund uses the account’s refund counterpart. Moving money is refused when the fee has no accounting assignment for an active ledger. Period-close verification checks the journal against the recorded fee decision.
+
 Online receipts debit the **clearing asset retained by their checkout**, overriding the staff receipt asset. Staff receipts use the asset retained by their quote. Refund entries use the original receipt's asset. These are gross accounting entries; recording a completed refund does not ask Stripe or a bank to send money. Subsequent bank transfers, payouts, processor charges and fee credits require their own reconciled accounting effects.
 
 In **Journals**, an automatic fee journal offers **Open service fee** when the staff member also has the existing person/fee management duties. The fee opens with a **Back to journal** control; the journal retains its return to period verification. Automatic journals cannot be reversed independently of their fee source. Existing completed-refund workflows remain available; further fee correction/exception-disposition tools are separate work.
