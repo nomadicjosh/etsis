@@ -25,6 +25,7 @@ final readonly class ReviewTranscriptDeliveryQueryHandler implements QueryHandle
             $query->deliveredAt,
             $query->evidence,
             $query->release,
+            $query->holdRelease,
         );
     }
 }

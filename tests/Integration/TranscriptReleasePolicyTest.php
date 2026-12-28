@@ -262,6 +262,7 @@ final class TranscriptReleasePolicyTest extends TestCase
         self::assertSame([
             'revision' => 0, 'checks' => [], 'include_standing' => false, 'standing_definitions' => null,
             'standing_presentation' => ['periods' => 'through_cutoff', 'show_dates' => true],
+            'hold_rules' => ['hold_codes' => [], 'balance_limit' => null],
         ], $setup->current());
         $history = $t->sis->sql->rows('sis_history_events');
         $check = $this->check();

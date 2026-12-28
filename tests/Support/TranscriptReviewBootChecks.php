@@ -33,7 +33,8 @@ $policy = json_decode((string) $policyResponse->getBody(), true, flags: JSON_THR
 if (
     $policyResponse->getStatusCode() !== 200 ||
     $policy !== ['revision' => 0, 'checks' => [], 'include_standing' => false, 'standing_definitions' => null,
-            'standing_presentation' => ['periods' => 'through_cutoff', 'show_dates' => true]] ||
+            'standing_presentation' => ['periods' => 'through_cutoff', 'show_dates' => true],
+            'hold_rules' => ['hold_codes' => [], 'balance_limit' => null]] ||
     !str_contains($policyResponse->getHeaderLine('Cache-Control'), 'no-store')
 ) {
     throw new RuntimeException('The institutional release policy read lost its private provider boundary.');

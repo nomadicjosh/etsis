@@ -13,6 +13,7 @@ use Domain\Shared\Security\StudentAccess;
 use Domain\Shared\ValueObject\EntityId;
 use Domain\Student\Repository\StudentStandingRepository;
 use Domain\Transcript\Repository\TranscriptReleasePolicyRepository;
+use Domain\Transcript\ValueObject\TranscriptHoldRules;
 use Domain\Transcript\ValueObject\TranscriptReleasePolicy;
 use Domain\Transcript\ValueObject\TranscriptStandingPresentation;
 
@@ -44,7 +45,8 @@ final readonly class TranscriptReleasePolicyService
         $this->authorize($actor);
         $labels = $this->standings->definitionLabels($policy->standingDefinitions ?? []);
         $this->authorize($actor);
-        return $policy->describe() + ($policy->standingDefinitions === null ? [] : ['standing_choices' => $labels]);
+        $choices = $policy->standingDefinitions === null ? [] : ['standing_choices' => $labels];
+        return self::answer($policy) + $choices;
     }
 
     /**
@@ -62,7 +64,7 @@ final readonly class TranscriptReleasePolicyService
             $policy = $this->records->current();
             $this->records->assertCurrent($policy);
             $this->authorize($actor, true);
-            return $policy->describe();
+            return self::answer($policy);
         });
     }
 
@@ -74,16 +76,19 @@ final readonly class TranscriptReleasePolicyService
         bool $includeStanding,
         ?array $standingDefinitions,
         TranscriptStandingPresentation $standingPresentation,
+        ?TranscriptHoldRules $holdRules = null,
     ): array {
         $actor = $this->authorize(write: true);
-        $next = new TranscriptReleasePolicy(
+        $proposed = static fn(TranscriptHoldRules $rules): TranscriptReleasePolicy => new TranscriptReleasePolicy(
             $revision + 1,
             $checks,
             $includeStanding,
             $standingDefinitions,
-            $standingPresentation
+            $standingPresentation,
+            $rules,
         );
-        return $this->transactions->run(function () use ($revision, $next, $actor): array {
+        $proposed($holdRules ?? new TranscriptHoldRules());
+        return $this->transactions->run(function () use ($revision, $proposed, $holdRules, $actor): array {
             $this->permissions->lock();
             $this->records->lock();
             $this->authorize($actor, true);
@@ -91,15 +96,17 @@ final readonly class TranscriptReleasePolicyService
             if ($current->revision !== $revision) {
                 throw new ConcurrentModificationException("Reload release-check setup before saving.");
             }
+            $next = $proposed($holdRules ?? $current->holdRules);
             $this->records->assertCurrent($current);
             $this->selected($next->standingDefinitions);
             if (
                 $current->checks === $next->checks && $current->includeStanding === $next->includeStanding
                 && $current->standingDefinitions === $next->standingDefinitions
                 && $current->standingPresentation->describe() === $next->standingPresentation->describe()
+                && $current->holdRules->describe() === $next->holdRules->describe()
             ) {
                 $this->authorize($actor, true);
-                return $current->describe();
+                return self::answer($current);
             }
             $this->records->save($next, $revision);
             $this->audit->record(
@@ -107,10 +114,17 @@ final readonly class TranscriptReleasePolicyService
                 "transcript.release_policy_changed",
                 new EntityId(TranscriptReleasePolicyRepository::POLICY_ID),
             );
+            if ($current->holdRules->describe() !== $next->holdRules->describe()) {
+                $this->audit->record(
+                    $actor,
+                    "transcript.hold_rules_changed",
+                    new EntityId(TranscriptReleasePolicyRepository::POLICY_ID),
+                );
+            }
             $this->authorize($actor, true);
             $this->records->assertCurrent($next);
             $this->selected($next->standingDefinitions);
-            return $next->describe();
+            return self::answer($next);
         });
     }
 
@@ -152,5 +166,15 @@ final readonly class TranscriptReleasePolicyService
             throw new AccessDeniedException("Transcript policy authority changed.");
         }
         return $actor;
+    }
+
+    /**
+     * The setup as staff read and save it, with hold rules shown even when none are chosen.
+     *
+     * @return array<string,mixed>
+     */
+    private static function answer(TranscriptReleasePolicy $policy): array
+    {
+        return $policy->describe() + ['hold_rules' => $policy->holdRules->describe()];
     }
 }

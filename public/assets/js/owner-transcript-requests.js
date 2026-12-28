@@ -15,8 +15,26 @@ window.sameTranscriptRequest = (record, previous) => {
     return previous.status === 'ready' && record.status === 'fulfilled' && change >= 1;
 };
 
+/* Curated hold guidance only: which office to contact or that a balance is due. No codes, notes or amounts. */
+window.validOwnerTranscriptHolds = (holds, status) => holds === undefined || Array.isArray(holds) && holds.length <= 30
+    && (holds.length === 0 || ['pending', 'ready'].includes(status))
+    && holds.every(hold => hold && Object.keys(hold).sort().join() === 'office,rule'
+        && (hold.rule === 'hold' && (hold.office === null || typeof hold.office === 'string' && hold.office.trim() !== ''
+            && hold.office.length <= 160) || hold.rule === 'balance' && hold.office === null));
+
+window.ownerTranscriptHoldNotice = (node, labels, holds) => {
+    if (!holds?.length) return null;
+    const steps = holds.map(hold => hold.rule === 'balance' ? labels.on_hold_balance
+        : hold.office ? labels.on_hold_office.replace('{office}', hold.office) : labels.on_hold_contact);
+    return node('div', { class: 'alert alert-warning', role: 'status' },
+        node('p', { class: 'fw-semibold mb-1' }, labels.on_hold_title),
+        node('ul', { class: 'mb-1' }, ...[...new Set(steps)].map(step => node('li', {}, step))),
+        node('p', { class: 'mb-0' }, labels.on_hold_help));
+};
+
 window.validOwnerTranscriptStatus = (record, request, previous = null) => {
     if (!record || record.request_id !== request || Object.hasOwn(record, 'student_id')
+        || !window.validOwnerTranscriptHolds(record.on_hold, record.status)
         || !['pending', 'ready', 'fulfilled', 'cancelled'].includes(record.status)
         || !Number.isSafeInteger(record.version) || record.version < 0
         || !['pickup', 'electronic'].includes(record.delivery)
@@ -49,6 +67,7 @@ window.validOwnerTranscriptPage = function (items, students, next = null, cursor
         && (i ? row.id < items[i - 1].id : !cursor || row.id < cursor)
         && validTranscriptReference(row.student_id) && owned.has(row.student_id) && ['pickup', 'electronic'].includes(row.delivery)
         && ['pending', 'cancelled', 'ready', 'fulfilled'].includes(row.status)
+        && window.validOwnerTranscriptHolds(row.on_hold, row.status)
         && window.validTranscriptRequestTime(row.requested_at)
         && ['string', 'number'].includes(typeof row.version) && /^\d+$/.test(String(row.version))
         && Number.isSafeInteger(Number(row.version)))

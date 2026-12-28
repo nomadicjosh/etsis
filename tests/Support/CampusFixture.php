@@ -298,6 +298,11 @@ final class CampusFixture
                 $f->transactions,
             ),
             $f->feeClearance(),
+            new \Domain\Transcript\Service\TranscriptOwnerHolds(
+                $f->transcriptReleaseHolds(),
+                new \Infrastructure\Persistence\Repository\SqlTranscriptReleasePolicyRepository($f->sql, $this->cipher),
+                $f->admissions,
+            ),
         );
         $posts = new SqlPortalRepository($f->sql, $f->clock);
         $this->posts = new PortalService(

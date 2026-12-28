@@ -26,6 +26,7 @@ window.createTranscriptRequestDirectory = function (ui) {
     }
     function verified(data, instruction) {
         if (!data || data.scope !== instruction.scope || data.status !== instruction.status
+            || (data.held ?? 'all') !== instruction.held || !['boolean', 'undefined'].includes(typeof data.hold_rules)
             || data.search !== instruction.search || data.after !== (instruction.after || null)
             || !Array.isArray(data.items) || data.items.length > 20
             || !(data.next_after === null || identifier(data.next_after))) throw { status: 403 };
@@ -39,6 +40,9 @@ window.createTranscriptRequestDirectory = function (ui) {
                     || typeof row.version === 'string' && /^(0|[1-9][0-9]*)$/.test(row.version)
                         && Number.isSafeInteger(Number(row.version)))
                 || typeof row.requested_at !== 'string' || typeof row.assignee_name !== 'string'
+                || !Array.isArray(row.on_hold ?? []) || (row.on_hold ?? []).some(rule => !['hold', 'balance'].includes(rule))
+                || row.on_hold?.length && !['pending', 'ready'].includes(row.status)
+                || instruction.held === 'held' && !row.on_hold?.length
                 || instruction.status === 'active' && !['pending', 'ready'].includes(row.status)
                 || instruction.status === 'finished' && !['fulfilled', 'cancelled'].includes(row.status)
                 || !['active', 'finished', 'all'].includes(instruction.status) && row.status !== instruction.status) {
@@ -60,7 +64,8 @@ window.createTranscriptRequestDirectory = function (ui) {
             const criteria = accepted.instruction;
             host.append(node('p', { class: 'form-text text-break' }, l.queue_filters
                 .replace('{scope}', l[criteria.scope]).replace('{status}', l[criteria.status])
-                .replace('{search}', criteria.search || l.queue_no_search)));
+                .replace('{search}', criteria.search || l.queue_no_search)
+                + (criteria.held === 'held' ? ` · ${l.held_only}` : '')));
             if (rows.length && !pending) {
                 privacy = window.createStudentPrivacyChecks(ui, host,
                     () => version === view && !dead && active() && !pending);
@@ -76,7 +81,9 @@ window.createTranscriptRequestDirectory = function (ui) {
                     } };
                     return [node('button', { type: 'button', class: 'record-link', 'data-transcript-request': row.id,
                         onclick: launch }, `…${row.id.slice(-8)}`), l['delivery_' + row.delivery],
-                    badge(l[row.status === 'fulfilled' ? 'delivered' : row.status]), row.requested_at, row.assignee_name,
+                    node('div', { class: 'd-flex flex-wrap gap-1' }, badge(l[row.status === 'fulfilled' ? 'delivered' : row.status]),
+                        ...(row.on_hold ?? []).map(rule => node('span', { class: 'badge text-bg-warning' }, l['on_hold_' + rule]))),
+                    row.requested_at, row.assignee_name,
                     node('div', { class: 'd-flex flex-wrap align-items-center gap-2' },
                         node('button', { type: 'button', class: 'icon-button', 'aria-label': label, onclick: launch },
                             node('i', { class: 'bi bi-arrow-up-right', 'aria-hidden': 'true' })),
@@ -110,7 +117,8 @@ window.createTranscriptRequestDirectory = function (ui) {
         render(l.queue_loading);
         try {
             const data = await request(`/sis/transcript-worklist/?${new URLSearchParams({
-                scope: instruction.scope, status: instruction.status, search: instruction.search, after: instruction.after,
+                scope: instruction.scope, status: instruction.status, held: instruction.held, search: instruction.search,
+                after: instruction.after,
             })}`);
             if (!live(token)) return;
             verified(data, instruction);

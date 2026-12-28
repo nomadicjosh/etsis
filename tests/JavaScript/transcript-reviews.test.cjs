@@ -20,6 +20,7 @@ async function fixture({
     documentReply = null,
     deniedAt = null,
     malformedAt = null,
+    deliveryHolds = [],
 } = {}) {
     const window = {},
         sent = [];
@@ -168,7 +169,9 @@ async function fixture({
                 return {
                     operation_id: deliveryId,
                     review_token: "opaque-delivery-proof",
-                    delivery: { ...data, request_id: "request", document_id: documentId }, release_policy: { revision: 0, checks: [] },
+                    delivery: { ...data, request_id: "request", document_id: documentId,
+                        hold_release: data.hold_release_reason ?? null },
+                    release_policy: { revision: 0, checks: [] }, release_holds: deliveryHolds,
                 };
             }
             if (path.endsWith("/deliver/")) {
@@ -500,3 +503,62 @@ for (const malformedAt of ['review', `documents/${documentId}`, 'fulfillment', '
         assert.equal(f.sent.some(row => row.path.endsWith('/prepare/') || row.path.endsWith('/deliver/')), false);
     });
 }
+
+test("a held preparation shows what holds it and sends a release reason only after one is entered", async () => {
+    const f = await fixture({ reviewReply: { release_holds: [
+        { rule: "hold", hold_id: "01K00000000000000000000099", code: "LIB", office: "Fictional Library" },
+        { rule: "balance", due_minor: 12550, limit_minor: 5000, currency: "USD" },
+    ] } });
+    await f.click("Review preparation");
+    assert.match(f.body.textContent, /This official transcript is on hold/);
+    assert.match(f.body.textContent, /Student hold LIB · Fictional Library/);
+    assert.match(f.body.textContent, /Balance due/);
+    const check = walk(f.body).find((e) => e.id === "transcript-release-reviewed");
+    check.checked = true;
+    check.events.change();
+    assert.equal(f.find("Prepare transcript").disabled, true);
+    const reason = walk(f.body).find((e) => e.id === "transcript-preparation-hold-release");
+    assert.equal(reason.attributes["aria-describedby"], "transcript-preparation-hold-release-help");
+    reason.value = "  Fictional approval from the registrar.  ";
+    reason.events.input();
+    assert.equal(f.find("Prepare transcript").disabled, false);
+    await f.click("Prepare transcript");
+    const command = f.sent.find((r) => r.path.endsWith("/prepare/"));
+    assert.equal(command.data.hold_release_reason, "Fictional approval from the registrar.");
+});
+test("an unheld preparation sends no release reason", async () => {
+    const f = await fixture({ reviewReply: { release_holds: [] } });
+    await f.click("Review preparation");
+    assert.equal(walk(f.body).some((e) => e.id === "transcript-preparation-hold-release"), false);
+    const check = walk(f.body).find((e) => e.id === "transcript-release-reviewed");
+    check.checked = true;
+    check.events.change();
+    await f.click("Prepare transcript");
+    assert.equal(Object.hasOwn(f.sent.find((r) => r.path.endsWith("/prepare/")).data, "hold_release_reason"), false);
+});
+test("a hold found at delivery review asks for a reason and repeats it in the confirmed delivery", async () => {
+    const f = await fixture({ saved: true, deliveryHolds: [
+        { rule: "hold", hold_id: "01K00000000000000000000099", code: "LIB", office: null },
+    ] });
+    await f.click("Review transcript");
+    await f.click("Record delivery");
+    f.field("delivered_at").value = "2026-08-10T12:30";
+    f.field("evidence").value = "Fictional pickup evidence";
+    await f.submit();
+    assert.match(f.body.textContent, /This official transcript is on hold/);
+    assert.equal(f.field("evidence").value, "Fictional pickup evidence");
+    assert.equal(f.find("Review delivery").disabled, true);
+    const reason = walk(f.body).find((e) => e.id === "transcript-delivery-hold-release");
+    reason.value = "Fictional approval for pickup.";
+    reason.events.input();
+    assert.equal(f.find("Review delivery").disabled, false);
+    await f.submit();
+    assert.match(f.body.textContent, /Released despite the hold/);
+    assert.match(f.body.textContent, /Fictional approval for pickup\./);
+    await f.click("Confirm delivery");
+    const reviews = f.sent.filter((r) => r.path.endsWith("/delivery-review/"));
+    assert.equal(Object.hasOwn(reviews[0].data, "hold_release_reason"), false);
+    assert.equal(reviews[1].data.hold_release_reason, "Fictional approval for pickup.");
+    const command = f.sent.find((r) => r.path.endsWith("/deliver/"));
+    assert.equal(command.data.hold_release_reason, "Fictional approval for pickup.");
+});

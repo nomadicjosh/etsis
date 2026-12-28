@@ -24,6 +24,7 @@ final readonly class TranscriptReleasePolicy
         public bool $includeStanding = false,
         ?array $standingDefinitions = null,
         public TranscriptStandingPresentation $standingPresentation = new TranscriptStandingPresentation(),
+        public TranscriptHoldRules $holdRules = new TranscriptHoldRules(),
     ) {
         if ($revision < 0 || $revision > 2000000000 || !array_is_list($checks) || count($checks) > 12) {
             self::invalid();
@@ -95,7 +96,25 @@ final readonly class TranscriptReleasePolicy
             "include_standing" => $this->includeStanding,
             "standing_definitions" => $this->standingDefinitions,
             "standing_presentation" => $this->standingPresentation->describe(),
-        ];
+        ] + ($this->holdRules->configured() ? ["hold_rules" => $this->holdRules->describe()] : []);
+    }
+
+    /** Rebuild a described policy, including one retained in earlier evidence without newer keys.
+     * @param array<string,mixed> $policy */
+    public static function fromArray(array $policy): self
+    {
+        return new self(
+            $policy["revision"],
+            $policy["checks"],
+            $policy["include_standing"] ?? false,
+            $policy["standing_definitions"] ?? null,
+            array_key_exists("standing_presentation", $policy)
+                ? TranscriptStandingPresentation::fromArray($policy["standing_presentation"])
+                : new TranscriptStandingPresentation(),
+            array_key_exists("hold_rules", $policy)
+                ? TranscriptHoldRules::fromArray($policy["hold_rules"])
+                : new TranscriptHoldRules(),
+        );
     }
 
     /** @return list<array{id:string,label:string,details:string,stage:string}> */
@@ -159,9 +178,10 @@ final readonly class TranscriptReleasePolicy
             ($evidence["actor_id"] ?? null) !== $actor ||
             ($evidence["confirmed_at"] ?? null) !== $at ||
             !is_array($evidence["policy"] ?? null) ||
-            !in_array(count($evidence["policy"]), [2, 3, 4, 5], true) ||
+            !in_array(count($evidence["policy"]), [2, 3, 4, 5, 6], true) ||
             array_diff(array_keys($evidence["policy"]), [
                 "revision", "checks", "include_standing", "standing_definitions", "standing_presentation",
+                "hold_rules",
             ]) !== [] ||
             (array_key_exists("include_standing", $evidence["policy"]) &&
                 !is_bool($evidence["policy"]["include_standing"])) ||
@@ -173,15 +193,7 @@ final readonly class TranscriptReleasePolicy
             throw new \RuntimeException("The retained release confirmation is invalid.");
         }
         new EntityId($actor);
-        $policy = new self(
-            $evidence["policy"]["revision"],
-            $evidence["policy"]["checks"],
-            $evidence["policy"]["include_standing"] ?? false,
-            $evidence["policy"]["standing_definitions"] ?? null,
-            array_key_exists("standing_presentation", $evidence["policy"])
-                ? TranscriptStandingPresentation::fromArray($evidence["policy"]["standing_presentation"])
-                : new TranscriptStandingPresentation(),
-        );
+        $policy = self::fromArray($evidence["policy"]);
         $confirmation = new TranscriptReleaseConfirmation($policy->revision, $evidence["confirmed"]);
         if ($confirmation->checks !== $evidence["confirmed"]) {
             throw new \RuntimeException("The retained release confirmation is not canonical.");
@@ -194,15 +206,7 @@ final readonly class TranscriptReleasePolicy
      * @return array<string,mixed> */
     public static function summary(array $evidence): array
     {
-        $policy = new self(
-            $evidence["policy"]["revision"],
-            $evidence["policy"]["checks"],
-            $evidence["policy"]["include_standing"] ?? false,
-            $evidence["policy"]["standing_definitions"] ?? null,
-            array_key_exists("standing_presentation", $evidence["policy"])
-                ? TranscriptStandingPresentation::fromArray($evidence["policy"]["standing_presentation"])
-                : new TranscriptStandingPresentation(),
-        );
+        $policy = self::fromArray($evidence["policy"]);
         return [
             "revision" => $policy->revision,
             "confirmed_at" => $evidence["confirmed_at"],
@@ -210,7 +214,7 @@ final readonly class TranscriptReleasePolicy
             "include_standing" => $policy->includeStanding,
             "standing_definitions" => $policy->standingDefinitions,
             "standing_presentation" => $policy->standingPresentation->describe(),
-        ];
+        ] + ($policy->holdRules->configured() ? ["hold_rules" => $policy->holdRules->describe()] : []);
     }
 
     private static function invalidStandings(): never

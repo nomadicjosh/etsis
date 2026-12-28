@@ -26,6 +26,7 @@ final readonly class RecordedTranscriptDeliveryQueryHandler implements QueryHand
             $query->deliveredAt,
             $query->evidence,
             $query->release,
+            $query->holdRelease,
         );
     }
 }

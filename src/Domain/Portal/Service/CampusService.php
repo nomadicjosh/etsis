@@ -42,6 +42,7 @@ final readonly class CampusService
         private \Domain\Registration\Service\RegistrationBatchService $registrations,
         private \Domain\AcademicRecord\Service\CeuRecordService $ceuRecords,
         private \Domain\ServiceFee\Service\FeeClearance $fees,
+        private \Domain\Transcript\Service\TranscriptOwnerHolds $transcriptHolds,
     ) {
     }
 
@@ -642,7 +643,7 @@ final readonly class CampusService
         return [
             'person_id' => $person->value,
             'after' => $after?->value,
-            'items' => array_slice($items, 0, 50),
+            'items' => $this->transcriptHolds->annotate(array_slice($items, 0, 50)),
             'next_after' => count($items) > 50 ? $items[49]['id'] : null,
         ];
     }
@@ -772,7 +773,7 @@ final readonly class CampusService
         }
         $record["recipient"] = $this->cipher->open($record["encrypted_recipient"]);
         unset($record["encrypted_recipient"]);
-        return $record;
+        return $this->transcriptHolds->annotate([$record])[0];
     }
 
     public function transitionTranscript(EntityId $id, string $status, int $version): void

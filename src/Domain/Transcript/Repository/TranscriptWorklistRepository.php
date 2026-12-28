@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Domain\Transcript\Repository;
 
 use Domain\Shared\ValueObject\EntityId;
+use Domain\Transcript\ValueObject\TranscriptHoldRules;
 
 interface TranscriptWorklistRepository
 {
@@ -25,5 +26,8 @@ interface TranscriptWorklistRepository
         string $status,
         string $search,
         ?EntityId $after = null,
+        ?TranscriptHoldRules $rules = null,
+        string $held = 'all',
+        ?string $today = null,
     ): array;
 }

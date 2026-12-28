@@ -22,6 +22,7 @@ use Domain\Transcript\Query\TranscriptDocumentQuery;
 use Domain\Transcript\Query\TranscriptFulfillmentQuery;
 use Domain\Transcript\Query\UnofficialTranscriptChoicesQuery;
 use Domain\Transcript\Query\UnofficialTranscriptQuery;
+use Domain\Transcript\ValueObject\TranscriptHoldRelease;
 use Domain\Transcript\ValueObject\TranscriptReleaseConfirmation;
 use Laminas\Diactoros\Response;
 use Laminas\Diactoros\Response\HtmlResponse;
@@ -155,6 +156,7 @@ final readonly class SisTranscriptFulfillmentController
         $release = $this->confirmation($request);
         $profile = $f->optionalId('calculation_profile_id');
         $assignments = $this->assignments($request);
+        $holdRelease = $this->holdRelease($request);
         $this->commands->execute(new PrepareTranscriptDocumentCommand(
             $requestId,
             $operation,
@@ -165,6 +167,7 @@ final readonly class SisTranscriptFulfillmentController
             $release,
             $profile,
             $assignments,
+            $holdRelease,
         ));
         return new JsonResponse(
             $this->queries->execute(new PreparedTranscriptQuery(
@@ -175,6 +178,7 @@ final readonly class SisTranscriptFulfillmentController
                 $release,
                 $profile,
                 $assignments,
+                $holdRelease,
             )),
             201,
         );
@@ -231,6 +235,7 @@ final readonly class SisTranscriptFulfillmentController
                 $f->instant("delivered_at"),
                 $f->bodyText("evidence"),
                 $this->confirmation($request),
+                $this->holdRelease($request),
             )),
         );
     }
@@ -249,6 +254,7 @@ final readonly class SisTranscriptFulfillmentController
         $evidence = $f->bodyText("evidence");
         $token = $f->optionalText("review_token", 8192) ?? "";
         $release = $this->confirmation($request);
+        $holdRelease = $this->holdRelease($request);
         $this->commands->execute(new RecordTranscriptDeliveryCommand(
             $requestId,
             $documentId,
@@ -258,6 +264,7 @@ final readonly class SisTranscriptFulfillmentController
             $evidence,
             $token,
             $release,
+            $holdRelease,
         ));
         return new JsonResponse($this->queries->execute(new RecordedTranscriptDeliveryQuery(
             $requestId,
@@ -267,6 +274,7 @@ final readonly class SisTranscriptFulfillmentController
             $deliveredAt,
             $evidence,
             $release,
+            $holdRelease,
         )));
     }
 
@@ -296,6 +304,17 @@ final readonly class SisTranscriptFulfillmentController
                 \Codefy\Framework\Helpers\trans('Choose a list of program pursuits, or choose all academic work.')]]);
         }
         return \Domain\Transcript\ValueObject\TranscriptPursuitSelection::ids($ids);
+    }
+
+    /** An optional reason to release a held official transcript; blank means no release. */
+    private function holdRelease(#[\SensitiveParameter] ServerRequest $request): ?TranscriptHoldRelease
+    {
+        $body = $request->getParsedBody();
+        $value = is_array($body) ? ($body['hold_release_reason'] ?? null) : null;
+        if ($value !== null && !is_string($value)) {
+            throw new \InvalidArgumentException('Give the hold release reason as text.');
+        }
+        return TranscriptHoldRelease::from($value);
     }
 
     private function confirmation(#[\SensitiveParameter] ServerRequest $request): ?TranscriptReleaseConfirmation

@@ -28,6 +28,7 @@ use Domain\Student\Repository\StudentRecordRepository;
 use Domain\Student\Service\StudentPrimaryProgramLedger;
 use Domain\Transcript\Repository\TranscriptRepository;
 use Domain\Transcript\Repository\TranscriptReleasePolicyRepository;
+use Domain\Transcript\ValueObject\TranscriptHoldRelease;
 use Domain\Transcript\ValueObject\TranscriptReleasePolicy;
 use Domain\Transcript\ValueObject\TranscriptStandingPresentation;
 use Domain\Transcript\ValueObject\TranscriptReleaseConfirmation;
@@ -65,6 +66,7 @@ final readonly class TranscriptFulfillmentService
         private TranscriptCalculationSource $calculationSources,
         private TranscriptCalculationService $calculations,
         private TranscriptPursuitSource $pursuits,
+        private TranscriptReleaseHolds $holds,
     ) {
     }
 
@@ -247,6 +249,7 @@ final readonly class TranscriptFulfillmentService
         ?TranscriptReleaseConfirmation $release = null,
         ?EntityId $calculationProfile = null,
         array $assignments = [],
+        ?TranscriptHoldRelease $holdRelease = null,
     ): array {
         $actor = $this->authorize();
         $assignments = TranscriptPursuitSelection::ids($assignments);
@@ -268,7 +271,8 @@ final readonly class TranscriptFulfillmentService
                 $layoutCode,
                 $release,
                 $calculationProfile,
-                $assignments
+                $assignments,
+                $holdRelease
             );
         }
         $this->reviews->validate(
@@ -292,6 +296,7 @@ final readonly class TranscriptFulfillmentService
             $calculationProfile,
             $assignments,
             $release,
+            $holdRelease,
         ): array {
             $this->lock($request, $routing);
             $this->authorize($actor);
@@ -306,13 +311,15 @@ final readonly class TranscriptFulfillmentService
                         $layoutCode,
                         $release,
                         $calculationProfile,
-                        $assignments
+                        $assignments,
+                        $holdRelease
                     ),
                 ];
             }
             $context = $this->context($request, $layoutCode, $calculationProfile, assignments: $assignments);
             $this->check($this->revision($context), $revision);
             $this->policy($context)->confirm("preparation", $release);
+            $this->holdDecision($context, $holdRelease);
             $this->reviews->validate(
                 $reviewToken,
                 "transcript.review",
@@ -368,7 +375,7 @@ final readonly class TranscriptFulfillmentService
                 $document['issued_at'],
                 $release
             ),
-        ], JSON_THROW_ON_ERROR);
+        ] + $this->holdEvidence($context, $holdRelease, $actor, $document['issued_at']), JSON_THROW_ON_ERROR);
         if (strlen($packet) > 6 * 1024 * 1024) {
             throw new ValidationException([['field' => 'document',
                 'message' => 'The combined transcript exceeds the supported document size.']]);
@@ -392,6 +399,7 @@ final readonly class TranscriptFulfillmentService
             $calculationProfile,
             $assignments,
             $release,
+            $holdRelease,
         ): array {
             $this->lock($request, $routing);
             $this->authorize($actor);
@@ -405,7 +413,8 @@ final readonly class TranscriptFulfillmentService
                     $layoutCode,
                     $release,
                     $calculationProfile,
-                    $assignments
+                    $assignments,
+                    $holdRelease
                 );
             }
             $current = $this->context($request, $layoutCode, $calculationProfile, assignments: $assignments);
@@ -421,6 +430,7 @@ final readonly class TranscriptFulfillmentService
             );
             $this->releasePolicies->assertCurrent($this->policy($context));
             $this->policy($context)->confirm("preparation", $release);
+            $this->holdDecision($current, $holdRelease);
             $version = $current["request_version"];
             $record = [
                 "request_id" => $request->value,
@@ -434,6 +444,9 @@ final readonly class TranscriptFulfillmentService
             $this->records->status($request, "ready", $version);
             $notification = $this->notifications->record($request, $operation, $operation, "ready");
             $this->audit->record($actor, "transcript.document_prepared", $operation);
+            if ($holdRelease !== null) {
+                $this->audit->record($actor, "transcript.release_hold_overridden", $operation);
+            }
             $after = $this->context($request, $layoutCode, $calculationProfile, assignments: $assignments);
             if (
                 $after["request_version"] !== $version + 1 ||
@@ -538,6 +551,8 @@ final readonly class TranscriptFulfillmentService
                     TranscriptReleasePolicy::summary($payload["release_review"]),
                 "delivery_release" => ($deliveryPayload["release_review"] ?? null) === null ? null :
                     TranscriptReleasePolicy::summary($deliveryPayload["release_review"]),
+                "preparation_holds" => self::holdSummary($payload["release_holds"]),
+                "delivery_holds" => self::holdSummary($deliveryPayload["release_holds"] ?? null),
             ];
             $this->audit->record($actor, "transcript.document_read", $document);
             $this->authorize($actor);
@@ -586,9 +601,10 @@ final readonly class TranscriptFulfillmentService
         DateTimeImmutable $on,
         #[\SensitiveParameter] string $evidence,
         ?TranscriptReleaseConfirmation $release = null,
+        ?TranscriptHoldRelease $holdRelease = null,
     ): array {
         $actor = $this->authorize();
-        $input = $this->deliveryInput($request, $document, $version, $on, $evidence, $release);
+        $input = $this->deliveryInput($request, $document, $version, $on, $evidence, $release, $holdRelease);
         $routing = $this->routing($request);
         return $this->transactions->run(function () use (
             $request,
@@ -612,6 +628,7 @@ final readonly class TranscriptFulfillmentService
                 "operation_id" => $operation->value,
                 "delivery" => $input,
                 "release_policy" => $context["release_policy"],
+                "release_holds" => $context["release_holds"],
                 "review_token" => $this->reviews->issue(
                     "transcript.review",
                     "deliver",
@@ -634,9 +651,10 @@ final readonly class TranscriptFulfillmentService
         #[\SensitiveParameter] string $evidence,
         #[\SensitiveParameter] string $reviewToken,
         ?TranscriptReleaseConfirmation $release = null,
+        ?TranscriptHoldRelease $holdRelease = null,
     ): array {
         $actor = $this->authorize();
-        $input = $this->deliveryInput($request, $document, $version, $on, $evidence, $release);
+        $input = $this->deliveryInput($request, $document, $version, $on, $evidence, $release, $holdRelease);
         $routing = $this->routing($request);
         return $this->transactions->run(function () use (
             $request,
@@ -675,6 +693,8 @@ final readonly class TranscriptFulfillmentService
             ];
             $policy = $this->policy($context);
             $this->releasePolicies->assertCurrent($policy);
+            $holdRelease = TranscriptHoldRelease::from($input["hold_release"]);
+            $this->holdDecision($context, $holdRelease);
             $confirmedAt = $this->now();
             $receipt = [
                 "document_id" => $document->value,
@@ -691,7 +711,7 @@ final readonly class TranscriptFulfillmentService
                                 $confirmedAt,
                                 $this->confirmation($input)
                             ),
-                        ],
+                        ] + $this->holdEvidence($context, $holdRelease, $actor, $confirmedAt),
                         JSON_THROW_ON_ERROR,
                     ),
                 ),
@@ -700,6 +720,9 @@ final readonly class TranscriptFulfillmentService
             $this->records->status($request, "fulfilled", $version);
             $notification = $this->notifications->record($request, $document, $operation, "fulfilled");
             $this->audit->record($actor, "transcript.delivery_recorded", $document);
+            if ($holdRelease !== null) {
+                $this->audit->record($actor, "transcript.release_hold_overridden", $document);
+            }
             $this->check(
                 $this->revision($this->deliveryContext($request, $document, $input, completed: true)),
                 $revision,
@@ -744,9 +767,10 @@ final readonly class TranscriptFulfillmentService
         DateTimeImmutable $on,
         #[\SensitiveParameter] string $evidence,
         ?TranscriptReleaseConfirmation $release = null,
+        ?TranscriptHoldRelease $holdRelease = null,
     ): array {
         $actor = $this->authorize();
-        $input = $this->deliveryInput($request, $document, $version, $on, $evidence, $release);
+        $input = $this->deliveryInput($request, $document, $version, $on, $evidence, $release, $holdRelease);
         $routing = $this->routing($request);
         return $this->transactions->run(function () use (
             $request,
@@ -775,10 +799,15 @@ final readonly class TranscriptFulfillmentService
         #[\SensitiveParameter] array $input,
     ): array {
         $data = $this->deliveryPayload($previous);
+        // Earlier receipts may lack newer optional fields; compare the same keys regardless of their order.
+        $stored = $data["request"] + ["release_confirmation" => null, "hold_release" => null];
+        $expected = $input;
+        ksort($stored);
+        ksort($expected);
         if (
             $previous["document_id"] !== $document->value ||
             $previous["actor_id"] !== $actor->value ||
-            ($data["request"] + ["release_confirmation" => null]) !== $input
+            $stored !== $expected
         ) {
             throw new ConcurrentModificationException(
                 "The delivery operation belongs to another request.",
@@ -802,6 +831,7 @@ final readonly class TranscriptFulfillmentService
         ?TranscriptReleaseConfirmation $release = null,
         ?EntityId $calculationProfile = null,
         array $assignments = [],
+        ?TranscriptHoldRelease $holdRelease = null,
     ): array {
         $actor = $this->authorize();
         $assignments = TranscriptPursuitSelection::ids($assignments);
@@ -816,6 +846,7 @@ final readonly class TranscriptFulfillmentService
             $release,
             $calculationProfile,
             $assignments,
+            $holdRelease,
         ): array {
             $this->lock($request, $routing);
             $this->authorize($actor);
@@ -831,7 +862,8 @@ final readonly class TranscriptFulfillmentService
                 $layoutCode,
                 $release,
                 $calculationProfile,
-                $assignments
+                $assignments,
+                $holdRelease
             );
         });
     }
@@ -894,6 +926,7 @@ final readonly class TranscriptFulfillmentService
         DateTimeImmutable $on,
         #[\SensitiveParameter] string $evidence,
         ?TranscriptReleaseConfirmation $release = null,
+        ?TranscriptHoldRelease $holdRelease = null,
     ): array {
         $reason = trim($evidence);
         if (
@@ -919,6 +952,7 @@ final readonly class TranscriptFulfillmentService
             "delivered_at" => $on->setTimezone(new DateTimeZone("UTC"))->format(DATE_ATOM),
             "evidence" => $reason,
             "release_confirmation" => $release?->describe(),
+            "hold_release" => $holdRelease?->reason,
         ];
     }
 
@@ -957,9 +991,15 @@ final readonly class TranscriptFulfillmentService
         }
         $policy = $this->releasePolicies->current();
         $policy->confirm("delivery", $this->confirmation($input));
+        $person = $this->admissions->student(new EntityId($current["student_id"]))->personId;
         return [
             "input" => $input,
             "release_policy" => $policy->describe(),
+            "release_holds" => $this->holds->evaluate(
+                new EntityId($current["student_id"]),
+                $person,
+                $policy->holdRules,
+            ),
             "student_id" => $current["student_id"],
             "person_id" => $this->admissions->student(new EntityId($current["student_id"]))->personId->value,
             "academic_revision" => $academic,
@@ -1124,17 +1164,25 @@ final readonly class TranscriptFulfillmentService
         $scope = ['purpose' => $snapshot['purpose'] ?? 'academic', 'academic_level' => $snapshot['academic_level']];
         unset($snapshot['academic_level']);
         $layout = (new TranscriptPresentation($this->layouts))->select($scope, true, $layoutCode);
+        $policy = $this->releasePolicies->current();
+        $person = $this->admissions->student(new EntityId($record["student_id"]))->personId->value;
         return [
             "request_id" => $request->value,
             "request_version" => (int) $record["version"],
             "student_id" => $record["student_id"],
-            "person_id" => $this->admissions->student(new EntityId($record["student_id"]))->personId->value,
+            "person_id" => $person,
             "delivery" => $record["delivery"],
             "recipient_revision" => hash("sha256", $record["encrypted_recipient"]),
             'snapshot' => $snapshot,
             'layout' => $layout->describe(),
             'layout_scope' => $scope,
-            'release_policy' => $this->releasePolicies->current()->describe(),
+            'release_policy' => $policy->describe(),
+            'release_holds' => $this->holds->evaluate(
+                new EntityId($record['student_id']),
+                new EntityId($person),
+                $policy->holdRules,
+                $budget,
+            ),
         ];
     }
 
@@ -1443,6 +1491,7 @@ final readonly class TranscriptFulfillmentService
         ?TranscriptReleaseConfirmation $release = null,
         ?EntityId $calculationProfile = null,
         array $assignments = [],
+        ?TranscriptHoldRelease $holdRelease = null,
     ): array {
         $payload = $this->preparedPayload($row);
         if (
@@ -1451,7 +1500,8 @@ final readonly class TranscriptFulfillmentService
             $payload["revision"] !== $revision ||
             ($layoutCode !== null && $payload['document']['presentation']['code'] !== $layoutCode) ||
             ($payload['document']['calculation_policy']['profile']['id'] ?? null) !== $calculationProfile?->value ||
-            TranscriptPursuitSelection::retained($payload['document']) !== $assignments
+            TranscriptPursuitSelection::retained($payload['document']) !== $assignments ||
+            ($payload['release_holds']['released']['reason'] ?? null) !== $holdRelease?->reason
         ) {
             throw new ConcurrentModificationException(
                 "The preparation operation belongs to another request.",
@@ -1503,15 +1553,71 @@ final readonly class TranscriptFulfillmentService
     /** @param array<string,mixed> $context */
     private function policy(array $context): TranscriptReleasePolicy
     {
-        return new TranscriptReleasePolicy(
-            $context['release_policy']['revision'],
-            $context['release_policy']['checks'],
-            $context['release_policy']['include_standing'] ?? false,
-            $context['release_policy']['standing_definitions'] ?? null,
-            isset($context['release_policy']['standing_presentation'])
-                ? TranscriptStandingPresentation::fromArray($context['release_policy']['standing_presentation'])
-                : new TranscriptStandingPresentation(),
-        );
+        return TranscriptReleasePolicy::fromArray($context['release_policy']);
+    }
+
+    /**
+     * Staff view of retained hold evidence; the releasing account stays in the protected artifact.
+     *
+     * @param array<string,mixed>|null $evidence
+     * @return array<string,mixed>|null
+     */
+    private static function holdSummary(?array $evidence): ?array
+    {
+        return $evidence === null ? null : [
+            'evaluated_at' => $evidence['evaluated_at'],
+            'holds' => $evidence['holds'],
+            'release_reason' => $evidence['released']['reason'] ?? null,
+        ];
+    }
+
+    /**
+     * Refuse an official transcript that the institution's hold rules hold, unless staff release it with a reason.
+     * A release is refused when nothing holds the transcript, so retained evidence never records an empty override.
+     *
+     * @param array<string,mixed> $context
+     */
+    private function holdDecision(array $context, ?TranscriptHoldRelease $release): void
+    {
+        $holds = $context['release_holds'] ?? [];
+        if ($holds !== [] && $release === null) {
+            throw new ValidationException([[
+                'field' => 'release_holds',
+                'message' => trans(
+                    'This official transcript is on hold. Resolve the hold or release it with a reason.'
+                ),
+            ]]);
+        }
+        if ($holds === [] && $release !== null) {
+            throw new ValidationException([[
+                'field' => 'hold_release_reason',
+                'message' => trans('Nothing holds this transcript now. Review it again without a release reason.'),
+            ]]);
+        }
+    }
+
+    /**
+     * The hold rules as they applied to this decision, retained with the protected artifact. Nothing is added while
+     * the institution has no hold rules, so those artifacts keep their earlier shape.
+     *
+     * @param array<string,mixed> $context
+     * @return array{}|array{release_holds:array<string,mixed>}
+     */
+    private function holdEvidence(
+        array $context,
+        ?TranscriptHoldRelease $release,
+        EntityId $actor,
+        string $at,
+    ): array {
+        $this->holdDecision($context, $release);
+        if (!$this->policy($context)->holdRules->configured()) {
+            return [];
+        }
+        return ['release_holds' => [
+            'evaluated_at' => $at,
+            'holds' => $context['release_holds'] ?? [],
+            'released' => $release === null ? null : ['reason' => $release->reason, 'actor_id' => $actor->value],
+        ]];
     }
 
     /** @param array<string,mixed> $input */

@@ -104,6 +104,40 @@ final readonly class RestrictionLedger
         return $office === null ? null : new EntityId($office);
     }
 
+    /**
+     * Active holds whose code is in the given comparison list, with each hold's recorded current office. Callers
+     * authorize and decide what to show; this returns no notes, reasons or history.
+     *
+     * @param list<string> $codes Upper-case, trimmed codes.
+     * @return list<array{id:string,code:string,office_id:?string}>
+     */
+    public function activeHolds(EntityId $person, DateTimeImmutable $on, array $codes, HistoryReadBudget $budget): array
+    {
+        if ($codes === []) {
+            return [];
+        }
+        $loaded = $this->load($person, budget: $budget);
+        $offices = $loaded['root']->offices();
+        $holds = [];
+        foreach ($loaded['current']['holds'] as $hold) {
+            if (
+                $hold->state($on) === 'active'
+                && in_array(mb_strtoupper(trim($hold->code)), $codes, true)
+            ) {
+                $holds[] = [
+                    'id' => $hold->id->value,
+                    'code' => mb_strtoupper(trim($hold->code)),
+                    'office_id' => $offices[$hold->id->value]
+                        ?? $loaded['current']['offices'][$hold->id->value]
+                        ?? null,
+                ];
+            }
+        }
+        usort($holds, static fn(array $a, array $b): int => strcmp($a['id'], $b['id']));
+        $budget->checkTime();
+        return $holds;
+    }
+
     /** Internal privacy notice; never returns office details, notes or raw history. */
     public function directorySnapshot(EntityId $person, DateTimeImmutable $on, HistoryReadBudget $budget): array
     {

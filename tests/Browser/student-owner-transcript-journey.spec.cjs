@@ -10,8 +10,8 @@ async function json(page, path, data, headers = {}, status = 200) {
     const response = data === undefined ? await page.request.get(path, { headers: { Accept: 'application/json', ...headers } }) : await post(page, path, data, headers);
     expect(response.status(), path).toBe(status); expect(response.headers()['cache-control']).toContain('no-store'); expect(response.headers()['phpdebugbar-id']).toBeUndefined(); return response.json();
 }
-async function setup(page, paid = false) {
-    const ids = await start(page, paid ? '?fees=1' : '?transcript_routing=1'); await register(page);
+async function setup(page, paid = false, extra = '') {
+    const ids = await start(page, (paid ? '?fees=1' : '?transcript_routing=1') + extra); await register(page);
     const office = await page.context().newPage(); await office.setExtraHTTPHeaders(staff); await office.goto('/admin/');
     if (!paid) {
         const f = await facts(page), base = `/sis/sections/${ids.section}/`;
@@ -546,4 +546,53 @@ test('the owner browses older requests without a saved reference or another fee'
     await olderTab.close();
     expect(writes).toEqual([]);
     expect(await facts(page)).toEqual(s.before);
+});
+
+test('a blocking hold keeps an accepted official request on hold, tells the owner whom to contact and needs a recorded staff release', async ({ page }) => {
+    test.setTimeout(150000);
+    const s = await setup(page);
+    const accepted = page.waitForResponse(r => new URL(r.url()).pathname === '/portal/api/transcripts/' && r.request().method() === 'POST');
+    await page.getByRole('button', { name: 'Request official transcript', exact: true }).click();
+    const response = await accepted;
+    expect(response.status()).toBe(201);
+    const id = payload(response.request()).request_id;
+    const setupRead = await json(s.office, '/sis/transcript-policy/', undefined, staff);
+    await json(s.office, '/sis/transcript-policy/', { revision: setupRead.revision, checks: [], include_standing: false,
+        standing_definitions: null, standing_presentation: { periods: 'through_cutoff', show_dates: true },
+        hold_rules: { hold_codes: ['FICTIONAL.LIB'], balance_limit: null } }, staff);
+    const operation = await json(s.office, '/sis/ui/operation-id/', undefined, staff);
+    await json(s.office, '/sis/restrictions/', { operation_id: operation.id, person_id: s.ids.person, office_id: s.ids.transcript_hold_office, code: 'fictional.lib',
+        severity: 0, starts_on: '2026-08-01', ends_on: null, blocks_staff: false,
+        note: 'Fictional private library hold note.' }, staff, 201);
+    const status = await json(page, `/portal/api/transcripts/${id}/owner-status/`);
+    expect(status.on_hold).toEqual([{ rule: 'hold', office: expect.any(String) }]);
+    await page.goto(`/portal/student/transcripts/requests/${id}/`);
+    const current = page.getByRole('region', { name: 'Current status' });
+    await expect(current).toContainText('This official transcript is on hold.');
+    await expect(current).toContainText(`Contact ${status.on_hold[0].office} to resolve a hold on your record.`);
+    await expect(current).not.toContainText('FICTIONAL.LIB');
+    await expect(current).not.toContainText('Fictional private library hold note.');
+    await page.setViewportSize({ width: 375, height: 900 });
+    const scan = await new AxeBuilder({ page }).include('#campus-service-content')
+        .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze();
+    expect(scan.violations).toEqual([]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
+    const held = await json(s.office, '/sis/transcript-worklist/?scope=all&status=active&held=held&search=&after=', undefined, staff);
+    expect(held.items.map(row => [row.id, row.on_hold])).toEqual([[id, ['hold']]]);
+    const p = s.office;
+    await p.goto('/admin/workspace/transcripts/');
+    await p.getByRole('button', { name: `Open Record ${id.slice(-6)}`, exact: true }).click();
+    await p.getByRole('button', { name: 'Review preparation', exact: true }).click();
+    await expect(p.locator('#drawer-body')).toContainText('Student hold FICTIONAL.LIB');
+    await p.getByLabel('I reviewed the academic record and institutional release requirements', { exact: true }).check();
+    await expect(p.getByRole('button', { name: 'Prepare transcript', exact: true })).toBeDisabled();
+    const reason = p.getByLabel('Reason for releasing despite the hold', { exact: true });
+    await reason.focus();
+    await p.keyboard.type('Fictional approval from the library director.');
+    await p.getByRole('button', { name: 'Prepare transcript', exact: true }).click();
+    await expect(p.locator('#drawer-title')).toHaveText('Prepared transcript');
+    await expect(p.locator('#drawer-body')).toContainText('Released despite the hold: Fictional approval from the library director.');
+    const ready = await json(page, `/portal/api/transcripts/${id}/owner-status/`);
+    expect(ready.status).toBe('ready');
+    expect(JSON.stringify(ready)).not.toContain('Fictional approval');
 });

@@ -2057,6 +2057,16 @@ final class SisFixture
             projection: $this->journalProjection(),
         ), $this->clock);
     }
+    public function transcriptReleaseHolds(): \Domain\Transcript\Service\TranscriptReleaseHolds
+    {
+        return new \Domain\Transcript\Service\TranscriptReleaseHolds(
+            $this->restrictionLedger(),
+            $this->accounts,
+            new \Infrastructure\Persistence\Repository\SqlOfficeRepository($this->sql),
+            new \Infrastructure\Persistence\Repository\SqlTranscriptHoldRepository($this->sql),
+            $this->clock,
+        );
+    }
     public function restrictionLedger(): \Domain\Student\Service\RestrictionLedger
     {
         return new \Domain\Student\Service\RestrictionLedger(

@@ -886,7 +886,7 @@ try {
                 'handoff_library', 'handoff_bursar', 'handoff_receiver',
                 'second_graduate_student', 'conferral_candidates', 'tuition_schedule', 'next_course_code',
                 'grant_liability', 'second_grant_liability',
-                'transcript_colleague', 'transcript_colleague_person', 'booking_room',
+                'transcript_colleague', 'transcript_colleague_person', 'transcript_hold_office', 'booking_room',
                 'other_application', 'earlier_submission',
             ])),
             JSON_THROW_ON_ERROR

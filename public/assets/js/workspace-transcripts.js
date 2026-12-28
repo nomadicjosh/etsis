@@ -183,6 +183,102 @@ window.createWorkspaceTranscripts = function (ui) {
                 node("li", {}, node("strong", {}, check.label), check.details ? ` — ${check.details}` : "")))
                 : node("p", {}, "No additional institutional checks applied."));
     }
+    const currencyDigits = currency => {
+        try {
+            return new Intl.NumberFormat("en", { style: "currency", currency }).resolvedOptions().maximumFractionDigits;
+        } catch { return 2; }
+    };
+    const formatMinor = (minor, currency) => {
+        const digits = currencyDigits(currency);
+        try {
+            return new Intl.NumberFormat(undefined, { style: "currency", currency }).format(minor / 10 ** digits);
+        } catch { return `${(minor / 10 ** digits).toFixed(digits)} ${currency}`; }
+    };
+    function holdRulesEditor(saved) {
+        const codes = node("textarea", { id: "transcript-hold-codes", class: "form-control", rows: "4",
+            "aria-describedby": "transcript-hold-codes-help transcript-hold-codes-error" });
+        codes.value = (saved.hold_codes || []).join("\n");
+        const balance = node("input", { id: "transcript-hold-balance", type: "checkbox", class: "form-check-input",
+            checked: saved.balance_limit !== null && saved.balance_limit !== undefined });
+        const currency = node("input", { id: "transcript-hold-currency", type: "text", class: "form-control",
+            maxlength: "3", autocomplete: "off", value: saved.balance_limit?.currency || "USD",
+            "aria-describedby": "transcript-hold-balance-error" });
+        const amount = node("input", { id: "transcript-hold-amount", type: "text", inputmode: "decimal",
+            class: "form-control", autocomplete: "off", "aria-describedby": "transcript-hold-amount-help transcript-hold-balance-error",
+            value: saved.balance_limit ? (saved.balance_limit.amount_minor
+                / 10 ** currencyDigits(saved.balance_limit.currency)).toFixed(currencyDigits(saved.balance_limit.currency)) : "0" });
+        const codeError = node("p", { id: "transcript-hold-codes-error", class: "form-text text-danger", role: "alert" });
+        const balanceError = node("p", { id: "transcript-hold-balance-error", class: "form-text text-danger", role: "alert" });
+        const limitArea = node("div", { class: "row g-2" },
+            node("div", { class: "col-sm-8" }, node("label", { for: amount.id, class: "form-label" }, "Hold when the balance due is over"),
+                amount, node("p", { id: "transcript-hold-amount-help", class: "form-text" },
+                    "Only balances in this currency count. A balance equal to the amount does not hold the transcript.")),
+            node("div", { class: "col-sm-4" }, node("label", { for: currency.id, class: "form-label" }, "Currency code"), currency));
+        const sync = () => { limitArea.hidden = !balance.checked; };
+        balance.addEventListener("change", sync);
+        sync();
+        const list = () => [...new Set(codes.value.split(/\r?\n/).map(code => code.trim().toUpperCase()).filter(Boolean))].sort();
+        const limit = () => {
+            if (!balance.checked) return null;
+            const code = currency.value.trim().toUpperCase();
+            if (!/^[A-Z]{3}$/.test(code)) return undefined;
+            const digits = currencyDigits(code);
+            const match = /^([0-9]{1,12})(?:\.([0-9]+))?$/.exec(amount.value.trim());
+            if (!match || (match[2] || "").length > digits) return undefined;
+            const value = Number(match[1]) * 10 ** digits + Number((match[2] || "").padEnd(digits, "0") || "0");
+            return Number.isSafeInteger(value) && value <= 100000000000 ? { amount_minor: value, currency: code } : undefined;
+        };
+        function valid() {
+            const items = list();
+            const badCodes = items.length > 30 || items.some(code => [...code].length > 22 || /[\u0000-\u001f\u007f]/u.test(code));
+            codeError.textContent = badCodes ? "List up to 30 hold codes, one per line, each up to 22 characters." : "";
+            codes.setAttribute("aria-invalid", String(badCodes));
+            const badLimit = limit() === undefined;
+            balanceError.textContent = badLimit ? "Enter a three-letter currency code and an amount of zero or more." : "";
+            amount.setAttribute("aria-invalid", String(badLimit));
+            currency.setAttribute("aria-invalid", String(badLimit));
+            return !badCodes && !badLimit;
+        }
+        const section = node("fieldset", { class: "record-section" },
+            node("legend", { class: "h5" }, "Official transcript holds"),
+            node("p", { class: "form-text" }, "Official transcripts wait on hold while a rule below applies. Requests are still accepted. " +
+                "Unofficial transcripts are never held. Staff with transcript duties can release a held transcript with a recorded reason."),
+            node("label", { for: codes.id, class: "form-label" }, "Hold codes that block official transcripts"), codes,
+            node("p", { id: "transcript-hold-codes-help", class: "form-text" },
+                "One hold code per line, as recorded on student holds. Leave empty so no hold code blocks transcripts."),
+            codeError,
+            node("div", { class: "form-check mb-2" }, balance,
+                node("label", { for: balance.id, class: "form-check-label" }, "Hold official transcripts for a balance due")),
+            limitArea, balanceError);
+        return { section, valid, focus: () => (codeError.textContent ? codes : amount).focus(),
+            value: () => ({ hold_codes: list(), balance_limit: limit() ?? null }) };
+    }
+    function holdList(holds) {
+        return node("ul", {}, ...holds.map(hold => node("li", {}, hold.rule === "hold"
+            ? `Student hold ${hold.code}${hold.office ? ` · ${hold.office}` : ""}`
+            : `Balance due ${formatMinor(hold.due_minor, hold.currency)} is over ${formatMinor(hold.limit_minor, hold.currency)}`)));
+    }
+    function holdRelease(holds, prefix, changed = () => {}) {
+        if (!Array.isArray(holds) || !holds.length) return { section: null, ready: () => true, reason: () => null };
+        const reason = node("textarea", { id: `${prefix}-hold-release`, class: "form-control", rows: "3", maxlength: "500",
+            "aria-describedby": `${prefix}-hold-release-help`, required: true });
+        reason.addEventListener("input", changed);
+        const section = node("section", { class: "record-section border border-warning rounded p-3", "aria-labelledby": `${prefix}-hold-heading` },
+            node("h3", { class: "h5", id: `${prefix}-hold-heading` }, "This official transcript is on hold"),
+            holdList(holds),
+            node("p", {}, "Resolve the hold and refresh this review, or release this transcript anyway with a reason."),
+            node("label", { for: reason.id, class: "form-label" }, "Reason for releasing despite the hold"), reason,
+            node("p", { id: `${prefix}-hold-release-help`, class: "form-text" },
+                "The reason is recorded with this step for this request only. The student does not see it."));
+        return { section, ready: () => reason.value.trim().length > 0, reason: () => reason.value.trim() || null, input: reason };
+    }
+    function holdSummary(title, evidence) {
+        if (!evidence) return null;
+        return node("section", { class: "record-section", "aria-label": title }, node("h3", { class: "h5" }, title),
+            node("p", { class: "form-text" }, `Checked ${evidence.evaluated_at}`),
+            evidence.holds.length ? holdList(evidence.holds) : node("p", {}, "No hold applied."),
+            evidence.release_reason ? node("p", {}, node("strong", {}, "Released despite the hold: "), evidence.release_reason) : null);
+    }
     async function policy() {
         const body = openDrawer("Transcript setup", "INSTITUTIONAL SETUP", { skipPrivacy: true });
         const saved = await request("/sis/transcript-policy/");
@@ -206,6 +302,7 @@ window.createWorkspaceTranscripts = function (ui) {
             node('div', { class: 'form-check mt-3' }, dates,
                 node('label', { for: dates.id, class: 'form-check-label' }, text('show_dates'))),
             node('p', { class: 'form-text mb-0' }, text('presentation_help')));
+        const holdArea = holdRulesEditor(saved.hold_rules || { hold_codes: [], balance_limit: null });
         const list = node("div");
         let rows = [], adding = false, saving = false, notice = '';
         const status = node("p", { class: "form-text", role: "status" });
@@ -216,7 +313,8 @@ window.createWorkspaceTranscripts = function (ui) {
         const draft = () => ({ checks: rows.map(row => ({ id: row.id, label: row.label.value.trim(),
             details: row.details.value.trim(), stage: row.stage.value })), include_standing: standing.checked,
             standing_definitions: selection.valid() ? selection.value() : null,
-            standing_presentation: { periods: periods.value, show_dates: dates.checked } });
+            standing_presentation: { periods: periods.value, show_dates: dates.checked },
+            hold_rules: holdArea.value() });
         function denied() {
             if (active(body)) body.replaceChildren(node('p', { role: 'alert', class: 'form-text' },
                 text('setup_unavailable')));
@@ -226,6 +324,11 @@ window.createWorkspaceTranscripts = function (ui) {
             if (captured.checks.some((check) => !check.label)) {
                 notice = "Give every check a title before saving.";
                 rows.find((row) => !row.label.value.trim())?.label.focus();
+                return;
+            }
+            if (!holdArea.valid()) {
+                notice = "Correct the transcript hold rules before saving.";
+                holdArea.focus();
                 return;
             }
             if (standing.checked && !selection.valid()) {
@@ -286,8 +389,9 @@ window.createWorkspaceTranscripts = function (ui) {
             node("div", { class: "form-check mb-3" }, standing, node("label", { for: standing.id, class: "form-check-label" },
                 "Include recorded academic standing")),
             node("p", { class: "form-text" }, text('content_help')),
-            presentationArea, selectionArea, node("h3", { class: "h5" }, "Release checks"), node("p", {}, "Set the confirmations your office requires before preparation, delivery, or both. " +
-            "These are staff checks; they do not automatically block transcripts based on balances or registration holds."),
+            presentationArea, selectionArea, holdArea.section,
+            node("h3", { class: "h5" }, "Release checks"), node("p", {}, "Set the confirmations your office requires before preparation, delivery, or both. " +
+            "These are staff confirmations; hold rules above are checked separately."),
             node("p", { class: "form-text" }, "Changes apply to new confirmations. Earlier documents and confirmations retain their original checks. " +
                 "If setup changes while you edit, reload it before saving again."), status, list,
             node("div", { class: "inline-actions" }, add, save, button("Reload setup", policy, "btn-link")));
@@ -580,7 +684,8 @@ window.createWorkspaceTranscripts = function (ui) {
         });
         let command = null;
         const checklist = releaseChecklist(reviewed.release_policy, "preparation", () => update());
-        const ready = () => consent.checked && checklist.complete() && Boolean(reviewed.snapshot.issuer.name);
+        const held = holdRelease(reviewed.release_holds, "transcript-preparation", () => update());
+        const ready = () => consent.checked && checklist.complete() && held.ready() && Boolean(reviewed.snapshot.issuer.name);
         const update = () => { if (command === null) prepare.disabled = !ready(); };
         consent.addEventListener("change", update);
         const layouts = node("fieldset", { class: "record-section" }, node("legend", { class: "h5" }, "Document layout"));
@@ -681,6 +786,7 @@ window.createWorkspaceTranscripts = function (ui) {
             node("div", { class: "inline-actions" }, previewButton),
             preview,
             academic(reviewed.snapshot),
+            ...held.section ? [held.section] : [],
             checklist.section,
             ...!reviewed.snapshot.issuer.name
                 ? [node(
@@ -692,7 +798,7 @@ window.createWorkspaceTranscripts = function (ui) {
             node(
                 "p",
                 {},
-                "Review final grades, credit totals, current restrictions and the institution's release requirements before confirming. These checks do not automatically apply a hold or certify external policy requirements.",
+                "Review final grades, credit totals, current restrictions and the institution's release requirements before confirming. Configured transcript hold rules are shown above; these confirmations do not certify external policy requirements.",
             ),
             node(
                 "div",
@@ -752,6 +858,7 @@ window.createWorkspaceTranscripts = function (ui) {
                     release_confirmation: checklist.confirmation(),
                     review_token: reviewed.review_token,
                     layout_code: reviewed.layout.code,
+                    ...held.reason() === null ? {} : { hold_release_reason: held.reason() },
                     ...calculationProfile === null ? {} : { calculation_profile_id: calculationProfile },
                     ...assignments.length ? { assignment_ids: [...assignments] } : {},
                 };
@@ -886,7 +993,9 @@ window.createWorkspaceTranscripts = function (ui) {
             );
         actions.append(button(ui.deliveryReceiptLabels.find, () => findDeliveryReceipt(id, documentId, source.student_id)));
         body.append(...[actions, academic(value.snapshot), releaseSummary("Preparation checks", value.preparation_release),
-            releaseSummary("Delivery checks", value.delivery_release)].filter(item => item !== null));
+            holdSummary("Preparation hold check", value.preparation_holds),
+            releaseSummary("Delivery checks", value.delivery_release),
+            holdSummary("Delivery hold check", value.delivery_holds)].filter(item => item !== null));
         if (value.delivery)
             body.append(
                 node(
@@ -968,7 +1077,9 @@ window.createWorkspaceTranscripts = function (ui) {
         if (source === null) return;
         const policy = await guarded(body, () => request("/sis/transcript-policy/"));
         if (!active(body)) return;
-        const checklist = releaseChecklist(policy, "delivery", () => { submit.disabled = !checklist.complete(); });
+        const held = holdRelease(draft.holds, "transcript-delivery", () => { submit.disabled = !complete(); });
+        const checklist = releaseChecklist(policy, "delivery", () => { submit.disabled = !complete(); });
+        const complete = () => checklist.complete() && held.ready();
         const fields = [
             ["delivered_at", "Actual delivery time", "datetime-local"],
             ["evidence", "Delivery evidence / institutional reference", "textarea"],
@@ -979,17 +1090,20 @@ window.createWorkspaceTranscripts = function (ui) {
         if (!active(body)) return;
         const submit = node("button", { type: "submit", class: "btn btn-primary" }, "Review delivery");
         form.elements.evidence.maxLength = 2000;
-        submit.disabled = !checklist.complete();
+        submit.disabled = !complete();
         const refresh = button("Refresh checks", () => delivery(id, documentId, version, student, {
             delivered_at: form.elements.delivered_at.value, evidence: form.elements.evidence.value,
         }));
-        form.append(checklist.section,
+        if (held.input && draft.hold_release_reason) held.input.value = draft.hold_release_reason;
+        submit.disabled = !complete();
+        form.append(...held.section ? [held.section] : [], checklist.section,
             node("div", { class: "inline-actions", role: "group", "aria-label": "Delivery review actions" }, submit, refresh));
         form.addEventListener("submit", (event) => {
             event.preventDefault();
             task(async () => {
-                if (!form.reportValidity() || !checklist.complete()) return;
-                const data = { ...formData(form, fields), version, release_confirmation: checklist.confirmation() };
+                if (!form.reportValidity() || !complete()) return;
+                const data = { ...formData(form, fields), version, release_confirmation: checklist.confirmation(),
+                    ...held.reason() === null ? {} : { hold_release_reason: held.reason() } };
                 const entered = {
                     delivered_at: form.elements.delivered_at.value,
                     evidence: form.elements.evidence.value,
@@ -1012,11 +1126,21 @@ window.createWorkspaceTranscripts = function (ui) {
                     || reviewed.delivery.evidence !== data.evidence.replace(/^[ \t\n\r\v\0]+|[ \t\n\r\v\0]+$/g, "")
                     || reviewed.release_policy?.revision !== selected.revision
                     || reviewed.delivery.release_confirmation?.revision !== selected.revision
-                    || JSON.stringify(reviewed.delivery.release_confirmation?.checks) !== JSON.stringify(selected.checks))
+                    || JSON.stringify(reviewed.delivery.release_confirmation?.checks) !== JSON.stringify(selected.checks)
+                    || (reviewed.delivery.hold_release ?? null) !== (data.hold_release_reason ?? null)
+                    || !Array.isArray(reviewed.release_holds ?? []))
                     invalidContext(body);
-                await deliveryPlan(id, documentId, student, reviewed, entered);
-            }, submit).then(() => { submit.disabled = !checklist.complete(); },
-                () => { submit.disabled = !checklist.complete(); });
+                const holds = reviewed.release_holds ?? [];
+                // A hold found now, or one that has ended, needs a fresh review before confirmation.
+                if (holds.length > 0 !== (data.hold_release_reason !== undefined)) {
+                    await delivery(id, documentId, version, student, { ...entered, holds,
+                        hold_release_reason: data.hold_release_reason || "" });
+                    return;
+                }
+                await deliveryPlan(id, documentId, student, { ...reviewed, release_holds: holds }, { ...entered, holds,
+                    hold_release_reason: data.hold_release_reason || "" });
+            }, submit).then(() => { submit.disabled = !complete(); },
+                () => { submit.disabled = !complete(); });
         });
         body.append(
             node(
@@ -1042,6 +1166,7 @@ window.createWorkspaceTranscripts = function (ui) {
             release_confirmation: reviewed.delivery.release_confirmation,
             operation_id: reviewed.operation_id,
             review_token: reviewed.review_token,
+            ...reviewed.delivery.hold_release ? { hold_release_reason: reviewed.delivery.hold_release } : {},
         });
         const status = node("p", { role: "status", "aria-live": "polite" });
         const revise = button("Change details", () => delivery(id, documentId, command.version, student, draft));
@@ -1073,6 +1198,9 @@ window.createWorkspaceTranscripts = function (ui) {
                 node("h3", {}, "Confirmed release checks"),
                 node("ul", {}, ...reviewed.release_policy.checks.filter((check) => check.stage === "delivery" || check.stage === "both")
                     .map((check) => node("li", {}, check.label)))),
+            ...reviewed.release_holds.length ? [node("section", { class: "record-section", "aria-label": "Reviewed transcript holds" },
+                node("h3", {}, "Released despite the hold"), holdList(reviewed.release_holds),
+                node("p", { class: "text-break", style: "white-space: pre-wrap" }, reviewed.delivery.hold_release))] : [],
             node(
                 "p",
                 { class: "form-text" },

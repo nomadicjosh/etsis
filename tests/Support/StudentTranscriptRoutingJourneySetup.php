@@ -24,7 +24,8 @@ final class StudentTranscriptRoutingJourneySetup
         $result = StudentWithdrawalFinanceJourneySetup::create($sis);
         $operator = $sis->access->actor;
         $roles = new SqlAccessRepository($sis->sql);
-        foreach (['sis:transcript:manage', 'sis:gradebook:manage'] as $name) {
+        $duties = ['sis:transcript:manage', 'sis:gradebook:manage', 'sis:transcript:policy', 'sis:restrictions:manage'];
+        foreach ($duties as $name) {
             $permission = $sis->sql->rows('sis_access_permissions', ['name' => $name], 1)[0];
             $roles->assign(GrantKind::UserPermission, $operator, new EntityId($permission['id']), true);
         }
@@ -42,8 +43,15 @@ final class StudentTranscriptRoutingJourneySetup
             $permission = $sis->sql->rows('sis_access_permissions', ['name' => $name], 1)[0];
             $roles->assign(GrantKind::UserPermission, $colleague->ownerUserId, new EntityId($permission['id']), true);
         }
+        // The operator may place a fictional hold for the transcript hold journey.
+        new \Infrastructure\Persistence\Repository\SqlOfficeRepository($sis->sql)->saveDelegation([
+            'id' => EntityId::generate()->value, 'office_id' => $sis->office->value,
+            'user_id' => $operator->value, 'starts_on' => '2026-08-01',
+            'ends_on' => null, 'active' => 1, 'revision' => 0,
+        ], true);
         $sis->access->actor = $operator;
-        return ['transcript_colleague' => $colleague->ownerUserId->value,
+        return ['transcript_hold_office' => $sis->office->value,
+            'transcript_colleague' => $colleague->ownerUserId->value,
             'transcript_colleague_person' => $colleague->id->value] + $result;
     }
 }

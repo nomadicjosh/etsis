@@ -24,6 +24,7 @@ final readonly class SaveTranscriptReleasePolicyCommandHandler implements Comman
             $command->includeStanding,
             $command->standingDefinitions,
             $command->standingPresentation,
+            $command->holdRules,
         );
     }
 }

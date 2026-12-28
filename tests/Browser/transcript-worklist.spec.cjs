@@ -99,3 +99,29 @@ test('assignment keyboard controls reflow at 320px with enlarged text and clear 
     f.deny(); await f.save(); await expect(page.getByLabel('Search eligible colleagues', { exact: true })).toHaveCount(0);
     expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0); expect(f.errors).toEqual([]);
 });
+
+test('held open requests show their hold category and the on-hold filter keeps only them', async ({ page }) => {
+    const f = await fixture(page, { queueRows: [
+        { id: id(100), student_id: id(200), status: 'pending', delivery: 'pickup', requested_at: '2026-11-25T12:00:00Z',
+            version: 0, on_hold: ['hold', 'balance'] },
+        { id: id(99), student_id: id(201), status: 'ready', delivery: 'electronic', requested_at: '2026-11-24T12:00:00Z',
+            version: 1, on_hold: [] },
+    ] });
+    const results = page.locator('#directory-results');
+    await expect(results).toContainText('On hold: student hold');
+    await expect(results).toContainText('On hold: balance due');
+    const filter = page.getByLabel('Transcript holds', { exact: true });
+    await filter.focus();
+    await filter.selectOption('held_only');
+    await expect(results).toContainText('On hold only');
+    await expect(results.locator('[data-transcript-request]')).toHaveCount(1);
+    expect(f.queries.at(-1).held).toBe('held');
+    await page.setViewportSize({ width: 375, height: 812 });
+    const scan = await new AxeBuilder({ page }).include('#directory-results')
+        .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze();
+    expect(scan.violations.map(v => ({ id: v.id, nodes: v.nodes.map(n => n.target) }))).toEqual([]);
+    await filter.selectOption('held_all');
+    await expect(results.locator('[data-transcript-request]')).toHaveCount(2);
+    expect(f.queries.at(-1).held).toBe('all');
+    expect(f.errors).toEqual([]);
+});

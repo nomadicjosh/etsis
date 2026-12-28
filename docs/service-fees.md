@@ -72,6 +72,8 @@ Unofficial record controls remain available while an official-request fee is out
 
 ### Recover an owner request or cancellation
 
+An open official request held by an [institution's transcript hold rule](workflow-review.md#official-transcript-holds) is still accepted. Its status page and the request list show **On hold** with what to do: contact the hold's owning office, or pay the balance due. Hold codes, notes and amounts are not shown. Resolving the hold does not send the transcript automatically; the registrar continues the request.
+
 Transcript notices check the request time, delivery choice and notice time against the selected update before marking it read. Refreshing the exact request or recovering a cancellation checks the original request time and delivery choice again. An impossible calendar date, an older revision or a status change at the same revision clears the result. A newer revision must be reviewed before a new cancellation.
 
 When a fee is due, each payment refresh checks the original transcript fee, student and current use before submitting any delivery details. If the fee has already been used or no longer matches, reopen Transcripts and check the existing request first.

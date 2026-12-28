@@ -93,6 +93,7 @@ final class EarnedCeuTranscriptTest extends TestCase
                 new \Infrastructure\Persistence\Repository\SqlStudentRecordRepository($s->sql),
                 $s->programStatusLedger()
             ),
+            $s->transcriptReleaseHolds(),
         );
         $f->confirm($f->review());
         $unofficial = new \Domain\Transfer\Service\TransferService(

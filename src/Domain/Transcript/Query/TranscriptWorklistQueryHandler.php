@@ -23,6 +23,7 @@ final readonly class TranscriptWorklistQueryHandler implements QueryHandler
             $query->status,
             $query->search,
             $query->after,
+            $query->held,
         );
     }
 }

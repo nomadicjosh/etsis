@@ -3,7 +3,7 @@
 window.createTranscriptWorklist = ({ node, request, labels, changed = () => {} }) => {
     const text = key => labels[key];
     const icon = name => node('i', { class: `bi bi-${name}`, 'aria-hidden': 'true' });
-    let scope = 'all', status = 'active';
+    let scope = 'all', status = 'active', held = 'all';
     function filters(host, reload) {
         const field = (key, values, value, change) => {
             const select = node('select', { id: `transcript-work-${key}`, class: 'form-select' },
@@ -14,6 +14,8 @@ window.createTranscriptWorklist = ({ node, request, labels, changed = () => {} }
         };
         field('scope', ['all', 'mine', 'unassigned'], scope, value => { scope = value; });
         field('status', ['active', 'pending', 'ready', 'finished', 'all'], status, value => { status = value; });
+        field('held', ['held_all', 'held_only'], held === 'held' ? 'held_only' : 'held_all',
+            value => { held = value === 'held_only' ? 'held' : 'all'; });
     }
     async function mount(host, id, onDenied = () => {}) {
         const base = `/sis/transcript-requests/${encodeURIComponent(id)}/assignment/`, context = host.closest('.record-task-content') || host;
@@ -162,5 +164,5 @@ window.createTranscriptWorklist = ({ node, request, labels, changed = () => {} }
         });
         await load();
     }
-    return { filters, mount, criteria: () => ({ scope, status }), reset: () => { scope = 'all'; status = 'active'; } };
+    return { filters, mount, criteria: () => ({ scope, status, held }), reset: () => { scope = 'all'; status = 'active'; held = 'all'; } };
 };

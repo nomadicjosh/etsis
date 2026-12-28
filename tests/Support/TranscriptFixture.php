@@ -112,6 +112,7 @@ final class TranscriptFixture
                 new SqlStudentRecordRepository($f->sql),
                 $f->programStatusLedger()
             ),
+            $f->transcriptReleaseHolds(),
         );
     }
 }

@@ -56,6 +56,10 @@ final class TranscriptWorklistFixture
             $f->transactions,
             $audit ?? $f->audit,
             $f->clock,
+            new \Infrastructure\Persistence\Repository\SqlTranscriptReleasePolicyRepository(
+                $f->sql,
+                $this->transcripts->campus->cipher,
+            ),
         );
     }
 }

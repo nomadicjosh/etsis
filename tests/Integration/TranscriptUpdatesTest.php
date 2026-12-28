@@ -46,6 +46,14 @@ final class TranscriptUpdatesTest extends TestCase
             $f->admissions,
             new \Domain\Transcript\Service\TranscriptArtifactReader($t->campus->cipher),
             $f->feeClearance(),
+            new \Domain\Transcript\Service\TranscriptOwnerHolds(
+                $f->transcriptReleaseHolds(),
+                new \Infrastructure\Persistence\Repository\SqlTranscriptReleasePolicyRepository(
+                    $f->sql,
+                    $t->campus->cipher,
+                ),
+                $f->admissions,
+            ),
         );
     }
 

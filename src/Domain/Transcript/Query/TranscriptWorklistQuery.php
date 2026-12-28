@@ -15,6 +15,7 @@ final readonly class TranscriptWorklistQuery implements Query
         public string $status,
         public string $search = '',
         public ?EntityId $after = null,
+        public string $held = 'all',
     ) {
     }
 }

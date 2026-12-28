@@ -26,6 +26,7 @@ final readonly class PreparedTranscriptQueryHandler implements QueryHandler
             $query->release,
             $query->calculationProfile,
             $query->assignments,
+            $query->holdRelease,
         );
     }
 }

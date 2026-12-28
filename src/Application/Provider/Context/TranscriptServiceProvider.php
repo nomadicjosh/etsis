@@ -16,6 +16,8 @@ final class TranscriptServiceProvider extends ContextServiceProvider
                 \Infrastructure\Persistence\Repository\SqlTranscriptWorklistRepository::class,
             \Domain\Transcript\Repository\TranscriptUpdatesRepository::class =>
                 \Infrastructure\Persistence\Repository\SqlTranscriptUpdatesRepository::class,
+            \Domain\Transcript\Repository\TranscriptHoldRepository::class =>
+                \Infrastructure\Persistence\Repository\SqlTranscriptHoldRepository::class,
             \Domain\Transcript\Repository\TranscriptReleasePolicyRepository::class =>
                 \Infrastructure\Persistence\Repository\SqlTranscriptReleasePolicyRepository::class,
             \Domain\Transcript\Repository\TranscriptDesignRepository::class =>

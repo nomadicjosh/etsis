@@ -27,6 +27,7 @@ final readonly class RecordTranscriptDeliveryCommandHandler implements CommandHa
             $command->evidence,
             $command->reviewToken,
             $command->release,
+            $command->holdRelease,
         );
     }
 }

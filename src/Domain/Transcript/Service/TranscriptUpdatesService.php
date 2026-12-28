@@ -40,6 +40,7 @@ final readonly class TranscriptUpdatesService
         private AdmissionsRepository $students,
         private TranscriptArtifactReader $artifacts,
         private FeeClearance $fees,
+        private TranscriptOwnerHolds $holds,
     ) {
     }
 
@@ -245,6 +246,8 @@ final readonly class TranscriptUpdatesService
                     }
                 }
                 $fee = $this->ownerFeeReference($record);
+                $onHold = in_array($record['status'], ['pending', 'ready'], true)
+                    ? $this->holds->forStudent(new EntityId($record['student_id'])) : [];
                 $this->requireRequestOwner($actor, $this->person($actor), $record);
                 return [
                     "request_id" => $request->value,
@@ -253,7 +256,8 @@ final readonly class TranscriptUpdatesService
                     "delivery" => $record["delivery"],
                     "status" => $record["status"],
                 ] + ($preparedAt === null ? [] : ['prepared_at' => $preparedAt])
-                    + ($deliveredAt === null ? [] : ['delivered_at' => $deliveredAt]) + $fee;
+                    + ($deliveredAt === null ? [] : ['delivered_at' => $deliveredAt]) + $fee
+                    + ($onHold === [] ? [] : ['on_hold' => $onHold]);
             });
         } catch (RecordNotFoundException) {
             throw new AccessDeniedException();

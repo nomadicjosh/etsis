@@ -34,5 +34,14 @@ return [
     'cancel_retry' => trans('Check cancellation status'),
     'saving' => trans('Checking and saving your transcript request…'),
     'failed' => trans('Transcript requests are unavailable. Your delivery choices are retained.'),
+    'on_hold' => trans('On hold'),
+    'on_hold_title' => trans('This official transcript is on hold.'),
+    'on_hold_office' => trans('Contact {office} to resolve a hold on your record.'),
+    'on_hold_contact' => trans('Contact the registrar to resolve a hold on your record.'),
+    'on_hold_balance' => trans('Pay the balance due on your student account, or contact the registrar.'),
+    'on_hold_help' => trans(
+        'Your request is kept. Once the hold is resolved, the registrar continues it; resolving a hold does not '
+        . 'send the transcript automatically.'
+    ),
     'refresh_required' => trans('Refresh transcript requests before trying again. Your delivery choices are retained.'),
 ];

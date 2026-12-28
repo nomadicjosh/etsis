@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Application\Http\Controller;
 
+use Domain\Transcript\ValueObject\TranscriptHoldRules;
 use Domain\Transcript\ValueObject\TranscriptStandingPresentation;
 use Application\Http\FormInput;
 use Codefy\CommandBus\CommandBus;
@@ -63,7 +64,42 @@ final readonly class SisTranscriptReleasePolicyController
             $input->requiredBoolean("include_standing"),
             $body['standing_definitions'] === null ? null : $input->values('standing_definitions', 25),
             TranscriptStandingPresentation::fromArray($body['standing_presentation']),
+            $this->holdRules($body),
         ));
         return new JsonResponse($this->queries->execute(new SavedTranscriptReleasePolicyQuery()));
+    }
+
+    /**
+     * Hold codes that block official transcripts and an optional balance limit. A body without them keeps the saved
+     * rules, so a client that doesn't know about them can't clear them.
+     *
+     * @param array<mixed> $body
+     */
+    private function holdRules(#[\SensitiveParameter] array $body): ?TranscriptHoldRules
+    {
+        if (!array_key_exists('hold_rules', $body)) {
+            return null;
+        }
+        $rules = $body['hold_rules'];
+        if (
+            !is_array($rules) || !is_array($rules['hold_codes'] ?? null) || !array_is_list($rules['hold_codes'])
+            || !array_key_exists('balance_limit', $rules)
+        ) {
+            throw new \InvalidArgumentException('Supply the hold codes and the balance limit, or no limit.');
+        }
+        $limit = $rules['balance_limit'];
+        if ($limit !== null) {
+            $amount = is_array($limit) ? filter_var($limit['amount_minor'] ?? null, FILTER_VALIDATE_INT) : false;
+            if ($amount === false || !is_string($limit['currency'] ?? null)) {
+                throw new \Domain\Shared\Exception\ValidationException([[
+                    'field' => 'balance_limit',
+                    'message' => \Codefy\Framework\Helpers\trans(
+                        'Enter a balance limit of zero or more and a three-letter currency code.'
+                    ),
+                ]]);
+            }
+            $limit = ['amount_minor' => $amount, 'currency' => strtoupper(trim($limit['currency']))];
+        }
+        return new TranscriptHoldRules($rules['hold_codes'], $limit);
     }
 }

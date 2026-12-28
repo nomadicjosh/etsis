@@ -3729,7 +3729,8 @@
                     el('a', { href, class: 'text-break' }, item.requested_at.slice(0, 10), el('br'),
                         labels.reference + ' · ' + item.id),
                     item.delivery === 'pickup' ? 'Registrar pickup' : 'Electronic',
-                    chip(item.status), action,
+                    item.on_hold?.length ? el('span', {}, chip(item.status), ' ',
+                        el('span', { class: 'badge text-bg-warning' }, labels.on_hold)) : chip(item.status), action,
                 ];
             }),
             'Your transcript requests',
@@ -4377,7 +4378,8 @@
                 facts.prepend(el('div', {}, el('dt', {}, labels.reference), el('dd', { class: 'text-break' }, target)));
                 const nextStep = record.status === 'ready' ? `ready_${record.delivery}`
                     : record.status === 'fulfilled' && !hasDeliveryTime ? 'unverified_delivery' : record.status;
-                content.replaceChildren(facts, el('p', { class: 'form-text' }, t[`transcript_next_${nextStep}`]), action);
+                content.replaceChildren(facts, ...[window.ownerTranscriptHoldNotice(el, labels, record.on_hold)].filter(Boolean),
+                    el('p', { class: 'form-text' }, t[`transcript_next_${nextStep}`]), action);
                 if (hasPreparationTime && hasDeliveryTime && record.delivered_at < record.prepared_at) {
                     action.before(el('p', { class: 'alert alert-warning', role: 'status' }, t.transcript_time_order));
                 }

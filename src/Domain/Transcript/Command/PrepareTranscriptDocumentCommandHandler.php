@@ -28,6 +28,7 @@ final readonly class PrepareTranscriptDocumentCommandHandler implements CommandH
             $command->release,
             $command->calculationProfile,
             $command->assignments,
+            $command->holdRelease,
         );
     }
 }

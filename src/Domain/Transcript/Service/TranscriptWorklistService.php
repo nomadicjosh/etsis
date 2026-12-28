@@ -16,6 +16,7 @@ use Domain\Shared\Persistence\UnitOfWork;
 use Domain\Shared\Security\StudentAccess;
 use Domain\Shared\Service\Clock;
 use Domain\Shared\ValueObject\EntityId;
+use Domain\Transcript\Repository\TranscriptReleasePolicyRepository;
 use Domain\Transcript\Repository\TranscriptRepository;
 use Domain\Transcript\Repository\TranscriptWorklistRepository;
 
@@ -35,6 +36,7 @@ final readonly class TranscriptWorklistService
         private UnitOfWork $transactions,
         private AuditTrail $audit,
         private Clock $clock,
+        private TranscriptReleasePolicyRepository $policies,
     ) {
     }
     private function actor(): EntityId
@@ -141,19 +143,34 @@ final readonly class TranscriptWorklistService
         string $status = "active",
         string $search = "",
         ?EntityId $after = null,
+        string $held = "all",
     ): array {
         $actor = $this->actor();
         $person = $this->person($actor);
         $search = $this->search($search);
         if (
             !in_array($scope, ["all", "mine", "unassigned"], true) ||
-            !in_array($status, ["active", "pending", "ready", "finished", "all"], true)
+            !in_array($status, ["active", "pending", "ready", "finished", "all"], true) ||
+            !in_array($held, ["all", "held"], true)
         ) {
             throw new ValidationException([
                 ["field" => "scope", "message" => trans_html("Choose a transcript worklist and status.")],
             ]);
         }
-        $rows = $this->work->page($actor, $person, $scope, $status, $search, $after);
+        $rules = $this->policies->current()->holdRules;
+        $today = $this->clock->now()->format("Y-m-d");
+        $read = fn(): array => $this->work->page(
+            $actor,
+            $person,
+            $scope,
+            $status,
+            $search,
+            $after,
+            $rules,
+            $held,
+            $today,
+        );
+        $rows = $read();
         $page = array_slice($rows, 0, 20);
         $users = array_values(array_filter(array_column($page, "assignee_id")));
         $eligible = $this->eligible($users);
@@ -164,7 +181,13 @@ final readonly class TranscriptWorklistService
             : ($row["linked_person_id"] === null || !in_array($row["assignee_id"], $eligible, true)
                         ? trans_html("Assigned account unavailable")
                         : trim($row["given_name"] . " " . $row["family_name"]));
+            $row["on_hold"] = in_array($row["status"], ["pending", "ready"], true) ? array_values(array_filter([
+                (int) $row["held_by_hold"] === 1 ? "hold" : null,
+                (int) $row["held_by_balance"] === 1 ? "balance" : null,
+            ])) : [];
             unset(
+                $row["held_by_hold"],
+                $row["held_by_balance"],
                 $row["assignee_id"],
                 $row["assignee_person_id"],
                 $row["linked_person_id"],
@@ -174,7 +197,7 @@ final readonly class TranscriptWorklistService
         }
         unset($row);
         if (
-            $rows !== $this->work->page($actor, $person, $scope, $status, $search, $after) ||
+            $rows !== $read() ||
             $eligible !== $this->eligible($users)
         ) {
             throw new ConcurrentModificationException(trans_html("The transcript worklist changed. Reload it."));
@@ -184,6 +207,8 @@ final readonly class TranscriptWorklistService
             "scope" => $scope,
             "status" => $status,
             "search" => $search,
+            "held" => $held,
+            "hold_rules" => $rules->configured(),
             "after" => $after?->value,
             "items" => $page,
             "next_after" => count($rows) > 20 ? $page[19]["id"] : null,

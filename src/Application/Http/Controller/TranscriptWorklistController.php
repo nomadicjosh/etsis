@@ -29,12 +29,14 @@ final readonly class TranscriptWorklistController
         $f = new FormInput($request->getQueryParams());
         $scope = $f->search("scope", 16);
         $status = $f->search("status", 16);
+        $held = $f->search("held", 8);
         return new JsonResponse(
             $this->queries->execute(new TranscriptWorklistQuery(
                 $scope === "" ? "all" : $scope,
                 $status === "" ? "active" : $status,
                 $f->search("search", 80),
                 $f->optionalId("after"),
+                $held === "" ? "all" : $held,
             )),
         );
     }

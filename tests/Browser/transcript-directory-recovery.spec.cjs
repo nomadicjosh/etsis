@@ -21,8 +21,8 @@ test('continuation failure preserves accepted rows and exact filters despite an 
     await b(page, 'Retry transcript page').click();
     await expect(rows(page)).toHaveCount(2);
     expect(calls(f).slice(-2).map(c => c.query)).toEqual([
-        { scope: 'all', status: 'active', search: '', after: id(81) },
-        { scope: 'all', status: 'active', search: '', after: id(81) },
+        { scope: 'all', status: 'active', held: 'all', search: '', after: id(81) },
+        { scope: 'all', status: 'active', held: 'all', search: '', after: id(81) },
     ]);
     await b(page, 'Previous transcript page').click(); await expect(rows(page)).toHaveCount(20);
     await expect(page.locator('#directory-search')).toHaveValue('unsubmitted search');
@@ -37,7 +37,7 @@ test('closing a request rereads the accepted page, restores row focus and explai
     await b(page, 'Close record').click();
     await expect(page.locator('#directory-results')).toContainText('The selected request is no longer on this page');
     await expect(rows(page)).toHaveCount(1);
-    expect(calls(f).at(-1).query).toEqual({ scope: 'all', status: 'active', search: '', after: '' });
+    expect(calls(f).at(-1).query).toEqual({ scope: 'all', status: 'active', held: 'all', search: '', after: '' });
     expect(f.posts).toEqual([]);
 });
 

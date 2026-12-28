@@ -7,6 +7,7 @@ namespace Domain\Transcript\Service;
 use Domain\Communications\Service\MessageCipher;
 use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\ValueObject\EntityId;
+use Domain\Transcript\ValueObject\TranscriptHoldRelease;
 use Domain\Transcript\ValueObject\TranscriptLayout;
 use Domain\Transcript\ValueObject\TranscriptReleaseConfirmation;
 use Domain\Transcript\ValueObject\TranscriptReleasePolicy;
@@ -29,11 +30,13 @@ final readonly class TranscriptArtifactReader
         $p = $this->payload($row);
         // Preserve genuine earlier artifacts; absence means unrecorded, never an inferred confirmation.
         $hasReleaseReview = array_key_exists('release_review', $p);
+        $hasHolds = array_key_exists('release_holds', $p);
         if (
-            count($p) !== ($hasReleaseReview ? 7 : 6) || array_diff(
+            count($p) !== 6 + (int) $hasReleaseReview + (int) $hasHolds || array_diff(
                 array_keys($p),
-                ['revision', 'academic_revision', 'document', 'pdf', 'html', 'html_hash', 'release_review']
-            ) !== [] ||
+                ['revision', 'academic_revision', 'document', 'pdf', 'html', 'html_hash', 'release_review',
+                    'release_holds']
+            ) !== [] || ($hasHolds && !$hasReleaseReview) ||
             ($hasReleaseReview && !is_array($p['release_review'])) || !is_array($p['document'] ?? null) ||
             ($p['document']['document_id'] ?? null) !== $row['id'] ||
             ($p['document']['issued_at'] ?? null) !== $row['created_at'] ||
@@ -65,11 +68,39 @@ final readonly class TranscriptArtifactReader
                 TranscriptPursuitSelection::retained($p['document'])
             );
         }
+        if ($hasHolds) {
+            self::holds($p['release_holds'], $row['actor_id'], $row['created_at']);
+        }
         TranscriptLayout::fromArray($p['document']['presentation']);
         if (!hash_equals($p['html_hash'], hash('sha256', $p['html']))) {
             throw new \RuntimeException('The stored accessible transcript failed verification.');
         }
-        return $p + ['release_review' => null];
+        return $p + ['release_review' => null, 'release_holds' => null];
+    }
+
+    /**
+     * Validate retained hold evidence: what held the transcript and who released it, if anyone did.
+     *
+     * @param mixed $evidence
+     */
+    private static function holds(mixed $evidence, string $actor, string $at): void
+    {
+        if (
+            !is_array($evidence) || count($evidence) !== 3
+            || array_diff(array_keys($evidence), ['evaluated_at', 'holds', 'released']) !== []
+            || ($evidence['evaluated_at'] ?? null) !== $at
+        ) {
+            throw new CorruptHistoryException();
+        }
+        TranscriptReleaseHolds::validate($evidence['holds']);
+        $released = $evidence['released'];
+        $invalidRelease = !is_array($released) || count($released) !== 2
+        || ($released['actor_id'] ?? null) !== $actor
+        || !is_string($released['reason'] ?? null)
+        || new TranscriptHoldRelease($released['reason'])->reason !== $released['reason'];
+        if ($evidence['holds'] === [] ? $released !== null : $invalidRelease) {
+            throw new CorruptHistoryException();
+        }
     }
 
     private function workScope(array $document): void
@@ -188,15 +219,7 @@ final readonly class TranscriptArtifactReader
     /** @param array<string,mixed> $context */
     private function policy(array $context): TranscriptReleasePolicy
     {
-        return new TranscriptReleasePolicy(
-            $context['release_policy']['revision'],
-            $context['release_policy']['checks'],
-            $context['release_policy']['include_standing'] ?? false,
-            $context['release_policy']['standing_definitions'] ?? null,
-            isset($context['release_policy']['standing_presentation'])
-                ? TranscriptStandingPresentation::fromArray($context['release_policy']['standing_presentation'])
-                : new TranscriptStandingPresentation(),
-        );
+        return TranscriptReleasePolicy::fromArray($context['release_policy']);
     }
 
     /** @param array<string,mixed> $input */
@@ -212,8 +235,10 @@ final readonly class TranscriptArtifactReader
     {
         $data = $this->payload($row);
         $hasReleaseReview = array_key_exists('release_review', $data);
+        $hasHolds = array_key_exists('release_holds', $data);
         if (
-            count($data) !== ($hasReleaseReview ? 3 : 2) || !is_array($data['request'] ?? null) ||
+            count($data) !== 2 + (int) $hasReleaseReview + (int) $hasHolds || ($hasHolds && !$hasReleaseReview) ||
+            !is_array($data['request'] ?? null) ||
             !is_array($data['result'] ?? null) || ($data['request']['document_id'] ?? null) !== $row['document_id'] ||
             ($data['result']['document_id'] ?? null) !== $row['document_id'] ||
             ($data['result']['operation_id'] ?? null) !== $row['id'] ||
@@ -235,6 +260,14 @@ final readonly class TranscriptArtifactReader
         } elseif (($data['request']['release_confirmation'] ?? null) !== null) {
             throw new \RuntimeException('The delivery has no evidence for its institutional checks.');
         }
-        return $data + ['release_review' => null];
+        if ($hasHolds) {
+            self::holds($data['release_holds'], $row['actor_id'], $row['created_at']);
+            if (($data['request']['hold_release'] ?? null) !== ($data['release_holds']['released']['reason'] ?? null)) {
+                throw new CorruptHistoryException();
+            }
+        } elseif (($data['request']['hold_release'] ?? null) !== null) {
+            throw new CorruptHistoryException();
+        }
+        return $data + ['release_review' => null, 'release_holds' => null];
     }
 }
