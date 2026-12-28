@@ -48,5 +48,9 @@ function xmldb_local_etsis_upgrade(int $oldversion): bool
         // Function/capability declarations are reconciled by Moodle's plugin upgrade lifecycle.
         upgrade_plugin_savepoint(true, 2026112700, 'local', 'etsis');
     }
+    if ($oldversion < 2026122800) {
+        // Adds local_etsis_hide_contact to the section service; no table or stored data changes.
+        upgrade_plugin_savepoint(true, 2026122800, 'local', 'etsis');
+    }
     return true;
 }

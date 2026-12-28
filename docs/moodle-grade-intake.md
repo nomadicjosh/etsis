@@ -4,7 +4,7 @@ Moodle supplies a captured course total for review. **The SIS remains authoritat
 
 ## Enable the institutional workflow
 
-Install or upgrade the [Moodle connector](../dist/moodle/local_etsis-0.7.0-alpha.zip) using its [installation guide](../integrations/moodle/local/etsis/README.md). Complete Moodle's upgrade and retain the existing installation identity, account receipts, course mappings and learning records. Do not uninstall to upgrade.
+Install or upgrade the [Moodle connector](../dist/moodle/local_etsis-0.8.0-alpha.zip) using its [installation guide](../integrations/moodle/local/etsis/README.md). Complete Moodle's upgrade and retain the existing installation identity, account receipts, course mappings and learning records. Do not uninstall to upgrade.
 
 In Moodle, enable the connector and **Allow reviewed course-total export**. The restricted service must advertise `local_etsis_get_course_grade` and `core_webservice_get_site_info`. Use the updated section-synchronization service or the separate disabled-by-default **etSIS reviewed grade intake** service. Custom services need the new function. The Moodle service account needs `local/etsis:exportgrades` at system context and `moodle/grade:viewall` in each intended course; setup does not grant either capability automatically.
 

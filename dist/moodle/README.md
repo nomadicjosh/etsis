@@ -1,7 +1,7 @@
 # Moodle connector downloads
 
-- [local_etsis-0.3.1-alpha.zip](local_etsis-0.3.1-alpha.zip)
-- [SHA-256 checksum](local_etsis-0.3.1-alpha.zip.sha256)
+- [local_etsis-0.8.0-alpha.zip](local_etsis-0.8.0-alpha.zip)
+- [SHA-256 checksum](local_etsis-0.8.0-alpha.zip.sha256)
 - [Installation and configuration guide](../../integrations/moodle/local/etsis/README.md)
 
 The ZIP is suitable for Moodle's **Install plugins** upload screen. This alpha provides installation verification and separately disabled account provisioning with creation receipts. It supports reviewed external-SSO account records or native password-setup email, subject to institutional configuration. Direct launch has a separate opt-in. Automatic eligibility, institutional OIDC, bidirectional logout and academic synchronization remain in development. Upgrade the plugin and its restricted service before enabling the new etSIS worker.

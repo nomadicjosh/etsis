@@ -1,4 +1,4 @@
-/* The institution name and optional security notices an administrator maintains; drafts live only in this page. */
+/* The institution name, optional security notices and Moodle contact privacy an administrator maintains; drafts live only in this page. */
 (() => {
     'use strict';
     window.createInstitutionProfile = function (options) {
@@ -18,7 +18,8 @@
             return profile && typeof profile.name === 'string' && profile.name.length <= 120
                 && Number.isInteger(profile.version) && profile.version >= 0
                 && (profile.updated_at === null || typeof profile.updated_at === 'string')
-                && typeof profile.notify_new_browser === 'boolean' && typeof profile.notify_sign_in_access === 'boolean';
+                && typeof profile.notify_new_browser === 'boolean' && typeof profile.notify_sign_in_access === 'boolean'
+                && typeof profile.moodle_hide_restricted_contact === 'boolean';
         }
         function when(at) {
             if (campusTime && typeof campusTime.recordText === 'function') return campusTime.recordText(at);
@@ -45,7 +46,7 @@
                 save,
             );
             form.append(fieldset);
-            parts.push(form, notices(profile, version));
+            parts.push(form, notices(profile, version), moodlePrivacy(profile, version));
             content.replaceChildren(...parts);
             function invalid(message) {
                 error.textContent = message; error.hidden = false;
@@ -123,6 +124,48 @@
                     if (!valid(saved) || saved.version !== profile.version + 1) throw new Error('Invalid profile response.');
                     render(saved, version);
                     announce(l.notices_saved, true);
+                } catch (failure) {
+                    if (!current(version)) return;
+                    if ([401, 403].includes(failure.status)) denied();
+                    else if (failure.status === 409) announce(l.stale, true);
+                    else announce(failure.status ? l.failed : l.uncertain, true);
+                } finally {
+                    busy = false;
+                    if (fieldset.isConnected) fieldset.disabled = false;
+                }
+            });
+            return form;
+        }
+        function moodlePrivacy(profile, version) {
+            const form = node('form', { class: 'surface p-3 p-lg-4 mt-4', novalidate: true, 'aria-labelledby': 'institution-moodle-heading' });
+            const fieldset = node('fieldset', {});
+            const input = node('input', { id: 'institution-moodle-privacy', name: 'moodle_hide_restricted_contact', type: 'checkbox',
+                class: 'form-check-input', 'aria-describedby': 'institution-moodle-privacy-help' });
+            input.checked = profile.moodle_hide_restricted_contact;
+            const save = node('button', { type: 'submit', class: 'btn btn-primary' }, l.moodle_save);
+            fieldset.append(
+                node('legend', { id: 'institution-moodle-heading', class: 'h4' }, l.moodle_heading),
+                node('p', {}, l.moodle_intro),
+                node('div', { class: 'form-check mb-3' }, input,
+                    node('label', { class: 'form-check-label', for: 'institution-moodle-privacy' }, l.moodle_hide),
+                    node('p', { id: 'institution-moodle-privacy-help', class: 'form-text mb-0' }, l.moodle_hide_help)),
+                save,
+            );
+            form.append(fieldset);
+            let busy = false;
+            form.addEventListener('submit', async event => {
+                event.preventDefault();
+                if (busy || !current(version)) return;
+                busy = true; fieldset.disabled = true; announce('');
+                try {
+                    const saved = await request('/sis/ui/institution/moodle-privacy/', 'POST', {
+                        version: profile.version,
+                        moodle_hide_restricted_contact: input.checked,
+                    });
+                    if (!current(version)) return;
+                    if (!valid(saved) || saved.version !== profile.version + 1) throw new Error('Invalid profile response.');
+                    render(saved, version);
+                    announce(l.moodle_saved, true);
                 } catch (failure) {
                     if (!current(version)) return;
                     if ([401, 403].includes(failure.status)) denied();

@@ -13,7 +13,7 @@ interface InstitutionProfileRepository
 
     /**
      * @return array{name: ?string, version: int, updated_at: ?string, notify_new_browser: bool,
-     *     notify_sign_in_access: bool}
+     *     notify_sign_in_access: bool, moodle_hide_restricted_contact: bool}
      */
     public function profile(bool $lock = false): array;
 
@@ -22,4 +22,7 @@ interface InstitutionProfileRepository
 
     /** Saves the security notice switches when the stored version still equals $version. */
     public function saveNotices(bool $newBrowser, bool $signInAccess, int $version, EntityId $actor, string $at): bool;
+
+    /** Saves the Moodle contact privacy switch when the stored version still equals $version. */
+    public function saveMoodlePrivacy(bool $hideRestrictedContact, int $version, EntityId $actor, string $at): bool;
 }

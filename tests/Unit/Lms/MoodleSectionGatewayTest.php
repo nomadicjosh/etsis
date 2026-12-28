@@ -252,4 +252,41 @@ final class MoodleSectionGatewayTest extends TestCase
         }
     }
 
+    public function testContactPrivacySendsOnlyReferencesAndAcceptsOnlyItsOwnAcknowledgement(): void
+    {
+        $b = $this->binding();
+        $member = ["person" => EntityId::generate()->value, "user" => "501", "version" => 2];
+        $base = ["protocol" => 1, "instance_hash" => $b->instanceFingerprint, "version" => 2, "status" => "hidden"];
+        $history = [];
+        $handler = HandlerStack::create(new MockHandler([new Response(200, [], json_encode($base))]));
+        $handler->push(Middleware::history($history));
+        new RestMoodleGateway($this->config(), new Client(["handler" => $handler]))->hideContact($b, $member);
+        self::assertCount(1, $history);
+        parse_str((string) $history[0]["request"]->getBody(), $body);
+        self::assertSame("local_etsis_hide_contact", $body["wsfunction"]);
+        self::assertSame($member, json_decode($body["payload"], true));
+        self::assertSame("", $history[0]["request"]->getUri()->getQuery());
+        foreach (
+            [
+                ["protocol" => 2],
+                ["instance_hash" => str_repeat("c", 64)],
+                ["version" => 1],
+                ["status" => "fictional-private-provider-message"],
+                ["private" => "fictional-private-provider-message"],
+            ]
+            as $change
+        ) {
+            $mock = new MockHandler([new Response(200, [], json_encode(array_replace($base, $change)))]);
+            try {
+                new RestMoodleGateway($this->config(), new Client(["handler" => $mock]))->hideContact($b, $member);
+                self::fail("Unexpected acknowledgement accepted.");
+            } catch (MoodleConnectionUnavailableException $error) {
+                self::assertNull($error->getPrevious());
+            }
+        }
+        $c = $this->config();
+        $c->setConfigKey("moodle", ["section_sync_enabled" => false]);
+        $this->expectException(MoodleConnectionUnavailableException::class);
+        new RestMoodleGateway($c, new Client(["handler" => new MockHandler([])]))->hideContact($b, $member);
+    }
 }

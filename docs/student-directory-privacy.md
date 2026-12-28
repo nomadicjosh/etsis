@@ -483,10 +483,10 @@ Some lists do not show student context and need no notice. Website form submissi
 
 No public student directory, honors list, commencement program or other release of student information to the public is built into the system. If an institution adds one, it must check the current notice and follow its approved directory-information procedure.
 
-Moodle synchronization sends enrolled students to their course sections, where the course's own settings decide whether classmates can see participant names. FERPA does not let an opt-out keep a student anonymous in their own class. Whether to hide a restricted student from Moodle participant lists is an institutional decision and is not configured here. Parents and payers see only what the student's separate consent and payer links allow. Campus updates and notices go to the student and never list other students.
+Moodle synchronization sends enrolled students to their course sections. FERPA does not let an opt-out keep a student anonymous in their own class, so a restricted student stays in their participant lists by name. By default, their Moodle email is hidden from other participants, and their phone numbers and profile picture are removed. An administrator can turn this off in [Institution settings](campus-portal.md#moodle-privacy). It uses the same sources as the staff notice above, counts a restriction that needs history review, and treats an unreadable status as restricted. The default person-directory setting does not count. See [contact privacy](optional-moodle-integration.md#contact-privacy-for-directory-restricted-people) for what Moodle changes and what it cannot control. Parents and payers see only what the student's separate consent and payer links allow. Campus updates and notices go to the student and never list other students.
 
 ## Remaining work
 
-- Apply the institution's decisions on disclosure outside the office, such as Moodle participant visibility for restricted students or any public directory, and connect any new worklist to the current notice when it is added.
+- Apply the institution's decisions on any public directory or other public release, and connect any new worklist to the current notice when it is added.
 - Review remaining real legacy records against institutional evidence. Refer any needed correction of a blocking setting to the restriction workflow and preserve its historical effects.
 - Qualify the institution's notice, scope, retention, accessibility and actual disclosure practices. No public student-directory release is enabled here.

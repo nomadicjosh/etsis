@@ -48,6 +48,17 @@ $functions = [
         "loginrequired" => true,
         "capabilities" => "local/etsis:syncsections",
     ],
+    "local_etsis_hide_contact" => [
+        "classname" => 'local_etsis\\external\\hide_contact',
+        "methodname" => "execute",
+        "description" =>
+            "Hide one directory-restricted account's email from other participants and remove its phone numbers " .
+            "and profile picture, without changing course access.",
+        "type" => "write",
+        "ajax" => false,
+        "loginrequired" => true,
+        "capabilities" => "local/etsis:syncsections,moodle/user:update",
+    ],
     "local_etsis_get_account_receipt" => [
         "classname" => 'local_etsis\\external\\get_account_receipt',
         "methodname" => "execute",
@@ -102,6 +113,7 @@ $services = [
             "core_course_get_courses_by_field",
             "local_etsis_get_roster_policy",
             "local_etsis_sync_roster_member",
+            "local_etsis_hide_contact",
             "local_etsis_get_account_policy",
             "local_etsis_provision_account",
             "local_etsis_get_account_receipt",

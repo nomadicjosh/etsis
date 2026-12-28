@@ -1,6 +1,6 @@
 # etSIS connector for Moodle
 
-Component: `local_etsis` · Release: **0.7.0-alpha** · License: **GPL-3.0-or-later**
+Component: `local_etsis` · Release: **0.8.0-alpha** · License: **GPL-3.0-or-later**
 
 This optional connector verifies the installation and supports reviewed, retry-safe account creation. It offers institutional SSO accounts or Moodle password-setup emails, subject to explicit institutional configuration. Optional section synchronization reconciles student/instructor course access with separate enablement. Course creation, reviewed course-total export and direct launch have separate opt-ins. Separately configured direct launch establishes a restricted sign-in trust with etSIS. SIS workflows remain available without it.
 
@@ -8,7 +8,7 @@ This optional connector verifies the installation and supports reviewed, retry-s
 
 The plugin declares Moodle **4.5 or later**. This alpha requires acceptance testing on each deployed Moodle branch, including the institution's authentication and mail configuration.
 
-1. Download `local_etsis-0.7.0-alpha.zip` and verify its SHA-256 against the independently obtained checksum.
+1. Download `local_etsis-0.8.0-alpha.zip` and verify its SHA-256 against the independently obtained checksum.
 2. As a Moodle administrator, use **Site administration → Plugins → Install plugins**, or replace `local/etsis` in the Moodle code root and visit **Notifications**. Some installations use a `public/` code root.
 3. Upgrade from 0.1.0 retains the original installation identity and creates the account-receipt table. Do not uninstall/reinstall to upgrade. Back up the installation through institutional procedures first.
 4. Verification, account provisioning, section synchronization, course-total export, direct launch and password-email mode default off; no capability, token or role is granted automatically. Installation/upgrade creates no user accounts or email.
@@ -117,3 +117,21 @@ Upgrade through Moodle administration, retaining the installation identity and e
 Grant the integration account `local/etsis:exportgrades` at system context and `moodle/grade:viewall` in intended courses. Each request names one linked course/user and the approved installation fingerprint. Reads require an existing, nonsuspended, nondeleted user and retained course enrollment; an inactive enrollment can support a grade read after access closes. No access is restored. Only visible numeric course totals are returned. Hidden, missing, recalculation-pending and custom-scale items return availability without a numeric grade. Feedback, names and assignment marks are excluded. The reader never creates a missing grade item or triggers regrading.
 
 The SIS separately opts into `SIS_MOODLE_GRADE_IMPORT_MODE=reviewed_final` and runs `sis:moodle:grades --limit=10` on its server. It collects encrypted candidates and notifies the requester. Authorized staff explicitly select and review a published SIS grade; existing independent correction approval still applies. This service never writes a Moodle or SIS grade by itself. See the SIS [workflow guide](../../../../docs/moodle-grade-intake.md). Native `tests/course_grade_test.php` must run only against a dedicated Moodle PHPUnit database; the SIS isolated connector tests do not replace native upgrade/capability acceptance.
+
+
+## Contact privacy for directory-restricted people (0.8.0-alpha)
+
+Upgrade in place, keeping the installation identity and all receipts. This release has no schema change. It adds `local_etsis_hide_contact` to the **etSIS section synchronization** service; custom services must add it explicitly. Grant the integration account `moodle/user:update` at system context in addition to `local/etsis:syncsections`. **etSIS section access synchronization** must stay enabled.
+
+etSIS calls the function for a linked person with a current directory restriction, while the institution keeps its default **Hide contact details of people with a directory restriction** setting. The function changes three things on that one account:
+
+- it sets **Email visibility** to hidden from other participants. The email stays on the account for sign-in and Moodle mail;
+- it clears both phone fields;
+- it deletes the profile picture.
+
+It leaves the account, course enrollments, roles, other files and learning records alone, so the person stays in their participant lists. The request carries only an etSIS person reference, the Moodle user ID and a version number, never the restriction or any contact detail.
+
+Site administrators, deleted accounts, other installations, disabled section synchronization and missing capabilities are refused. A repeated call changes nothing more. Moodle's `user_updated` event is triggered only when something changed.
+
+Nothing is restored when a restriction ends: the person can add their details again. The connector cannot stop a person from sharing their own details in Moodle, and it does not change site-wide settings such as **Show user identity** or **Hidden user fields**. No receipt table is added, and the privacy provider is unchanged because the function stores no personal data of its own. The native `tests/contact_privacy_test.php` must run only against a dedicated Moodle PHPUnit database.
+

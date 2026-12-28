@@ -4,7 +4,7 @@
 defined("MOODLE_INTERNAL") || die();
 
 $plugin->component = "local_etsis";
-$plugin->version = 2026112700;
+$plugin->version = 2026122800;
 $plugin->requires = 2024100700; // Moodle 4.5; deployment acceptance required on each supported branch.
 $plugin->maturity = MATURITY_ALPHA;
-$plugin->release = "0.7.0-alpha";
+$plugin->release = "0.8.0-alpha";

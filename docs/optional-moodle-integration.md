@@ -149,7 +149,7 @@ The shared read-only gateway uses the same bounded, no-redirect, TLS-verified tr
 
 ## Installable Moodle connector and instance verification
 
-The optional [connector ZIP](../dist/moodle/local_etsis-0.7.0-alpha.zip) is ready to distribute with its [checksum](../dist/moodle/local_etsis-0.7.0-alpha.zip.sha256). Its [installation guide](../integrations/moodle/local/etsis/README.md) covers Moodle's ZIP upload, explicit settings/service enablement, dedicated account permissions and token configuration. It adds no institutional academic tables and defaults to disabled, with a disabled restricted service and no automatic account, token or role grants. Native Moodle REST checks remain usable without it.
+The optional [connector ZIP](../dist/moodle/local_etsis-0.8.0-alpha.zip) is ready to distribute with its [checksum](../dist/moodle/local_etsis-0.8.0-alpha.zip.sha256). Its [installation guide](../integrations/moodle/local/etsis/README.md) covers Moodle's ZIP upload, explicit settings/service enablement, dedicated account permissions and token configuration. It adds no institutional academic tables and defaults to disabled, with a disabled restricted service and no automatic account, token or role grants. Native Moodle REST checks remain usable without it.
 
 After an administrator installs and explicitly enables the plugin and restricted service, an etSIS deployment operator can run:
 
@@ -255,6 +255,53 @@ A publication review routes from the **retained course publication’s** subject
 
 Migration `20261112000008_CreateSisMoodleCategories.php` adds ULID-keyed organization settings and category-mapping/checkpoint support tables. It has been applied to the configured MariaDB test installation, with before/after verification that recorded history, approvals, references and existing mappings were unchanged. Academic publications, existing links and native course receipts are preserved. The configured test database had no pending course-creation requests at preflight. An older unrouted request is not silently assigned today's policy: its protected decision remains intact and processing stops for category review. The retired Moodle global category setting is ignored, rather than treated as a historical routing fact. No additional authoritative event table or fabricated history is introduced.
 
+
+### Contact privacy for directory-restricted people
+
+Connector **0.8.0-alpha** adds `local_etsis_hide_contact` to the **etSIS section synchronization** service. A person with a current directory restriction stays enrolled and keeps appearing by name in their own course participant lists: FERPA does not let an opt-out make a student anonymous in their own class. Their contact details are kept out of view instead. This is on by default; an administrator can turn it off in [Institution settings](campus-portal.md#moodle-privacy).
+
+For each linked person with a restriction, the worker asks Moodle to:
+
+- hide the account's email from other participants (Moodle's **Email visibility** set to hidden). The email stays on the account for sign-in and Moodle's own messages, and teachers and administrators with Moodle's identity-field permissions can still see it, as for any student;
+- remove the account's phone numbers;
+- remove the account's profile picture.
+
+The account, its course access, enrollments, other files and learning records are not changed.
+
+"Restricted" uses the same sources as the [staff directory privacy notice](student-directory-privacy.md#read-the-staff-notice):
+
+- the person's own online or externally received directory request;
+- a FERPA-coded restriction that is active today;
+- a FERPA-coded restriction that still needs history review.
+
+A restriction that has not started or has ended does not count. The person-directory setting on the person record does not count either, because it is on by default for everyone. If the status cannot be read within its time and size budget, the person is treated as restricted. The rule applies to any linked person, so a restricted instructor is treated the same way.
+
+The same `sis:moodle:sync` command runs this as a fifth step in its rotation:
+
+- **Checks:** each step checks up to 25 linked people, people never checked first and then those whose last check is oldest. Each person is checked again about once an hour, so a restriction that starts on a later date is noticed without any new record being written.
+- **Moodle calls:** each step makes at most 3 Moodle calls, outside database transactions, and only for a person whose decision changed to hidden.
+- **Retries:** a refused or uncertain call is retried after one minute, doubling up to an hour. The version stays the same, so applying it again changes nothing more.
+
+Large institutions take longer to complete a full pass; schedule the command accordingly.
+
+Nothing is sent when a restriction ends or the setting is turned off, and nothing removed is restored: the person can add their details again in Moodle. If the person adds a photo or phone number in Moodle while still restricted, it stays until the restriction is applied again, for example after it lapses and starts again or after the setting is turned off and on. etSIS cannot stop a person from sharing their own details in Moodle, and it does not change Moodle's site-wide settings such as **Show user identity** or **Hidden user fields**.
+
+Requests carry only the person's ULID, the linked Moodle user ID and a version number. They never include the restriction, its reason or office, or any contact detail. Each applied decision is audited as `moodle.contact_privacy_applied` on the person.
+
+To enable it:
+
+1. Upgrade the connector in place to 0.8.0-alpha and keep **etSIS section access synchronization** on.
+2. Grant the integration account `moodle/user:update` at system context, in addition to `local/etsis:syncsections`.
+3. Custom services must add `local_etsis_hide_contact`.
+
+The etSIS side needs no new flag beyond section synchronization.
+
+Migration `20261228000001_AddSisMoodleContactPrivacy` adds:
+
+- the `moodle_hide_restricted_contact` setting, default on;
+- `sis_moodle_contact_privacy`, a ULID-keyed table with one row per linked person, holding the decision, its version and whether Moodle applied it.
+
+It stores no contact details, and its rollback refuses to drop them.
 
 ## Reviewed background grade intake
 

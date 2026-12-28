@@ -4,7 +4,8 @@ const AxeBuilder = require('@axe-core/playwright').default;
 async function setup(page, options = {}) {
     const calls = [], errors = [];
     let profile = { name: options.name ?? '', version: options.version ?? 0, updated_at: options.updated ?? null, maximum: 120,
-        notify_new_browser: options.browser ?? true, notify_sign_in_access: options.access ?? true };
+        notify_new_browser: options.browser ?? true, notify_sign_in_access: options.access ?? true,
+        moodle_hide_restricted_contact: options.moodle ?? true };
     page.on('pageerror', e => errors.push(e.message));
     await page.route('**/sis/**', async route => {
         const req = route.request(), path = new URL(req.url()).pathname;
@@ -15,6 +16,13 @@ async function setup(page, options = {}) {
             if (options.denied) return route.fulfill({ status: 403, json: { error: 'FICTIONAL PRIVATE DETAIL' } });
             if (options.stale) return route.fulfill({ status: 409, json: {} });
             profile = { ...profile, notify_new_browser: data.notify_new_browser, notify_sign_in_access: data.notify_sign_in_access,
+                version: profile.version + 1, updated_at: '2026-08-10T17:00:00Z' };
+            return route.fulfill({ json: profile });
+        }
+        if (path === '/sis/ui/institution/moodle-privacy/') {
+            if (options.denied) return route.fulfill({ status: 403, json: { error: 'FICTIONAL PRIVATE DETAIL' } });
+            if (options.stale) return route.fulfill({ status: 409, json: {} });
+            profile = { ...profile, moodle_hide_restricted_contact: data.moodle_hide_restricted_contact,
                 version: profile.version + 1, updated_at: '2026-08-10T17:00:00Z' };
             return route.fulfill({ json: profile });
         }
@@ -148,6 +156,49 @@ test('a stale or denied security notice save says so and shows no server detail'
     const denied = await page.context().newPage();
     await setup(denied, { denied: true });
     await denied.getByRole('button', { name: 'Save security notices' }).click();
+    await expect(status(denied)).toHaveText('You do not have access to the institution settings.');
+    await expect(denied.locator('body')).not.toContainText('FICTIONAL PRIVATE DETAIL');
+});
+
+const moodleBox = page => page.getByRole('checkbox', { name: 'Hide contact details of people with a directory restriction' });
+
+test('Moodle contact privacy starts on, explains that names stay visible and saves by keyboard with CSRF', async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 800 });
+    const f = await setup(page, { version: 4 });
+    const group = page.getByRole('group', { name: 'Moodle privacy' });
+    await expect(group).toContainText('still appear by name in their own Moodle courses');
+    await expect(moodleBox(page)).toBeChecked();
+    await expect(moodleBox(page)).toHaveAttribute('aria-describedby', 'institution-moodle-privacy-help');
+    await expect(page.locator('#institution-moodle-privacy-help')).toContainText('phone numbers and profile picture are removed');
+    await accessible(page);
+    await moodleBox(page).focus();
+    await page.keyboard.press('Space');
+    await page.getByRole('button', { name: 'Save Moodle privacy' }).focus();
+    await page.keyboard.press('Enter');
+    await expect(status(page)).toHaveText('The Moodle privacy setting was saved.');
+    await expect(status(page)).toBeFocused();
+    await expect(moodleBox(page)).not.toBeChecked();
+    await expect(browserBox(page)).toBeChecked();
+    const writes = f.calls.filter(call => call.method === 'POST');
+    expect(writes).toHaveLength(1);
+    expect(writes[0].path).toBe('/sis/ui/institution/moodle-privacy/');
+    expect(writes[0].csrf).toBe('fictional-test-token');
+    expect(writes[0].data).toEqual({ version: 4, moodle_hide_restricted_contact: false });
+    await accessible(page);
+    expect(f.errors).toEqual([]);
+});
+
+test('a stale or denied Moodle privacy save says so and shows no server detail', async ({ page }) => {
+    await setup(page, { stale: true, moodle: false });
+    await expect(moodleBox(page)).not.toBeChecked();
+    await moodleBox(page).check();
+    await page.getByRole('button', { name: 'Save Moodle privacy' }).click();
+    await expect(status(page)).toHaveText(/changed in another window/);
+    await expect(moodleBox(page)).toBeChecked();
+
+    const denied = await page.context().newPage();
+    await setup(denied, { denied: true });
+    await denied.getByRole('button', { name: 'Save Moodle privacy' }).click();
     await expect(status(denied)).toHaveText('You do not have access to the institution settings.');
     await expect(denied.locator('body')).not.toContainText('FICTIONAL PRIVATE DETAIL');
 });

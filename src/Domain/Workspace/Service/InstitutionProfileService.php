@@ -15,8 +15,9 @@ use Domain\Workspace\Repository\InstitutionProfileRepository;
 use Domain\Workspace\ValueObject\InstitutionName;
 
 /**
- * Administrators name the institution for messages and pages, and choose which optional security notices are sent.
- * Saving sends nothing and changes no record.
+ * Administrators name the institution for messages and pages, choose which optional security notices are sent, and
+ * choose whether directory-restricted people's contact details are hidden in Moodle. Saving sends nothing and changes
+ * no record; the Moodle background step applies the privacy choice later.
  */
 final readonly class InstitutionProfileService
 {
@@ -46,7 +47,7 @@ final readonly class InstitutionProfileService
 
     /**
      * @return array{name: string, version: int, updated_at: ?string, maximum: int, notify_new_browser: bool,
-     *     notify_sign_in_access: bool}
+     *     notify_sign_in_access: bool, moodle_hide_restricted_contact: bool}
      */
     public function view(): array
     {
@@ -60,6 +61,7 @@ final readonly class InstitutionProfileService
             'maximum' => InstitutionName::MAXIMUM,
             'notify_new_browser' => $row['notify_new_browser'],
             'notify_sign_in_access' => $row['notify_sign_in_access'],
+            'moodle_hide_restricted_contact' => $row['moodle_hide_restricted_contact'],
         ];
     }
 
@@ -97,6 +99,28 @@ final readonly class InstitutionProfileService
             $this->audit->record(
                 $actor,
                 'institution.security_notices_updated',
+                new EntityId(InstitutionProfileRepository::ID),
+            );
+            $this->authorize($actor);
+        });
+    }
+
+    /** Turns on or off hiding directory-restricted people's email, phone numbers and picture in Moodle. */
+    public function saveMoodlePrivacy(int $version, bool $hideRestrictedContact): void
+    {
+        $actor = $this->authorize();
+        $this->transactions->run(function () use ($actor, $version, $hideRestrictedContact): void {
+            $row = $this->profiles->profile(true);
+            if ($row['version'] !== $version) {
+                throw new ConcurrentModificationException();
+            }
+            $at = $this->clock->now()->setTimezone(new \DateTimeZone('UTC'))->format('Y-m-d\TH:i:s\Z');
+            if (!$this->profiles->saveMoodlePrivacy($hideRestrictedContact, $version, $actor, $at)) {
+                throw new ConcurrentModificationException();
+            }
+            $this->audit->record(
+                $actor,
+                'institution.moodle_privacy_updated',
                 new EntityId(InstitutionProfileRepository::ID),
             );
             $this->authorize($actor);

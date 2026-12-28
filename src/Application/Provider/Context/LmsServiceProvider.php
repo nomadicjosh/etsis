@@ -24,6 +24,12 @@ final class LmsServiceProvider extends ContextServiceProvider
             \Domain\Lms\Repository\MoodleSectionRepository::class =>
                 \Infrastructure\Lms\SqlMoodleSectionRepository::class,
             \Domain\Lms\Service\MoodleSectionGateway::class => \Infrastructure\Lms\RestMoodleGateway::class,
+            \Domain\Lms\Service\MoodleContactPrivacyGateway::class =>
+                \Infrastructure\Lms\RestMoodleContactPrivacyGateway::class,
+            \Domain\Lms\Service\MoodleContactPrivacyPolicy::class =>
+                \Infrastructure\Lms\SqlMoodleContactPrivacyPolicy::class,
+            \Domain\Lms\Repository\MoodleContactPrivacyRepository::class =>
+                \Infrastructure\Lms\SqlMoodleContactPrivacyRepository::class,
             \Domain\Lms\Service\MoodleSectionSyncPolicy::class =>
                 \Infrastructure\Lms\ConfiguredMoodleSectionSyncPolicy::class,
             \Domain\Lms\Repository\MoodleLaunchRepository::class =>

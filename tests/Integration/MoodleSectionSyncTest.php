@@ -984,7 +984,30 @@ final class MoodleSectionSyncTest extends TestCase
         $c = $this->context(false);
         [, $published] = $this->queueCourse($c);
         $this->selectCoursePublication($published["operation_id"]);
-        $engine = new \Domain\Lms\Service\MoodleSynchronizationService($c[3], $c[8], $c[10], $c[0], $c[12]);
+        $privacy = new \Domain\Lms\Service\MoodleContactPrivacyService(
+            $c[3],
+            new \Infrastructure\Lms\SqlMoodleBindingRepository($this->f->sql),
+            $c[5],
+            new \Infrastructure\Lms\SqlMoodleContactPrivacyRepository($this->f->sql),
+            new \Infrastructure\Lms\SqlMoodleContactPrivacyPolicy($this->f->sql),
+            new class implements \Domain\Shared\Service\DirectoryRestrictions {
+                public function restricted(EntityId $person): bool
+                {
+                    return false;
+                }
+            },
+            new class implements \Domain\Lms\Service\MoodleContactPrivacyGateway {
+                public function hideContact(\Domain\Lms\ValueObject\MoodleBinding $binding, array $member): void
+                {
+                    TestCase::fail("No restricted person is linked.");
+                }
+            },
+            $c[6],
+            $this->f->transactions,
+            $this->f->audit,
+            $this->f->clock,
+        );
+        $engine = new \Domain\Lms\Service\MoodleSynchronizationService($c[3], $c[8], $c[10], $c[0], $c[12], $privacy);
         self::assertSame("course_completed", $engine->runOne(1));
         $student = $this->automaticStudent($c);
         self::assertSame(
@@ -1000,6 +1023,9 @@ final class MoodleSectionSyncTest extends TestCase
         self::assertCount(1, $c[11]->created);
         self::assertCount(1, $this->f->sql->rows("sis_moodle_person_links"));
         self::assertTrue($c[2]->members[0]["student"]);
+        // With course, account and roster work done, the rotation reaches the contact privacy check.
+        self::assertSame("privacy_checked", $engine->runOne(4));
+        self::assertCount(1, $this->f->sql->rows("sis_moodle_contact_privacy"));
     }
     public function testCourseCreationStopsAtTheExistingBoundedRetryBudget(): void
     {

@@ -81,7 +81,8 @@ final class InstitutionProfileTest extends TestCase
         $s = new \SisFixture();
         $service = $this->service($s);
         self::assertSame(['name' => '', 'version' => 0, 'updated_at' => null, 'maximum' => 120,
-            'notify_new_browser' => true, 'notify_sign_in_access' => true], $service->view());
+            'notify_new_browser' => true, 'notify_sign_in_access' => true,
+            'moodle_hide_restricted_contact' => true], $service->view());
 
         $service->save(0, "  Fictional   Harbor College  ");
         $view = $service->view();
@@ -165,6 +166,42 @@ final class InstitutionProfileTest extends TestCase
             self::fail('The switches require the configuration permission.');
         } catch (AccessDeniedException) {
         }
+    }
+
+    public function testMoodleContactPrivacySwitchIsOnByDefaultSavedAuditedAndVersioned(): void
+    {
+        $s = new \SisFixture();
+        $service = $this->service($s);
+        $policy = new \Infrastructure\Lms\SqlMoodleContactPrivacyPolicy($s->sql);
+        self::assertTrue($policy->hideRestrictedContact());
+        $service->saveMoodlePrivacy(0, false);
+        self::assertSame([false, 1], [$service->view()['moodle_hide_restricted_contact'],
+            $service->view()['version']]);
+        self::assertFalse($policy->hideRestrictedContact());
+        try {
+            $service->saveMoodlePrivacy(0, true);
+            self::fail('A stale version must be refused.');
+        } catch (ConcurrentModificationException) {
+        }
+        // The other settings on the screen keep their values.
+        $service->saveNotices(1, false, true);
+        $service->saveMoodlePrivacy(2, true);
+        $view = $service->view();
+        self::assertSame([true, false, true], [$view['moodle_hide_restricted_contact'],
+            $view['notify_new_browser'], $view['notify_sign_in_access']]);
+        self::assertSame(
+            ['institution.moodle_privacy_updated', 'institution.security_notices_updated',
+                'institution.moodle_privacy_updated'],
+            array_column($s->audit->forSubject(new EntityId(InstitutionProfileRepository::ID)), 'action'),
+        );
+        $s->access->staff = false;
+        $s->access->grants = ['sis:person:manage', 'admin:dashboard'];
+        try {
+            $service->saveMoodlePrivacy(3, false);
+            self::fail('The switch requires the configuration permission.');
+        } catch (AccessDeniedException) {
+        }
+        self::assertTrue($policy->hideRestrictedContact());
     }
 
     public function testMultiLineControlAndOverlongNamesAreRefusedBeforeAnythingIsSaved(): void

@@ -246,6 +246,12 @@ namespace {
         foreach (['/user','/login','/lib'] as $directory) rmdir($temporary.$directory);
         rmdir($temporary); exit;
     }
+    if (str_starts_with($argv[1] ?? '', 'privacy_')) {
+        $report = require __DIR__ . '/MoodleContactPrivacyChecks.php';
+        echo json_encode($report, JSON_THROW_ON_ERROR);
+        foreach (["user", "login", "lib"] as $folder) { unlink($temporary . "/" . $folder . "/" . ($folder === "lib" ? "authlib.php" : "lib.php")); rmdir($temporary . "/" . $folder); }
+        rmdir($temporary); exit;
+    }
     if (str_starts_with($argv[1] ?? '', 'roster_')) {
         file_put_contents($temporary.'/lib/enrollib.php', '<?php');
         $report=require __DIR__.'/MoodleRosterChecks.php';

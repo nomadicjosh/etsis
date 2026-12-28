@@ -28,6 +28,8 @@ final class SharedServiceProvider extends ContextServiceProvider
                 \Infrastructure\Persistence\Repository\SqlInstitutionIdentity::class,
             \Domain\Shared\Service\SecurityNoticeSettings::class =>
                 \Infrastructure\Persistence\Repository\SqlSecurityNoticeSettings::class,
+            \Domain\Shared\Service\DirectoryRestrictions::class =>
+                \Domain\Student\Service\CurrentDirectoryRestrictions::class,
             \Codefy\Domain\EventSourcing\TransactionalEventStore::class =>
                 \Infrastructure\Persistence\PdoTransactionalEventStore::class,
             \Domain\Shared\Security\StudentAccess::class => \Infrastructure\Security\GateStudentAccess::class,

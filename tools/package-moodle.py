@@ -36,6 +36,8 @@ FILES = (
     "classes/external/provision_course.php",
     "classes/external/get_roster_policy.php",
     "classes/external/sync_roster_member.php",
+    "classes/local/contact_privacy.php",
+    "classes/external/hide_contact.php",
     "classes/local/instance_identity.php",
     "classes/privacy/provider.php",
     "db/access.php",
@@ -51,6 +53,7 @@ FILES = (
     "tests/roster_sync_test.php",
     "tests/course_provisioner_test.php",
     "tests/category_sync_test.php",
+    "tests/contact_privacy_test.php",
     "version.php",
 )
 

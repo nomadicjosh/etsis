@@ -49,6 +49,10 @@ The same screen chooses which optional [account security notices](person-identit
 
 Choose **Save security notices**. It needs the same `admin:institution:configure` duty as the name, because both decide what the institution tells account owners. The save is audited as `institution.security_notices_updated` and refused against an older version. Turning a switch off stops new notices of that kind; notices already staged are still sent. Email and password change notices cannot be turned off here.
 
+### Moodle privacy
+
+The same screen has **Hide contact details of people with a directory restriction**, which is on by default. When it is on, people with a current [directory restriction](student-directory-privacy.md#disclosure-outside-the-office) still appear by name in their own Moodle courses. Their email is hidden from other participants, and their phone numbers and profile picture are removed from their Moodle account. The Moodle background step applies this, usually within an hour; see [contact privacy](optional-moodle-integration.md#contact-privacy-for-directory-restricted-people) for setup. Choose **Save Moodle privacy**. It needs the same `admin:institution:configure` duty, is audited as `institution.moodle_privacy_updated` and is refused against an older version. Turning it off stops new changes in Moodle but restores nothing already removed.
+
 ## Find the right application program
 
 Open **Search all academic programs** to look up a program by code or title. Choose **Show more programs** to continue through a long list. If the page fails or repeats a program, **Retry program search** uses the same query and page. Editing the search cancels that retry. The selected program, entry term and unsent answers stay in place while searching. Changing the selected intake with unfinished answers requires confirmation.

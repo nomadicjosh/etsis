@@ -351,6 +351,44 @@ final readonly class RestMoodleGateway implements Probe, Reader, Identity, Bound
         }
     }
 
+    /**
+     * Served through RestMoodleContactPrivacyGateway.
+     * @param array{person:string,user:string,version:int} $member
+     */
+    public function hideContact(MoodleBinding $binding, #[\SensitiveParameter] array $member): void
+    {
+        try {
+            if ($this->config->getConfigKey("moodle.section_sync_enabled", false) !== true) {
+                throw new MoodleConnectionUnavailableException();
+            }
+            $settings = $this->settings();
+            if (!hash_equals($binding->siteFingerprint, hash("sha256", $settings["site"]->value))) {
+                throw new MoodleConnectionUnavailableException();
+            }
+            $result = $this->request(
+                $settings,
+                "local_etsis_hide_contact",
+                [
+                    "instance_hash" => $binding->instanceFingerprint,
+                    "payload" => json_encode($member, JSON_THROW_ON_ERROR),
+                ],
+                microtime(true) + 10,
+            );
+            $this->assertCurrent($settings);
+            if (
+                count($result) !== 4 ||
+                ($result["protocol"] ?? null) !== 1 ||
+                ($result["instance_hash"] ?? null) !== $binding->instanceFingerprint ||
+                ($result["version"] ?? null) !== $member["version"] ||
+                ($result["status"] ?? null) !== "hidden"
+            ) {
+                throw new MoodleConnectionUnavailableException();
+            }
+        } catch (Throwable) {
+            throw new MoodleConnectionUnavailableException();
+        }
+    }
+
     public function receipt(
         MoodleBinding $binding,
         EntityId $operation,

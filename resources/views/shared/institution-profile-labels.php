@@ -45,4 +45,17 @@ return [
     ),
     'notices_save' => trans('Save security notices'),
     'notices_saved' => trans('The security notice settings were saved.'),
+    'moodle_heading' => trans('Moodle privacy'),
+    'moodle_intro' => trans(
+        'Students who restrict their directory information still appear by name in their own Moodle courses, because '
+        . 'classmates and instructors need to know who is in the class.'
+    ),
+    'moodle_hide' => trans('Hide contact details of people with a directory restriction'),
+    'moodle_hide_help' => trans(
+        'Their email is hidden from other participants, and their phone numbers and profile picture are removed '
+        . 'from their Moodle account. This happens in the background, usually within an hour. Lifting a restriction '
+        . 'does not restore removed details; the person can add them again in Moodle.'
+    ),
+    'moodle_save' => trans('Save Moodle privacy'),
+    'moodle_saved' => trans('The Moodle privacy setting was saved.'),
 ];

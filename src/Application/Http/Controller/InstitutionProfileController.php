@@ -8,6 +8,7 @@ use Application\Http\FormInput;
 use Codefy\CommandBus\CommandBus;
 use Codefy\QueryBus\QueryBus;
 use Domain\Workspace\Command\SaveInstitutionProfileCommand;
+use Domain\Workspace\Command\SaveMoodlePrivacySettingCommand;
 use Domain\Workspace\Query\InstitutionProfileQuery;
 use Laminas\Diactoros\Response\JsonResponse;
 use Psr\Http\Message\ResponseInterface;
@@ -45,6 +46,16 @@ final readonly class InstitutionProfileController
             $form->integer('version', 0, 2147483646),
             $form->requiredBoolean('notify_new_browser'),
             $form->requiredBoolean('notify_sign_in_access'),
+        ));
+        return $this->respond($this->queries->execute(new InstitutionProfileQuery()));
+    }
+
+    public function moodlePrivacy(ServerRequest $request): ResponseInterface
+    {
+        $form = FormInput::from($request);
+        $this->commands->execute(new SaveMoodlePrivacySettingCommand(
+            $form->integer('version', 0, 2147483646),
+            $form->requiredBoolean('moodle_hide_restricted_contact'),
         ));
         return $this->respond($this->queries->execute(new InstitutionProfileQuery()));
     }
