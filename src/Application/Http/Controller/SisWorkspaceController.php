@@ -47,7 +47,7 @@ final readonly class SisWorkspaceController
             'reports', 'campaigns',
             'sharedreports', 'grades', 'teaching', 'billing', 'ledger', 'institutions', 'external', 'equivalencies',
             'transcripts', 'portal', 'forms', 'imports', 'rules', 'access', 'sso', 'institution', 'securitynotices',
-            'pell', 'moodle',
+            'advisingretention', 'pell', 'moodle',
             'operations',
             'apply'];
         if (!in_array($section, $sections, true)) {
@@ -78,6 +78,12 @@ final readonly class SisWorkspaceController
             throw new AccessDeniedException();
         }
         if ($section === 'securitynotices' && !in_array('admin:security-notices:review', $permissions, true)) {
+            throw new AccessDeniedException();
+        }
+        if (
+            $section === 'advisingretention'
+            && array_intersect(['sis:advising:retention', 'sis:advising:legal-hold'], $permissions) === []
+        ) {
             throw new AccessDeniedException();
         }
         if ($section === 'pell' && !in_array('admin:pell:configure', $permissions, true)) {

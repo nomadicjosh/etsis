@@ -169,6 +169,9 @@ return [
     "empty_finished" => trans(
         "No finished check-ins on this page.",
     ),
+    "retention_removed" => trans(
+        "Older advising records were removed under the institution's retention policy.",
+    ),
     "empty_active" => trans(
         "No active check-ins on this page.",
     ),

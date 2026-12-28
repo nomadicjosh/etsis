@@ -38,6 +38,15 @@ final readonly class SqlAdvisingCheckInRepository implements AdvisingCheckInRepo
         return $row === null ? null : $this->open($row);
     }
 
+    public function removedUnderRetention(EntityId $student): bool
+    {
+        return $this->sql->rows(
+            'sis_advising_retention_decisions',
+            ['student_id' => $student->value, 'action' => 'dispose'],
+            1,
+        ) !== [];
+    }
+
     public function activeCount(EntityId $student, EntityId $pursuit): int
     {
         $q = $this->sql->quote(...);

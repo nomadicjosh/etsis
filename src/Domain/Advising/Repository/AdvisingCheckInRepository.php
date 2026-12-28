@@ -20,4 +20,6 @@ interface AdvisingCheckInRepository
         ?EntityId $after,
     ): array;
     public function save(AdvisingCheckIn $checkIn, ?int $expectedVersion): void;
+    /** Whether older advising records of the student were deleted under the retention policy. */
+    public function removedUnderRetention(EntityId $student): bool;
 }

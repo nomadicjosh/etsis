@@ -385,7 +385,8 @@ See [enrollment load](enrollment-load.md), [academic standing](academic-standing
 - [x] [Return to degree progress after advising](student-degree-progress.md#return-from-advising-to-degree-progress) without losing a response or cancellation draft. Verify the selected pursuit and restore focus.
 - [x] [Verify self-booking history](academic-advising.md#find-the-original-advising-booking) against the original booked time before showing the current appointment.
 - [x] [Verify appointment and check-in pages](academic-advising.md#verify-appointment-and-check-in-pages), reject mismatched self-booking slots and recover the original booking after an uncertain response.
-- [ ] Finish institution-approved advising-record retention and disposition. Extend appointment resources and external calendar or reminder delivery only where selected.
+- [x] [Keep advising records for the institution's retention period](advising-record-retention.md), five years after the later of the last enrollment and the newest record by default, then list them for reviewed staff deletion, never automatic, with legal holds and a disposition record that keeps no content.
+- [ ] Extend appointment resources and external calendar or reminder delivery only where an institution selects them.
 - [x] Check [privacy on an admissions review](student-directory-privacy.md#application-review) after matriculation, require independent student read authority, and clear a mismatched answer and the previous notice.
 - [x] [Check the selected person and linked student together](student-directory-privacy.md#person-workspace-and-contact-details) before showing a directory notice in the person workspace or contact editor.
 - [x] [Verify the selected person in staff contact reads](student-directory-privacy.md#person-workspace-and-contact-details) before opening the editor and after a saved change. Refuse contact fields returned for a different person.

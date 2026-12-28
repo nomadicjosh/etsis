@@ -132,6 +132,7 @@ try {
                 'check-transcript-worklist',
                 'check-profile-requests',
                 'check-security-notice-review',
+                'check-advising-retention',
                 'check-portal',
                 'check-admission-readiness',
                 'check-admission-intake',
@@ -1164,6 +1165,10 @@ try {
             $status = 0;
         } elseif (($argv[1] ?? '') === 'check-moodle-resolution') {
             require __DIR__ . '/MoodleResolutionBootChecks.php';
+            $status = 0;
+        } elseif (($argv[1] ?? '') === 'check-advising-retention') {
+            $kernel->bootstrap();
+            require __DIR__ . '/AdvisingRetentionBootChecks.php';
             $status = 0;
         } elseif (($argv[1] ?? '') === 'check-security-notice-review') {
             $kernel->bootstrap();

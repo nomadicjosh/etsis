@@ -1,0 +1,11 @@
+<?php
+
+declare(strict_types=1);
+
+use function Codefy\Framework\Helpers\trans_html;
+?>
+<section data-panel="advisingretention" id="advising-retention" hidden aria-labelledby="advising-retention-heading">
+    <h1 id="advising-retention-heading" class="text-break"><?= trans_html('Advising record retention') ?></h1>
+    <div id="advising-retention-status" class="mb-3" role="status" aria-live="polite" tabindex="-1"></div>
+    <div id="advising-retention-content"></div>
+</section>

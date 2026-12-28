@@ -14,7 +14,7 @@ async function accessibility(page) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0);
 }
-async function fixture(page, channel = 'staff', { invalidCreate = false, paged = false, today = '2026-08-10', due = '2026-08-20' } = {}) {
+async function fixture(page, channel = 'staff', { invalidCreate = false, paged = false, today = '2026-08-10', due = '2026-08-20', retentionRemoved = false } = {}) {
     const calls = [], errors = [];
     let items = channel === 'staff' ? [] : [{ ...original(), due_on: due }], stale = true, sequence = 20;
     let failContinuation = paged;
@@ -43,7 +43,7 @@ async function fixture(page, channel = 'staff', { invalidCreate = false, paged =
                 if (channel !== 'owner') return i;
                 const { private_note, owner_changed, ...publicItem } = i;
                 return publicItem;
-            }), next_after: null, new_id: id(sequence++), today, can_record: channel !== 'owner' };
+            }), next_after: null, new_id: id(sequence++), today, can_record: channel !== 'owner', retention_removed: data.finished && retentionRemoved };
             if (paged && !data.finished) {
                 if (data.after) result.items = result.items.map(item => ({ ...item, id: id(9), next_step: 'Fictional older check-in.' }));
                 else {
@@ -127,6 +127,19 @@ test('student follows up independently of degree review with private notes exclu
     await expect(page.getByLabel('Check-in action', { exact: true })).toHaveValue('respond');
     await accessibility(page);
     expect(calls.filter(c => c.path.includes('/checkins/')).every(c => c.csrf === 'fictional-test-token')).toBe(true);
+    expect(errors).toEqual([]);
+});
+
+test('the finished page explains records removed under the retention policy', async ({ page }) => {
+    const { errors } = await fixture(page, 'owner', { retentionRemoved: true });
+    await page.goto('/portal/student/progress/');
+    await page.getByRole('button', { name: /Review progress · BS.CS/ }).click();
+    await page.getByRole('button', { name: 'Advising check-ins', exact: true }).click();
+    await expect(page.getByLabel('Your response', { exact: true })).toBeVisible();
+    await expect(page.locator('[data-retention-removed]')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Finished check-ins', exact: true }).click();
+    await expect(page.locator('[data-retention-removed]')).toHaveText("Older advising records were removed under the institution's retention policy.");
+    await accessibility(page);
     expect(errors).toEqual([]);
 });
 

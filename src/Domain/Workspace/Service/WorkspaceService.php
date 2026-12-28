@@ -56,6 +56,8 @@ final readonly class WorkspaceService
         'admin:sso:configure',
         'admin:institution:configure',
         'admin:security-notices:review',
+        'sis:advising:retention',
+        'sis:advising:legal-hold',
         'sis:finance:close',
         'sis:person:photo:manage',
         'sis:fees:configure',

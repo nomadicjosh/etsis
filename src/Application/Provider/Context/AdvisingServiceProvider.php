@@ -25,6 +25,8 @@ final class AdvisingServiceProvider extends ContextServiceProvider
             \Domain\Advising\Repository\AdvisorRepository::class =>
                 \Infrastructure\Persistence\Repository\SqlAdvisorRepository::class,
             \Domain\Advising\Service\AdvisorProgressAccess::class => \Domain\Advising\Service\AdvisorService::class,
+            \Domain\Advising\Repository\AdvisingRetentionRepository::class =>
+                \Infrastructure\Persistence\Repository\SqlAdvisingRetentionRepository::class,
             \Domain\Advising\Repository\AdvisingUpdatesRepository::class =>
                 \Infrastructure\Persistence\Repository\SqlAdvisingUpdatesRepository::class,
         ];

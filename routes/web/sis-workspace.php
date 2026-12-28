@@ -43,6 +43,19 @@ return static function (Psr7Router $router): void {
     $router->post('/sis/ui/security-notices/{notice}/confirm/', [$notices, 'confirm'])
         ->name('sis.ui.security-notices.confirm');
 
+    $retention = \Application\Http\Controller\AdvisingRetentionController::class;
+    $router->get('/sis/ui/advising-retention/', [$retention, 'index'])->name('sis.ui.advising-retention');
+    $router->post('/sis/ui/advising-retention/policy/', [$retention, 'policy'])
+        ->name('sis.ui.advising-retention.policy');
+    $router->post('/sis/ui/advising-retention/holds/', [$retention, 'place'])
+        ->name('sis.ui.advising-retention.holds');
+    $router->post('/sis/ui/advising-retention/holds/{hold}/release/', [$retention, 'release'])
+        ->name('sis.ui.advising-retention.release');
+    $router->post('/sis/ui/advising-retention/{queue}/review/', [$retention, 'review'])
+        ->name('sis.ui.advising-retention.review');
+    $router->post('/sis/ui/advising-retention/{queue}/confirm/', [$retention, 'confirm'])
+        ->name('sis.ui.advising-retention.confirm');
+
     $institution = \Application\Http\Controller\InstitutionProfileController::class;
     $router->get('/sis/ui/institution/profile/', [$institution, 'view'])->name('sis.ui.institution.profile');
     $router->post('/sis/ui/institution/profile/', [$institution, 'save'])->name('sis.ui.institution.save');

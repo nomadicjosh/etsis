@@ -125,6 +125,8 @@ The action requires `sis:history:verify`, `sis:audit:read`, `sis:student:read` a
 
 ## Working check-ins
 
+Older check-ins may have been deleted under the institution's [advising record retention](advising-record-retention.md). The **Finished check-ins** page then says that older advising records were removed under the retention policy.
+
 If an older, previous or finished check-in page fails to load, the current page
 and any unsent response stay available. **Retry check-in page** repeats the same
 page request. Sending a response is still a separate action.
@@ -151,7 +153,7 @@ The operational table `sis_advising_checkins` holds ULID routing/status/version 
 
 Private routes retain CSRF/no-store/debug protections. Drafts stay in page memory, stale errors preserve them for explicit refresh/review, and denied access clears displayed check-in details/forms. Detached responses cannot replace another selected program. Portal controls use the campus theme's accessible contrast; student, advisor and staff flows have narrow-screen and accessibility coverage.
 
-Migration `20261121000002_CreateSisAdvisingCheckIns` adds this working table and the independent protected permission without changing recorded academic events or existing grants. Rollback refuses to destroy conversations. Institutional retention/disposition, automated reminders and cross-pursuit transfer policies remain separate work; do not infer them from follow-up dates.
+Migration `20261121000002_CreateSisAdvisingCheckIns` adds this working table and the independent protected permission without changing recorded academic events or existing grants. Rollback refuses to destroy conversations. Check-ins, appointments and their notices are deleted only through [advising record retention](advising-record-retention.md): after the institution's period, a staff review and approval, never automatically and never under a legal hold. Automated reminders and cross-pursuit transfer policies remain separate work; do not infer them from follow-up dates.
 
 Validation completed 2026-11-21: **45 focused PHP tests / 268 assertions**, separate real-provider advising and enrollment-load HTTP/CSRF/privacy checks, **nine browser scenarios** (five new check-in scenarios and four adjacent advising/student-progress regressions), five schema compilers and clean scoped new/changed PHP coding standards. Browser coverage includes private-note exclusion, 320-pixel reflow/accessibility, stale drafts, denied-access clearing, independent degree-review failure and delayed-save navigation. PHP coverage includes real program-change preservation, original receipts, role/owner/advisor boundaries, active caps/paging, Unicode bounds, ciphertext/index drift and atomic audit/final-authority failures. Existing unrelated formatting warnings in shared route/config files were preserved. All checks ran sequentially with low priority, bounded time/memory and one browser worker.
 

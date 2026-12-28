@@ -202,6 +202,8 @@ final readonly class AdvisingCheckInService
                 "next_after" => count($rows) > 10 ? end($items)->facts()["id"] : null,
                 "new_id" => EntityId::generate()->value,
                 "can_record" => $selected === null && $channel !== "owner" && $current && $owner !== null,
+                // Shown on the finished page so a gap left by approved retention deletion is explained.
+                "retention_removed" => $finished && $this->records->removedUnderRetention($student),
                 "today" => $this->clock->now()->format("Y-m-d"),
             ];
         });

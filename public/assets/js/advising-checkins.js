@@ -334,7 +334,9 @@
                 }
                 if (refused?.kind === 'act' && !found.has(refused.body.checkin_id) && drafts.has(refused.body.checkin_id))
                     unsent(content, refused.body.checkin_id, drafts.get(refused.body.checkin_id).message);
-                if (!packet.items.length) content.append(node('p', {}, view.finished ? L.empty_finished : L.empty_active)); sync();
+                if (!packet.items.length) content.append(node('p', {}, view.finished ? L.empty_finished : L.empty_active));
+                if (view.finished && packet.retention_removed === true) content.append(node('p', { class: 'form-text', 'data-retention-removed': '' }, L.retention_removed));
+                sync();
             }
             const surface = root.closest('dialog, .offcanvas, .modal');
             const hiding = event => { if (live() && !beforeLeave()) event.preventDefault(); };
