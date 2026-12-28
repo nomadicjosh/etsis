@@ -4,7 +4,8 @@ declare(strict_types=1);
 
 namespace Application\Http\Controller;
 
-use Domain\Shared\Service\InstitutionIdentity;
+use Codefy\QueryBus\QueryBus;
+use Domain\Shared\Query\InstitutionNameQuery;
 use Laminas\Diactoros\Response\JsonResponse;
 use Qubus\Config\ConfigContainer;
 use Qubus\Exception\Data\TypeException;
@@ -15,7 +16,7 @@ final readonly class DesktopDiscoveryController
     /** Desktop clients refuse a longer name, while etSIS itself accepts up to 120 characters. */
     private const int NAME_LIMIT = 100;
 
-    public function __construct(private ConfigContainer $config, private InstitutionIdentity $institution)
+    public function __construct(private ConfigContainer $config, private QueryBus $queries)
     {
     }
 
@@ -46,7 +47,7 @@ final readonly class DesktopDiscoveryController
     {
         $name = trim((string) $this->config->getConfigKey('desktop.institution_name'));
         if ($name === '') {
-            $name = $this->institution->name() ?? 'etSIS';
+            $name = $this->queries->execute(new InstitutionNameQuery()) ?? 'etSIS';
         }
         return mb_strlen($name) > self::NAME_LIMIT
         ? rtrim(mb_substr($name, 0, self::NAME_LIMIT - 1)) . '…'
