@@ -232,7 +232,8 @@ final class WaitlistOfferContentionTest extends TestCase
         }
         $next = $r->sis->waitlistOffers()->sweep(1);
         self::assertSame(2, $next['offered']);
-        self::assertSame(3, $next['sections']);
+        // The committed first section's offer holds its only seat, so only the other two had work due.
+        self::assertSame(2, $next['sections']);
         foreach ($sections as [$section, $entries]) {
             $this->offeredOnce($section->id, $entries, 1);
         }

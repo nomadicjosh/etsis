@@ -101,12 +101,20 @@ if (
 ) {
     throw new RuntimeException('Applied offers must record one offer and report only aggregate counts.');
 }
+// The offer now holds the only seat: the minute run has nothing due there, and the hourly pass verifies it.
 if (
     $tester->execute(['--apply' => true]) !== 0 ||
-    !str_contains($tester->getDisplay(), '1 sections checked; 0 offered; 0 expired') ||
+    !str_contains($tester->getDisplay(), '0 sections checked; 0 offered; 0 expired') ||
     count($sis->sql->rows('sis_history_events')) !== $events + 1
 ) {
     throw new RuntimeException('A rerun must not issue a second offer.');
+}
+if (
+    $tester->execute(['--apply' => true, '--every-section' => true]) !== 0 ||
+    !str_contains($tester->getDisplay(), '1 sections checked; 0 offered; 0 expired') ||
+    count($sis->sql->rows('sis_history_events')) !== $events + 1
+) {
+    throw new RuntimeException('The every-section pass must verify the section without recording anything.');
 }
 $sis->clock->time = $sis->clock->time->modify('+49 hours');
 if (

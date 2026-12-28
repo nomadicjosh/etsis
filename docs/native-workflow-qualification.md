@@ -201,7 +201,46 @@ On PostgreSQL the eight invocations passed **13 cases / 1,410 assertions**, run 
 
 On MariaDB the same **13 cases / 1,410 assertions** passed, one filter per invocation, the longest in 126.5 seconds (reserved history), with the same peak allocation. MariaDB needs a MySQL-family environment: the run used a private copy of the project whose own `.env` pointed at a new database on the development MariaDB server, migrated with the current migrations, so the application's `.env` never changed.
 
-The PostgreSQL configured database was compared before and after with a read-only fingerprint of every table: **339 tables / 1,350 rows**, with unchanged contents, unchanged application role flags and **zero** remaining `etsis_qualify_…` databases. Temporary control credentials were removed afterward. The MariaDB run used a separate, freshly migrated database on the development MariaDB server, never the retained rollback database, and that database was removed afterward along with every generated qualification database. A measured run against an institution-sized term (thousands of sections with waiting requests) on the deployed engine and scheduler, MySQL 8 and production traffic remain separate work.
+After the [scheduled offer run](#scheduled-offer-run-at-term-scale) began selecting sections, on December 27, 2026 the same eight invocations passed again on PostgreSQL and on MariaDB (a new private copy and a freshly migrated MariaDB database, removed afterward). The new `WaitlistOfferScheduleTest` also passed on both: **5 cases / 32 assertions** in one invocation, run as `--filter WaitlistOfferScheduleTest`. Contention batches took 7 to 14 seconds on PostgreSQL and 33 to 49 seconds on MariaDB; the longest scale case took 63 seconds and 93 seconds respectively.
+
+The PostgreSQL configured database was compared before and after with a read-only fingerprint of every table: **339 tables / 1,350 rows**, with unchanged contents, unchanged application role flags and **zero** remaining `etsis_qualify_…` databases. Temporary control credentials were removed afterward. The MariaDB run used a separate, freshly migrated database on the development MariaDB server, never the retained rollback database, and that database was removed afterward along with every generated qualification database. The [scheduled offer run at term scale](#scheduled-offer-run-at-term-scale) is measured below. MySQL 8 and production traffic remain separate work.
+
+## Scheduled offer run at term scale
+
+On December 27, 2026, the scheduled offer run was measured against a fictional institution-sized term on **PostgreSQL 18.7**, the development application's engine. This is a fixture measurement, not production load from an institution.
+
+**Fixture.** `WaitlistTermScaleMeasurementTest` builds the term through the ordinary write paths: section and course records, student records, registrations, staff-reviewed policies, owner-reviewed waitlist requests and drops. No history is written directly. The default term has:
+
+- **3,000 sections**, 1,000 of them full, with capacities of one to three
+- **22,270 waiting requests**, 5 to 40 per full section, from 7,424 students who each wait in about three sections
+- a policy mix across the full sections: half first-accepted with 48-hour offers, 15% priority groups, 10% lotteries due before the run, 5% lotteries drawn later, 10% one-hour offers that expire before the run, and 10% first-come with no offers
+- 100 offers made by an earlier run and lapsed by the time of the measured run, and 100 seats freed by drops since then
+
+Building the term took about **30 minutes**, measured separately from the runs. Sizes, the seed and the share of each kind are set with `ETSIS_WAITLIST_TERM_*` variables, so smaller terms build in a minute or two.
+
+**Measured runs.** Each run calls the service the console command calls, with the same arguments the scheduler passes (`--limit=100`, every page). Times are wall-clock seconds for the whole run. "Section" times cover one section's transaction, which is also how long that section's seat lock is held.
+
+| Run | Before: sections, seconds | After: sections, seconds | Section lock p50 / p95 / max (after) | Statements (before → after) |
+|---|---|---|---|---|
+| Busy minute: 100 lotteries drawn, 100 offers expired, 200 offers made | 1,000 sections, **29.2 s** | 250 sections, **11.6 s** | 36 / 90 / 595 ms | 22,475 → 12,648 |
+| Idle minute: nothing due | 1,000 sections, **21.9 s** | 0 sections, **0.18 s** | none | 13,916 → 4 |
+| Hourly every-section pass (new) | none | 1,000 sections, **24.1 s** | 17 / 46 / 844 ms | 14,916 |
+
+Both versions recorded the same decisions in the busy run. Every remaining offer went to the earliest waiting requests in policy order and never beyond the open seats. An immediate rerun recorded nothing. Peak PHP allocation was **78 MiB** in both versions.
+
+**What was slow and why.** Every minute, the run replayed and verified the full sealed history of every section with waiting requests: about 16 statements, one decryption per recorded event and a projection check per section. It did this whether or not anything was due. In an idle minute, 1,000 waitlisted sections cost about 22 seconds of work, and that cost grows with the number of waitlisted sections, not with the work due. PHP time (8 s) and statement time (4 s) account for only part of the wall time. The rest was waiting on the database service, which is capped at half a CPU.
+
+**What changed.** Each waitlist change now also stores three plain facts beside the sealed state, in the same transaction: the earliest pending lottery draw or offer deadline, whether the policy offers seats, and how many recorded offers hold seats. The migration `20261227000002_AddSisWaitlistOfferSchedule` adds these columns. The minute run selects only sections that may have work: an arrived deadline or draw time, a seat-offering policy whose capacity exceeds counted enrollments plus held offers, or facts not yet recorded. That selection is one query of about **11 ms** over the whole term (a hash join over entries, states and sections, with the enrollment-count index used only for candidates). It is a superset of the sections where a run records anything, so skipped sections would have recorded nothing.
+
+**Coverage of skipped sections.** A new hourly pass, `--every-section`, verifies every section with waiting requests as the old minute run did and corrects any stored facts that differ from the verified history. Facts that are missing count as due, so states saved before the migration are picked up by the next run and recorded then. The new `WaitlistOfferScheduleTest` covers facts after every change, selection, lotteries, missing facts and wrong facts. It passes on SQLite, PostgreSQL and MariaDB.
+
+**Scheduler fit.** The kernel runs the narrow pass every minute and the every-section pass hourly. Each is limited to one instance, and the scheduler's lock lasts 120 seconds. Both measured runs finish well inside that, so overlap is not expected at this size. If a run ever did outlast the lock and overlap the next one, [competing runs](#waitlist-scale-and-scheduled-offer-contention) are already shown to offer each seat once. The scheduler runs its tasks one after another in the foreground, so a long run also delays the tasks after it. Before the change, a busy minute took half the minute on its own.
+
+**Limits.** Live registration traffic during the run was not simulated at this size. Registration on a section waits at most for that section's transaction, as the lock-hold figures show. Seat races themselves are covered by the contention cases above. The database service kept its 256 MiB, half-CPU limit, and PHP ran at the lowest scheduling priority. Faster hardware shortens every figure.
+
+The configured application database had the same read-only fingerprint before and after these runs (**342 tables / 1,363 rows**), with unchanged application role flags and no remaining `etsis_qualify_…` databases. The temporary control credential was removed afterward.
+
+To reproduce, use the environment under [Run the selected cases](#run-the-selected-cases) with `ETSIS_WAITLIST_TERM_MEASUREMENT=1`, a two-hour outer deadline and a 384 MiB PHP limit, and filter on `WaitlistTermScaleMeasurementTest`. Results go to standard error and contain counts, timings and statement text only, with no identifiers. Without the opt-in variable the case is skipped, so the ordinary suite never builds the term.
 
 ## Graduate policy, approval and registration recovery
 

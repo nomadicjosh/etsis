@@ -116,9 +116,11 @@ final class WaitlistOfferTest extends TestCase
     {
         [$s, $section, $filler, [$first, $second], [$entry]] = $this->fixture();
         $offers = $s->waitlistOffers();
-        self::assertSame(["sections" => 1, "drawn" => 0, "expired" => 0, "offered" => 0, "skipped" => 0,
+        // A full section with nothing due is not replayed by the scheduled run; the hourly pass verifies it.
+        self::assertSame(["sections" => 0, "drawn" => 0, "expired" => 0, "offered" => 0, "skipped" => 0,
             "closing" => 0, "unavailable" => 0,
             "more" => false], $offers->sweep(10));
+        self::assertSame(1, $offers->sweep(10, everySection: true)["sections"]);
         $this->drop($s, $filler->id, $section->id);
         $result = $offers->sweep(10);
         self::assertSame(1, $result["offered"]);
@@ -263,9 +265,13 @@ final class WaitlistOfferTest extends TestCase
         self::assertNotNull($root->offerFor($next));
         self::assertSame("expired", $s->sql->one("sis_registration_updates", ["entry_id" => $entry])["status"]);
         $history = \EventStoreFixture::historyDigest($s->sql);
-        self::assertSame(["sections" => 1, "drawn" => 0, "expired" => 0, "offered" => 0, "skipped" => 0,
+        // The new offer holds the only seat, so the next scheduled run has nothing to replay here.
+        self::assertSame(["sections" => 0, "drawn" => 0, "expired" => 0, "offered" => 0, "skipped" => 0,
             "closing" => 0, "unavailable" => 0,
             "more" => false], $offers->sweep(10));
+        self::assertSame(["sections" => 1, "drawn" => 0, "expired" => 0, "offered" => 0, "skipped" => 0,
+            "closing" => 0, "unavailable" => 0,
+            "more" => false], $offers->sweep(10, everySection: true));
         self::assertSame($history, \EventStoreFixture::historyDigest($s->sql));
         $replayed = SectionWaitlist::reconstituteFromEventStream(
             \EventStoreFixture::framework($s->connection->queryBuilder())->getAggregateHistoryFor(
@@ -328,7 +334,7 @@ final class WaitlistOfferTest extends TestCase
         $s->service->register($s->student($s->user())->id, $other->id, true);
         $this->change($s, $s->student($s->user())->id, $other->id, "requested");
         $this->drop($s, $filler->id, $section->id);
-        $first = $s->waitlistOffers()->sweep(1, 1);
+        $first = $s->waitlistOffers()->sweep(1, 1, everySection: true);
         self::assertSame(1, $first["sections"]);
         self::assertTrue($first["more"]);
         $s->access->staff = false;

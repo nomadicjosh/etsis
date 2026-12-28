@@ -8,10 +8,11 @@ use Codefy\Framework\Console\ConsoleCommand;
 use Domain\Registration\Waitlist\WaitlistOfferService;
 
 /**
- * Records due lottery draws and expirations and issues timed seat offers for every section with waiting requests,
- * one page of sections at a time, so later sections are never left behind. A run stops after the service's page
- * bound and says so. Each section commits separately under its seat lock, so a rerun repeats nothing already
- * recorded. No student, section or offer details enter console output.
+ * Records due lottery draws and expirations and issues timed seat offers, one page of sections at a time, so later
+ * sections are never left behind. By default it checks only sections that may have work now; --every-section
+ * verifies every section with waiting requests and corrects their recorded scheduling facts. A run stops after the
+ * service's page bound and says so. Each section commits separately under its seat lock, so a rerun repeats
+ * nothing already recorded. No student, section or offer details enter console output.
  */
 final class WaitlistOffersCommand extends ConsoleCommand
 {
@@ -23,6 +24,7 @@ final class WaitlistOffersCommand extends ConsoleCommand
     protected array $options = [
         ['apply', null, 'none', 'Record lottery draws, expirations and offers; otherwise show usage only.'],
         ['limit', null, 'required', 'Sections with waiting requests checked per page (1-500); every page runs.', '100'],
+        ['every-section', null, 'none', 'Check every section with waiting requests, not only those with work due.'],
     ];
 
     protected function configure(): void
@@ -46,7 +48,10 @@ final class WaitlistOffersCommand extends ConsoleCommand
             return self::SUCCESS;
         }
         try {
-            $result = $this->codefy->make(WaitlistOfferService::class)->sweep((int) $limit);
+            $result = $this->codefy->make(WaitlistOfferService::class)->sweep(
+                (int) $limit,
+                everySection: $this->getOptions('every-section') === true,
+            );
         } catch (\Throwable) {
             $this->terminalError('Waitlist seat offers could not run. No partial section decision was saved.');
             return self::FAILURE;

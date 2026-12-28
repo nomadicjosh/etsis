@@ -143,7 +143,7 @@ Staff can record evidence-backed attribution for a tracked registration and veri
 - [x] [Verify waitlist pages and saved decisions after audit](registration-history.md#recover-staff-waitlist-decisions-and-reads). Refuse damaged queue or bypass history and verify the extra request that permits a continuation.
 - [x] Extend waitlists beyond FIFO where institutionally required. Define priority or lottery rules, expiring offers and held seats, and verify delivery and recovery for large or long-running queues. [Workflow](registration-history.md#expiring-waitlist-seat-offers)
 - [x] Qualify large and long-running waitlist queues, seat offers and lotteries on the supported native database engines under live contention. [Qualification](native-workflow-qualification.md#waitlist-scale-and-scheduled-offer-contention)
-- [ ] Measure the scheduled offer run against an institution-sized term (thousands of sections with waiting requests) on the deployed database engine and scheduler.
+- [x] [Measure the scheduled offer run against an institution-sized term](native-workflow-qualification.md#scheduled-offer-run-at-term-scale): 3,000 sections, 1,000 full with 22,270 fictional waiting requests, on PostgreSQL 18. The minute run now replays only sections with work due (busy minute 29.2 s → 11.6 s, idle minute 21.9 s → 0.18 s); an hourly pass verifies every section. A fixture measurement, not production load.
 
 See [registration history](registration-history.md), [earned CEU records](earned-ceu-records.md), and the [registrar roadmap](development-roadmap.md#2-registrar-and-registration-completeness).
 

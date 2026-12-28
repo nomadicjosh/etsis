@@ -78,8 +78,16 @@ final readonly class WaitlistOfferService
      */
     public function refresh(EntityId $section, ?EntityId $actor = null): array
     {
-        $actor ??= new EntityId(self::SYSTEM_ACTOR);
         $root = $this->ledger->load($section, WaitlistLedger::budget());
+        $result = $this->decide($section, $root, $actor ?? new EntityId(self::SYSTEM_ACTOR));
+        // Keep the plain scheduling facts the next run selects sections by in step with the verified root.
+        $this->ledger->rememberSchedule($section, $root);
+        return $result;
+    }
+
+    /** @return array{drawn:int,expired:int,offered:int,skipped:int,closing:int} */
+    private function decide(EntityId $section, SectionWaitlist $root, EntityId $actor): array
+    {
         $now = $this->clock->now();
         $result = ["drawn" => 0, "expired" => 0, "offered" => 0, "skipped" => 0, "closing" => 0];
         if ($root->lotteryDue($now)) {
@@ -199,22 +207,30 @@ final readonly class WaitlistOfferService
     }
 
     /**
-     * A bounded scheduled pass over every section with waiting requests, $limit sections per page in identity
-     * order, continuing after the last section of each page so later sections are never left behind. It stops
-     * after $pages pages and then reports that sections remain. Each section commits separately, so a rerun
-     * repeats nothing already recorded and one unavailable section never blocks the others.
+     * A bounded scheduled pass, $limit sections per page in identity order, continuing after the last section of
+     * each page so later sections are never left behind. It stops after $pages pages and then reports that
+     * sections remain. Each section commits separately, so a rerun repeats nothing already recorded and one
+     * unavailable section never blocks the others.
+     *
+     * By default the pass checks only sections that may have work now: a lottery draw or offer deadline that has
+     * arrived, a seat-offering policy with fewer counted enrollments than capacity, or scheduling facts not yet
+     * recorded. Every other section would record nothing, so it is not replayed. With $everySection the pass
+     * verifies and refreshes every section with waiting requests, correcting any scheduling facts that differ.
      *
      * @return array{sections:int,drawn:int,expired:int,offered:int,skipped:int,closing:int,unavailable:int,more:bool}
      */
-    public function sweep(int $limit, int $pages = self::MAXIMUM_PAGES): array
+    public function sweep(int $limit, int $pages = self::MAXIMUM_PAGES, bool $everySection = false): array
     {
         $limit = max(1, min(self::MAXIMUM_SWEEP, $limit));
         $pages = max(1, min(self::MAXIMUM_PAGES, $pages));
         $result = ["sections" => 0, "drawn" => 0, "expired" => 0, "offered" => 0, "skipped" => 0, "closing" => 0,
             "unavailable" => 0, "more" => false];
         $after = null;
+        $now = $this->clock->now()->setTimezone(new \DateTimeZone("UTC"))->format('Y-m-d\TH:i:s\Z');
         for ($page = 0; $page < $pages; $page++) {
-            $sections = $this->records->sectionsWithActiveRequests($limit + 1, $after);
+            $sections = $everySection
+            ? $this->records->sectionsWithActiveRequests($limit + 1, $after)
+            : $this->records->sectionsDue($limit + 1, $now, $after);
             $result["more"] = count($sections) > $limit;
             $batch = array_slice($sections, 0, $limit);
             $this->sweepPage($batch, $result);

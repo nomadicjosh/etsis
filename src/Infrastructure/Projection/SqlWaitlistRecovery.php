@@ -105,7 +105,8 @@ final readonly class SqlWaitlistRecovery
             }
             if ($apply && $changed) {
                 if (!$stateMatches) {
-                    $values = ['version' => $root->playhead(), 'encrypted_state' => $this->seal($root->projection())];
+                    $values = ['version' => $root->playhead(), 'encrypted_state' => $this->seal($root->projection())]
+                        + $root->schedule();
                     if ($before[0] === null) {
                         $this->sql->insert('sis_waitlist_state', $key + $values);
                     } elseif ($this->sql->update('sis_waitlist_state', $values, $key) !== 1) {

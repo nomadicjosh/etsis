@@ -15,6 +15,10 @@ use Domain\Shared\ValueObject\EntityId;
 final class SectionWaitlist extends EventSourcedAggregate
 {
     public const int MAX_EVENTS = 2000;
+    /** Recorded when no lottery draw or offer deadline is pending; it sorts after every real instant. */
+    public const string NOTHING_DUE = "9999-12-31T23:59:59Z";
+    /** Recorded when a pending draw has no readable time, so the next run looks at the section. */
+    public const string DUE_NOW = "0000-01-01T00:00:00Z";
     public const int MAX_REQUEST_EVENT_POSITION = 1800;
     public const array POLICY_FIELDS = ["operation_id", "policy", "intent"];
     public const array PLACE_FIELDS = [
@@ -677,6 +681,35 @@ final class SectionWaitlist extends EventSourcedAggregate
     public function lotteryEntries(): array
     {
         return $this->lotteryPool();
+    }
+    /**
+     * Plain scheduling facts for the scheduled offer run, stored beside the sealed state. next_due_at is the
+     * earliest pending lottery draw or offer deadline (UTC), or NOTHING_DUE; timed_offers is 1 when the policy
+     * offers open seats; held_offers counts recorded offers, each holding a seat until its deadline. Unreadable
+     * policies count as offering seats, so the run never skips a section on a guess.
+     *
+     * @return array{next_due_at:string,timed_offers:int,held_offers:int}
+     */
+    public function schedule(): array
+    {
+        $times = array_column($this->offers, "expires_at");
+        if ($this->lotteryPending()) {
+            $times[] = $this->policy["lottery_draw_at"] ?? self::DUE_NOW;
+        }
+        try {
+            $timed = $this->policy !== [] && WaitlistPolicy::from($this->policy)->timedOffers();
+        } catch (\Throwable) {
+            $timed = true;
+        }
+        $times = array_map(
+            static fn(mixed $at): string => WaitlistPolicy::drawTime($at) ?? self::DUE_NOW,
+            $times,
+        );
+        return [
+            "next_due_at" => $times === [] ? self::NOTHING_DUE : min($times),
+            "timed_offers" => $timed ? 1 : 0,
+            "held_offers" => count($this->offers),
+        ];
     }
     public function lotteryDrawn(): bool
     {

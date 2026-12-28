@@ -210,7 +210,7 @@ final readonly class WaitlistLedger
         $offered = !$policy && $root->offerFor($payload["entry_id"]) !== null;
         $root->applyAccepted($event, $context);
         $entry = $policy ? null : $root->entries()[$payload["entry_id"]];
-        $this->records->save($section, $expected, $root->projection(), $entry);
+        $this->records->save($section, $expected, $root->projection(), $entry, $root->schedule());
         if ($entry !== null) {
             $this->notifications->record(
                 $section,
@@ -264,6 +264,7 @@ final readonly class WaitlistLedger
             $expected,
             $root->projection(),
             $payload["action"] === "expired" ? $entry : null,
+            $root->schedule(),
         );
         $this->notifications->record(
             $section,
@@ -309,7 +310,15 @@ final readonly class WaitlistLedger
             throw new CorruptHistoryException();
         }
         $root->applyAccepted($event, $context);
-        $this->records->save($section, $expected, $root->projection(), null);
+        $this->records->save($section, $expected, $root->projection(), null, $root->schedule());
+    }
+    /**
+     * Record the plain scheduling facts of a verified root if the stored ones differ, for example on a state
+     * saved before they existed. The caller holds the section lock and owns the transaction.
+     */
+    public function rememberSchedule(EntityId $section, SectionWaitlist $root): void
+    {
+        $this->records->rememberSchedule($section, $root->playhead(), $root->schedule());
     }
     private function stream(EntityId $section): StreamReference
     {
