@@ -228,6 +228,54 @@ final class WorkspaceWorkflowTest extends TestCase
         self::assertSame([], $repository->records('people', null, "' OR 1=1 --", null)['items']);
     }
 
+    public function testAnExactIdentifierFindsASavedLookupChoiceOlderThanTheFirstPage(): void
+    {
+        $fixture = new SisFixture();
+        $admissions = new AdmissionsService(
+            $fixture->admissions,
+            $fixture->access,
+            $fixture->transactions,
+            $fixture->audit,
+            new RandomInstitutionalIdGenerator(),
+            $fixture->decisionLedger(),
+            $fixture->submissionService(),
+            $fixture->profileLedger(),
+            new \Infrastructure\Persistence\Repository\SqlPersonProfileRepository($fixture->sql),
+        );
+        $oldest = $admissions->createPerson($fixture->user(), 'Early', 'Instructor');
+        for ($index = 0; $index < 51; ++$index) {
+            $admissions->createPerson($fixture->user(), 'Later', 'Student ' . $index);
+        }
+        $row = $fixture->sql->one('sis_persons', ['id' => $oldest->id->value]);
+        $repository = new \Infrastructure\Persistence\Repository\SqlWorkspaceRepository(
+            $fixture->sql,
+            $fixture->gradeCatalog(),
+            $fixture->clock,
+        );
+        $teacher = $admissions->createPerson($fixture->user(), 'Faculty', 'Member');
+        $teacherAccount = $fixture->sql->one('sis_persons', ['id' => $teacher->id->value])['owner_user_id'];
+        $role = $fixture->sql->fetch("SELECT id FROM sis_access_roles WHERE name = 'faculty'")[0]['id'] ?? null;
+        if ($role === null) {
+            $role = EntityId::generate()->value;
+            $fixture->sql->insert('sis_access_roles', ['id' => $role, 'name' => 'faculty', 'is_system' => 1]);
+        }
+        $fixture->sql->insert('sis_access_user_roles', [
+            'id' => EntityId::generate()->value, 'role_id' => $role, 'user_id' => $teacherAccount,
+        ]);
+        // Only faculty are offered; the saved instructor without the role is still found by exact identifier.
+        self::assertSame([$teacherAccount], array_column(
+            $repository->records('faculty', null, '', null)['items'],
+            'owner_user_id',
+        ));
+        self::assertSame([], $repository->records('faculty', null, 'Later', null)['items']);
+        $faculty = $repository->records('faculty', null, $row['owner_user_id'], null)['items'];
+        self::assertSame([$row['owner_user_id']], array_column($faculty, 'owner_user_id'));
+        self::assertSame('Early', $faculty[0]['given_name']);
+        $people = $repository->records('people', null, $row['id'], null)['items'];
+        self::assertSame([$row['id']], array_column($people, 'id'));
+        self::assertSame([], $repository->records('people', null, EntityId::generate()->value, null)['items']);
+    }
+
     public function testExistingAccountProjectionKeepsTheSamePersonWithoutDuplicatingProfile(): void
     {
         $fixture = new SisFixture();

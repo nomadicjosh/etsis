@@ -45,7 +45,16 @@ final readonly class SqlWorkspaceRepository implements WorkspaceRepository
             $conditions[] = 'r.' . $q('active') . ' = 1';
         }
         if ($dataset === "faculty") {
-            $conditions[] = "r." . $q("owner_user_id") . " IS NOT NULL";
+            // Only accounts holding the faculty role are offered. A section's saved instructor stays findable by
+            // exact identifier after losing the role, so editing the section keeps showing who was assigned.
+            $faculty = 'EXISTS (SELECT 1 FROM ' . $q('sis_access_user_roles') . ' ur JOIN ' . $q('sis_access_roles')
+            . ' ar ON ar.' . $q('id') . ' = ur.' . $q('role_id') . ' WHERE ur.' . $q('user_id') . ' = r.'
+            . $q('owner_user_id') . " AND ar." . $q('name') . " = 'faculty')";
+            if (preg_match('/^[0-7][0-9A-HJKMNP-TV-Z]{25}$/D', $search) === 1) {
+                $faculty = '(' . $faculty . ' OR r.' . $q('owner_user_id') . ' = ?)';
+                $parameters[] = $search;
+            }
+            $conditions[] = "r." . $q("owner_user_id") . " IS NOT NULL AND " . $faculty;
         }
         if ($dataset === "sharedreports" && $owner !== null) {
             $conditions[] =
@@ -78,6 +87,13 @@ final readonly class SqlWorkspaceRepository implements WorkspaceRepository
             foreach ($searchFields as $field) {
                 $or[] = "LOWER(" . $field . ") LIKE ? ESCAPE '!'";
                 $parameters[] = $term;
+            }
+            // An exact identifier finds the saved choice of a lookup even when it is older than the first page.
+            if (preg_match('/^[0-7][0-9A-HJKMNP-TV-Z]{25}$/D', $search) === 1) {
+                foreach ($dataset === 'faculty' ? ['id', 'owner_user_id'] : ['id'] as $key) {
+                    $or[] = 'r.' . $q($key) . ' = ?';
+                    $parameters[] = $search;
+                }
             }
             if ($or !== []) {
                 $conditions[] = "(" . implode(" OR ", $or) . ")";

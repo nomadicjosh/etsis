@@ -595,9 +595,11 @@
         root: $one('#institution-profile'), labels: config.institution_labels });
     const securityNotices = window.createSecurityNoticeReview({ node, request, can, campusTime: window.campusTime,
         root: $one('#security-notice-review'), labels: config.security_notice_labels });
+    const advisingRetention = window.createAdvisingRetention({ node, request, can, campusTime: window.campusTime,
+        root: $one('#advising-retention'), labels: config.advising_retention_labels });
     const pellParticipation = window.createPellParticipation({ node, request, can,
         root: $one('#pell-participation'), labels: config.pell_participation_labels });
-    const pageNames = { sso: config.sso_labels.title, institution: config.institution_labels.title, securitynotices: config.security_notice_labels.title, pell: config.pell_participation_labels.title, operations: config.console_labels.title, holds: 'Holds & restrictions', overview: 'Overview', forms: 'Application forms', imports: 'Import data', rules: 'Rules & audiences', access: 'Roles & access', moodle: 'Moodle integration', apply: 'Application', ...Object.fromEntries(Object.entries(datasets).map(([key, value]) => [key, value.title])) };
+    const pageNames = { sso: config.sso_labels.title, institution: config.institution_labels.title, securitynotices: config.security_notice_labels.title, advisingretention: config.advising_retention_labels.title, pell: config.pell_participation_labels.title, operations: config.console_labels.title, holds: 'Holds & restrictions', overview: 'Overview', forms: 'Application forms', imports: 'Import data', rules: 'Rules & audiences', access: 'Roles & access', moodle: 'Moodle integration', apply: 'Application', ...Object.fromEntries(Object.entries(datasets).map(([key, value]) => [key, value.title])) };
     const catalogTabs = [['courses', 'Courses'], ['sections', 'Sections'], ['programs', 'Programs'], ['terms', 'Terms'], ['grades', 'Grade definitions']];
 
     function navigationParent(section) {
@@ -615,6 +617,7 @@
         if (section !== 'sso') ssoSettings.leave();
         if (section !== 'institution') institutionProfile.leave();
         if (section !== 'securitynotices') securityNotices.leave();
+        if (section !== 'advisingretention') advisingRetention.leave();
         if (section !== 'pell') pellParticipation.leave();
         if (section !== 'moodle') moodleStudio.leave();
         if (section !== 'operations') operationsConsole.leave();
@@ -664,6 +667,7 @@
         else if (section === 'sso') loading = ssoSettings.load();
         else if (section === 'institution') loading = institutionProfile.load();
         else if (section === 'securitynotices') loading = securityNotices.load();
+        else if (section === 'advisingretention') loading = advisingRetention.load();
         else if (section === 'pell') loading = pellParticipation.load();
         else if (section === 'moodle') loading = moodleStudio.load();
         else if (section === 'operations' && config.console_available) loading = operationsConsole.load();
@@ -727,6 +731,16 @@
     async function options(dataset, search = '') {
         const result = await records(dataset, search);
         return result.items.map(item => recordOption(item, dataset));
+    }
+    /** The saved choice may be older than the first page of a lookup, so find it by its exact identifier. */
+    async function savedChoiceLabel(dataset, value) {
+        try {
+            const match = (await records(dataset, String(value))).items.map(item => recordOption(item, dataset)).find(option => option.value === value);
+            if (match) return match.label;
+        } catch {
+            // Keep the form usable; the saved value is still submitted unchanged.
+        }
+        return 'Selected record';
     }
     function searchableLookup(select, dataset) {
         const search = node('input', { class: 'form-control', type: 'search', maxlength: 80, 'aria-label': `Search ${dataset} options`, placeholder: 'Search by name, code or ID' });
@@ -1506,7 +1520,7 @@
             if (preset[key] !== undefined) {
                 if (type === 'checkbox') control.checked = preset[key] === true || Number(preset[key]) === 1;
                 else {
-                    if (type === 'lookup' && ![...control.options].some(option => option.value === preset[key])) control.append(node('option', { value: preset[key] }, 'Selected record'));
+                    if (type === 'lookup' && preset[key] && ![...control.options].some(option => option.value === preset[key])) control.append(node('option', { value: preset[key] }, await savedChoiceLabel(source, preset[key])));
                     control.value = preset[key];
                 }
             }
