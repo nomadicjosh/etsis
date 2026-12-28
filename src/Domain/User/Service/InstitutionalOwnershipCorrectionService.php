@@ -43,6 +43,7 @@ final readonly class InstitutionalOwnershipCorrectionService
         private AuditTrail $audit,
         private Clock $clock,
         private ReviewProof $proof,
+        private AccountSecurityNotices $notices,
     ) {
     }
 
@@ -359,6 +360,13 @@ final readonly class InstitutionalOwnershipCorrectionService
                     throw new ConcurrentModificationException();
                 }
                 $unlink = InstitutionalIdentityClaim::reference($receipt);
+                // The wrong person's account loses a way to sign in; tell its owner with the correction.
+                $this->notices->institutionalLink(
+                    new EntityId($state['basis']['previous_owner_user_id']),
+                    false,
+                    $subject->provider,
+                    $unlinkOperation,
+                );
             }
             $payload = $state['basis'] + ['operation_id' => $operation->value, 'unlink' => $unlink,
                 'evidence_reference' => $input['evidence_reference'], 'verified_identity' => true,

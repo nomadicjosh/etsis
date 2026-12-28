@@ -5,7 +5,8 @@ declare(strict_types=1);
 use function Codefy\Framework\Helpers\trans;
 
 return [
-    'title' => trans('Institution name'),
+    'title' => trans('Institution settings'),
+    'name_heading' => trans('Institution name'),
     'intro' => trans(
         'Name the institution for account emails and the campus portal. Saving sends no message and '
         . 'does not change documents that were already issued.'
@@ -24,8 +25,24 @@ return [
     'current' => trans('Saved name: {name}'),
     'updated' => trans('Last saved {time}.'),
     'invalid' => trans('Use a single-line institution name of up to 120 characters.'),
-    'stale' => trans('The institution name changed in another window. Review the current name and try again.'),
-    'denied' => trans('You do not have access to the institution name.'),
-    'failed' => trans('The institution name could not be loaded or saved. Try again.'),
-    'uncertain' => trans('We could not confirm whether the name was saved. Refresh before trying again.'),
+    'stale' => trans('These settings changed in another window. Review the current settings and try again.'),
+    'denied' => trans('You do not have access to the institution settings.'),
+    'failed' => trans('The institution settings could not be loaded or saved. Try again.'),
+    'uncertain' => trans('We could not confirm whether the change was saved. Refresh before trying again.'),
+    'notices_heading' => trans('Security notices'),
+    'notices_intro' => trans(
+        'While live mail is on, account owners are always told when their sign-in email or password changes. '
+        . 'Choose whether these notices are sent as well.'
+    ),
+    'notify_browser' => trans('Tell owners about sign-ins from a new browser'),
+    'notify_browser_help' => trans(
+        'Sent when an account signs in from a browser it has not used in the last 180 days. The first sign-in on an '
+        . 'account is not reported.'
+    ),
+    'notify_access' => trans('Tell owners when staff change how they can sign in'),
+    'notify_access_help' => trans(
+        'Sent when staff turn sign-in off or back on, or add or remove a Google or Microsoft sign-in link.'
+    ),
+    'notices_save' => trans('Save security notices'),
+    'notices_saved' => trans('The security notice settings were saved.'),
 ];

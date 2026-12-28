@@ -1,4 +1,4 @@
-/* The institution name an administrator maintains; the draft lives only in this page. */
+/* The institution name and optional security notices an administrator maintains; drafts live only in this page. */
 (() => {
     'use strict';
     window.createInstitutionProfile = function (options) {
@@ -17,7 +17,8 @@
         function valid(profile) {
             return profile && typeof profile.name === 'string' && profile.name.length <= 120
                 && Number.isInteger(profile.version) && profile.version >= 0
-                && (profile.updated_at === null || typeof profile.updated_at === 'string');
+                && (profile.updated_at === null || typeof profile.updated_at === 'string')
+                && typeof profile.notify_new_browser === 'boolean' && typeof profile.notify_sign_in_access === 'boolean';
         }
         function when(at) {
             if (campusTime && typeof campusTime.recordText === 'function') return campusTime.recordText(at);
@@ -27,7 +28,7 @@
             const toolbar = node('button', { type: 'button', class: 'btn btn-outline-primary mb-3', onclick: () => load() }, l.refresh);
             const summary = node('p', { id: 'institution-profile-summary', class: 'text-break' },
                 profile.name === '' ? l.unset : l.current.replace('{name}', () => profile.name));
-            const parts = [toolbar, node('p', {}, l.intro), summary];
+            const parts = [toolbar, node('h2', { class: 'h4' }, l.name_heading), node('p', {}, l.intro), summary];
             if (profile.updated_at) parts.push(node('p', { class: 'text-body-secondary' }, l.updated.replace('{time}', () => when(profile.updated_at))));
             const form = node('form', { class: 'surface p-3 p-lg-4', novalidate: true });
             const fieldset = node('fieldset', {});
@@ -44,7 +45,7 @@
                 save,
             );
             form.append(fieldset);
-            parts.push(form);
+            parts.push(form, notices(profile, version));
             content.replaceChildren(...parts);
             function invalid(message) {
                 error.textContent = message; error.hidden = false;
@@ -85,6 +86,54 @@
                 }
             });
             if (message) announce(message);
+        }
+        function notices(profile, version) {
+            const form = node('form', { class: 'surface p-3 p-lg-4 mt-4', novalidate: true, 'aria-labelledby': 'institution-notices-heading' });
+            const fieldset = node('fieldset', {});
+            const box = (id, name, label, help, checked) => {
+                const input = node('input', { id, name, type: 'checkbox', class: 'form-check-input', 'aria-describedby': `${id}-help` });
+                input.checked = checked;
+                return { input, element: node('div', { class: 'form-check mb-3' }, input,
+                    node('label', { class: 'form-check-label', for: id }, label),
+                    node('p', { id: `${id}-help`, class: 'form-text mb-0' }, help)) };
+            };
+            const browser = box('institution-notify-browser', 'notify_new_browser', l.notify_browser, l.notify_browser_help, profile.notify_new_browser);
+            const access = box('institution-notify-access', 'notify_sign_in_access', l.notify_access, l.notify_access_help, profile.notify_sign_in_access);
+            const save = node('button', { type: 'submit', class: 'btn btn-primary' }, l.notices_save);
+            fieldset.append(
+                node('legend', { id: 'institution-notices-heading', class: 'h4' }, l.notices_heading),
+                node('p', {}, l.notices_intro),
+                browser.element,
+                access.element,
+                save,
+            );
+            form.append(fieldset);
+            let busy = false;
+            form.addEventListener('submit', async event => {
+                event.preventDefault();
+                if (busy || !current(version)) return;
+                busy = true; fieldset.disabled = true; announce('');
+                try {
+                    const saved = await request('/sis/ui/institution/security-notices/', 'POST', {
+                        version: profile.version,
+                        notify_new_browser: browser.input.checked,
+                        notify_sign_in_access: access.input.checked,
+                    });
+                    if (!current(version)) return;
+                    if (!valid(saved) || saved.version !== profile.version + 1) throw new Error('Invalid profile response.');
+                    render(saved, version);
+                    announce(l.notices_saved, true);
+                } catch (failure) {
+                    if (!current(version)) return;
+                    if ([401, 403].includes(failure.status)) denied();
+                    else if (failure.status === 409) announce(l.stale, true);
+                    else announce(failure.status ? l.failed : l.uncertain, true);
+                } finally {
+                    busy = false;
+                    if (fieldset.isConnected) fieldset.disabled = false;
+                }
+            });
+            return form;
         }
         async function load() {
             active = true; const version = ++generation;

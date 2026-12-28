@@ -11,9 +11,15 @@ interface InstitutionProfileRepository
 {
     public const string ID = '00000000000000000000000001';
 
-    /** @return array{name: ?string, version: int, updated_at: ?string} */
+    /**
+     * @return array{name: ?string, version: int, updated_at: ?string, notify_new_browser: bool,
+     *     notify_sign_in_access: bool}
+     */
     public function profile(bool $lock = false): array;
 
     /** Saves when the stored version still equals $version; returns false when it moved. */
     public function save(?string $name, int $version, EntityId $actor, string $at): bool;
+
+    /** Saves the security notice switches when the stored version still equals $version. */
+    public function saveNotices(bool $newBrowser, bool $signInAccess, int $version, EntityId $actor, string $at): bool;
 }

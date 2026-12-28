@@ -36,6 +36,11 @@ final readonly class AccountSecurityNoticeReview
         AccountSecurityNotices::EMAIL_OLD,
         AccountSecurityNotices::EMAIL_NEW,
         AccountSecurityNotices::PASSWORD,
+        AccountSecurityNotices::NEW_BROWSER,
+        AccountSecurityNotices::SIGN_IN_OFF,
+        AccountSecurityNotices::SIGN_IN_ON,
+        AccountSecurityNotices::LINKED,
+        AccountSecurityNotices::UNLINKED,
     ];
 
     public function __construct(

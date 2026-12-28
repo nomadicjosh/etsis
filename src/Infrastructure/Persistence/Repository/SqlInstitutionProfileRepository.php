@@ -26,6 +26,8 @@ final readonly class SqlInstitutionProfileRepository implements InstitutionProfi
             'name' => is_string($row['name'] ?? null) ? $row['name'] : null,
             'version' => (int) $row['version'],
             'updated_at' => is_string($row['updated_at'] ?? null) ? $row['updated_at'] : null,
+            'notify_new_browser' => (int) ($row['notify_new_browser'] ?? 1) !== 0,
+            'notify_sign_in_access' => (int) ($row['notify_sign_in_access'] ?? 1) !== 0,
         ];
     }
 
@@ -33,6 +35,17 @@ final readonly class SqlInstitutionProfileRepository implements InstitutionProfi
     {
         return $this->sql->update(self::TABLE, [
             'name' => $name,
+            'version' => $version + 1,
+            'updated_at' => $at,
+            'updated_by' => $actor->value,
+        ], ['id' => self::ID, 'version' => $version]) === 1;
+    }
+
+    public function saveNotices(bool $newBrowser, bool $signInAccess, int $version, EntityId $actor, string $at): bool
+    {
+        return $this->sql->update(self::TABLE, [
+            'notify_new_browser' => $newBrowser ? 1 : 0,
+            'notify_sign_in_access' => $signInAccess ? 1 : 0,
             'version' => $version + 1,
             'updated_at' => $at,
             'updated_by' => $actor->value,

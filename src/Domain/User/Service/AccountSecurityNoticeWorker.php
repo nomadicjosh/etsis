@@ -9,12 +9,14 @@ use Domain\Shared\Persistence\UnitOfWork;
 use Domain\Shared\Service\Clock;
 use Domain\Shared\ValueObject\EntityId;
 use Domain\User\Repository\AccountSecurityNoticeRepository;
+use Domain\User\Repository\SignInBrowserRepository;
 
 /**
  * Explicit bounded delivery of staged account security notices. SMTP cannot promise exactly-once delivery: a notice
  * whose handoff began but was not confirmed is kept as uncertain and never handed off again by the worker; only an
  * operator can queue it again after review. Notices are removed once sent, and any notice older than thirty days is
- * discarded whatever its state. Operator review receipts are discarded after a year.
+ * discarded whatever its state. Operator review receipts are discarded after a year, and remembered sign-in
+ * browsers after 180 days unused.
  */
 final readonly class AccountSecurityNoticeWorker
 {
@@ -28,6 +30,7 @@ final readonly class AccountSecurityNoticeWorker
         private UnitOfWork $transactions,
         private Clock $clock,
         private EmailVerificationPolicy $policy,
+        private ?SignInBrowserRepository $browsers = null,
     ) {
     }
 
@@ -42,7 +45,9 @@ final readonly class AccountSecurityNoticeWorker
         $result['expired'] = $this->transactions->run(fn (): int => $this->records->expire(
             $now - self::RETENTION_SECONDS,
             $limit,
-        ) + $this->records->expireReviews($now - self::REVIEW_RETENTION_SECONDS, $limit));
+        ) + $this->records->expireReviews($now - self::REVIEW_RETENTION_SECONDS, $limit)
+            // Browsers unused for 180 days are forgotten here too, for accounts that never sign in again.
+            + ($this->browsers?->expire($now - SignInBrowsers::UNUSED_SECONDS, $limit) ?? 0));
         if (!$this->policy->deliveryEnabled()) {
             return $result;
         }

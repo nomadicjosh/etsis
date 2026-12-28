@@ -6,6 +6,7 @@ namespace Application\Http\Controller;
 
 use Application\Http\FormInput;
 use Application\Http\Security\PortalContinuation;
+use Application\Http\Security\SignInBrowserCookie;
 use Application\View\CampusRenderer;
 use Application\Http\RegistrationPlanInput;
 use Codefy\CommandBus\CommandBus;
@@ -57,9 +58,11 @@ use Domain\Registration\Enum\EnrollmentBasis;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\ValueObject\EntityId;
+use Domain\User\Command\RecognizeSignInBrowserCommand;
 use Laminas\Diactoros\Response\JsonResponse;
 use Laminas\Diactoros\Response\RedirectResponse;
 use Psr\Http\Message\ResponseInterface;
+use Qubus\Http\Cookies\CookiesResponse;
 use Qubus\Http\ServerRequest;
 use InvalidArgumentException;
 
@@ -88,11 +91,36 @@ final readonly class CampusPortalController
             return new RedirectResponse($this->renderer->loginUrl());
         }
         if (PortalContinuation::fields($request->getQueryParams()) !== []) {
-            return new RedirectResponse(
+            return $this->rememberBrowser($request, new RedirectResponse(
                 PortalContinuation::target($request->getQueryParams()),
-            );
+            ));
         }
-        return new RedirectResponse($this->renderer->canUseWorkspace() ? "/admin/" : "/portal/student/");
+        return $this->rememberBrowser(
+            $request,
+            new RedirectResponse($this->renderer->canUseWorkspace() ? "/admin/" : "/portal/student/"),
+        );
+    }
+
+    /**
+     * Every sign-in, by password or institutional provider, lands here. The browser's token is recognized so a sign-in
+     * from a new browser can be reported to the owner. A failure here never stops the sign-in.
+     */
+    private function rememberBrowser(ServerRequest $request, ResponseInterface $response): ResponseInterface
+    {
+        $token = SignInBrowserCookie::readOrCreate($request);
+        $agent = $request->getHeaderLine('User-Agent');
+        try {
+            $this->commands->execute(new RecognizeSignInBrowserCommand(
+                $token,
+                $agent === '' ? null : $agent,
+            ));
+        } catch (\Throwable) {
+            return $response;
+        }
+        return CookiesResponse::set(
+            $response,
+            SignInBrowserCookie::cookie($token, time()),
+        );
     }
 
     public function catalog(ServerRequest $request): ResponseInterface

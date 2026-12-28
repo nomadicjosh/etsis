@@ -130,7 +130,8 @@ final class InstitutionalBindingFixture
             $s->transactions,
             $audit ?? $s->audit,
             $s->clock,
-            new ReviewProof($s->dropCipher, $s->clock)
+            new ReviewProof($s->dropCipher, $s->clock),
+            $s->accountSecurityNotices(),
         );
     }
 
@@ -179,7 +180,8 @@ final class InstitutionalBindingFixture
             $s->transactions,
             $audit ?? $s->audit,
             $s->clock,
-            new ReviewProof($s->dropCipher, $s->clock)
+            new ReviewProof($s->dropCipher, $s->clock),
+            $s->accountSecurityNotices(),
         );
     }
 }

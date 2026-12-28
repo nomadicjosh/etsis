@@ -3,13 +3,21 @@ const AxeBuilder = require('@axe-core/playwright').default;
 
 async function setup(page, options = {}) {
     const calls = [], errors = [];
-    let profile = { name: options.name ?? '', version: options.version ?? 0, updated_at: options.updated ?? null, maximum: 120 };
+    let profile = { name: options.name ?? '', version: options.version ?? 0, updated_at: options.updated ?? null, maximum: 120,
+        notify_new_browser: options.browser ?? true, notify_sign_in_access: options.access ?? true };
     page.on('pageerror', e => errors.push(e.message));
     await page.route('**/sis/**', async route => {
         const req = route.request(), path = new URL(req.url()).pathname;
         const data = req.postData() ? JSON.parse(new URLSearchParams(req.postData()).get('_workspace_json')) : null;
         calls.push({ path, method: req.method(), data, csrf: req.headers()['x-csrf-token'] });
         if (path === '/sis/ui/institution/profile/' && req.method() === 'GET') return route.fulfill({ json: profile });
+        if (path === '/sis/ui/institution/security-notices/') {
+            if (options.denied) return route.fulfill({ status: 403, json: { error: 'FICTIONAL PRIVATE DETAIL' } });
+            if (options.stale) return route.fulfill({ status: 409, json: {} });
+            profile = { ...profile, notify_new_browser: data.notify_new_browser, notify_sign_in_access: data.notify_sign_in_access,
+                version: profile.version + 1, updated_at: '2026-08-10T17:00:00Z' };
+            return route.fulfill({ json: profile });
+        }
         if (path === '/sis/ui/institution/profile/') {
             if (options.denied) return route.fulfill({ status: 403, json: { error: 'FICTIONAL PRIVATE DETAIL' } });
             if (options.stale) return route.fulfill({ status: 409, json: {} });
@@ -20,7 +28,7 @@ async function setup(page, options = {}) {
         await route.fulfill({ json: path === '/sis/ui/metrics/' ? { cards: [], intake: [], pipeline: [], queue: [] } : {} });
     });
     await page.goto('/admin/workspace/institution/');
-    await expect(page.getByRole('heading', { name: 'Institution name', level: 1 })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Institution settings', level: 1 })).toBeVisible();
     return { calls, errors };
 }
 async function accessible(page) {
@@ -86,7 +94,7 @@ test('stale and denied saves say so without exposing server detail', async ({ pa
     await setup(denied, { denied: true });
     await field(denied).fill('Fictional Harbor College');
     await denied.getByRole('button', { name: 'Save institution name' }).click();
-    await expect(status(denied)).toHaveText('You do not have access to the institution name.');
+    await expect(status(denied)).toHaveText('You do not have access to the institution settings.');
     await expect(denied.locator('body')).not.toContainText('FICTIONAL PRIVATE DETAIL');
 });
 
@@ -99,4 +107,47 @@ test('the form reflows and stays usable by keyboard on a narrow screen', async (
     await expect(status(page)).toHaveText('The institution name was saved.');
     expect(f.calls.filter(call => call.method === 'POST')).toHaveLength(1);
     await accessible(page);
+});
+
+const browserBox = page => page.getByRole('checkbox', { name: 'Tell owners about sign-ins from a new browser' });
+const accessBox = page => page.getByRole('checkbox', { name: 'Tell owners when staff change how they can sign in' });
+
+test('security notices start on and can be switched off by keyboard, saved once with CSRF', async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 800 });
+    const f = await setup(page, { version: 2 });
+    await expect(page.getByRole('group', { name: 'Security notices' })).toBeVisible();
+    await expect(browserBox(page)).toBeChecked();
+    await expect(accessBox(page)).toBeChecked();
+    await expect(browserBox(page)).toHaveAttribute('aria-describedby', 'institution-notify-browser-help');
+    await accessible(page);
+    await browserBox(page).focus();
+    await page.keyboard.press('Space');
+    await page.getByRole('button', { name: 'Save security notices' }).focus();
+    await page.keyboard.press('Enter');
+    await expect(status(page)).toHaveText('The security notice settings were saved.');
+    await expect(status(page)).toBeFocused();
+    await expect(browserBox(page)).not.toBeChecked();
+    await expect(accessBox(page)).toBeChecked();
+    const writes = f.calls.filter(call => call.method === 'POST');
+    expect(writes).toHaveLength(1);
+    expect(writes[0].path).toBe('/sis/ui/institution/security-notices/');
+    expect(writes[0].csrf).toBe('fictional-test-token');
+    expect(writes[0].data).toEqual({ version: 2, notify_new_browser: false, notify_sign_in_access: true });
+    await accessible(page);
+    expect(f.errors).toEqual([]);
+});
+
+test('a stale or denied security notice save says so and shows no server detail', async ({ page }) => {
+    await setup(page, { stale: true, access: false });
+    await expect(accessBox(page)).not.toBeChecked();
+    await accessBox(page).check();
+    await page.getByRole('button', { name: 'Save security notices' }).click();
+    await expect(status(page)).toHaveText(/changed in another window/);
+    await expect(accessBox(page)).toBeChecked();
+
+    const denied = await page.context().newPage();
+    await setup(denied, { denied: true });
+    await denied.getByRole('button', { name: 'Save security notices' }).click();
+    await expect(status(denied)).toHaveText('You do not have access to the institution settings.');
+    await expect(denied.locator('body')).not.toContainText('FICTIONAL PRIVATE DETAIL');
 });

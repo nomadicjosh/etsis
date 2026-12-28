@@ -39,6 +39,7 @@ final readonly class InstitutionalBindingService
         private AuditTrail $audit,
         private Clock $clock,
         private ReviewProof $proof,
+        private AccountSecurityNotices $notices,
     ) {
     }
 
@@ -280,6 +281,13 @@ final readonly class InstitutionalBindingService
                 'reason' => $reason, 'intent' => $intent,
                 'review_revision' => $revision, 'requested_version' => $version,
             ], $actor, $on);
+            // Committed with the decision: a refused or rolled-back link change tells the owner nothing.
+            $this->notices->institutionalLink(
+                $state['account']->user,
+                $input['action'] === 'linked',
+                $input['provider'],
+                $operation,
+            );
             $after = $this->state($person, $actor, $budget);
             if (!hash_equals($state['context_revision'], $after['context_revision'])) {
                 throw new ConcurrentModificationException();

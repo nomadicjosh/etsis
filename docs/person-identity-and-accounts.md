@@ -365,6 +365,11 @@ When the institution enables live mail, the system emails the account in these c
 | The owner asks the office to move their sign-in to a new email address | The current sign-in address. The message says nothing has changed yet and shows the requested address masked, for example `m…@example.edu`. |
 | A sign-in email is changed, by staff or in the account's own profile | The old address, with the new address masked, and the new address, saying it now signs in to a campus account. |
 | A password is changed, by the owner or by staff | The account's sign-in address. |
+| The account signs in from a browser it has not used before (see [New-browser sign-ins](#new-browser-sign-ins)) | The account's sign-in address, with the browser and system family, such as "Firefox on Windows", and the time in the campus time zone, named in full. |
+| Staff turn the account's sign-in off or back on | The account's sign-in address. A notice is sent when sign-in is turned off too: the owner still owns the mailbox and should know why they can no longer sign in. |
+| Staff add or remove a Google or Microsoft sign-in link, including the link a [reviewed ownership correction](institutional-sign-in.md#correct-a-wrong-person-reservation) removes from the wrong account | The sign-in address of the account that gained or lost the link. It names only the provider, never the provider account. |
+
+The last three rows are on by default; an administrator can turn each group off in [Institution settings](campus-portal.md#security-notices). Email and password notices are always sent while live mail is on. A staff password reset is the existing **Change password** action in the account editor, reported as a password change; there is no separate reset action.
 
 Each message tells the reader to contact the campus office using contact details they already trust if they did not expect it, and links only to the portal home page. When the institution has [saved its name](campus-portal.md#name-the-institution), the subject and body use it instead, for example "Your Fictional Harbor College password was changed" and "contact Fictional Harbor College". Messages are written when they are sent, so a notice still waiting uses the current name. It carries no request reference, link that grants access, password or full new address. These are security notices, not campus updates, so they do not depend on the person's campus-update email preference.
 
@@ -399,7 +404,19 @@ A notice that cannot be read (its sealed binding no longer matches) can only be 
 
 If the reply to a confirmation is lost, choose **Retry original request**. It sends the identical decision, which is applied at most once; the same reference cannot be reused for a different decision. Each decision is audited with the operator, and its reason is kept encrypted with the decision for one year, then discarded by the same scheduled command. Owners never see the reason.
 
-Notices for other account events, such as sign-ins from new devices or changes to sign-in access, are not sent.
+### New-browser sign-ins
+
+Every sign-in, by password or through Google or Microsoft, passes through the portal's sign-in landing. There the browser presents its own random token in a `__Host-ETSIS_BROWSER` cookie (Secure, HttpOnly, SameSite=Lax, path `/`, refreshed for 180 days at each sign-in); a browser without one is given a new token. The token is not a session and grants nothing. The server stores only a keyed hash of the token and the account, with when it was first and last seen. It stores no token, IP address, location or user agent; the browser and system family named in a notice is read from the request once and kept only inside the sealed notice.
+
+- The account's first remembered sign-in, whether right after account setup or the first after this feature arrived, is learned without a notice, because there is nothing to compare it with.
+- A browser is reported once. Signing in again from it sends nothing.
+- A browser unused for 180 days is forgotten and reported again the next time. The notice worker also removes forgotten browsers in bounded batches.
+- At most twenty browsers are remembered per account; the least recently used is forgotten first.
+- Because the hash includes the account, a token copied to another account is new there.
+- Clearing cookies or using a private window makes a browser new.
+- Recognition never blocks a sign-in. If it fails, including when the application key is missing, the person is signed in without a notice or a new cookie. Sign-ins made to reach the workspace during maintenance skip the landing and are not checked.
+
+The message says "If this was you, no action is needed. If it was not, sign in and change your password, then contact the campus office", and links only to the portal home page. It carries no token or link that grants access.
 
 ## Operator profile integrity check
 

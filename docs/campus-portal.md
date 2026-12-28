@@ -28,7 +28,7 @@ Set `PORTAL_THEME` in the environment; Campus Harbor is the default. Administrat
 
 ## Name the institution
 
-Open **Institution name** in the staff workspace (under Tools) to set the name students and staff know, on one line and up to 120 characters. It requires the protected `admin:institution:configure` duty, which the system `admin` role and super administrators hold; see [Authorization](authorization.md). Saving records who changed it and when in the audit trail, sends no message, and refuses a save made against an older version.
+Open **Institution settings** in the staff workspace (under Tools) to set the name students and staff know, on one line and up to 120 characters. It requires the protected `admin:institution:configure` duty, which the system `admin` role and super administrators hold; see [Authorization](authorization.md). Saving records who changed it and when in the audit trail, sends no message, and refuses a save made against an older version.
 
 The saved name appears in:
 
@@ -39,6 +39,15 @@ The saved name appears in:
 Leave the field empty to clear it. Until a name is saved, an explicitly configured `PORTAL_NAME` stands in, except the product default `etsis`; with neither, emails keep general wording such as "your campus account" and the portal shows `PORTAL_NAME` as before. The name is plain text: line breaks, tabs and other control or invisible formatting characters are refused, and pages escape it.
 
 Documents already issued, such as transcripts, receipts and saved reviews, keep what they were issued with. The staff workspace keeps its product title.
+
+### Security notices
+
+The same screen chooses which optional [account security notices](person-identity-and-accounts.md#account-security-notices) are sent while live mail is on. Both are on by default:
+
+- **Tell owners about sign-ins from a new browser**: see [New-browser sign-ins](person-identity-and-accounts.md#new-browser-sign-ins).
+- **Tell owners when staff change how they can sign in**: staff turning sign-in off or on, and adding or removing Google or Microsoft sign-in links.
+
+Choose **Save security notices**. It needs the same `admin:institution:configure` duty as the name, because both decide what the institution tells account owners. The save is audited as `institution.security_notices_updated` and refused against an older version. Turning a switch off stops new notices of that kind; notices already staged are still sent. Email and password change notices cannot be turned off here.
 
 ## Find the right application program
 

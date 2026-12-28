@@ -80,7 +80,8 @@ final class InstitutionProfileTest extends TestCase
     {
         $s = new \SisFixture();
         $service = $this->service($s);
-        self::assertSame(['name' => '', 'version' => 0, 'updated_at' => null, 'maximum' => 120], $service->view());
+        self::assertSame(['name' => '', 'version' => 0, 'updated_at' => null, 'maximum' => 120,
+            'notify_new_browser' => true, 'notify_sign_in_access' => true], $service->view());
 
         $service->save(0, "  Fictional   Harbor College  ");
         $view = $service->view();
@@ -130,6 +131,40 @@ final class InstitutionProfileTest extends TestCase
             $s->audit->forSubject(new EntityId(InstitutionProfileRepository::ID)),
             'action',
         ));
+    }
+
+    public function testSecurityNoticeSwitchesAreSavedAuditedAndVersionedWithTheProfile(): void
+    {
+        $s = new \SisFixture();
+        $service = $this->service($s);
+        $service->saveNotices(0, false, true);
+        $view = $service->view();
+        self::assertSame([false, true, 1], [$view['notify_new_browser'], $view['notify_sign_in_access'],
+            $view['version']]);
+        $settings = new \Infrastructure\Persistence\Repository\SqlSecurityNoticeSettings($s->sql);
+        self::assertSame([false, true], [$settings->newBrowser(), $settings->signInAccess()]);
+        try {
+            $service->saveNotices(0, true, true);
+            self::fail('A stale version must be refused.');
+        } catch (ConcurrentModificationException) {
+        }
+        // Saving the name keeps the switches; saving the switches keeps the name.
+        $service->save(1, self::NAME);
+        $service->saveNotices(2, false, false);
+        self::assertSame([self::NAME, false, false], [$service->view()['name'],
+            $service->view()['notify_new_browser'], $service->view()['notify_sign_in_access']]);
+        self::assertSame(
+            ['institution.security_notices_updated', 'institution.profile_updated',
+                'institution.security_notices_updated'],
+            array_column($s->audit->forSubject(new EntityId(InstitutionProfileRepository::ID)), 'action'),
+        );
+        $s->access->staff = false;
+        $s->access->grants = ['sis:person:manage', 'admin:dashboard'];
+        try {
+            $service->saveNotices(3, true, true);
+            self::fail('The switches require the configuration permission.');
+        } catch (AccessDeniedException) {
+        }
     }
 
     public function testMultiLineControlAndOverlongNamesAreRefusedBeforeAnythingIsSaved(): void

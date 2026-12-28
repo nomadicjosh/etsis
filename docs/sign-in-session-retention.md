@@ -34,6 +34,10 @@ Preview accounts for the launch references its own candidate batch could remove,
 
 The only deletion targets are `sis_moodle_launches` and `sis_login_sessions`. Person links, installation approvals, provisioning receipts, accounts, academic facts and domain events remain outside this command. Missing support tables stop the command with a fixed diagnostic. Apply the sign-in/launch migrations and the [explicit protected-header conversion](institutional-sign-in.md#revocable-institutional-sis-sessions) before cleanup. Altered expiry/revocation metadata must not be deleted in a way that removes an unexpired cookie's revocation evidence. Institutional attempt cleanup is a separate bounded command for temporary protocol material.
 
+## Remembered sign-in browsers
+
+[New-browser sign-in notices](person-identity-and-accounts.md#new-browser-sign-ins) keep, per account, a keyed hash of each browser's token with its first and last sign-in times (`sis_sign_in_browsers`), and the time the account's first browser was learned (`sis_sign_in_browser_accounts`). No IP address, user agent or session is stored. A browser unused for 180 days is removed when the account next signs in, and by the account security notice worker (`sis:accounts:security-notices`) in bounded batches for accounts that never sign in again; at most twenty are kept per account. The per-account marker holds no browser and stays with the account, so a later browser on an account that once signed in is still reported. The browser's own cookie expires 180 days after its last sign-in.
+
 ## Operations
 
 A **candidate limit reached** message means additional rows may remain; it does not prove that every examined candidate was removable. With many expired launches for one sign-in, several bounded runs may remove its launches before the sign-in can be removed. Invalid metadata or retained references can occupy the oldest candidate window. Inspect those conditions through authorized database/support procedures rather than increasing limits indefinitely or deleting active references manually. The command intentionally does not scan the rest of the table to find records past such a window.

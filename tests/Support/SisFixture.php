@@ -2684,6 +2684,7 @@ final class SisFixture
             $this->securityMailPolicy(),
             $this->clock,
             $this->institution,
+            new \Infrastructure\Persistence\Repository\SqlSecurityNoticeSettings($this->sql),
         );
     }
 

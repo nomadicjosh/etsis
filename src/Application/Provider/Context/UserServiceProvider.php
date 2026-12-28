@@ -44,6 +44,8 @@ final class UserServiceProvider extends ContextServiceProvider
                 \Infrastructure\Persistence\Repository\EventSourcedUserRepository::class,
             \Domain\User\Repository\AccountSecurityNoticeRepository::class =>
                 \Infrastructure\Persistence\Repository\SqlAccountSecurityNoticeRepository::class,
+            \Domain\User\Repository\SignInBrowserRepository::class =>
+                \Infrastructure\Persistence\Repository\SqlSignInBrowserRepository::class,
             \Domain\User\Service\UserProjection::class =>
                 \Infrastructure\Projection\ExpressiveDbalUserProjection::class,
         ];
@@ -53,6 +55,15 @@ final class UserServiceProvider extends ContextServiceProvider
     {
         // One take-once handoff per request, so a completed sign-in's sealed cookie reaches its read-back.
         $this->codefy->share(\Domain\User\Service\InstitutionalSignInHandoff::class);
+        // Browser hashes are keyed with the application key, so stored rows identify no browser on their own.
+        $this->codefy->delegate(\Domain\User\Service\SignInBrowsers::class, fn () =>
+            new \Domain\User\Service\SignInBrowsers(
+                $this->codefy->make(\Domain\User\Repository\SignInBrowserRepository::class),
+                $this->codefy->make(\Domain\User\Service\AccountSecurityNotices::class),
+                $this->codefy->make(\Domain\Shared\Persistence\UnitOfWork::class),
+                $this->codefy->make(\Domain\Shared\Service\Clock::class),
+                $this->codefy->configContainer->string('app.crypto_key', ''),
+            ));
         // Auth configuration translates messages through the bootstrapped application.
         // Resolve it only when the account service is requested, after provider registration.
         $this->codefy->delegate(\Domain\User\Service\PersonAccountEditor::class, function () {

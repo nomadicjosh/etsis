@@ -14,7 +14,10 @@ use Domain\Shared\ValueObject\EntityId;
 use Domain\Workspace\Repository\InstitutionProfileRepository;
 use Domain\Workspace\ValueObject\InstitutionName;
 
-/** Administrators name the institution for messages and pages. Saving sends nothing and changes no record. */
+/**
+ * Administrators name the institution for messages and pages, and choose which optional security notices are sent.
+ * Saving sends nothing and changes no record.
+ */
 final readonly class InstitutionProfileService
 {
     public const string PERMISSION = 'admin:institution:configure';
@@ -41,7 +44,10 @@ final readonly class InstitutionProfileService
         return $actor;
     }
 
-    /** @return array{name: string, version: int, updated_at: ?string, maximum: int} */
+    /**
+     * @return array{name: string, version: int, updated_at: ?string, maximum: int, notify_new_browser: bool,
+     *     notify_sign_in_access: bool}
+     */
     public function view(): array
     {
         $actor = $this->authorize();
@@ -52,6 +58,8 @@ final readonly class InstitutionProfileService
             'version' => $row['version'],
             'updated_at' => $row['updated_at'],
             'maximum' => InstitutionName::MAXIMUM,
+            'notify_new_browser' => $row['notify_new_browser'],
+            'notify_sign_in_access' => $row['notify_sign_in_access'],
         ];
     }
 
@@ -69,6 +77,28 @@ final readonly class InstitutionProfileService
                 throw new ConcurrentModificationException();
             }
             $this->audit->record($actor, 'institution.profile_updated', new EntityId(InstitutionProfileRepository::ID));
+            $this->authorize($actor);
+        });
+    }
+
+    /** Turns new-browser and staff sign-in access notices on or off; other security notices are always sent. */
+    public function saveNotices(int $version, bool $newBrowser, bool $signInAccess): void
+    {
+        $actor = $this->authorize();
+        $this->transactions->run(function () use ($actor, $version, $newBrowser, $signInAccess): void {
+            $row = $this->profiles->profile(true);
+            if ($row['version'] !== $version) {
+                throw new ConcurrentModificationException();
+            }
+            $at = $this->clock->now()->setTimezone(new \DateTimeZone('UTC'))->format('Y-m-d\TH:i:s\Z');
+            if (!$this->profiles->saveNotices($newBrowser, $signInAccess, $version, $actor, $at)) {
+                throw new ConcurrentModificationException();
+            }
+            $this->audit->record(
+                $actor,
+                'institution.security_notices_updated',
+                new EntityId(InstitutionProfileRepository::ID),
+            );
             $this->authorize($actor);
         });
     }

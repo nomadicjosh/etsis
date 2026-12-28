@@ -38,6 +38,17 @@ final readonly class InstitutionProfileController
         return $this->respond($this->queries->execute(new InstitutionProfileQuery()));
     }
 
+    public function notices(ServerRequest $request): ResponseInterface
+    {
+        $form = FormInput::from($request);
+        $this->commands->execute(new \Domain\Workspace\Command\SaveSecurityNoticeSettingsCommand(
+            $form->integer('version', 0, 2147483646),
+            $form->requiredBoolean('notify_new_browser'),
+            $form->requiredBoolean('notify_sign_in_access'),
+        ));
+        return $this->respond($this->queries->execute(new InstitutionProfileQuery()));
+    }
+
     private function respond(array $data): ResponseInterface
     {
         return new JsonResponse($data, 200, ['Cache-Control' => 'private, no-store, max-age=0']);
