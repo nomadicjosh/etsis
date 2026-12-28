@@ -80,7 +80,7 @@ When a fee is due, each payment refresh checks the original transcript fee, stud
 
 If a request moves beyond the 50 most recent entries while you submit or cancel, the page checks the exact submission receipt or cancellation status and opens the individual status page. A still-pending request needs a fresh cancellation decision there.
 
-The request status page shows next steps for a pending, prepared, delivered or cancelled request. For a prepared pickup, contact the registrar for instructions. For a prepared electronic request, check the page for a delivery update. After cancellation, use **Open transcript requests** to start a new request if needed.
+The request status page shows next steps for a pending, prepared, delivered or cancelled request. For a prepared pickup, contact the registrar for instructions. A prepared mail request says the registrar will seal it and mail it to the address you entered. An earlier electronic request asks you to check the page for a delivery update. After cancellation, use **Open transcript requests** to start a new request if needed.
 
 For a prepared request, the status page displays the preparation time in the browser's local time zone when it agrees with the retained document for that request revision. If the time cannot be verified, the page still shows the current status and next steps. A response containing an invalid calendar timestamp is refused, so the browser never displays a different date after normalizing the value.
 
@@ -108,6 +108,19 @@ From the recent list, if cancellation has an uncertain outcome, use **Check canc
 Opening or refreshing the transcript page uses `GET /portal/api/transcript-context/`. It returns the name and identifier used on the unofficial record, student and program references, the latest request page and a fresh request reference. Recovery sends the original person reference in `X-Profile-Person`. A change of owner clears the form and any open record.
 
 Current reads verify the signed-in person, student and exact request context before replacing the workspace. Denied, missing or mismatched context clears private fields; sign-in expiry follows the normal login flow. Replies received after leaving or replacing the view cannot restore the draft or start another current read. Recipient details, request intent and checkout credentials stay out of browser storage. See the [connected owner request qualification](student-browser-qualification.md#owner-transcript-requests-fee-clearance-and-cancellation-recovery-bundle).
+
+### Official transcript delivery
+
+An official transcript is printed on the institution's official paper. On **Transcripts**, choose how to receive it:
+
+- **Pick up in a sealed envelope from the registrar.** Contact the registrar for pickup instructions once the status page says it is prepared.
+- **Mail it to an address.** Enter the recipient's name, the street address, the city or town and the country. The organization or office, a second address line, a state, province or region, and a postal code are optional, because many countries use none of them. Enter the address exactly as it should appear on the envelope.
+
+The mailing address is encrypted with the request and shown only to you and transcript staff. Your status page names the recipient and place, such as the receiving college and its city and country, but never the street lines. Your request list never shows the address. Staff see the whole address when preparing and recording the mailing. They print, seal and mail the transcript, then record the date and time it was mailed, with a mailing reference such as a postage receipt. The status page then shows **Recorded mailing time** in your local time zone, with full time-zone names.
+
+The transcript fee is the same for pickup and mail; there is no separate postage charge. Hold rules, fee clearance and release checks apply to both choices in the same way.
+
+Electronic delivery is not offered. New requests are refused for any choice other than pickup or mail. Requests saved with the earlier electronic choice stay readable, keep their original confirmation and can still be completed by staff. Electronic delivery through services such as Parchment or the National Student Clearinghouse is planned as a separate optional module for institutions that subscribe.
 
 ## Staff receipts, waivers and completed refunds
 

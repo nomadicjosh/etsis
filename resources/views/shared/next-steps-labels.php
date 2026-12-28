@@ -116,6 +116,8 @@ return [
     'transcript_ready_pickup_many' => trans(
         '{count} official transcripts are prepared. Contact the registrar for pickup instructions.'
     ),
+    'transcript_ready_mail' => trans('Your official transcript is prepared and will be mailed.'),
+    'transcript_ready_mail_many' => trans('{count} official transcripts are prepared and will be mailed.'),
     'transcript_ready_electronic' => trans('Your official transcript is prepared and waiting to be delivered.'),
     'transcript_ready_electronic_many' => trans(
         '{count} official transcripts are prepared and waiting to be delivered.'

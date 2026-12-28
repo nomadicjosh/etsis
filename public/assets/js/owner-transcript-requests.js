@@ -32,12 +32,22 @@ window.ownerTranscriptHoldNotice = (node, labels, holds) => {
         node('p', { class: 'mb-0' }, labels.on_hold_help));
 };
 
+/* A mail request names where it goes, without the street lines; no other delivery carries an address. */
+window.validOwnerTranscriptMailing = record => {
+    if (record.delivery !== 'mail') return !Object.hasOwn(record, 'mailed_to');
+    const place = record.mailed_to;
+    return !!place && typeof place === 'object' && Object.keys(place).sort().join() === 'city,country,name,organization'
+        && [['name', 120], ['organization', 120], ['city', 80], ['country', 60]].every(([key, max]) =>
+            typeof place[key] === 'string' && place[key].length <= max && (key === 'organization' || place[key] !== ''));
+};
+
 window.validOwnerTranscriptStatus = (record, request, previous = null) => {
     if (!record || record.request_id !== request || Object.hasOwn(record, 'student_id')
         || !window.validOwnerTranscriptHolds(record.on_hold, record.status)
         || !['pending', 'ready', 'fulfilled', 'cancelled'].includes(record.status)
         || !Number.isSafeInteger(record.version) || record.version < 0
-        || !['pickup', 'electronic'].includes(record.delivery)
+        || !['pickup', 'mail', 'electronic'].includes(record.delivery)
+        || !window.validOwnerTranscriptMailing(record)
         || !window.validTranscriptRequestTime(record.requested_at)
         || (previous && !window.sameTranscriptRequest(record, previous))) return false;
     if (previous && record.version === previous.version) {
@@ -65,7 +75,7 @@ window.validOwnerTranscriptPage = function (items, students, next = null, cursor
     if (owned.size !== students.length || !students.every(student => validTranscriptReference(student?.id))) return false;
     return items.every((row, i) => validTranscriptReference(row?.id)
         && (i ? row.id < items[i - 1].id : !cursor || row.id < cursor)
-        && validTranscriptReference(row.student_id) && owned.has(row.student_id) && ['pickup', 'electronic'].includes(row.delivery)
+        && validTranscriptReference(row.student_id) && owned.has(row.student_id) && ['pickup', 'mail', 'electronic'].includes(row.delivery)
         && ['pending', 'cancelled', 'ready', 'fulfilled'].includes(row.status)
         && window.validOwnerTranscriptHolds(row.on_hold, row.status)
         && window.validTranscriptRequestTime(row.requested_at)

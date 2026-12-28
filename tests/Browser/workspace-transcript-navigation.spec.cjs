@@ -1,8 +1,10 @@
 const { test, expect } = require('@playwright/test');
 const AxeBuilder = require('@axe-core/playwright').default;
 const id = n => String(n).padStart(26, '0');
+const mailing = { name: 'Fictional Admissions Reader', organization: 'Example Graduate College', line1: '100 Fictional Way',
+    line2: '', city: 'Exampleton', region: 'Example Province', postal_code: 'EX1 2MP', country: 'Fictionland' };
 
-async function fixture(page, { status = 'ready', limited = false, check = 'verified', delayed = null, historical = false } = {}) {
+async function fixture(page, { status = 'ready', limited = false, check = 'verified', delayed = null, historical = false, delivery = 'pickup' } = {}) {
     const calls = [], errors = [];
     let release;
     const pending = new Promise(resolve => { release = resolve; });
@@ -28,7 +30,8 @@ async function fixture(page, { status = 'ready', limited = false, check = 'verif
                 : [{ id: id(1), student_id: id(2), status, delivery: 'pickup', version: 7,
                     requested_at: '2026-11-20T12:00:00Z', assignee_name: 'Unassigned' }];
         }
-        else if (path === `/portal/api/transcripts/${id(1)}/`) result = { id: id(1), student_id: id(2), status, recipient: '', delivery: 'pickup' };
+        else if (path === `/portal/api/transcripts/${id(1)}/`) result = { id: id(1), student_id: id(2), status, recipient: '', delivery,
+            ...(delivery === 'mail' ? { mailing_address: mailing } : {}) };
         else if (path.endsWith('/assignment/')) result = { request_id: id(1), version: 0, request_version: 7, status, can_assign: ['pending', 'ready'].includes(status), assignee_id: null, assignee_person_id: null, assignee_name: 'Unassigned', actor_id: id(90), actor_person_id: id(91) };
         else if (path.endsWith('/fulfillment/')) {
             if (delayed === 'request') await pending;
@@ -211,3 +214,31 @@ for (const delayed of ['request', 'document']) {
         expect(f.errors).toEqual([]);
     });
 }
+
+test('staff see the whole mailing address and record when a mailed transcript was sent', async ({ page }) => {
+    const f = await fixture(page, { delivery: 'mail' });
+    const summary = page.locator('#drawer-body > .record-task-content > .record-summary');
+    await expect(summary).toContainText('Mail');
+    const envelope = summary.locator('address');
+    await expect(envelope).toContainText('Fictional Admissions Reader');
+    await expect(envelope).toContainText('100 Fictional Way');
+    await expect(envelope).toContainText('Exampleton Example Province EX1 2MP');
+    await expect(envelope).toContainText('Fictionland');
+    await page.getByRole('button', { name: 'Review transcript', exact: true }).click();
+    await page.getByRole('button', { name: 'Record delivery', exact: true }).click();
+    await expect(page.getByRole('region', { name: 'Mailing address', exact: true })).toContainText('100 Fictional Way');
+    await page.getByLabel('Date and time mailed', { exact: false }).fill('2026-11-20T10:45');
+    await page.getByLabel('Mailing reference (for example, postage receipt or tracking number)', { exact: false })
+        .fill('Fictional first-class postage receipt.');
+    await page.getByLabel('Verify recipient', { exact: true }).check();
+    await page.getByRole('button', { name: 'Review delivery', exact: true }).click();
+    await expect(page.getByRole('region', { name: 'Reviewed delivery evidence', exact: true }))
+        .toContainText('Fictional first-class postage receipt.');
+    const review = f.calls.find(call => call.path.endsWith('/delivery-review/'));
+    expect(review.data.evidence).toBe('Fictional first-class postage receipt.');
+    await page.setViewportSize({ width: 320, height: 900 });
+    const scan = await new AxeBuilder({ page }).include('#drawer-body')
+        .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze();
+    expect(scan.violations).toEqual([]);
+    expect(f.errors).toEqual([]);
+});

@@ -7,6 +7,7 @@ namespace Domain\Transcript\Service;
 use DateTimeImmutable;
 use DateTimeZone;
 use Domain\Admissions\Repository\AdmissionsRepository;
+use Domain\Communications\Service\MessageCipher;
 use Domain\Audit\Repository\AuditTrail;
 use Domain\Person\Person;
 use Domain\Person\Repository\PersonAccountRepository;
@@ -22,6 +23,7 @@ use Domain\Shared\Service\Clock;
 use Domain\Shared\ValueObject\EntityId;
 use Domain\Transcript\Repository\TranscriptRepository;
 use Domain\Transcript\Repository\TranscriptUpdatesRepository;
+use Domain\Transcript\ValueObject\MailingAddress;
 use InvalidArgumentException;
 
 use function Codefy\Framework\Helpers\trans_html;
@@ -41,6 +43,7 @@ final readonly class TranscriptUpdatesService
         private TranscriptArtifactReader $artifacts,
         private FeeClearance $fees,
         private TranscriptOwnerHolds $holds,
+        private MessageCipher $cipher,
     ) {
     }
 
@@ -257,7 +260,10 @@ final readonly class TranscriptUpdatesService
                     "status" => $record["status"],
                 ] + ($preparedAt === null ? [] : ['prepared_at' => $preparedAt])
                     + ($deliveredAt === null ? [] : ['delivered_at' => $deliveredAt]) + $fee
-                    + ($onHold === [] ? [] : ['on_hold' => $onHold]);
+                    + ($onHold === [] ? [] : ['on_hold' => $onHold])
+                    + ($record['delivery'] === 'mail' ? ['mailed_to' => MailingAddress::fromJson(
+                        $this->cipher->open($record['encrypted_recipient']),
+                    )->summary()] : []);
             });
         } catch (RecordNotFoundException) {
             throw new AccessDeniedException();

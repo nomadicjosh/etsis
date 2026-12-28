@@ -571,6 +571,19 @@ window.createWorkspaceTranscripts = function (ui) {
             gpaPanel(snapshot),
         );
     }
+    function deliveryLabel(value) {
+        return { pickup: "Student pickup (sealed envelope)", mail: "Mail", electronic: "Electronic (earlier request)" }[value]
+            ?? "Not recorded";
+    }
+    /* The whole address, line by line, as it goes on the envelope. Shown only to transcript staff. */
+    function mailingAddress(address) {
+        if (!address || typeof address !== "object") return "Not recorded";
+        const lines = [address.name, address.organization, address.line1, address.line2,
+            [address.city, address.region, address.postal_code].filter(Boolean).join(" "), address.country]
+            .filter(line => typeof line === "string" && line !== "");
+        return node("address", { class: "mb-0 text-break" }, ...lines.flatMap((line, index) =>
+            index ? [node("br"), line] : [line]));
+    }
     async function record(id, student = null) {
         const body = panel("Transcript request", "REGISTRAR WORKSPACE", {
             record: { key: `transcript-request:${id}`, label: "Transcript request", run: () => record(id, student) },
@@ -583,18 +596,12 @@ window.createWorkspaceTranscripts = function (ui) {
         body.append(
             recordSummary([
                 ["Request status", currentStatus],
+                ["Requested delivery", deliveryLabel(original.delivery)],
                 [
-                    "Requested delivery",
-                    original.delivery === "pickup"
-                        ? "Student pickup"
-                        : String(original.delivery || "Not recorded")
-                              .replaceAll("_", " ")
-                              .replace(/^./u, (value) => value.toUpperCase()),
-                ],
-                [
-                    "Recipient",
-                    original.recipient ||
-                        (original.delivery === "pickup" ? "Student pickup" : "Not recorded"),
+                    original.delivery === "mail" ? "Mailing address" : "Recipient",
+                    original.delivery === "mail"
+                        ? mailingAddress(original.mailing_address)
+                        : original.recipient || (original.delivery === "pickup" ? "Student pickup" : "Not recorded"),
                 ],
             ]),
         );
@@ -1075,14 +1082,20 @@ window.createWorkspaceTranscripts = function (ui) {
         const body = panel("Record transcript delivery", "DETAILS → REVIEW → CONFIRM");
         const source = await context(body, id, student);
         if (source === null) return;
+        const mail = source.delivery === "mail";
+        if (mail) body.append(node("section", { class: "record-section", "aria-label": "Mailing address" },
+            node("h3", { class: "h6" }, "Mail to"), mailingAddress(source.mailing_address),
+            node("p", { class: "form-text" }, "Print on official transcript paper, seal the envelope and mail it. "
+                + "Then record when it was mailed.")));
         const policy = await guarded(body, () => request("/sis/transcript-policy/"));
         if (!active(body)) return;
         const held = holdRelease(draft.holds, "transcript-delivery", () => { submit.disabled = !complete(); });
         const checklist = releaseChecklist(policy, "delivery", () => { submit.disabled = !complete(); });
         const complete = () => checklist.complete() && held.ready();
         const fields = [
-            ["delivered_at", "Actual delivery time", "datetime-local"],
-            ["evidence", "Delivery evidence / institutional reference", "textarea"],
+            ["delivered_at", mail ? "Date and time mailed" : "Actual delivery time", "datetime-local"],
+            ["evidence", mail ? "Mailing reference (for example, postage receipt or tracking number)"
+                : "Delivery evidence / institutional reference", "textarea"],
         ];
         const form = await buildForm(fields, draft, {
             layout: "transcript_delivery",

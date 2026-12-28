@@ -97,10 +97,11 @@ test('closing transcript details rejects a late response before any later read m
 });
 
 test('private transcript details support keyboard return, phone reflow and access-loss cleanup', async ({ page }) => {
-    const f = await fixture(page, { portal: true, status: 'fulfilled', delivery: 'electronic' }); await expect(f.section).toBeVisible();
+    const f = await fixture(page, { portal: true, status: 'fulfilled', delivery: 'mail' }); await expect(f.section).toBeVisible();
     await expect(f.section).toContainText('Transcript delivery recorded');
     await f.section.getByRole('button', { name: 'View transcript request', exact: true }).press('Enter');
     await expect(f.section.getByRole('heading', { name: 'Current transcript request', exact: true })).toBeFocused();
+    await expect(f.section).toContainText('Mail');
     await page.setViewportSize({ width: 320, height: 812 });
     await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
     const scan = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze();

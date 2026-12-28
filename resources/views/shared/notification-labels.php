@@ -344,6 +344,9 @@ return [
     "transcript_next_ready_pickup" => trans_html(
         "Your transcript is prepared. Contact the registrar for pickup instructions."
     ),
+    "transcript_next_ready_mail" => trans_html(
+        "Your transcript is prepared. The registrar will seal it and mail it to the address you entered."
+    ),
     "transcript_next_ready_electronic" => trans_html(
         "Your transcript is prepared. Check this page for a delivery update."
     ),
@@ -359,6 +362,9 @@ return [
     "transcript_requests" => trans_html("Open transcript requests"),
     "transcript_pickup" => trans_html("Registrar pickup"),
     "transcript_electronic" => trans_html("Electronic"),
+    "transcript_mail" => trans_html("Mail"),
+    "transcript_mailed_at" => trans_html("Recorded mailing time (your local time)"),
+    "transcript_mailed_to" => trans_html("Mailing to"),
     "transcript_privacy" => trans_html(
         "Preparation is separate from delivery. The registrar controls document release."
     ),

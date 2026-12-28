@@ -27,7 +27,7 @@ final class TranscriptFixture
         $this->repository = new SqlTranscriptRepository($this->sis->sql);
     }
 
-    public function request(): EntityId
+    public function request(string $delivery = "pickup", #[\SensitiveParameter] string $recipient = ""): EntityId
     {
         $id = EntityId::generate();
         $student = $this->sis->student();
@@ -35,7 +35,7 @@ final class TranscriptFixture
         $actor = $this->sis->access->actor;
         $this->sis->access->actor = $this->sis->admissions->person($student->personId)->ownerUserId;
         try {
-            $this->campus->service->requestTranscript($id, $student->id, "pickup", "");
+            $this->campus->service->requestTranscript($id, $student->id, $delivery, $recipient);
         } finally {
             $this->sis->access->actor = $actor;
         }

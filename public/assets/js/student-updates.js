@@ -168,7 +168,7 @@ window.createStudentUpdates = ({ node, request, labels = {}, notify, kind = 'reg
             const list = node('ul', { class: 'list-unstyled registration-updates-list' });
             for (const item of result.items) {
                 if (transcript && (!window.validTranscriptRequestTime(item?.requested_at)
-                    || !['pickup', 'electronic'].includes(item.delivery))) throw new Error('Invalid transcript request.');
+                    || !['pickup', 'mail', 'electronic'].includes(item.delivery))) throw new Error('Invalid transcript request.');
                 if (!admissions && !(graduation ? ['eligibility', 'confer', 'correct', 'revoke'] : standing ? ['recorded', 'corrected'] : advising ? ['open', 'closed', 'cancelled'] : academic ? ['posted', 'corrected'] : transcript ? ['ready', 'fulfilled'] : ['registered', 'removed', 'offered', 'expired', 'cancelled']).includes(item.status)) throw new Error('Invalid registration outcome.');
                 const card = node('li', { class: 'registration-update-card border rounded mb-3 text-start' },
                     node('h3', { class: 'h6' }, text(admissions ? 'registration_updated' : `registration_${item.status}`)),
@@ -333,7 +333,7 @@ window.createStudentUpdates = ({ node, request, labels = {}, notify, kind = 'reg
     function openTranscriptRequest(item) {
         return openDetail(item, result => result.revision === item.revision && result.status === item.status
             && window.standingPresentation.id(result.request_id) && ['ready', 'fulfilled'].includes(result.status)
-            && ['pickup', 'electronic'].includes(result.delivery) && result.delivery === item.delivery
+            && ['pickup', 'mail', 'electronic'].includes(result.delivery) && result.delivery === item.delivery
             && window.validTranscriptRequestTime(result.requested_at) && result.requested_at === item.requested_at
             && result.recorded_at === item.recorded_at, (result, back) => {
             const title = node('h3', { class: 'h6 text-break', tabindex: '-1' }, text('transcript_current'));

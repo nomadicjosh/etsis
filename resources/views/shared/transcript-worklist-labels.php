@@ -16,6 +16,7 @@ return [
     "cancelled" => trans_html("Cancelled"),
     "delivery_pickup" => trans_html("Pickup"),
     "delivery_electronic" => trans_html("Electronic"),
+    "delivery_mail" => trans_html("Mail"),
     "queue_empty" => trans_html("No transcript requests match the submitted filters."),
     "queue_count" => trans_html("{count} requests · Page {page}"),
     "queue_filters" => trans_html("{scope} · {status} · Submitted search: {search}"),

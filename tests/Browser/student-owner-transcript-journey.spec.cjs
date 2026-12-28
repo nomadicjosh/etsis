@@ -3,7 +3,11 @@ const AxeBuilder = require('@axe-core/playwright').default;
 const { start, facts, post, register, recoverNoticeAcknowledgment } = require('./student-workflows-helpers.cjs');
 const { workspaceTool } = require('./support/workspace-actions.cjs');
 const staff = { 'X-Fictional-Staff': '1' };
-const recipient = 'fictional.records@example.invalid';
+const street = '100 Fictional Records Way';
+const address = (line1 = street) => JSON.stringify({ name: 'Fictional Records Reader', organization: '', line1, line2: '',
+    city: 'Exampleton', region: '', postal_code: '', country: 'Fictionland' });
+const recipient = address();
+const streetField = page => page.getByLabel('Street address', { exact: true });
 const payload = request => JSON.parse(new URLSearchParams(request.postData()).get('_workspace_json'));
 test.use({ timezoneId: 'UTC' });
 async function json(page, path, data, headers = {}, status = 200) {
@@ -33,8 +37,9 @@ async function setup(page, paid = false, extra = '') {
     expect(Object.keys(context.person).sort()).toEqual(['family_name', 'given_name', 'id', 'institutional_id']);
     expect(context.students).toEqual([{ id: ids.student, primary_program_id: expect.anything() }]);
     await json(page, path, undefined, { 'X-Profile-Person': ids.student }, 403);
-    await page.getByLabel('Delivery preference', { exact: true }).selectOption('electronic');
-    await page.getByLabel('Recipient email address', { exact: true }).fill(recipient);
+    await page.getByLabel('How should we deliver it?', { exact: true }).selectOption('mail');
+    for (const [label, value] of [['Recipient name', 'Fictional Records Reader'], ['Street address', street],
+        ['City or town', 'Exampleton'], ['Country', 'Fictionland']]) await page.getByLabel(label, { exact: true }).fill(value);
     return { ids, office, before: await facts(page) };
 }
 async function prepare(s, id) {
@@ -60,7 +65,7 @@ async function requestRecovery(page, startRequest = true) {
     if (startRequest) await page.getByRole('button', { name: 'Request official transcript', exact: true }).click();
     else await page.getByRole('button', { name: 'Refresh payment status', exact: true }).click();
     const retry = page.getByRole('button', { name: 'Retry original request', exact: true }); await expect(retry).toBeEnabled();
-    await expect(page.getByLabel('Recipient email address', { exact: true })).toBeDisabled(); await expect(page.getByRole('button', { name: 'Refresh transcript requests', exact: true })).toBeDisabled();
+    await expect(streetField(page)).toBeDisabled(); await expect(page.getByRole('button', { name: 'Refresh transcript requests', exact: true })).toBeDisabled();
     const path = page.url(); await page.locator('a[href="/portal/student/"]').first().dispatchEvent('click'); expect(page.url()).toBe(path);
     expect(await page.evaluate(() => { const e = new Event('beforeunload', { cancelable: true }); window.dispatchEvent(e); return e.defaultPrevented; })).toBe(true);
     if (startRequest) {
@@ -69,7 +74,7 @@ async function requestRecovery(page, startRequest = true) {
     } else {
         await page.getByRole('button', { name: 'Check saved transcript request', exact: true }).press('Enter');
         await expect(page).toHaveURL('/portal/student/transcripts/requests/' + instruction.request_id + '/');
-        await expect(page.getByRole('region', { name: 'Current status' })).toContainText('Electronic');
+        await expect(page.getByRole('region', { name: 'Current status' })).toContainText('Mail');
         await page.unroute('**/portal/api/transcript-context/');
         await page.goto('/portal/student/transcripts/');
     }
@@ -85,9 +90,9 @@ async function retained(s, artifact) {
         expect(await response.body()).toEqual(bytes);
     }
 }
-test('the owner recovers one original electronic request and reads an accepted cancellation before a fresh request preserves its prepared original', async ({ page }) => {
+test('the owner recovers one original mail request and reads an accepted cancellation before a fresh request preserves its prepared original', async ({ page }) => {
     test.setTimeout(150000); const s = await setup(page); const original = await requestRecovery(page);
-    expect(original).toMatchObject({ student_id: s.ids.student, delivery: 'electronic', recipient });
+    expect(original).toMatchObject({ student_id: s.ids.student, delivery: 'mail', recipient });
     expect((await json(page, '/portal/api/transcript-context/')).transcript_requests).toHaveLength(1); expect(await facts(page)).toEqual(s.before);
     let cancelWrites = 0, failRead = false;
     await page.route('**/portal/api/transcript-context/', route => { if (failRead) { failRead = false; return route.abort('failed'); } return route.continue(); });
@@ -135,7 +140,7 @@ test('the owner recovers one original electronic request and reads an accepted c
     await expect(current.getByRole('alert')).toContainText('could not be loaded');
     await current.getByRole('button', { name: 'Check transcript request status', exact: true }).press('Enter');
     await expect(current).toContainText('Registrar pickup');
-    await expect(current).not.toContainText(recipient);
+    await expect(current).not.toContainText(street);
     expect(reads.filter(path => path === statusPath)).toHaveLength(2);
     expect(reads).not.toContain('/portal/api/me/');
     await page.unroute(`**${statusPath}`);
@@ -247,8 +252,8 @@ test('a paid owner request keeps its assessed fee and changed recipient while an
     test.setTimeout(150000); const s = await setup(page, true);
     await page.getByRole('button', { name: 'Request official transcript', exact: true }).click(); await expect(page.getByRole('region', { name: 'Payment required', exact: true })).toContainText('$25.00');
     const fees = await json(page, '/portal/api/service-fees/page/', { purpose: 'transcript', person_id: s.ids.person }), fee = fees.items[0].fee_id;
-    const correctedRecipient = 'fictional.corrected.records@example.invalid';
-    await page.getByLabel('Recipient email address', { exact: true }).fill(correctedRecipient); await expect(page.getByRole('region', { name: 'Payment required', exact: true })).toHaveCount(0);
+    const correctedRecipient = address('200 Corrected Fictional Way');
+    await streetField(page).fill('200 Corrected Fictional Way'); await expect(page.getByRole('region', { name: 'Payment required', exact: true })).toHaveCount(0);
     await page.getByRole('button', { name: 'Request official transcript', exact: true }).click(); await expect(page.getByRole('region', { name: 'Payment required', exact: true })).toContainText('$25.00');
     expect((await json(page, '/portal/api/service-fees/page/', { purpose: 'transcript', person_id: s.ids.person })).items).toHaveLength(1);
     const base = `/sis/service-fees/${fee}/`, reviewed = await json(s.office, base + 'review/', { action: 'payment', details: { minor: 2500, method: 'check', reference: 'Fictional separately received fee.' }, reason: 'Fictional verified external receipt.' }, staff);
@@ -293,8 +298,8 @@ test('a paid owner request keeps its assessed fee and changed recipient while an
         .toHaveAttribute('href', '/portal/student/transcripts/?fee=' + fee);
     await expect(status.getByRole('region', { name: 'Current status' })).toContainText(original.request_id);
     await expect(status.getByRole('region', { name: 'Current status' }))
-        .toContainText('Your transcript is prepared. Check this page for a delivery update.');
-    await expect(status.locator('body')).not.toContainText(correctedRecipient);
+        .toContainText('Your transcript is prepared. The registrar will seal it and mail it to the address you entered.');
+    await expect(status.locator('body')).not.toContainText('200 Corrected Fictional Way');
     expect(await status.evaluate(() => !window.opener && document.referrer === '')).toBe(true);
     await status.close();
     await expect(open).toBeVisible();
@@ -316,7 +321,7 @@ test('a cancelled paid transcript opens its exact fee without preparing another 
         reason: reviewed.reason, revision: reviewed.revision, review_token: reviewed.review_token,
     }, staff);
     await json(page, '/portal/api/transcripts/', {
-        request_id: fee, student_id: ids.student, delivery: 'electronic', recipient,
+        request_id: fee, student_id: ids.student, delivery: 'mail', recipient,
     }, {}, 201);
     const recorded = await json(page, `/portal/api/service-fees/${fee}/`);
     await page.goto(`/portal/student/transcripts/requests/${fee}/`);
@@ -426,7 +431,7 @@ test('an owner checks one uncertain request without resubmitting and returns by 
         if (reads === 1) return route.abort('failed');
         const result = await route.fetch();
         expect(await result.json()).toEqual({ receipt: { request_id: instruction.request_id,
-            student_id: s.ids.student, delivery: 'electronic' } });
+            student_id: s.ids.student, delivery: 'mail' } });
         return route.fulfill({ response: result });
     });
     await page.getByRole('button', { name: 'Request official transcript', exact: true }).click();
@@ -434,11 +439,11 @@ test('an owner checks one uncertain request without resubmitting and returns by 
     await expect(check).toBeEnabled();
     const id = instruction.request_id;
     await expect(page.locator('form code').filter({ hasText: id })).toBeVisible();
-    expect(await json(page, lookup, { ...instruction, recipient: 'different@example.invalid' })).toEqual({ receipt: null });
+    expect(await json(page, lookup, { ...instruction, recipient: address('300 Different Fictional Way') })).toEqual({ receipt: null });
     expect((await post(page, lookup, instruction, { 'X-CSRF-Token': '' })).status()).toBe(403);
     await check.press('Enter');
     await expect(page.getByRole('alert').filter({ hasText: 'could not verify this request' })).toBeFocused();
-    await expect(page.getByLabel('Recipient email address', { exact: true })).toBeDisabled();
+    await expect(streetField(page)).toBeDisabled();
     const accepted = page.waitForResponse(response => response.url().endsWith(lookup));
     await check.press('Enter');
     const response = await accepted;
@@ -446,8 +451,8 @@ test('an owner checks one uncertain request without resubmitting and returns by 
     expect(response.headers()['phpdebugbar-id']).toBeUndefined();
     const path = '/portal/student/transcripts/requests/' + id + '/';
     await expect(page).toHaveURL(path);
-    await expect(page.getByRole('region', { name: 'Current status' })).toContainText('Electronic');
-    await expect(page.locator('body')).not.toContainText(recipient);
+    await expect(page.getByRole('region', { name: 'Current status' })).toContainText('Mail');
+    await expect(page.locator('body')).not.toContainText(street);
     await page.goto('/portal/student/transcripts/');
     await expect(page.locator('table a[href="' + path + '"]')).toContainText(id);
     await page.locator('summary').filter({ hasText: 'Find a transcript request' }).press('Enter');
@@ -458,7 +463,7 @@ test('an owner checks one uncertain request without resubmitting and returns by 
     await input.fill(id.toLowerCase());
     await input.press('Enter');
     await expect(page).toHaveURL(path);
-    await expect(page.getByRole('region', { name: 'Current status' })).toContainText('Electronic');
+    await expect(page.getByRole('region', { name: 'Current status' })).toContainText('Mail');
     const region = page.getByRole('region', { name: 'Current status' });
     await expect(region).toContainText(id);
     await expect(region).toContainText('Check this page for updates while your request is pending.');

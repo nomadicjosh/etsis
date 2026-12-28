@@ -387,11 +387,15 @@ final class CampusPortalTest extends TestCase
         $owner = $f->access->actor;
         $id = EntityId::generate();
         $f->access->staff = false;
-        $c->service->requestTranscript($id, $student->id, 'electronic', 'records@example.invalid');
-        $c->service->requestTranscript($id, $student->id, 'electronic', 'records@example.invalid');
+        $address = json_encode([
+            'name' => 'Fictional Records Reader', 'line1' => '1 Fictional Way', 'city' => 'Exampleton',
+            'country' => 'Fictionland',
+        ], JSON_THROW_ON_ERROR);
+        $c->service->requestTranscript($id, $student->id, 'mail', $address);
+        $c->service->requestTranscript($id, $student->id, 'mail', $address);
         self::assertCount(1, $f->sql->rows('sis_transcript_requests'));
-        self::assertStringNotContainsString('records@example.invalid', $f->sql->one('sis_transcript_requests', ['id' => $id->value])['encrypted_recipient']);
-        self::assertSame('records@example.invalid', $c->service->transcriptRequest($id)['recipient']);
+        self::assertStringNotContainsString('1 Fictional Way', $f->sql->one('sis_transcript_requests', ['id' => $id->value])['encrypted_recipient']);
+        self::assertSame('1 Fictional Way', $c->service->transcriptRequest($id)['mailing_address']['line1']);
         self::assertArrayNotHasKey('encrypted_recipient', $c->service->transcriptContext()['transcript_requests'][0]);
         $f->access->actor = $f->user();
         try {
@@ -470,8 +474,11 @@ final class CampusPortalTest extends TestCase
         $f = $c->sis;
         $student = $f->student();
         $id = EntityId::generate();
-        $recipient = 'records@example.invalid';
-        $c->service->requestTranscript($id, $student->id, 'electronic', $recipient);
+        $recipient = json_encode([
+            'name' => 'Fictional Records Reader', 'line1' => '1 Fictional Way', 'city' => 'Exampleton',
+            'country' => 'Fictionland',
+        ], JSON_THROW_ON_ERROR);
+        $c->service->requestTranscript($id, $student->id, 'mail', $recipient);
         $before = $c->repository->transcriptRequest($id);
         $f->connection->pdo->exec(
             "CREATE TRIGGER transcript_cancel_changes_recipient AFTER INSERT ON sis_audit "
@@ -489,8 +496,8 @@ final class CampusPortalTest extends TestCase
         $c->service->transitionTranscript($id, 'cancelled', 0);
         self::assertSame('cancelled', $c->service->transcriptRequest($id)['status']);
         self::assertSame([
-            'request_id' => $id->value, 'student_id' => $student->id->value, 'delivery' => 'electronic',
-        ], $c->service->transcriptReceipt($id, $student->id, 'electronic', $recipient));
+            'request_id' => $id->value, 'student_id' => $student->id->value, 'delivery' => 'mail',
+        ], $c->service->transcriptReceipt($id, $student->id, 'mail', $recipient));
     }
     public function testPortalDropReceiptAlwaysRequiresOwnershipEvenWithRegistrarPermission(): void
     {

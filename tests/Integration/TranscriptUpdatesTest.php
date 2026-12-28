@@ -54,6 +54,7 @@ final class TranscriptUpdatesTest extends TestCase
                 ),
                 $f->admissions,
             ),
+            $t->campus->cipher,
         );
     }
 
@@ -82,11 +83,13 @@ final class TranscriptUpdatesTest extends TestCase
         $f->access->staff = false;
         $service = $t->campus->service;
         $student = new EntityId($record['student_id']);
-        $electronic = EntityId::generate();
-        $recipient = 'fictional@example.invalid';
-        self::assertNull($service->transcriptReceipt($electronic, $student, 'electronic', $recipient));
-        $service->requestTranscript($electronic, $student, 'electronic', $recipient);
-        $service->transitionTranscript($electronic, 'cancelled', 0);
+        $mailed = EntityId::generate();
+        $recipient = json_encode([
+            'name' => 'Fictional Reader', 'line1' => '1 Fictional Way', 'city' => 'Exampleton', 'country' => 'Fictionland',
+        ], JSON_THROW_ON_ERROR);
+        self::assertNull($service->transcriptReceipt($mailed, $student, 'mail', $recipient));
+        $service->requestTranscript($mailed, $student, 'mail', $recipient);
+        $service->transitionTranscript($mailed, 'cancelled', 0);
         for ($index = 0; $index < 51; ++$index) {
             $service->requestTranscript(EntityId::generate(), $student, 'pickup', '');
         }
@@ -113,17 +116,18 @@ final class TranscriptUpdatesTest extends TestCase
         $last = $service->ownerTranscripts(new EntityId($first['next_after']));
         self::assertCount(3, $last['items']);
         self::assertNull($last['next_after']);
-        self::assertContains($electronic->value, array_column($last['items'], 'id'));
+        self::assertContains($mailed->value, array_column($last['items'], 'id'));
         self::assertCount(53, array_unique(array_column([...$first['items'], ...$last['items']], 'id')));
         self::assertStringNotContainsString('recipient', json_encode([$first, $last]));
+        self::assertStringNotContainsString('Fictional Way', json_encode([$first, $last]));
         $before = $f->sql->rows('sis_transcript_requests');
         self::assertSame([
-            'request_id' => $electronic->value,
+            'request_id' => $mailed->value,
             'student_id' => $student->value,
-            'delivery' => 'electronic',
-        ], $service->transcriptReceipt($electronic, $student, 'electronic', $recipient));
-        self::assertNull($service->transcriptReceipt($electronic, $student, 'pickup', ''));
-        self::assertNull($service->transcriptReceipt($electronic, $student, 'electronic', 'other@example.invalid'));
+            'delivery' => 'mail',
+        ], $service->transcriptReceipt($mailed, $student, 'mail', $recipient));
+        self::assertNull($service->transcriptReceipt($mailed, $student, 'pickup', ''));
+        self::assertNull($service->transcriptReceipt($mailed, $student, 'mail', str_replace('1 Fictional Way', '2 Fictional Way', $recipient)));
         self::assertSame($before, $f->sql->rows('sis_transcript_requests'));
         $f->access->actor = $f->admissions->person($other->personId)->ownerUserId;
         try {
@@ -132,9 +136,9 @@ final class TranscriptUpdatesTest extends TestCase
         } catch (AccessDeniedException) {
             self::assertSame([], $service->ownerTranscripts()['items']);
         }
-        self::assertNull($service->transcriptReceipt($electronic, $other->id, 'electronic', $recipient));
+        self::assertNull($service->transcriptReceipt($mailed, $other->id, 'mail', $recipient));
         $this->expectException(AccessDeniedException::class);
-        $service->transcriptReceipt($electronic, $student, 'electronic', $recipient);
+        $service->transcriptReceipt($mailed, $student, 'mail', $recipient);
     }
 
     public function testReviewAndPreviewStaySilentAndPreparationPublishesOnlyMinimalOwnerStatus(): void

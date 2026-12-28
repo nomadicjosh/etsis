@@ -43,5 +43,26 @@ return [
         'Your request is kept. Once the hold is resolved, the registrar continues it; resolving a hold does not '
         . 'send the transcript automatically.'
     ),
+    'delivery' => trans('How should we deliver it?'),
+    'delivery_pickup' => trans('Pick up in a sealed envelope from the registrar'),
+    'delivery_mail' => trans('Mail it to an address'),
+    'delivery_help' => trans(
+        'The registrar prints your transcript on official paper and seals it. Electronic delivery is not offered.'
+    ),
+    'address' => trans('Mailing address'),
+    'address_help' => trans(
+        'Enter the address exactly as it should appear on the envelope. Only you and the registrar can see it.'
+    ),
+    'address_name' => trans('Recipient name'),
+    'address_organization' => trans('Organization or office (optional)'),
+    'address_line1' => trans('Street address'),
+    'address_line2' => trans('Address line 2 (optional)'),
+    'address_city' => trans('City or town'),
+    'address_region' => trans('State, province or region (optional)'),
+    'address_postal_code' => trans('Postal code (optional)'),
+    'address_country' => trans('Country'),
+    'list_pickup' => trans('Sealed pickup'),
+    'list_mail' => trans('Mail'),
+    'list_electronic' => trans('Electronic'),
     'refresh_required' => trans('Refresh transcript requests before trying again. Your delivery choices are retained.'),
 ];

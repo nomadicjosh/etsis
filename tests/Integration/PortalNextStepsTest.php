@@ -216,6 +216,7 @@ final class PortalNextStepsTest extends TestCase
         foreach (
             [
                 [$student, 'pickup', 'ready'], [$student, 'electronic', 'ready'], [$student, 'electronic', 'ready'],
+                [$student, 'mail', 'ready'], [$student, 'mail', 'pending'],
                 [$student, 'pickup', 'pending'], [$student, 'electronic', 'pending'],
                 [$student, 'pickup', 'fulfilled'], [$student, 'electronic', 'cancelled'], [$other, 'pickup', 'ready'],
             ] as [$owner, $delivery, $status]
@@ -225,7 +226,12 @@ final class PortalNextStepsTest extends TestCase
                 'student_id' => $owner->id->value,
                 'owner_user_id' => $s->admissions->person($owner->personId)->ownerUserId->value,
                 'delivery' => $delivery,
-                'encrypted_recipient' => $s->dropCipher->seal($delivery === 'electronic' ? 'f@example.invalid' : ''),
+                'encrypted_recipient' => $s->dropCipher->seal(match ($delivery) {
+                    'electronic' => 'f@example.invalid',
+                    'mail' => '{"name":"F","organization":"","line1":"1 F Way","line2":"","city":"F","region":"",'
+                        . '"postal_code":"","country":"F"}',
+                    default => '',
+                }),
                 'status' => $status,
                 'requested_at' => $s->clock->now()->format(DATE_ATOM),
                 'version' => 0,
@@ -239,8 +245,9 @@ final class PortalNextStepsTest extends TestCase
         self::assertSame(
             [
                 ['transcript_ready_pickup', NextSteps::ACTION, ['count' => 1]],
+                ['transcript_ready_mail', NextSteps::INFO, ['count' => 1]],
                 ['transcript_ready_electronic_many', NextSteps::INFO, ['count' => 2]],
-                ['transcript_pending_many', NextSteps::INFO, ['count' => 2]],
+                ['transcript_pending_many', NextSteps::INFO, ['count' => 3]],
             ],
             array_map(
                 static fn(array $item): array => [$item['code'], $item['priority'], $item['params']],

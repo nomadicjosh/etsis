@@ -3665,36 +3665,44 @@
             })),
         );
         if (me.students.length === 1) student.value = me.students[0].id;
-        const delivery = control(
-            form,
-            'delivery',
-            'Delivery preference',
-            'select',
-            { required: true },
-        );
+        const delivery = control(form, 'delivery', labels.delivery, 'select', { required: true });
         selectOptions(delivery, [
-            { id: 'pickup', label: 'Collect from the registrar' },
-            {
-                id: 'electronic',
-                label: 'Electronic delivery — registrar review',
-            },
+            { id: 'pickup', label: labels.delivery_pickup },
+            { id: 'mail', label: labels.delivery_mail },
         ]);
         delivery.value = 'pickup';
-        const recipient = control(
-            form,
-            'recipient',
-            'Recipient email address',
-            'email',
-            { maxlength: 191 },
-        );
-        recipient.closest('.mb-4').hidden = true;
-        recipient.disabled = true;
-        delivery.addEventListener('change', () => {
-            const electronic = delivery.value === 'electronic';
-            recipient.closest('.mb-4').hidden = !electronic;
-            recipient.disabled = !electronic;
-            recipient.required = electronic;
+        form.append(el('p', { class: 'campus-muted' }, labels.delivery_help));
+        /* The mailing address is one value to the request workflow: its fields as the JSON object the server checks. */
+        const addressHelp = `portal-address-help-${++controlSequence}`;
+        const recipient = el('fieldset', { class: 'mb-4', hidden: true, disabled: true, 'aria-describedby': addressHelp },
+            el('legend', { class: 'form-label fw-semibold' }, labels.address),
+            el('p', { class: 'form-text', id: addressHelp }, labels.address_help));
+        form.append(recipient);
+        const addressFields = Object.fromEntries([
+            ['name', 120, 'name'], ['organization', 120, 'organization'], ['line1', 120, 'address-line1'],
+            ['line2', 120, 'address-line2'], ['city', 80, 'address-level2'], ['region', 80, 'address-level1'],
+            ['postal_code', 20, 'postal-code'], ['country', 60, 'country-name'],
+        ].map(([key, maxlength, autocomplete]) => [key,
+            control(recipient, `address_${key}`, labels[`address_${key}`], 'text', { maxlength, autocomplete })]));
+        const requiredAddress = ['name', 'line1', 'city', 'country'];
+        Object.defineProperty(recipient, 'value', {
+            get: () => recipient.disabled ? '' : JSON.stringify(Object.fromEntries(
+                Object.entries(addressFields).map(([key, field]) => [key, field.value.trim()]))),
+            set: value => {
+                let saved = {};
+                try { saved = value ? JSON.parse(value) : {}; } catch { saved = {}; }
+                for (const [key, field] of Object.entries(addressFields)) {
+                    field.value = typeof saved?.[key] === 'string' ? saved[key] : '';
+                }
+            },
         });
+        const showAddress = () => {
+            const mail = delivery.value === 'mail';
+            recipient.hidden = !mail;
+            recipient.disabled = !mail;
+            for (const key of requiredAddress) addressFields[key].required = mail;
+        };
+        delivery.addEventListener('change', showAddress);
         form.append(
             el(
                 'p',
@@ -3728,7 +3736,7 @@
                 return [
                     el('a', { href, class: 'text-break' }, item.requested_at.slice(0, 10), el('br'),
                         labels.reference + ' · ' + item.id),
-                    item.delivery === 'pickup' ? 'Registrar pickup' : 'Electronic',
+                    labels[`list_${item.delivery}`] ?? item.delivery,
                     item.on_hold?.length ? el('span', {}, chip(item.status), ' ',
                         el('span', { class: 'badge text-bg-warning' }, labels.on_hold)) : chip(item.status), action,
                 ];
@@ -3740,9 +3748,9 @@
             container.append(surface('Your requests', list));
         }
         if (retainedDraft && me.students.some(item => item.id === retainedDraft.student_id)) {
-            student.value = retainedDraft.student_id; delivery.value = retainedDraft.delivery;
-            recipient.value = retainedDraft.recipient; const electronic = delivery.value === 'electronic';
-            recipient.closest('.mb-4').hidden = !electronic; recipient.disabled = !electronic; recipient.required = electronic;
+            student.value = retainedDraft.student_id;
+            delivery.value = ['pickup', 'mail'].includes(retainedDraft.delivery) ? retainedDraft.delivery : 'pickup';
+            showAddress(); recipient.value = delivery.value === 'mail' ? retainedDraft.recipient : '';
         }
         ownerActions = window.createOwnerTranscriptRequests({ node: el, root: container, form, student, delivery, recipient, feeHost,
             submit: one('[type="submit"]', form), request: profileRequest(me.person.id), labels, person: me.person.id,
@@ -4368,10 +4376,16 @@
                 const fields = [['requested_on', record.requested_at.slice(0, 10)], ['delivery', t[`transcript_${record.delivery}`]],
                     ['status', record.status === 'cancelled' ? t.transcript_status_cancelled
                         : record.status === 'fulfilled' && !hasDeliveryTime ? t.transcript_status_closed : t[`transcript_${record.status}`]]];
+                if (record.mailed_to) {
+                    const place = record.mailed_to;
+                    fields.push(['mailed_to', el('span', { class: 'text-break' }, [place.name, place.organization,
+                        [place.city, place.country].join(', ')].filter(Boolean).join(' · '))]);
+                }
                 for (const field of ['prepared_at', 'delivered_at']) {
                     if (!Object.hasOwn(record, field)) continue;
                     const value = record[field];
-                    fields.push([field, el('span', {}, ...window.campusTime.record(el, value))]);
+                    const key = field === 'delivered_at' && record.delivery === 'mail' ? 'mailed_at' : field;
+                    fields.push([key, el('span', {}, ...window.campusTime.record(el, value))]);
                 }
                 const facts = el('dl', { class: 'record-summary record-summary-paired', tabindex: '-1' },
                     ...fields.map(([key, value]) => el('div', {}, el('dt', {}, t[`transcript_${key}`]), el('dd', {}, value))));

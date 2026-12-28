@@ -19,6 +19,7 @@ use Domain\Shared\Persistence\UnitOfWork;
 use Domain\Shared\Security\StudentAccess;
 use Domain\Shared\Service\Clock;
 use Domain\Shared\ValueObject\EntityId;
+use Domain\Transcript\ValueObject\MailingAddress;
 use Domain\Transfer\Service\TransferService;
 use DomainException;
 use InvalidArgumentException;
@@ -659,9 +660,29 @@ final readonly class CampusService
             $record['owner_user_id'] === $actor->value &&
             $record['student_id'] === $student->value &&
             $record['delivery'] === $delivery &&
-            in_array($delivery, ['pickup', 'electronic'], true) &&
-            $this->cipher->open($record['encrypted_recipient']) === ($delivery === 'electronic' ? $recipient : '')
+            in_array($delivery, ['pickup', 'mail', 'electronic'], true) &&
+            $this->cipher->open($record['encrypted_recipient']) === $this->sealedRecipient($delivery, $recipient)
         );
+    }
+
+    /**
+     * The recipient text a request stores: nothing for pickup, the canonical mailing address for mail, and the email
+     * of an earlier electronic request, kept only so its original intent can still be confirmed.
+     */
+    private function sealedRecipient(string $delivery, #[\SensitiveParameter] string $recipient): ?string
+    {
+        return match ($delivery) {
+            'pickup' => '',
+            'mail' => (static function () use ($recipient): ?string {
+                try {
+                    return MailingAddress::fromJson($recipient)->toJson();
+                } catch (ValidationException) {
+                    return null;
+                }
+            })(),
+            'electronic' => $recipient,
+            default => null,
+        };
     }
 
     /** Check the original intent independently of the latest fifty requests and today's fee policy. */
@@ -700,16 +721,14 @@ final readonly class CampusService
     ): void {
         $user = $this->access->authenticatedUserId();
         $this->repository->ownedStudent($user, $student);
-        if (
-            !in_array($delivery, ["pickup", "electronic"], true) ||
-            ($delivery === "electronic" &&
-                (strlen($recipient) > 191 || filter_var($recipient, FILTER_VALIDATE_EMAIL) === false))
-        ) {
+        // Official transcripts are printed and either picked up sealed or mailed. Electronic delivery is not offered.
+        if (!in_array($delivery, ["pickup", "mail"], true)) {
             throw new ValidationException([
-                ["field" => "recipient", "message" => "Choose pickup or enter a valid recipient email."],
+                ["field" => "delivery", "message" => trans("Choose pickup or mail.")],
             ]);
         }
-        $this->transactions->run(function () use ($request, $student, $user, $delivery, $recipient): void {
+        $sealed = $delivery === "mail" ? MailingAddress::fromJson($recipient)->toJson() : "";
+        $this->transactions->run(function () use ($request, $student, $user, $delivery, $recipient, $sealed): void {
             // Serialize retries and never turn a repeated click into duplicate requests.
             $this->repository->lockTranscriptStudent($student);
             $person = $this->repository->personForUser($user);
@@ -736,7 +755,7 @@ final readonly class CampusService
                 "fee_id" => $fee["fee_id"] ?? null,
                 "owner_user_id" => $user->value,
                 "delivery" => $delivery,
-                "encrypted_recipient" => $this->cipher->seal($delivery === "electronic" ? $recipient : ""),
+                "encrypted_recipient" => $this->cipher->seal($sealed),
                 "status" => "pending",
                 "requested_at" => $this->clock->now()->format("Y-m-d\TH:i:sP"),
                 "version" => 0,
@@ -771,8 +790,15 @@ final readonly class CampusService
         if ($this->access->authenticatedUserId()->value !== $user->value) {
             throw new AccessDeniedException();
         }
-        $record["recipient"] = $this->cipher->open($record["encrypted_recipient"]);
+        $recipient = $this->cipher->open($record["encrypted_recipient"]);
         unset($record["encrypted_recipient"]);
+        if ($record["delivery"] === "mail") {
+            // Staff print the whole address on the envelope; the owner sees it as they entered it.
+            $record["recipient"] = "";
+            $record["mailing_address"] = MailingAddress::fromJson($recipient)->toArray();
+        } else {
+            $record["recipient"] = $recipient;
+        }
         return $this->transcriptHolds->annotate([$record])[0];
     }
 

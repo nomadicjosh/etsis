@@ -10,9 +10,9 @@ use Domain\Shared\Exception\AccessDeniedException;
 
 /**
  * Official transcript requests still in progress, from the owner's own request list (the newest 50). A transcript
- * prepared for registrar pickup asks the student to contact the registrar, as the request page does; prepared
- * electronic deliveries and requests still being prepared are for information. Requests of each kind are counted
- * into one item. Delivered and cancelled requests are left out.
+ * prepared for registrar pickup asks the student to contact the registrar, as the request page does; prepared mail
+ * and earlier electronic deliveries and requests still being prepared are for information. Requests of each kind are
+ * counted into one item. Delivered and cancelled requests are left out.
  */
 final readonly class TranscriptNextSteps
 {
@@ -28,7 +28,7 @@ final readonly class TranscriptNextSteps
         }
         $page = $this->campus->ownerTranscripts();
         $owned = array_map(static fn($id): string => $id->value, $context->students);
-        $counts = ['ready_pickup' => 0, 'ready_electronic' => 0, 'pending' => 0];
+        $counts = ['ready_pickup' => 0, 'ready_mail' => 0, 'ready_electronic' => 0, 'pending' => 0];
         if ($page['person_id'] !== $context->person->value) {
             throw new AccessDeniedException();
         }
@@ -38,8 +38,9 @@ final readonly class TranscriptNextSteps
             }
             $kind = match ([$request['status'], $request['delivery']]) {
                 ['ready', 'pickup'] => 'ready_pickup',
+                ['ready', 'mail'] => 'ready_mail',
                 ['ready', 'electronic'] => 'ready_electronic',
-                ['pending', 'pickup'], ['pending', 'electronic'] => 'pending',
+                ['pending', 'pickup'], ['pending', 'mail'], ['pending', 'electronic'] => 'pending',
                 default => null,
             };
             if ($kind !== null) {

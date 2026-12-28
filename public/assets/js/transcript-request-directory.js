@@ -35,7 +35,7 @@ window.createTranscriptRequestDirectory = function (ui) {
             if (!row || typeof row !== 'object' || Array.isArray(row)) throw { status: 403 };
             if (!identifier(row.id) || !identifier(row.student_id) || (previous && row.id >= previous)
                 || !['pending', 'ready', 'fulfilled', 'cancelled'].includes(row.status)
-                || !['pickup', 'electronic'].includes(row.delivery)
+                || !['pickup', 'mail', 'electronic'].includes(row.delivery)
                 || !(Number.isSafeInteger(row.version) && row.version >= 0
                     || typeof row.version === 'string' && /^(0|[1-9][0-9]*)$/.test(row.version)
                         && Number.isSafeInteger(Number(row.version)))
