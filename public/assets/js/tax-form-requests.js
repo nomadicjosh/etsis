@@ -1,6 +1,6 @@
 'use strict';
 
-window.createTaxFormRequests = function ({ node, request, labels, active, student = null, bind, clear }) {
+window.createTaxFormRequests = function ({ node, request, labels, active, student = null, bind, clear, openCopy = null }) {
     const office = student === null;
     const path = office ? '/sis/tax-form-requests/' : `/portal/api/students/${student}/tax-form-requests/`;
     const root = node('section', { 'aria-label': labels.title, class: 'text-break mb-3' });
@@ -155,6 +155,8 @@ window.createTaxFormRequests = function ({ node, request, labels, active, studen
                 button(labels['record_' + outcome], control => {
                     if (confirmed.reportValidity()) save(control, detail, outcome);
                 }), button(labels.record_contact, control => save(control, detail, 'contact')),
+                detail.kind === 'copy' && openCopy
+                    ? button(labels.open_copy, () => openCopy(detail.student_id, detail.year)) : '',
                 button(labels.back, () => page(trail, row.id)));
         }, () => review(row));
     }

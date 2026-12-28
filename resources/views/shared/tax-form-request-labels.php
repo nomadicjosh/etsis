@@ -10,6 +10,7 @@ return [
     'privacy' => trans('Verify your mailing address with Student Accounts. This request does not change your tax record or authorize electronic delivery.'),
     'year' => trans('Tax year'),
     'copy' => trans('Paper copy'),
+    'open_copy' => trans('Open the student copy to print'),
     'correction' => trans('Correction review'),
     'ask_copy' => trans('Request a paper copy'),
     'ask_correction' => trans('Request a correction review'),

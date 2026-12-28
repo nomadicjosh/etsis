@@ -1,0 +1,11 @@
+/* Student copy of Form 1098-T: readable on screen, alone on the page when printed. */
+.tax-form-copy-boxes { display: grid; grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); gap: .5rem; }
+
+@media print {
+    html.tax-form-printing body * { visibility: hidden !important; }
+    html.tax-form-printing .tax-form-copy.is-printing,
+    html.tax-form-printing .tax-form-copy.is-printing * { visibility: visible !important; }
+    html.tax-form-printing .tax-form-copy.is-printing { position: absolute; inset: 0 auto auto 0; width: 100%; margin: 0; border: 0 !important; background: #fff; color: #000; }
+    html.tax-form-printing body { overflow: visible !important; }
+    .tax-form-copy.is-printing .tax-form-copy-boxes > * { break-inside: avoid; }
+}

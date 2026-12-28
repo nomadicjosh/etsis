@@ -187,6 +187,17 @@ The [institution name](campus-portal.md#name-the-institution), the [optional sec
 
 [Advising record retention](advising-record-retention.md) uses two protected duties: `sis:advising:retention` (retention period, review list, approve deletion or keep longer) and `sis:advising:legal-hold` (place and release legal holds). Both also require workspace entry and `sis:student:read`, because the screen names students. Migration `20261227000003_CreateSisAdvisingRetention` creates them and grants them to no role; super holds them through universal authority. Advising check-in, appointment and assignment duties do not grant them. Whoever released a student's most recent legal hold cannot approve deleting that student's records.
 
+## 1098-T figures
+
+[1098-T figures](1098-t-figures.md) need `sis:student:read`, `sis:finance:read` and `sis:finance:tax-forms` together. That covers:
+
+- the yearly list, a student's details and the printable copy
+- filer details
+- marking whether a manual charge qualifies
+- staff answers and exceptions
+
+The filer file also needs `sis:person:ssn:read`, a reason and a confirmation, because it carries whole taxpayer identification numbers. Staff cannot view, print or change their own figures. Every read, change and download is audited.
+
 ## Future primary-position scheduling
 
 Scheduling, replacing and cancelling a pending primary-position change require `sis:hr:manage` and `sis:hr:primary` together, the current signed-in actor and the existing canonical employee/Person protection. History still requires HR management and audit reading together. Owner reads expose only minimized current/pending designation context; owners receive no HR reasons, pay, review proofs or scheduling controls from ownership alone. New schedule review/confirmation routes inherit framework CSRF and private/no-store/debug suppression. Current duties, actor, employee/source versions and calendar date are rechecked within the locked audited transaction; accepted original retries require the same actor/instruction/proof and current authority. No role grant is inferred from a primary-position plan.

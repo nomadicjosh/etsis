@@ -18,6 +18,7 @@ final class PersonSsnHistory extends EventSourcedAggregate implements \JsonSeria
 {
     public const array FIELDS = ['person_id', 'owner_user_id', 'identity_version', 'number', 'intent', 'privacy_nonce'];
     private ?string $lastFour = null;
+    private ?string $number = null;
     private array $receipts = [];
 
     public static function validate(#[\SensitiveParameter] array $data): void
@@ -107,6 +108,13 @@ final class PersonSsnHistory extends EventSourcedAggregate implements \JsonSeria
     {
         $this->lastFour = $event->payload()['number'] === null ? null
         : new SocialSecurityNumber($event->payload()['number'])->lastFour();
+        $this->number = $event->payload()['number'];
+    }
+
+    /** The whole current number, only for a filing the reader is separately authorized to produce. */
+    public function number(): ?string
+    {
+        return $this->number;
     }
 
     public function lastFour(): ?string

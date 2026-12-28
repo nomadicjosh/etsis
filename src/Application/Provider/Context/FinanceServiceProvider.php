@@ -18,6 +18,8 @@ final class FinanceServiceProvider extends ContextServiceProvider
                 \Infrastructure\Projection\SqlAccountProjectionVerifier::class,
             \Domain\Finance\Repository\TaxFormRequestRepository::class =>
                 \Infrastructure\Persistence\Repository\SqlTaxFormRequestRepository::class,
+            \Domain\Finance\Repository\TaxFormFigureRepository::class =>
+                \Infrastructure\Persistence\Repository\SqlTaxFormFigureRepository::class,
             \Domain\Finance\Repository\FinancialReviewRepository::class =>
                 \Infrastructure\Persistence\Repository\SqlFinancialReviewRepository::class,
             \Domain\Finance\Repository\BillingRuleRepository::class =>

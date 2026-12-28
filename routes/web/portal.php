@@ -647,6 +647,15 @@ return static function (Psr7Router $router): void {
     $router->get('/sis/tax-form-requests/', [$tax, 'queue']);
     $router->get('/sis/tax-form-requests/{id}/', [$tax, 'review']);
     $router->post('/sis/tax-form-requests/{id}/', [$tax, 'resolve']);
+    $figures = \Application\Http\Controller\TaxFormFiguresController::class;
+    $router->get('/sis/tax-forms/1098-t/', [$figures, 'page']);
+    $router->get('/sis/tax-forms/1098-t-filer/', [$figures, 'filer']);
+    $router->post('/sis/tax-forms/1098-t-filer/', [$figures, 'saveFiler']);
+    $router->post('/sis/tax-forms/1098-t-charges/', [$figures, 'classify']);
+    $router->post('/sis/tax-forms/1098-t-export/', [$figures, 'export']);
+    $router->get('/sis/tax-forms/1098-t/{student}/', [$figures, 'student']);
+    $router->get('/sis/tax-forms/1098-t/{student}/copy/', [$figures, 'copy']);
+    $router->post('/sis/tax-forms/1098-t/{student}/adjustments/', [$figures, 'adjust']);
     $fees = \Application\Http\Controller\SisServiceFeeController::class;
     $router->post('/portal/api/service-fees/page/', [$fees, 'ownerPage']);
     $router->post('/portal/api/service-fees/prepare/', [$fees, 'ownerPrepare']);

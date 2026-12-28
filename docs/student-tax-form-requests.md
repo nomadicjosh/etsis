@@ -19,7 +19,7 @@ In the office queue, **Find an outcome I recorded** verifies a completed action 
 - **Review completed** means the office finished its review. Contact Student Accounts for the result.
 - If asked to contact Student Accounts, use the institution’s published office contact details.
 
-Submitting a request does not establish eligibility, change a filing, calculate tax amounts or give consent for electronic delivery. Electronic delivery remains a separate institutional process subject to the [IRS instructions for Forms 1098-E and 1098-T](https://www.irs.gov/instructions/i1098et).
+Submitting a request does not establish eligibility, change a filing or give consent for electronic delivery. The office works out the amounts separately with [1098-T figures](1098-t-figures.md). Electronic delivery remains a separate institutional process subject to the [IRS instructions for Forms 1098-E and 1098-T](https://www.irs.gov/instructions/i1098et).
 
 ## Office review
 
@@ -31,7 +31,7 @@ The queue verifies ownership after audit, including the request that determines 
 
 If a request or queue page changes while access is being checked, reload it before proceeding. After a lost or mismatched confirmation, the saved outcome must identify the same original request time, student, year and request type.
 
-Confirm a mailing only after it has been sent to the verified address. Record a completed review only after the office has finished it. If the student needs to contact the office, choose **Close and ask student to contact the office**. This records a portal status. It sends no message. Reload if the student cancelled or another staff member closed the request.
+For a paper-copy request, **Open the student copy to print** opens the [student copy](1098-t-figures.md#student-copy-copy-b) for the request's year. Confirm a mailing only after it has been sent to the verified address. Record a completed review only after the office has finished it. If the student needs to contact the office, choose **Close and ask student to contact the office**. This records a portal status. It sends no message. Reload if the student cancelled or another staff member closed the request.
 
 The office needs all three permissions `sis:student:read`, `sis:finance:read` and `sis:finance:tax-forms`. Migration `20261215000001` creates the last permission without assigning it to a role. Staff cannot process their own requests. Requests stay bound to the initiating account, person and student. A changed account link requires independent office review. Reassigning an account does not transfer these records.
 

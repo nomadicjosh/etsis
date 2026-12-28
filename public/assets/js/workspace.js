@@ -812,13 +812,25 @@
             onclick: event => task(run, event.currentTarget),
         }, icon(iconName), node('span', {}, label));
         if (section === 'students' && ['sis:student:read', 'sis:finance:read', 'sis:finance:tax-forms'].every(key => can(key))) {
-            const labels = config.tax_form_request_labels;
+            const labels = config.tax_form_request_labels, figureLabels = config.tax_form_figures_labels;
+            const figures = host => window.createTaxFormFigures({ node, request, requestFile, labels: figureLabels,
+                canExport: can('sis:person:ssn:read'), active: () => studentPrivacyActive(host),
+                bind: (student, person) => setStudentPrivacy(host, student, person),
+                clear: () => clearStudentPrivacy(host) });
             tools.append(tool(labels.title, () => {
                 const host = openDrawer(labels.title);
                 return window.createTaxFormRequests({ node, request, labels, active: () => studentPrivacyActive(host),
                     bind: (student, person) => setStudentPrivacy(host, student, person),
-                    clear: () => clearStudentPrivacy(host) }).mount(host);
+                    clear: () => clearStudentPrivacy(host),
+                    openCopy: (student, year) => {
+                        const copyHost = openDrawer(figureLabels.title);
+                        figures(copyHost).openCopy(copyHost, student, year);
+                    } }).mount(host);
             }, labels.title, 'file-text'));
+            tools.append(tool(figureLabels.title, () => {
+                const host = openDrawer(figureLabels.title);
+                return figures(host).mount(host);
+            }, figureLabels.title, 'calculator'));
         }
         if (section === 'students' && can('sis:gradebook:amend') && can('sis:student:read')) tools.append(
             tool('Grade corrections', () => teachingStudio.gradeChanges(), 'Review requested grade corrections', 'clipboard-check'));
