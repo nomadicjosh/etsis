@@ -254,6 +254,7 @@ return [
         \Application\Console\Commands\AccountSecurityNoticesCommand::class,
         \Application\Console\Commands\AdvisingRetentionCommand::class,
         \Application\Console\Commands\TermCensusCommand::class,
+        \Application\Console\Commands\StandingCorrectionReviewsCommand::class,
         \Application\Console\Commands\AdvisingRemindersCommand::class,
         \Application\Console\Commands\SendNotificationEmailsCommand::class,
         \Application\Console\Commands\PrunePaymentReviewsCommand::class,

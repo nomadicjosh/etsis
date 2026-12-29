@@ -187,6 +187,10 @@ The [institution name](campus-portal.md#name-the-institution), the [optional sec
 
 [Advising record retention](advising-record-retention.md) uses two protected duties: `sis:advising:retention` (retention period, review list, approve deletion or keep longer) and `sis:advising:legal-hold` (place and release legal holds). Both also require workspace entry and `sis:student:read`, because the screen names students. Migration `20261227000003_CreateSisAdvisingRetention` creates them and grants them to no role; super holds them through universal authority. Advising check-in, appointment and assignment duties do not grant them. Whoever released a student's most recent legal hold cannot approve deleting that student's records.
 
+## Standing reviews after corrections
+
+[Standing reviews after corrections](academic-standing.md#review-standing-after-a-correction) add no permission. The list, each review and keeping or changing a standing use `sis:standing:manage` with `sis:student:read`; a closed program's period also needs `sis:standing:correct`. Opening reviews is audited. Finding the affected decisions is a scheduled task with no signed-in actor; it never changes standing.
+
 ## Term census enrollment
 
 [Team teaching](section-publication.md#team-teaching) adds no permission. Listing and changing a section's instructors uses `sis:catalog:manage`. An additional instructor gains the same section-scoped teaching access as the primary instructor (gradebook, roster, attendance, final-grade certification and contact hours) without any role change, and loses it when removed.

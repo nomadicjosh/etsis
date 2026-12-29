@@ -34,6 +34,8 @@ final class StudentServiceProvider extends ContextServiceProvider
                 \Infrastructure\Persistence\Repository\SqlEnrollmentLoadRepository::class,
             \Domain\Student\Repository\TermCensusRepository::class =>
                 \Infrastructure\Persistence\Repository\SqlTermCensusRepository::class,
+            \Domain\Student\Repository\StandingCorrectionReviewRepository::class =>
+                \Infrastructure\Persistence\Repository\SqlStandingCorrectionReviewRepository::class,
             \Domain\Student\Repository\StudentStandingRepository::class =>
                 \Infrastructure\Persistence\Repository\SqlStudentStandingRepository::class,
             \Domain\Student\Repository\StudentProgramStatusRepository::class =>

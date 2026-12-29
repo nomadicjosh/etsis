@@ -148,6 +148,7 @@ final readonly class SqlAcademicCreditRepository implements AcademicCreditReposi
         if ($this->postingTerm($credit) != $previous) {
             throw new CorruptHistoryException();
         }
+        $this->markStandingRecheck($this->mapping($credit)["student_id"] ?? throw new CorruptHistoryException());
         if ($previous === null) {
             $this->sql->insert("sis_credit_posting_terms", ["id" => $credit->value] + $reference);
         } elseif (
@@ -163,6 +164,7 @@ final readonly class SqlAcademicCreditRepository implements AcademicCreditReposi
     {
         $id = new EntityId($facts["id"]);
         $this->track($facts, $section);
+        $this->markStandingRecheck($facts["student_id"]);
         $version = $facts["course_version_id"];
         unset($facts["course_version_id"]);
         if ($facts["status"] === "D") {
@@ -210,6 +212,18 @@ final readonly class SqlAcademicCreditRepository implements AcademicCreditReposi
                 throw new ConcurrentModificationException("The academic record changed.");
             }
         }
+    }
+    /**
+     * Queue a check of the student's GPA-based standing decisions in the same transaction as the academic change.
+     * Each change adds its own row, so concurrent corrections never contend for one marker.
+     */
+    private function markStandingRecheck(string $student): void
+    {
+        $this->sql->insert("sis_standing_rechecks", [
+            "id" => EntityId::generate()->value,
+            "student_id" => new EntityId($student)->value,
+            "marked_at" => time(),
+        ]);
     }
     public function track(array $facts, EntityId $section): void
     {

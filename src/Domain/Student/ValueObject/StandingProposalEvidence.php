@@ -150,6 +150,25 @@ final readonly class StandingProposalEvidence implements \JsonSerializable
         return $this->effectiveRules()->band($gpa->milli());
     }
 
+    /**
+     * The retained rules' outcome for other GPA totals, such as the same work after a later correction.
+     * Undefined GPA and GPA below the retained minimum credits produce no standing band.
+     *
+     * @return array{outcome: 'proposed'|'undefined'|'below_minimum', band: ?array}
+     */
+    public function outcomeFor(?\Domain\DegreeAudit\ValueObject\GpaTotals $totals): array
+    {
+        $rules = $this->effectiveRules();
+        $gpa = $totals?->milli();
+        if ($gpa === null) {
+            return ['outcome' => 'undefined', 'band' => null];
+        }
+        if ($totals->creditsMilli < $rules->facts['minimum_gpa_credits_milli']) {
+            return ['outcome' => 'below_minimum', 'band' => null];
+        }
+        return ['outcome' => 'proposed', 'band' => $rules->band($gpa)];
+    }
+
     private function effectiveRules(): StandingProposalRules
     {
         $rules = new StandingProposalRules($this->data['rules']);

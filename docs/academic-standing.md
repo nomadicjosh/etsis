@@ -195,7 +195,7 @@ Both student and registrar receipt views verify the protected standing decision 
 
 ## Remaining policy work
 
-This completes reviewed manual standing, historical corrections, setup, private display, optional transcript annotations with definition selection, and existing reporting. Reviewed GPA proposals, program/academic-level policies and optional selected-load requirements are implemented below. Backdated GPA assessments, further institutional criteria and graduation decisions remain separate work. Current-record term GPA is supported below. Transcript period selection and date presentation are supported below. [Enrollment-load bands and working reviews](enrollment-load.md) remain independent determinations; selecting one as proposal evidence does not make it an official census decision. Standing itself does not change student activity, account access, registration holds, grades, earned credits, enrollment, charges or graduation. Institutions should not rely on this label alone for automated financial-aid, immigration or other eligibility decisions.
+This completes reviewed manual standing, historical corrections, setup, private display, optional transcript annotations with definition selection, and existing reporting. Reviewed GPA proposals, program/academic-level policies and optional selected-load requirements are implemented below. When a correction changes the GPA behind a decided GPA proposal, the office [reviews that standing again](#review-standing-after-a-correction). Further institutional criteria and graduation decisions remain separate work. Current-record term GPA is supported below. Transcript period selection and date presentation are supported below. [Enrollment-load bands and working reviews](enrollment-load.md) remain independent determinations; selecting one as proposal evidence does not make it an official census decision. Standing itself does not change student activity, account access, registration holds, grades, earned credits, enrollment, charges or graduation. Institutions should not rely on this label alone for automated financial-aid, immigration or other eligibility decisions.
 
 
 ## Reviewed GPA standing proposals
@@ -340,7 +340,34 @@ Calculate the proposal, complete its effective dates, then review and confirm th
 
 Accepted staff history displays minimized retained load evidence. Staff who later lack enrollment-load duty see a restricted-details explanation while retaining otherwise authorized standing/GPA history. Student/advisor standing responses receive no proposal input snapshot, reasons or load-source references. Access loss clears private drafts and requires reopening; late detached picker/calculation replies cannot restore them. Working selections remain in memory, with Bootstrap controls, keyboard support and narrow/enlarged-text reflow.
 
-The existing standing/policy events carry optional protected evidence; older absent shapes remain unchanged. No backfill, new journal, permission grant, projection, table, migration or background job is required. Institutional date-selection rules, backdated GPA and broader standing criteria remain separate roadmap work.
+The existing standing/policy events carry optional protected evidence; older absent shapes remain unchanged. No backfill, new journal, permission grant, projection, table, migration or background job is required. Institutional date-selection rules and broader standing criteria remain separate roadmap work; corrections to GPA behind a decided proposal are reviewed as described in [Review standing after a correction](#review-standing-after-a-correction).
+
+## Review standing after a correction
+
+Past terms are never reopened; a grade or credit entered in error is fixed with the existing grade, credit or posting-term correction, and the original stays in the academic history. If such a correction changes the GPA behind a standing that was already decided from a GPA proposal, the office reviews that standing again. Standing never changes on its own.
+
+**What is checked.** Every change to a student's academic record queues a check in the same transaction. The scheduled task `sis:standing:correction-reviews --apply --limit=50` runs every minute and checks queued students in batches, each under the student lock. For each standing period still recorded that was decided from a GPA proposal, it recalculates the GPA from the decision's own work with today's corrected grades and credits:
+
+- A **cumulative** decision uses the same attempts it counted. Work recorded later, such as a following term's courses, is not added, so each decided period keeps its own scope. A correction to a course counted by several decisions opens a review for each of them.
+- A **term** decision uses the work now posted to that term, so a posting-term correction that moves a course into or out of the term is followed, and corrections to other terms are not.
+- The recalculation uses the **policy publication, grading and repeat settings retained with the original decision**, not today's policy. Undefined GPA stays undefined, never zero.
+
+If the recalculated GPA differs from the recorded one, one review item opens for that period. Further corrections before the office decides refresh the same item instead of adding another. A correction that leaves the GPA unchanged, or that only touches work the decision did not count, opens nothing. If the period itself is later removed or replaced through the standing editor, its open review closes as replaced.
+
+Manual standing decisions, and decisions recorded before GPA proposals existed, retained no GPA evidence, so the system cannot tell which corrections affect them and opens no review for them. A student whose academic history cannot be verified is not checked; their queued changes stay queued and are checked again on later runs.
+
+**Reviewing.** Open **Students → Standing reviews** with `sis:standing:manage` and `sis:student:read`; no new permission is added. Opening the list and each review is audited. A review shows the period, the original decision with its GPA, GPA credits and calculation date, any earlier review of the same period, the corrected GPA, the retained policy version and basis, and the standing that policy now gives. Choose one:
+
+- **Keep the earlier standing.** No standing decision is recorded. The review keeps who decided, when and the encrypted reason.
+- **Change the standing to** any active standing, including one that differs from the recalculated outcome, since the institution made the original mistake. This records a new standing decision for the same period in the student's standing history, with the reason. The original decision and its GPA evidence stay in history. The student's existing standing notice is created as for any decision.
+
+A reason is always required. The review version and the student's standing version must still match what was shown; otherwise the screen asks to reload. Repeating a confirmation after a lost reply returns the original result. A closed program's period can be changed only with `sis:standing:correct`, as a historical correction; staff without it see the review read-only. An active pursuit that is no longer the student's current primary program can be kept but not changed, matching the standing editor.
+
+After a review is resolved, a later correction is compared with the GPA that review considered, so the same correction does not reopen it.
+
+**Students** do not see open reviews. They see a changed standing through their ordinary standing view and notice once the office records it. Later decided terms are never changed automatically; each has its own review when its own GPA changed.
+
+The support tables `sis_standing_rechecks` (a queue of students to check, emptied as they are checked) and `sis_standing_correction_reviews` (migration `20261229000001`) hold no academic facts of their own. Standing decisions stay in the single protected event journal.
 
 ## Recover a standing view for one pursuit
 

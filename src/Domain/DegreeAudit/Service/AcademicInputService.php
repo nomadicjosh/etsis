@@ -63,6 +63,31 @@ final readonly class AcademicInputService
         $this->authorizeReader($student, $assignment, $reader);
         return new AcademicInputSet($status);
     }
+    /**
+     * Internal background read for the standing correction review. The caller holds the student lock in its own
+     * transaction and has no signed-in reader; the result must never be returned to a person directly.
+     */
+    public function collectForStandingReview(
+        EntityId $student,
+        EntityId $assignment,
+        HistoryReadBudget $budget,
+    ): AcademicInputSet {
+        try {
+            return $this->transactions->run(function () use ($student, $assignment, $budget): AcademicInputSet {
+                $this->students->lock($student);
+                return $this->pursuits->forPursuit(
+                    $this->verifier->verify($student, $budget),
+                    $student,
+                    $assignment,
+                    $budget
+                );
+            });
+        } catch (HistoryReadLimitException) {
+            return new AcademicInputSet(AcademicInputStatus::Limited);
+        } catch (CorruptHistoryException | RecordNotFoundException | InvalidArgumentException) {
+            return new AcademicInputSet(AcademicInputStatus::Inconsistent);
+        }
+    }
     private function authorizeReader(EntityId $student, EntityId $assignment, EntityId $reader): void
     {
         if ($this->requirements->authorizeRead($student, $assignment)->value !== $reader->value) {

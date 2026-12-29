@@ -113,6 +113,8 @@ final class Kernel extends ConsoleKernel
         $schedule->command('sis:waitlists:offers --apply --limit=100 --every-section')->hourly()->onlyOneInstance();
         // After a term's census day ends, records census enrollment in batches; idle runs only check for due terms.
         $schedule->command('sis:census:snapshot --apply --limit=100')->everyMinute()->onlyOneInstance();
+        // After a grade or credit correction, opens office reviews of GPA standing it affects; never changes standing.
+        $schedule->command('sis:standing:correction-reviews --apply --limit=50')->everyMinute()->onlyOneInstance();
         // $schedule->command('queue:run')->everyMinute()->onlyOneInstance();
     }
 

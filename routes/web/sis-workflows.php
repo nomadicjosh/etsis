@@ -1069,6 +1069,14 @@ return static function (Psr7Router $router): void {
     $router->get('/sis/students/{student}/programs/{pursuit}/standing/receipts/{reference}/', [
         $standing, 'decisionReceipt',
     ])->name('sis.standing.decisionReceipt');
+    $standingReviews = \Application\Http\Controller\StandingCorrectionReviewsController::class;
+    $router->get('/sis/standing/correction-reviews/', [$standingReviews, 'page'])->name('sis.standing.reviews');
+    $router->get('/sis/standing/correction-reviews/{review}/', [$standingReviews, 'view'])
+        ->name('sis.standing.reviews.view');
+    $router->post('/sis/standing/correction-reviews/{review}/keep/', [$standingReviews, 'keep'])
+        ->name('sis.standing.reviews.keep');
+    $router->post('/sis/standing/correction-reviews/{review}/change/', [$standingReviews, 'change'])
+        ->name('sis.standing.reviews.change');
     $availability = \Application\Http\Controller\AdvisingAvailabilityController::class;
     $router->map(['POST'], '/sis/advising-booking-policy/{action}/', [
         \Application\Http\Controller\BookingPolicyController::class, 'handle',

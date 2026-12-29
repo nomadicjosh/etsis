@@ -477,6 +477,116 @@ final readonly class StudentStandingService
     }
 
     /**
+     * Record an office's changed standing for one period after a correction review, as a new decision in the same
+     * pursuit stream. The earlier decision and its GPA evidence stay in history. A closed pursuit uses the
+     * historical-correction event and duty. The caller owns the review record and passes its reasoned instruction.
+     *
+     * @return array{operation_id: string, version: int, status: string}
+     */
+    public function reviseForCorrectionReview(
+        EntityId $student,
+        EntityId $pursuit,
+        EntityId $period,
+        EntityId $definition,
+        #[\SensitiveParameter] string $reason,
+        int $expectedVersion,
+        EntityId $operation,
+        EntityId $review,
+    ): array {
+        $actor = $this->staff();
+        $this->reason($reason);
+        return $this->transactions->run(function () use (
+            $student,
+            $pursuit,
+            $period,
+            $definition,
+            $reason,
+            $expectedVersion,
+            $operation,
+            $review,
+            $actor,
+        ): array {
+            $this->students->lock($student);
+            [$s, $p] = $this->scope($student, $pursuit);
+            $closed = $p->status === 'closed';
+            $this->writable($s, $p, $closed);
+            $root = $this->ledger->load($student, $pursuit);
+            if ($root->playhead() !== $expectedVersion) {
+                throw new ConcurrentModificationException(
+                    \Codefy\Framework\Helpers\trans_html(
+                        'This standing changed after the review was opened. Reload it.'
+                    ),
+                );
+            }
+            $label = $this->records->definition($definition);
+            $found = false;
+            $rows = array_map(static function (array $row) use ($period, $label, &$found): array {
+                if ($row['id'] !== $period->value) {
+                    return $row;
+                }
+                $found = true;
+                return array_replace($row, [
+                    'definition_id' => $label['id'], 'code' => $label['code'], 'title' => $label['title'],
+                ]);
+            }, $root->rows());
+            if (!$found) {
+                throw new ConcurrentModificationException(
+                    \Codefy\Framework\Helpers\trans_html('This standing period is no longer recorded. Reload it.'),
+                );
+            }
+            $next = $this->validateRows($rows);
+            if ($next->rows === $root->rows()) {
+                throw new ValidationException([['field' => 'definition_id', 'message' =>
+                    \Codefy\Framework\Helpers\trans_html(
+                        'Choose a different standing, or keep the earlier standing.'
+                    )]]);
+            }
+            $this->lockDefinitions($next->rows);
+            $this->eligible($root->rows(), $next->rows);
+            $intent = hash('sha256', json_encode([
+                $student->value, $pursuit->value, 'standing-correction-review', $review->value, $next->rows,
+                trim($reason),
+            ], JSON_THROW_ON_ERROR));
+            $eventClass = $closed ? StudentStandingWasCorrected::class : StudentStandingWasRecorded::class;
+            $event = $eventClass::occur(
+                new StudentStandingId($pursuit->value),
+                [
+                    'student_id' => $student->value,
+                    'pursuit_id' => $pursuit->value,
+                    'operation_id' => $operation->value,
+                    'previous_operation_id' => $root->operation(),
+                    'before_hash' => new StandingPeriods($root->rows())->fingerprint(),
+                    'rows' => $next->rows,
+                    'intent' => $intent,
+                ] + ($closed ? ['historical_evidence' => true] : []),
+                ['__aggregate_type' => 'student_standing'],
+            )->withPlayhead($root->playhead() + 1);
+            $this->history->append(
+                $this->stream($pursuit),
+                $operation,
+                $root->playhead(),
+                new EventContext($actor, $this->clock->now(), $operation, reason: trim($reason)),
+                [$event],
+            );
+            $this->records->project($student, $pursuit, $next->rows);
+            $notification = $this->notifications->record($s, $p, $operation, $root->playhead() + 1);
+            $this->audit->record(
+                $actor,
+                $closed ? 'student.standing_corrected' : 'student.standing_recorded',
+                $student,
+            );
+            $this->staff($actor);
+            $verified = $this->ledger->latest($student, $pursuit);
+            if ($verified === null || $verified->event->payload()['operation_id'] !== $operation->value) {
+                throw new CorruptHistoryException();
+            }
+            $root->accept($verified);
+            $this->notifications->verify($notification);
+            return $root->receipt($operation, $actor, $intent) ?? throw new CorruptHistoryException();
+        });
+    }
+
+    /**
      * Read back a confirmed standing decision without recording anything.
      *
      * It runs the confirm's own input checks, lock, proof validation and replay match; a review that was never
