@@ -27,6 +27,8 @@ final class CommunicationsServiceProvider extends ContextServiceProvider
                 \Infrastructure\Communications\DefuseMessageCipher::class,
             \Domain\Communications\Service\MailTransport::class =>
                 \Infrastructure\Communications\ConfiguredMailTransport::class,
+            \Domain\Communications\Service\CalendarMailTransport::class =>
+                \Infrastructure\Communications\ConfiguredMailTransport::class,
         ];
     }
 

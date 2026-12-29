@@ -123,5 +123,6 @@ run twice, takes the access-state lock while adding permissions and refuses roll
 
 ## Not covered yet
 
-Appointment resources such as rooms, and external calendar invitations or reminders, are separate work an institution
-selects. Retention of audit entries, report captures and backups follows their own schedules.
+Appointment resources such as rooms, and external calendar invitations, are separate work an institution selects.
+Approved deletion also removes the appointments' [reminder delivery records](academic-advising.md#appointment-reminder-email),
+which hold no message and otherwise expire after 30 days. Retention of audit entries, report captures and backups follows their own schedules.

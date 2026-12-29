@@ -29,6 +29,10 @@ final class AdvisingServiceProvider extends ContextServiceProvider
                 \Infrastructure\Persistence\Repository\SqlAdvisingRetentionRepository::class,
             \Domain\Advising\Repository\AdvisingUpdatesRepository::class =>
                 \Infrastructure\Persistence\Repository\SqlAdvisingUpdatesRepository::class,
+            \Domain\Advising\Repository\AppointmentReminderRepository::class =>
+                \Infrastructure\Persistence\Repository\SqlAppointmentReminderRepository::class,
+            \Domain\Advising\Service\AppointmentReminderComposer::class =>
+                \Application\View\AppointmentReminderEmail::class,
         ];
     }
 }

@@ -18,6 +18,7 @@ final readonly class SqlAdvisingRetentionRepository implements AdvisingRetention
     private const string CHECKINS = 'sis_advising_checkins';
     private const string APPOINTMENTS = 'sis_advising_appointments';
     private const string UPDATES = 'sis_advising_updates';
+    private const string REMINDERS = 'sis_advising_appointment_reminders';
     private const string COPIES = 'sis_advising_recovery_copies';
     /** Registrations that count as enrollment: staff or self registered, or withdrawn after attending. */
     private const array ENROLLED = ['A', 'N', 'W'];
@@ -296,6 +297,10 @@ final readonly class SqlAdvisingRetentionRepository implements AdvisingRetention
         // Personal notices point at check-ins, so they go first.
         $updates = $this->sql->execute('DELETE FROM ' . $q(self::UPDATES) . $by, [$student->value]);
         $removedCheckins = $this->sql->execute('DELETE FROM ' . $q(self::CHECKINS) . $by, [$student->value]);
+        // Reminder delivery records point at appointments; they hold no message and are simply removed with them.
+        if ($this->sql->tableExists(self::REMINDERS)) {
+            $this->sql->execute('DELETE FROM ' . $q(self::REMINDERS) . $by, [$student->value]);
+        }
         $removedAppointments = $this->sql->execute('DELETE FROM ' . $q(self::APPOINTMENTS) . $by, [$student->value]);
         return ['checkins' => $removedCheckins, 'appointments' => $removedAppointments, 'updates' => $updates];
     }

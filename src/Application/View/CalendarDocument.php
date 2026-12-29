@@ -14,8 +14,13 @@ final class CalendarDocument
 {
     public const int MAX_BYTES = 2097152;
 
-    public function render(#[\SensitiveParameter] array $events, string $name, bool $private): string
-    {
+    /** $publish marks a file sent to someone (METHOD:PUBLISH), such as an emailed reminder. */
+    public function render(
+        #[\SensitiveParameter] array $events,
+        string $name,
+        bool $private,
+        bool $publish = false,
+    ): string {
         if (count($events) > 500) {
             throw new InvalidArgumentException('Use a bounded calendar and canonical URL.');
         }
@@ -36,6 +41,7 @@ final class CalendarDocument
             'VERSION:2.0',
             'PRODID:-//etSIS//Calendar//EN',
             'CALSCALE:GREGORIAN',
+            ...$publish ? ['METHOD:PUBLISH'] : [],
             'X-WR-CALNAME:' . $this->text($name),
         ];
         foreach ($properties as $line) {
