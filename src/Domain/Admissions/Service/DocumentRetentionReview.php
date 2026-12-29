@@ -127,7 +127,10 @@ final readonly class DocumentRetentionReview
                 'version' => $policy['version'],
                 'updated_at' => $policy['updated_at'] > 0 ? gmdate('Y-m-d\TH:i:s\Z', $policy['updated_at']) : null,
             ],
-            'queue' => array_map(fn (array $row): array => $this->item($row, $names), $rows),
+            'queue' => array_map(fn (array $row): array => [
+                ...$this->item($row, $names),
+                'can_dispose' => !$this->releasedHoldBy(new EntityId((string) $row['person_id']), $actor),
+            ], $rows),
             'next' => $next,
             'max_keep_years' => self::MAX_KEEP_YEARS,
             'today' => $this->today(),
@@ -184,6 +187,10 @@ final readonly class DocumentRetentionReview
         $years = $this->keepYears($action, $years);
         return $this->transactions->run(function () use ($actor, $queue, $version, $action, $reason, $years): array {
             [$row, $result] = $this->current($queue, $version, false);
+            $releaser = $this->releasedHoldBy(new EntityId((string) $row['person_id']), $actor);
+            if ($action === 'dispose' && $releaser) {
+                throw $this->separated();
+            }
             $operation = EntityId::generate();
             $token = $this->proof->issue(
                 'document-retention',
@@ -203,7 +210,7 @@ final readonly class DocumentRetentionReview
                 'review_token' => $token,
                 'action' => $action,
                 'keep_years' => $years,
-                'item' => $this->item([...$row, ...$this->fields($result)], $names),
+                'item' => [...$this->item([...$row, ...$this->fields($result)], $names), 'can_dispose' => !$releaser],
             ];
         });
     }
@@ -248,6 +255,9 @@ final readonly class DocumentRetentionReview
                 $this->revision($version, $years, $reason, $result['removable']),
             );
             $person = new EntityId((string) $row['person_id']);
+            if ($action === 'dispose' && $this->releasedHoldBy($person, $actor)) {
+                throw $this->separated();
+            }
             $policy = $this->records->policy();
             $now = $this->clock->now()->getTimestamp();
             $removed = 0;
@@ -614,6 +624,28 @@ final readonly class DocumentRetentionReview
     private function at(): string
     {
         return $this->clock->now()->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d\TH:i:s.u\Z');
+    }
+
+    /**
+     * Separation of duties, as in advising retention: whoever released this person's most recent person hold, or the
+     * most recent case hold on any of their applications, cannot also approve removing the documents. Keeping them
+     * longer stays allowed. The screen and the server use this same check.
+     */
+    private function releasedHoldBy(EntityId $person, EntityId $actor): bool
+    {
+        foreach ($this->records->applications($person) as $row) {
+            if ($this->holds->releasedBy($person, new EntityId((string) $row['id']), $actor)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private function separated(): AccessDeniedException
+    {
+        return new AccessDeniedException(trans(
+            'You released a document hold for this person, so another person must approve removing the documents.'
+        ));
     }
 
     private function changed(): string

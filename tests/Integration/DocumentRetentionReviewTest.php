@@ -258,6 +258,59 @@ final class DocumentRetentionReviewTest extends TestCase
         $this->rejects(fn () => $review->review($queue, 1, 'dispose', ' '), ValidationException::class);
     }
 
+    public function testWhoeverReleasedAHoldCannotApproveRemovalButCanKeepAndAnotherReviewerCanRemove(): void
+    {
+        $t = $this->fixture();
+        $this->upload($t);
+        $this->decide($t, '2026-09-01');
+        $review = $this->review($t);
+        $access = $t->f->campus->sis->access;
+        $releaser = $access->actor;
+        $this->at($t, '2029-10-01');
+        $reason = 'Fictional approved removal.';
+
+        // A removal reviewed before the hold is refused at confirmation once the same person released a hold.
+        $review->scan(50);
+        $queue = new EntityId($t->sql()->one(self::QUEUE, ['person_id' => $t->person->value])['id']);
+        self::assertTrue($review->page()['queue'][0]['can_dispose']);
+        $early = $review->review($queue, 1, 'dispose', $reason);
+        $this->hold($t, 'place', 'case');
+        $this->hold($t, 'release', 'case');
+        $this->rejects(
+            fn () => $review->confirm(
+                $queue,
+                1,
+                'dispose',
+                $reason,
+                new EntityId($early['operation_id']),
+                $early['review_token'],
+            ),
+            AccessDeniedException::class,
+        );
+        self::assertSame([], $t->sql()->rows(self::DECISIONS));
+
+        // The screen and the review step use the same check; keeping longer stays allowed for the releaser.
+        self::assertFalse($review->page()['queue'][0]['can_dispose']);
+        $this->rejects(fn () => $review->review($queue, 1, 'dispose', $reason), AccessDeniedException::class);
+        $kept = $review->review($queue, 1, 'keep', 'Fictional keep.', 1);
+        self::assertFalse($kept['item']['can_dispose']);
+
+        // A person hold released by the same reviewer counts too.
+        $this->hold($t, 'place');
+        $this->hold($t, 'release');
+        self::assertFalse($review->page()['queue'][0]['can_dispose']);
+
+        // Another reviewer sees Remove documents and the removal succeeds.
+        $access->actor = $t->f->campus->sis->user();
+        self::assertNotSame($releaser->value, $access->actor->value);
+        self::assertTrue($review->page()['queue'][0]['can_dispose']);
+        $reviewed = $review->review($queue, 1, 'dispose', $reason);
+        self::assertTrue($reviewed['item']['can_dispose']);
+        $operation = new EntityId($reviewed['operation_id']);
+        $review->confirm($queue, 1, 'dispose', $reason, $operation, $reviewed['review_token']);
+        self::assertSame('dispose', $t->sql()->rows(self::DECISIONS)[0]['action']);
+    }
+
     public function testKeepingLongerLeavesTheListUntilTheExtraTimeHasPassed(): void
     {
         $t = $this->fixture();
@@ -455,13 +508,13 @@ final class DocumentRetentionReviewTest extends TestCase
         $decisions->commit($t->f->application, $review['review_token']);
     }
 
-    private function hold(object $t, string $action): void
+    private function hold(object $t, string $action, string $scope = 'person'): void
     {
         $holds = $t->f->documentHolds();
         $application = $t->f->application;
         $review = $holds->review(
             $application,
-            'person',
+            $scope,
             $action,
             $holds->listing($application)['revision'],
             'Fictional preservation review.',
@@ -469,7 +522,7 @@ final class DocumentRetentionReviewTest extends TestCase
         $holds->confirm(
             $application,
             new EntityId($review['operation_id']),
-            'person',
+            $scope,
             $action,
             $review['revision'],
             $review['reason'],

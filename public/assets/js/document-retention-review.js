@@ -32,7 +32,7 @@
                 && (i.name === null || typeof i.name === 'string') && (i.institutional_id === null || typeof i.institutional_id === 'string')
                 && ['applicant', 'student'].includes(i.basis) && optionalDay(i.last_enrolled_on) && optionalDay(i.decided_on)
                 && DAY.test(i.latest_upload_on ?? '') && DAY.test(i.earliest_upload_on ?? '') && DAY.test(i.eligible_on ?? '')
-                && count(i.documents) && count(i.removable);
+                && count(i.documents) && count(i.removable) && typeof i.can_dispose === 'boolean';
         }
         function validPage(d) {
             return d && d.policy && Number.isInteger(d.policy.applicant_years) && Number.isInteger(d.policy.student_years)
@@ -148,12 +148,20 @@
         function card(item, data, version) {
             const headingId = 'document-retention-' + item.id;
             const li = node('li', { class: 'surface p-3', 'aria-labelledby': headingId, 'data-queue': item.id });
-            const actions = node('div', { class: 'd-flex flex-wrap gap-2' },
-                node('button', { type: 'button', class: 'btn btn-outline-danger', 'aria-label': fill(l.dispose_for, { name: name(item) }),
-                    onclick: event => open(item, 'dispose', li, event.currentTarget, data, version) }, l.dispose),
-                node('button', { type: 'button', class: 'btn btn-outline-primary', 'aria-label': fill(l.keep_for, { name: name(item) }),
-                    onclick: event => open(item, 'keep', li, event.currentTarget, data, version) }, l.keep));
-            li.append(node('h3', { id: headingId, class: 'h6 text-break' }, name(item)), ...details(item), actions);
+            const keep = node('button', { type: 'button', class: 'btn btn-outline-primary', 'aria-label': fill(l.keep_for, { name: name(item) }),
+                onclick: event => open(item, 'keep', li, event.currentTarget, data, version) }, l.keep);
+            const actions = node('div', { class: 'd-flex flex-wrap gap-2' });
+            let note = null;
+            if (item.can_dispose) {
+                actions.append(node('button', { type: 'button', class: 'btn btn-outline-danger', 'aria-label': fill(l.dispose_for, { name: name(item) }),
+                    onclick: event => open(item, 'dispose', li, event.currentTarget, data, version) }, l.dispose));
+            } else {
+                // Separation of duties: the server refuses removal by whoever released this person's hold.
+                note = node('p', { id: headingId + '-separated', class: 'mb-2' }, l.dispose_separated);
+                keep.setAttribute('aria-describedby', note.id);
+            }
+            actions.append(keep);
+            li.append(node('h3', { id: headingId, class: 'h6 text-break' }, name(item)), ...details(item), ...(note ? [note] : []), actions);
             return li;
         }
 
@@ -202,6 +210,7 @@
                 } catch (failure) {
                     if (task !== mine || !current(version)) return;
                     set.disabled = false;
+                    if (action === 'dispose' && failure.status === 403) { await load(cursor, l.dispose_separated); return; }
                     failed(failure, () => reason.invalid(l.invalid));
                 }
             });
@@ -233,6 +242,7 @@
                         return;
                     }
                     mine.locked = false;
+                    if (action === 'dispose' && failure.status === 403) { await load(cursor, l.dispose_separated); return; }
                     failed(failure, () => { announce(l.invalid, true); back.disabled = false; });
                 }
             }

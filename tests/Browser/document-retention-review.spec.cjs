@@ -10,7 +10,7 @@ function item(id, overrides = {}) {
     return {
         id, version: 2, person_id: PERSON, name: 'Avery Fictional', institutional_id: 'FIC-1001', basis: 'applicant',
         last_enrolled_on: null, decided_on: '2026-09-01', latest_upload_on: '2026-08-10', earliest_upload_on: '2026-08-01',
-        eligible_on: '2029-09-01', documents: 3, removable: 2, ...overrides,
+        eligible_on: '2029-09-01', documents: 3, removable: 2, can_dispose: true, ...overrides,
     };
 }
 function pageData(state) {
@@ -44,6 +44,10 @@ async function setup(page, options = {}) {
         if (match) {
             const target = state.queue.find(q => q.id === match[1]);
             if (options.stale && match[2] === 'review') return route.fulfill({ status: 409, json: {} });
+            if (options.separated && data.action === 'dispose') {
+                state.queue = state.queue.map(q => q.id === match[1] ? { ...q, can_dispose: false } : q);
+                return route.fulfill({ status: 403, json: { error: 'FICTIONAL PRIVATE DETAIL' } });
+            }
             if (match[2] === 'review') {
                 return route.fulfill({ json: { operation_id: OPERATION, review_token: 'fictional-token', action: data.action, keep_years: data.keep_years ?? 0, item: target } });
             }
@@ -158,4 +162,24 @@ test('periods are validated and saved, a stale review refreshes, denial hides de
     await expect(denied.locator('#document-retention-status')).toHaveText('You do not have access to document retention review.');
     await expect(denied.locator('#document-retention')).not.toContainText('FICTIONAL PRIVATE DETAIL');
     expect(g.errors).toEqual([]);
+});
+
+test('whoever released a hold sees only Keep longer with the reason, and a late refusal refreshes the list', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 800 });
+    const f = await setup(page, { queue: [item(QUEUE, { can_dispose: false }), item(SECOND, { name: 'Blake Example' })], separated: true });
+    const first = page.locator(`[data-queue="${QUEUE}"]`);
+    await expect(first.getByRole('button', { name: 'Remove documents for Avery Fictional' })).toHaveCount(0);
+    await expect(first).toContainText('You released a document hold for this person, so another person must approve removing the documents.');
+    const keep = first.getByRole('button', { name: 'Keep documents longer for Avery Fictional' });
+    await expect(keep).toHaveAttribute('aria-describedby', `document-retention-${QUEUE}-separated`);
+    await accessible(page);
+    // A hold released after the list loaded: the server refuses and the refreshed list explains why.
+    await page.getByRole('button', { name: 'Remove documents for Blake Example' }).click();
+    await page.locator('#document-retention-reason').fill('Fictional removal.');
+    await page.getByRole('button', { name: 'Review' }).click();
+    await expect(status(page)).toContainText('another person must approve removing the documents');
+    await expect(page.getByRole('button', { name: 'Remove documents for Blake Example' })).toHaveCount(0);
+    await expect(page.locator('#document-retention')).not.toContainText('FICTIONAL PRIVATE DETAIL');
+    expect(writes(f.calls).map(call => call.data.action)).toEqual(['dispose']);
+    expect(f.errors).toEqual([]);
 });

@@ -62,6 +62,20 @@ final readonly class AdmissionDocumentHoldService
         return $state['person']['active'] || $state['case']['active'];
     }
 
+    /**
+     * Whether $actor released the most recent person hold or the most recent case hold for this application.
+     * Retention review uses it for separation of duties; caller verifies authority and the canonical person.
+     */
+    public function releasedBy(EntityId $person, EntityId $application, EntityId $actor): bool
+    {
+        foreach ($this->state($person, $application) as $hold) {
+            if (!$hold['active'] && ($hold['released_by'] ?? null) === $actor->value) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /** Internal bounded source reference; caller verifies authority and the canonical person/application. */
     public function preservationReference(EntityId $person, EntityId $application): string
     {

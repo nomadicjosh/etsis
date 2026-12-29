@@ -94,6 +94,12 @@ application's **Documents** panel and use **Document preservation**: an applicat
 files, and a person hold keeps every admissions file of that person, including later uploads. A per-file hold under
 **File controls** keeps one file. A person hold keeps the person off the list.
 
+**Separation of duties:** as in advising record retention, the staff member who released the person's most recent
+person hold, or the most recent application hold on any of their applications, cannot approve removing that person's
+documents. **Remove documents** is not offered to them; the screen explains why, and the server refuses it at review and
+again at confirmation. Another person must approve the removal. They can still choose **Keep longer**. Per-file holds
+record no releasing staff member, so they don't count.
+
 ## Permissions
 
 The screen and every decision need workspace entry (`admin:dashboard`), `sis:admissions:manage` and the protected

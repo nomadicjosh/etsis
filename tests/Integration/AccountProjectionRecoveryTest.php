@@ -55,7 +55,9 @@ final class AccountProjectionRecoveryTest extends TestCase
         $path = $f->directory . '/' . $id->value . '.stage';
         self::assertSame(0600, fileperms($path) & 0777);
         $bytes = file_get_contents($path);
-        foreach (['12000', 'amount_minor', $f->account->studentId()->value, 'Fictional attributed'] as $private) {
+        self::assertNoPlaintextAmount($bytes);
+        self::assertStringNotContainsString('12000', json_encode($result, JSON_THROW_ON_ERROR));
+        foreach (['amount_minor', $f->account->studentId()->value, 'Fictional attributed'] as $private) {
             self::assertStringNotContainsString($private, $bytes);
             self::assertStringNotContainsString($private, json_encode($result, JSON_THROW_ON_ERROR));
         }
@@ -117,9 +119,18 @@ final class AccountProjectionRecoveryTest extends TestCase
         self::assertSame($facts, $f->facts());
         self::assertSame($rows, $f->projections());
         $receipt = $f->sis->sql->rows('sis_account_projection_repairs')[0];
-        self::assertStringNotContainsString('12000', $receipt['sealed_result']);
+        self::assertNoPlaintextAmount($receipt['sealed_result']);
         $f->sis->sql->update('sis_account_projection_repairs', ['completed_at' => '2000-01-01'], ['id' => $id->value]);
         $this->rejected(fn() => $f->service()->apply($id), CorruptHistoryException::class);
+    }
+
+    /**
+     * Sealed output is hex ciphertext, so the digits "12000" can appear in it by chance. A leaked plaintext
+     * amount would sit next to a non-hex character such as a JSON delimiter, which ciphertext never contains.
+     */
+    private static function assertNoPlaintextAmount(string $sealed): void
+    {
+        self::assertDoesNotMatchRegularExpression('/[^0-9a-f]12000|12000[^0-9a-f]/i', $sealed);
     }
 
     public static function absentProjections(): array

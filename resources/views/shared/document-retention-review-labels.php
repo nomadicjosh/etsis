@@ -53,6 +53,10 @@ return [
     'counts' => trans('Documents kept: {documents}. Ready to remove: {removable}.'),
     'dispose' => trans('Remove documents'),
     'dispose_for' => trans('Remove documents for {name}'),
+    'dispose_separated' => trans(
+        'You released a document hold for this person, so another person must approve removing the documents. '
+        . 'You can still keep them longer.'
+    ),
     'keep' => trans('Keep longer'),
     'keep_for' => trans('Keep documents longer for {name}'),
     'dispose_heading' => trans('Remove these documents'),
