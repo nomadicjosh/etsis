@@ -39,6 +39,7 @@ final readonly class SisMappedImportController
             $data["delimiter"] ?? ",",
             $data["choices"] ?? [],
             CatalogImportTarget::from($data["target"] ?? "course"),
+            $data["mode"] ?? "add",
         ));
         $id = EntityId::generate();
         $secret = ImportReviewSecret::generate();
@@ -68,7 +69,8 @@ final readonly class SisMappedImportController
             (array_key_exists("target", $data) &&
                 (!is_string($data["target"]) || CatalogImportTarget::tryFrom($data["target"]) === null)) ||
             (isset($data["delimiter"]) && !is_string($data["delimiter"])) ||
-            (isset($data["choices"]) && (!is_array($data["choices"]) || !array_is_list($data["choices"])))
+            (isset($data["choices"]) && (!is_array($data["choices"]) || !array_is_list($data["choices"]))) ||
+            (isset($data["mode"]) && !in_array($data["mode"], ["add", "update"], true))
         ) {
             throw new InvalidArgumentException("CSV and mapping are required.");
         }
@@ -79,7 +81,7 @@ final readonly class SisMappedImportController
         }
 
         return array_intersect_key($data, array_flip([
-            "source", "csv", "mapping", "delimiter", "choices", "target",
+            "source", "csv", "mapping", "delimiter", "choices", "target", "mode",
         ]));
     }
 }

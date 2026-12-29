@@ -22,9 +22,14 @@ use Domain\Shared\ValueObject\EntityId;
 use InvalidArgumentException;
 use PDOException;
 
+use function Codefy\Framework\Helpers\trans;
+
 /** Reviewed draft imports and external identity reconciliation; publication remains a separate decision. */
 final readonly class MappedImportService
 {
+    public const string ADD = 'add';
+    public const string UPDATE = 'update';
+
     public function forAccess(StudentAccess $access): self
     {
         return new self(
@@ -60,9 +65,11 @@ final readonly class MappedImportService
         string $delimiter = ",",
         array $choices = [],
         CatalogImportTarget $target = CatalogImportTarget::Course,
+        string $mode = self::ADD,
     ): array {
         $actor = $this->actor();
         $this->source($source);
+        self::mode($mode);
         $source = strtolower($source);
         $prepared = $this->mapper->prepare($csv, $mapping, $delimiter, $target);
         $rows = $prepared["rows"];
@@ -72,7 +79,15 @@ final readonly class MappedImportService
             return $prepared + ["plan" => [], "review_token" => null];
         }
         $selected = $this->choices($rows, $choices);
-        $plan = $this->plan($rows, $this->repository->inspect($source, $rows), $selected);
+        $snapshot = $this->repository->inspect($source, $rows);
+        $plan = $mode === self::UPDATE
+        ? $this->updatePlan(
+            $rows,
+            $snapshot,
+            $this->repository->current($target, self::mappedIds($snapshot, $target)),
+            $selected,
+        )
+        : $this->plan($rows, $snapshot, $selected);
         $prepared["ready"] = $plan["summary"]["match"] === 0 && $plan["summary"]["conflict"] === 0;
         $token = null;
         if ($prepared["ready"]) {
@@ -84,7 +99,7 @@ final readonly class MappedImportService
                         "actor_id" => $actor->value,
                         "operation_id" => EntityId::generate()->value,
                         "source" => $source,
-                        "request_hash" => $this->hash([$source, $prepared["fingerprint"], $selected]),
+                        "request_hash" => $this->requestHash($source, $prepared["fingerprint"], $selected, $mode),
                         "plan_hash" => $this->hash($plan),
                         "issued_at" => $now,
                         "expires_at" => $now + 1200,
@@ -94,7 +109,7 @@ final readonly class MappedImportService
             );
         }
         $this->actor($actor);
-        return $prepared + $plan + ["review_token" => $token, "review_minutes" => 20];
+        return $prepared + $plan + ["review_token" => $token, "review_minutes" => 20, "mode" => $mode];
     }
 
     /** @param array<string,int> $mapping
@@ -108,9 +123,11 @@ final readonly class MappedImportService
         string $delimiter = ",",
         array $choices = [],
         CatalogImportTarget $target = CatalogImportTarget::Course,
+        string $mode = self::ADD,
     ): array {
         $actor = $this->actor();
         $this->source($source);
+        self::mode($mode);
         $source = strtolower($source);
         $prepared = $this->mapper->prepare($csv, $mapping, $delimiter, $target);
         if (!$prepared["ready"]) {
@@ -118,7 +135,7 @@ final readonly class MappedImportService
         }
         $rows = $prepared["rows"];
         $selected = $this->choices($rows, $choices);
-        $request = $this->hash([$source, $prepared["fingerprint"], $selected]);
+        $request = $this->requestHash($source, $prepared["fingerprint"], $selected, $mode);
         $ticket = $this->ticket($token, $source, $actor, $request, $target);
         $operation = new EntityId($ticket["operation_id"]);
         return $this->transactions->run(function () use (
@@ -130,6 +147,7 @@ final readonly class MappedImportService
             $operation,
             $actor,
             $target,
+            $mode,
         ): array {
             $this->actor($actor);
             $old = $this->operations->operation($operation);
@@ -182,7 +200,14 @@ final readonly class MappedImportService
                     $snapshot["references"][$key][] = $reference;
                 }
             }
-            $plan = $this->plan($rows, $snapshot, $selected);
+            if ($mode === self::UPDATE) {
+                // Lock the mapped records, then read their current publication state under that lock.
+                $mapped = self::mappedIds($snapshot, $target);
+                $this->repository->lockRecords($mapped, true, $target);
+                $plan = $this->updatePlan($rows, $snapshot, $this->repository->current($target, $mapped), $selected);
+            } else {
+                $plan = $this->plan($rows, $snapshot, $selected);
+            }
             if (!hash_equals($ticket["plan_hash"], $this->hash($plan))) {
                 throw new ConcurrentModificationException(
                     "The reviewed catalog matches changed. Review the import again.",
@@ -201,6 +226,11 @@ final readonly class MappedImportService
                         $id = $this->repository->create($source, $row, $action["references"]);
                         $written[] = [$id, $row, $action];
                         $this->audit->record($actor, $target->value . ".imported", $id);
+                    } elseif ($action["action"] === "update") {
+                        $id = new EntityId($action[$target->idField()]);
+                        $this->repository->update($source, $row, $id);
+                        $written[] = [$id, $row, $action];
+                        $this->audit->record($actor, $target->value . ".import_updated", $id);
                     } elseif ($action["action"] === "link") {
                         $id = new EntityId($action[$target->idField()]);
                         $this->repository->link($source, $row, $id);
@@ -225,7 +255,8 @@ final readonly class MappedImportService
             $result = [
                 "operation_id" => $operation->value,
                 "imported" => $plan["summary"]["create"],
-                "linked" => $plan["summary"]["link"],
+                // Updates from the same source are reported with links: both change no source identity.
+                "linked" => $plan["summary"]["link"] + ($plan["summary"]["update"] ?? 0),
                 "skipped" => $plan["summary"]["skip"],
                 "omitted" => $plan["summary"]["omitted"],
                 "total" => count($rows),
@@ -498,6 +529,143 @@ final readonly class MappedImportService
             : []);
         }
         return ["plan" => $plan, "summary" => $counts];
+    }
+
+    /**
+     * "Update records from this source": only rows this source imported before, only working definitions, and
+     * only names and working details. Codes, classifications and published or active records are conflicts.
+     * @param list<CatalogImportRow> $rows
+     * @param array<string,mixed> $snapshot
+     * @param array<string,array<string,mixed>> $current
+     * @param array<string,array<string,mixed>> $choices
+     * @return array{plan:list<array<string,mixed>>,summary:array<string,int>}
+     */
+    private function updatePlan(array $rows, array $snapshot, array $current, array $choices): array
+    {
+        $plan = [];
+        $counts = array_fill_keys(["create", "link", "update", "skip", "omitted", "match", "conflict"], 0);
+        foreach ($rows as $row) {
+            $target = $row->target;
+            $idField = $target->idField();
+            $choice = $choices["external:" . $row->externalId] ?? null;
+            $mapping = $snapshot["mappings"]["external:" . strtolower($row->externalId)] ?? null;
+            $record = $mapping !== null && !($mapping["ambiguous"] ?? false)
+            ? ($current[$mapping[$idField]] ?? null) : null;
+            $resolved = $this->resolveReferences($row, $snapshot["references"]);
+            $changes = [];
+            $action = "conflict";
+            if (($choice["action"] ?? null) === "skip") {
+                $action = "omitted";
+                $message = trans("Left out of this import.");
+            } elseif ($choice !== null) {
+                $message = trans("Update mode does not link records. Remove the link choice.");
+            } elseif ($mapping === null) {
+                $action = "omitted";
+                $message = trans("This source has not imported this record before. Update mode never creates records.");
+            } elseif (($mapping["ambiguous"] ?? false) || $mapping["external_id"] !== $row->externalId) {
+                $message = trans("Recorded source IDs differ only by letter case. Correct the source file.");
+            } elseif ($record === null) {
+                $message = trans("The record imported from this source is no longer available.");
+            } elseif (hash_equals($mapping["content_hash"], $row->fingerprint())) {
+                $action = "skip";
+                $message = trans("No changes since this source was last imported.");
+            } elseif (!$target->isReference() && $record["published"]) {
+                $message = trans(
+                    "This definition is published or active. " .
+                    "Change it in the catalog editor and publish a new version.",
+                );
+            } elseif ($target->isReference() && !(bool) $record["active"]) {
+                $message = trans("This reference is retired. Imports never change retired references.");
+            } elseif ($record["code"] !== $row->code) {
+                $message = trans("Code changes are not imported. Change the code in the catalog editor.");
+            } elseif ($resolved["errors"] !== []) {
+                $message = trans("Resolve the catalog classifications or leave this row out.") . " " .
+                implode(" ", $resolved["errors"]);
+            } else {
+                $same = true;
+                foreach ($resolved["references"] as $kind => $reference) {
+                    $same = $same && ($record[$kind . "_id"] ?? null) === $reference["id"];
+                }
+                $fields = ["title" => [$record["title"], $row->title]];
+                if ($target === CatalogImportTarget::Course) {
+                    $fields["credits_milli"] = [(int) $record["credits_milli"], $row->creditsMilli];
+                    if ($row->numberMapped) {
+                        $fields["course_number"] = [$record["course_number"] ?? null, $row->courseNumber];
+                    }
+                }
+                if ($target === CatalogImportTarget::Program && $row->descriptionMapped) {
+                    $fields["description"] = [$record["description"] ?? null, $row->description];
+                }
+                foreach ($fields as $field => [$before, $after]) {
+                    if ($before !== $after) {
+                        $changes[] = ["field" => $field, "before" => $before, "after" => $after];
+                    }
+                }
+                if (!$same) {
+                    $message = trans("Classification changes are made in the catalog editor. Leave this row out.");
+                } elseif ($changes === []) {
+                    // Only the source fingerprint changed (for example, an unmapped column); nothing to apply.
+                    $action = "skip";
+                    $message = trans("No changes to apply.");
+                } else {
+                    $action = "update";
+                    $message = trans("Update this working definition from the source.");
+                }
+            }
+            ++$counts[$action];
+            $matched = $record === null ? null : ["id" => $record["id"], "code" => $record["code"],
+                "title" => $record["title"]] + ($target === CatalogImportTarget::Course
+                    ? ["credits_milli" => (int) $record["credits_milli"], "active" => (bool) $record["active"],
+                        "course_number" => $record["course_number"] ?? null]
+                    : ($target->isReference() ? ["active" => (bool) $record["active"]]
+                        : ["description" => $record["description"] ?? null]));
+            $plan[] = [
+                "row" => $row->row,
+                "external_id" => $row->externalId,
+                "code" => $row->code,
+                "title" => $row->title,
+                "credits_milli" => $row->creditsMilli,
+                "action" => $action,
+                $idField => $record["id"] ?? null,
+                "matched_" . $target->value => $matched,
+                "message" => $message,
+                "source_references" => $row->references,
+                "references" => $resolved["references"],
+                "reference_errors" => $resolved["errors"],
+                "changes" => $changes,
+            ] + ($row->numberMapped ? ["course_number" => $row->courseNumber, "number_mapped" => true] : []) +
+            ($target === CatalogImportTarget::Program
+            ? ["description" => $row->description, "description_mapped" => $row->descriptionMapped]
+            : []);
+        }
+        return ["plan" => $plan, "summary" => $counts];
+    }
+
+    /** @return list<string> */
+    private static function mappedIds(array $snapshot, CatalogImportTarget $target): array
+    {
+        $ids = [];
+        foreach ($snapshot["mappings"] as $mapping) {
+            if (!($mapping["ambiguous"] ?? false) && is_string($mapping[$target->idField()] ?? null)) {
+                $ids[] = $mapping[$target->idField()];
+            }
+        }
+        return $ids;
+    }
+
+    private static function mode(string $mode): void
+    {
+        if (!in_array($mode, [self::ADD, self::UPDATE], true)) {
+            throw new InvalidArgumentException(trans("Choose to add new records or update records from this source."));
+        }
+    }
+
+    /** The add-mode request keeps its earlier shape; update mode is bound into the review. */
+    private function requestHash(string $source, string $fingerprint, array $selected, string $mode): string
+    {
+        return $this->hash($mode === self::ADD
+            ? [$source, $fingerprint, $selected]
+            : [$source, $fingerprint, $selected, $mode]);
     }
 
     /** @param array<string,list<array<string,mixed>>> $available

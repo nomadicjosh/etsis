@@ -63,7 +63,8 @@ final class IsirBackgroundImportTest extends TestCase
             $people,
             $f->roles,
             $accounts,
-            \Tests\Support\PhotoFixture::imports($s)
+            \Tests\Support\PhotoFixture::imports($s),
+            $s->studentImports(),
         );
         $processor = new IsirImportProcessor($ordinary, $f->service, $f->roles, $accounts, $inbox);
         $repo = new SqlImportQueueRepository($s->sql);

@@ -25,6 +25,7 @@ final readonly class PreviewMappedImportQueryHandler implements QueryHandler
             $query->delimiter,
             $query->choices,
             $query->target,
+            $query->mode,
         );
     }
 }

@@ -395,6 +395,24 @@ return static function (Psr7Router $router): void {
         [\Application\Http\Controller\SisPersonImportController::class, 'commit']
     )
         ->name('sis.import.people.commit');
+    $router->post('/sis/imports/students/preview/', [
+        \Application\Http\Controller\SisStudentImportController::class, 'preview',
+    ])->name('sis.import.students.preview');
+    $router->post('/sis/imports/students/commit/', [
+        \Application\Http\Controller\SisStudentImportController::class, 'commit',
+    ])->name('sis.import.students.commit');
+    $router->map(['GET'], '/sis/imports/students/records/', [
+        \Application\Http\Controller\SisStudentImportController::class, 'page',
+    ])->name('sis.import.students.records');
+    $router->post('/sis/imports/students/records/{id}/verify/', [
+        \Application\Http\Controller\SisStudentImportController::class, 'verify',
+    ])->name('sis.import.students.verify');
+    $router->post('/sis/imports/students/records/{id}/reject/', [
+        \Application\Http\Controller\SisStudentImportController::class, 'reject',
+    ])->name('sis.import.students.reject');
+    $router->post('/sis/imports/students/jobs/{id}/verify/', [
+        \Application\Http\Controller\SisStudentImportController::class, 'verifyJob',
+    ])->name('sis.import.students.verify-job');
     $router->map(
         ['POST'],
         '/sis/imports/commit/',

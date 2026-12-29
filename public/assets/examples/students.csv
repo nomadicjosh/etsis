@@ -1,0 +1,4 @@
+stuID,fname,lname,email,acadProgCode,startTerm,endTerm,currStatus,altID
+L-1001,Avery,Quill,avery.quill@example.test,BSCS,2026FA,,A,
+L-1002,Blair,Okafor,blair.okafor@example.test,BSCS,2025FA,2026SP,W,
+L-1003,Casey,Lindqvist,casey.lindqvist@example.test,BSCS,2022FA,2026SP,G,

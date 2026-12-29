@@ -36,6 +36,21 @@ final readonly class PersonProfileEditor
     ) {
     }
 
+    /** Explicit command scope for server workers; never changes the session or container binding. */
+    public function forAccess(StudentAccess $access): self
+    {
+        return new self(
+            $this->people,
+            $this->profiles,
+            $this->users,
+            $this->accounts->forAccess($access),
+            $access,
+            $this->transactions,
+            $this->audit,
+            $this->history,
+        );
+    }
+
     /** @return array{person: Person, revision: string, version: int} */
     public function view(EntityId $id): array
     {

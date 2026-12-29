@@ -22,6 +22,12 @@ final readonly class UserAccountAccess
     ) {
     }
 
+    /** Explicit command scope for server workers; never changes the session or container binding. */
+    public function forAccess(StudentAccess $access): self
+    {
+        return new self($this->repository, $access, $this->transactions);
+    }
+
     /** @template T
      * @param Closure():T $operation
      * @return T

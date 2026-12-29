@@ -64,6 +64,7 @@ window.createWorkspaceImports = function (ui) {
         skip: "Previously imported",
         omitted: "Left out",
         conflict: "Conflict",
+        update: importLabels.mode_update_action,
     };
     const reset = () => {
         serial++;
@@ -103,6 +104,7 @@ window.createWorkspaceImports = function (ui) {
         return {
             target: one("#import-target").value,
             source: one("#import-source").value,
+            mode: one("#import-mode").value,
             csv: state.csv,
             mapping: { ...state.mapping },
             delimiter: one("#import-delimiter").value === "tab" ? "\t" : one("#import-delimiter").value,
@@ -119,7 +121,7 @@ window.createWorkspaceImports = function (ui) {
         && state.preview.review_token && state.preview.plan?.length > 0 && state.preview.target === state.reviewedRequest?.target;
     function synchronize() {
         all(
-            "[data-import-back], #import-inspect, #import-review, #import-refresh, #import-again, #import-reference-subjects, #import-reference-classes, #import-reference-program-fields, #import-reference-campus, #import-reference-award, .import-choice-action, #import-target, #import-source, #import-file, #import-delimiter, #import-mapping select, #import-plan-filter, #import-plan-search",
+            "[data-import-back], #import-inspect, #import-review, #import-refresh, #import-again, #import-reference-subjects, #import-reference-classes, #import-reference-program-fields, #import-reference-campus, #import-reference-award, .import-choice-action, #import-target, #import-mode, #import-source, #import-file, #import-delimiter, #import-mapping select, #import-plan-filter, #import-plan-search",
         ).forEach((control) => {
             control.disabled = busy || state.confirmation !== null;
         });
@@ -237,6 +239,17 @@ window.createWorkspaceImports = function (ui) {
                 ),
                 node("p", { class: "mb-1" }, row.message),
             );
+            if (row.changes?.length) {
+                const changes = node("ul", { class: "mb-1" });
+                for (const change of row.changes) {
+                    const field = importLabels[`field_${change.field}`] || change.field;
+                    const show = value => value === null || value === "" ? importLabels.not_specified
+                        : change.field === "credits_milli" ? number(value / 1000) : String(value);
+                    changes.append(node("li", {}, importLabels.change_line
+                        .replace("{field}", field).replace("{before}", show(change.before)).replace("{after}", show(change.after))));
+                }
+                review.append(node("p", { class: "form-text mb-0" }, importLabels.changes_heading), changes);
+            }
             const matched = row[`matched_${target()}`];
             if (matched)
                 review.append(
@@ -337,6 +350,7 @@ window.createWorkspaceImports = function (ui) {
                 ? [
                       [reference() ? "New entries" : "New drafts", summary.create],
                       ["Approved links", summary.link],
+                      ...(summary.update === undefined ? [] : [[importLabels.mode_update_action, summary.update]]),
                       ["Prior imports", summary.skip],
                       ["Left out", summary.omitted],
                       ["Needs attention", summary.match + summary.conflict],
@@ -636,7 +650,20 @@ window.createWorkspaceImports = function (ui) {
         step(1);
         synchronize();
     });
+    one("#import-mode").addEventListener("change", () => {
+        if (busy) return;
+        // A different mode is a different review; start again from the file.
+        reset();
+        one("#import-file").value = "";
+        step(1);
+        synchronize();
+    });
     one("#import-people").hidden = !can("sis:person:manage");
+    const studentImporter = can("sis:import:manage") && can("sis:person:manage") && can("sis:registration:manage");
+    one("#import-students").hidden = !studentImporter || !ui.students;
+    one("#imported-students").hidden = !can("sis:student:read") || !ui.students;
+    action("#import-students", () => ui.students.open());
+    action("#imported-students", () => ui.students.review());
     one("#import-photos").hidden = !(can("sis:person:manage") && can("sis:person:photo:manage"));
     action("#import-photos", () => ui.photoImports.open());
     action("#import-people", () => jobs.people());

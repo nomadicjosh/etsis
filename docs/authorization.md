@@ -203,6 +203,10 @@ The [institution name](campus-portal.md#name-the-institution), the [optional sec
 
 [Term census enrollment](enrollment-load.md#term-census-enrollment) adds no permission. Setting, changing or clearing a term's census date uses `sis:catalog:manage` with workspace entry; viewing a census, its student list and the Report Studio **Census enrollment** source uses `sis:student:read`. Recording the census is a scheduled task with no signed-in actor.
 
+## Student history import
+
+[Student history import](catalog-imports.md#import-students) adds no permission. Importing or updating imported students needs `sis:import:manage`, `sis:person:manage` and `sis:registration:manage` together; assigning a supplied institutional ID also needs `sis:person:assign-id`, and a name change in update mode also needs the account editing duty. Listing imported records needs `sis:student:read`, and opening the list is audited. Verifying or rejecting a record, one at a time or for a whole import, needs `sis:registration:manage` and `sis:student:read`, with a reason. Server batches recheck the submitting account's current permissions.
+
 ## 1098-T figures
 
 [1098-T figures](1098-t-figures.md) need `sis:student:read`, `sis:finance:read` and `sis:finance:tax-forms` together. That covers:

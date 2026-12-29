@@ -1,6 +1,6 @@
 # Reviewed imports
 
-**Import data** uses one mapping, reconciliation and confirmation workflow for courses, academic programs and catalog reference lists. Imports create working definitions/reference entries or explicitly link existing identities; they never overwrite catalog definitions or publish academic requirements. All actual imports run on the server after a reviewed request is queued. The same screen also provides [create-only people intake](#import-people). All examples use fictional data.
+**Import data** uses one mapping, reconciliation and confirmation workflow for courses, academic programs and catalog reference lists. Imports create working definitions/reference entries or explicitly link existing identities. The separate [update mode](#update-records-from-this-source) changes only working definitions and reference names that the same source imported before; imports never change published definitions or publish academic requirements. All actual imports run on the server after a reviewed request is queued. The same screen also provides [create-only people intake](#import-people) and [student history import](#import-students). All examples use fictional data.
 
 ## Choose and map a file
 
@@ -89,6 +89,62 @@ Names must be printable text up to 191 characters. Every person requires a valid
 **Queue import** creates a server job. Each accepted row uses the ordinary person/account creation workflow: one canonical person, one linked basic sign-in account, a private password-setup notice awaiting delivery, and genuine protected creation history. It creates no student, employment or faculty capability, enrollments, imported historical facts or elevated grants. Names and creation reasons remain subject to their normal protected history/receipt controls. The queue does not send password email directly; the existing account-setup sender handles private delivery separately.
 
 A fictional intake passed in SQLite, PostgreSQL and MariaDB. Admissions used the imported Person for a new application, verified admission and matriculation, and registered one billed course. The original account, profile history and pending setup notice stayed in place. Resubmitting the completed import left the later enrollment and charge intact. This exercise begins with a new-person intake. Earlier institutional student, academic and financial records still require separate source reconciliation.
+
+## Update records from this source
+
+**Import mode** offers **Add new records** (the default, described above) and **Update records from this source**. Changing the mode clears the selected file and review, like changing the destination. Update mode is bound into the review and its confirmation proof.
+
+In update mode a row is considered only when this source name and external ID were accepted before. Rows the source never imported are listed as **Left out** and are never created. Rows whose source content is unchanged are listed as previously imported. For the rest, the review shows each changed field before and after, for example *Title or name: History → History and Archives*.
+
+- **Catalog references** (subjects and the eight classification lists) can be renamed. A retired reference is a conflict; imports never reactivate it.
+- **Courses and programs** change only while they are working definitions. A course that is active or has any published version, and a program with any academic-year publication, is a conflict: change it in the catalog editor and publish a new version, so recorded student history keeps the published version it used. Course title, credits and a mapped course number, and program title and a mapped description, can change. Other working details, such as a course description, are kept.
+- **Codes are never changed by import.** A different code is a conflict, because saved queries and reports use codes. Classification changes are also conflicts; use the catalog editor.
+- A link choice is refused in update mode.
+
+Confirmation rechecks the reviewed plan under row locks, applies the changes with the source mapping's new content hash, audits each record as `<destination>.import_updated`, and verifies the written values before the batch commits. Catalog working definitions and references remain ordinary audited CRUD; update mode appends no history events. Import activity counts updates together with links (**Linked or updated**).
+
+People and students have their own update rules: see [Import students](#import-students). People intake itself stays create-only, because a people row has no source identity to match.
+
+## Import students
+
+**Import data → Import students** is phase 1 of history import: it brings over who the students are, their program and start term from another system. It needs `sis:import:manage`, `sis:person:manage` and `sis:registration:manage`. Past grades, transfer credit and opening balances are later phases.
+
+1. Enter a stable **Source name**, choose **Import mode**, the CSV, its delimiter and a reason, and choose **Read columns**. **Sample students CSV** shows the layout, which follows the eduTrac `person`, `stal` and `sacp` exports.
+2. Map the required fields: **Source ID** (the other system's student ID), **Given name**, **Family name**, **Email**, **Program code** and **Start term code**. **Institutional ID**, **Status** and **End term code** are optional. Status accepts `active`, `inactive`, `withdrawn` and `graduated`, or the eduTrac letters `A`, `I`, `W` and `G`, in any letter case. An active student cannot have an end term.
+3. Choose **Review students**. Program and term codes are matched without regard to letter case and must each name exactly one existing program and term; unknown codes are conflicts. Import programs and terms first.
+
+**People.** A row whose email no account uses creates a new person through the ordinary [people intake](#import-people) path: one canonical person and a linked sign-in account awaiting private password setup. A supplied institutional ID needs `sis:person:assign-id`, as in ordinary person creation. An email that an existing account uses is a conflict that shows that person's name and institutional ID. Choose **Link this person** to attach the record to that person, or **Leave out**. People are never merged or linked automatically, and no second person is created. A person who is already a student, or already named by another open imported record, is a conflict: add further programs from the student record.
+
+**One program per row.** Two rows for the same person (same email, any letter case) are a conflict. A student is one record per person; import one program and add others from the student record after verification.
+
+**Unverified records.** Confirmation creates an *imported student record* in the state **unverified**. No student, student program or catalog assignment exists yet, so the record is excluded from everything that reads students:
+
+- registration eligibility, holds and seat decisions
+- enrollment load, academic standing, degree audit and degree progress
+- term census enrollment and the 1098-T figures
+- Report Studio, student directories and every other reporting count
+
+**Imported students** (`sis:student:read`) lists the records in pages of twenty-five by state (unverified, verified, rejected) and, from **Show this import**, for one import job. Opening the list is audited; directory-restricted people are marked.
+
+- **Verify** (with `sis:registration:manage`) needs a reason. It creates the student and its first program with the same current-state rows matriculation uses, binds the catalog year derived from the program and start term when one exists, and records an attributed verification fact. Active students start active; inactive students start inactive with the program open; withdrawn and graduated students start inactive with the program closed. No graduation, credential or standing is inferred. Later decisions on the student see its earlier history as unknown, as for other pre-history students.
+- **Verify these records** verifies up to one hundred unverified records of one import. The reviewer confirms the count they saw; if the import changed, nothing is verified.
+- **Reject** needs a reason. The record is kept, marked rejected; the person stays.
+
+Verification and rejection check the record's version, so a stale screen cannot decide a changed record. Repeating a decision after a lost reply returns without recording it twice.
+
+**Update records from this source** changes only unverified records that this source imported before. Each changed program, start term, status or end term is recorded as a correction that keeps the original import fact. Given and family name changes go through the ordinary attributed profile change (they also need the account editing duty). An email or institutional ID change is a conflict. A verified record is refused: change the student from the student record. A rejected record cannot be updated.
+
+**Provenance, not fabrication.** The import records its own facts in the single protected event journal, in the `imported_student_record` stream: `StudentRecordWasImported` (source, the other system's ID, job, person, whether the person was created, and the imported program, start term, status and end term), `ImportedStudentRecordWasCorrected` (before and after), `ImportedStudentRecordWasVerified` (student and program created) and `ImportedStudentRecordWasRejected`. Each carries the confirming staff member, the reason and the time it was recorded, which is when it happened in etsis. Nothing is backdated, and no admission, matriculation or graduation event is created. The end term and status are kept as imported facts; they are not turned into withdrawal or conferral decisions. `sis_student_imports` holds each record's current state for paging and locking; every change to it is written in the same transaction as its event.
+
+**Messy source files.** A UTF-8 byte-order mark is ignored. Files that are not UTF-8, such as Windows-1252 exports with curly quotes, are refused with a message to save them as UTF-8. Values are trimmed. Names and IDs that begin with `=`, `+`, `-` or `@` are refused, because spreadsheets would run them as formulas when staff later export them; the same rule now applies to people intake and catalog codes and titles. Duplicate source IDs, including IDs that differ only by letter case, are conflicts. Fix rows marked **Correct in the file** in the source, or leave them out.
+
+Processing runs on the server in batches of ten students, with the same job, notice and recovery behavior as other imports. A queued job records the job ID on every imported record. Confirming the same review again returns the original job.
+
+Migration `20261229000005_CreateSisStudentImports` adds the empty `sis_student_imports` table (ULID keys, unique source and lower-case external ID, foreign keys to people, programs and terms). It compiles for the MySQL, PostgreSQL, SQLite, SQL Server and Oracle dialects, can run twice, and refuses to roll back because the records' history is in the event journal. It was applied to the configured DDEV database on December 29, 2026.
+
+### Testing with a messy legacy export
+
+`tests/Support/MessyLegacyExport.php` generates fictional eduTrac-shaped exports for students, people and programs, with `example.test` addresses: a byte-order mark, Windows-1252 curly quotes, trailing spaces, mixed-case codes, duplicate source IDs (including case-only differences), blank required fields, unknown program and term codes, a date where a term code belongs, an existing person, one person with two programs, withdrawn and graduated statuses, very long names, spreadsheet formulas, and comma, semicolon and tab delimiters. `StudentImportTest` and `CatalogImportUpdateTest` run the student, people and catalog importers against it.
 
 ## Server processing, progress and notifications
 

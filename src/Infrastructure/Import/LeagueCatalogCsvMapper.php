@@ -7,6 +7,7 @@ namespace Infrastructure\Import;
 use Domain\Import\ValueObject\CatalogImportRow;
 use Domain\Import\Enum\CatalogImportTarget;
 use Domain\Import\Service\CatalogCsvMapper;
+use Domain\Import\ValueObject\SpreadsheetText;
 use InvalidArgumentException;
 use League\Csv\Reader;
 
@@ -117,6 +118,9 @@ final readonly class LeagueCatalogCsvMapper implements CatalogCsvMapper
                 if (
                     preg_match('/^[A-Za-z0-9._-]{1,80}$/D', $external) !== 1 ||
                     isset($seen[strtolower($external)]) ||
+                    // Spreadsheet formulas (CSV injection) are refused, never silently altered.
+                    SpreadsheetText::isFormula($external) || SpreadsheetText::isFormula($code) ||
+                    SpreadsheetText::isFormula($title) ||
                     ($target === CatalogImportTarget::Course &&
                         preg_match('/^([0-9]{1,3})(?:\.([0-9]{1,3}))?$/D', $credits, $parts) !== 1)
                 ) {

@@ -2298,6 +2298,75 @@ final class SisFixture
             projection: $this->journalProjection(),
         ), $this->clock);
     }
+    public function historyStore(): \Infrastructure\EventSourcing\SqlHistoricalEventStore
+    {
+        return new \Infrastructure\EventSourcing\SqlHistoricalEventStore(
+            $this->sql,
+            $this->transactions,
+            $this->clock,
+            new \Infrastructure\EventSourcing\ProtectedEventCodec(EventStoreFixture::config($this->connection->queryBuilder())),
+            new \Infrastructure\EventSourcing\HistoricalSchemaRegistry(),
+            projection: $this->journalProjection(),
+        );
+    }
+
+    /** Student history import over fictional people; builds the people intake and profile editor it uses. */
+    public function studentImports(
+        ?\Domain\Audit\Repository\AuditTrail $audit = null,
+    ): \Domain\Import\Service\StudentImportService {
+        $registration = $this->registrationService($audit);
+        $db = $this->connection->queryBuilder();
+        $roles = new \Infrastructure\Persistence\Repository\SqlAccessRepository($this->sql);
+        $links = new \Infrastructure\Persistence\Repository\SqlPersonAccountRepository(
+            $this->sql,
+            $this->admissions,
+            new \Infrastructure\Identity\RandomInstitutionalIdGenerator()
+        );
+        $users = new \Infrastructure\Persistence\Repository\EventSourcedUserRepository(
+            EventStoreFixture::framework($db),
+            new \Infrastructure\Projection\ExpressiveDbalUserProjection($db, $roles, $links),
+            $db,
+            $this->historyStore(),
+            $this->accountSecurityNotices(),
+        );
+        $profiles = new \Domain\Person\Service\PersonProfileEditor(
+            $this->admissions,
+            new \Infrastructure\Persistence\Repository\SqlPersonProfileRepository($this->sql),
+            $users,
+            new \Domain\User\Service\UserAccountAccess($roles, $this->access, $this->transactions),
+            $this->access,
+            $this->transactions,
+            $audit ?? $this->audit,
+            $this->profileLedger(),
+        );
+        return new \Domain\Import\Service\StudentImportService(
+            new \Infrastructure\Import\LeagueStudentCsvMapper(),
+            new \Infrastructure\Persistence\Repository\SqlStudentImportRepository($this->sql),
+            $registration,
+            $profiles,
+            new \Domain\Import\Service\ImportedStudentLedger($this->historyStore(), $this->clock),
+            $this->access,
+            $this->transactions,
+            $audit ?? $this->audit,
+            $this->dropCipher,
+            $this->clock,
+        );
+    }
+
+    public function importedStudentReview(
+        ?\Domain\Audit\Repository\AuditTrail $audit = null,
+    ): \Domain\Import\Service\ImportedStudentReview {
+        return new \Domain\Import\Service\ImportedStudentReview(
+            new \Infrastructure\Persistence\Repository\SqlStudentImportRepository($this->sql),
+            new \Domain\Import\Service\ImportedStudentLedger($this->historyStore(), $this->clock),
+            $this->catalogEnrollment(),
+            $this->access,
+            $this->transactions,
+            $audit ?? $this->audit,
+            $this->clock,
+        );
+    }
+
     public function registrationService(
         ?\Domain\Audit\Repository\AuditTrail $audit = null,
     ): \Domain\Person\Service\PersonRegistrationService

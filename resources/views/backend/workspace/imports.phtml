@@ -19,6 +19,14 @@ use function Codefy\Framework\Helpers\trans_html;
                 <i class="bi bi-person-plus" aria-hidden="true"></i>
                 <?= trans_html('Import people'); ?>
             </button>
+            <button id="import-students" class="btn btn-outline-secondary" type="button" hidden>
+                <i class="bi bi-mortarboard" aria-hidden="true"></i>
+                <?= trans_html('Import students'); ?>
+            </button>
+            <button id="imported-students" class="btn btn-outline-secondary" type="button" hidden>
+                <i class="bi bi-person-check" aria-hidden="true"></i>
+                <?= trans_html('Imported students'); ?>
+            </button>
             <button id="import-activity" class="btn btn-outline-secondary" type="button">
                 <i class="bi bi-clock-history" aria-hidden="true"></i>
                 <?= trans_html('Import activity'); ?>
@@ -65,6 +73,19 @@ use function Codefy\Framework\Helpers\trans_html;
                             <option value="field_of_study">Fields of study</option>
                         </optgroup>
                     </select>
+                </div>
+                <div>
+                    <label class="form-label" for="import-mode"><?= trans_html('Import mode'); ?></label>
+                    <select id="import-mode" class="form-select" aria-describedby="import-mode-help">
+                        <option value="add"><?= trans_html('Add new records'); ?></option>
+                        <option value="update"><?= trans_html('Update records from this source'); ?></option>
+                    </select>
+                    <div class="form-text" id="import-mode-help">
+                        <?= trans_html(
+                            'Update mode changes only records this source imported before. Rows it has not ' .
+                            'imported are listed and left out; published or active definitions are never changed.'
+                        ); ?>
+                    </div>
                 </div>
                 <div>
                     <label class="form-label" for="import-source">Source name</label>
@@ -185,6 +206,7 @@ use function Codefy\Framework\Helpers\trans_html;
                             <option value="unresolved">Needs attention</option>
                             <option value="create">New drafts</option>
                             <option value="link">Approved links</option>
+                            <option value="update"><?= trans_html('Updates'); ?></option>
                             <option value="skip">Previously imported</option>
                             <option value="omitted">Left out</option>
                             <option value="conflict">Conflicts</option>

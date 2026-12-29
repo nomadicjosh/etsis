@@ -169,6 +169,7 @@ final readonly class ImportWorker
                         \Domain\Aid\Service\IsirService::TARGET => 20,
                         'photos' => 1,
                         'people' => 10,
+                        StudentImportService::TARGET => StudentImportService::BATCH,
                         default => 100,
                     };
                     $limit = min($batchSize, $remaining);
@@ -191,7 +192,10 @@ final readonly class ImportWorker
                     } else {
                         $counts = $this->processor->execute(
                             $job["target"],
-                            $payload["request"],
+                            // Imported student records name the job that created them, taken from the server.
+                            $job["target"] === StudentImportService::TARGET
+                                ? ["job_id" => $job["id"]] + $payload["request"]
+                                : $payload["request"],
                             array_slice(
                                 $payload["expected"],
                                 (int) $job["processed"],

@@ -17,6 +17,9 @@ final class ImportServiceProvider extends ContextServiceProvider
                 \Infrastructure\Persistence\Repository\SqlPersonImportRepository::class,
             \Domain\Import\Service\PersonCsvMapper::class => \Infrastructure\Import\LeaguePersonCsvMapper::class,
             \Domain\Import\Service\CatalogCsvMapper::class => \Infrastructure\Import\LeagueCatalogCsvMapper::class,
+            \Domain\Import\Service\StudentCsvMapper::class => \Infrastructure\Import\LeagueStudentCsvMapper::class,
+            \Domain\Import\Repository\StudentImportRepository::class =>
+                \Infrastructure\Persistence\Repository\SqlStudentImportRepository::class,
             \Domain\Import\Service\PreparedImportBatchProcessor::class =>
                 \Infrastructure\Import\ProcessorStatementImport::class,
             \Domain\Import\Repository\CatalogImportRepository::class =>

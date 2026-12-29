@@ -29,4 +29,12 @@ interface CatalogImportRepository
     /** @param array<string,array{id:string,code:string,title:string}> $references */
     public function create(string $source, CatalogImportRow $row, array $references): EntityId;
     public function link(string $source, CatalogImportRow $row, EntityId $course): void;
+
+    /** Current records by id for "update from this source", each with whether it was published or activated.
+     * @param list<string> $ids
+     * @return array<string,array<string,mixed>> */
+    public function current(CatalogImportTarget $target, array $ids): array;
+
+    /** Applies reviewed working-definition changes and records the row's new source fingerprint. */
+    public function update(string $source, CatalogImportRow $row, EntityId $id): void;
 }

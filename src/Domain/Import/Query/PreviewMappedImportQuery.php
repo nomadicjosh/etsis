@@ -17,6 +17,7 @@ final readonly class PreviewMappedImportQuery implements Query
         public string $delimiter,
         public array $choices,
         public CatalogImportTarget $target,
+        public string $mode = 'add',
     ) {
     }
 

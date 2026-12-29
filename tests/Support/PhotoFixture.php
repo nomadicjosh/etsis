@@ -156,6 +156,7 @@ final class PhotoFixture
                     $s->sql,
                 ),
                 self::imports($s),
+                $s->studentImports(),
             ),
             $roles,
             $s->transactions,

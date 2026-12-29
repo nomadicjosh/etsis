@@ -23,7 +23,7 @@ final readonly class WorkspaceJsonBodyMiddleware implements MiddlewareInterface
         }
         $type = strtolower(trim(explode(';', $request->getHeaderLine('Content-Type'))[0]));
         // CSV escaping and explicit row choices can exceed the two-MiB source-file allowance.
-        $importPaths = ['/sis/imports/preview/', '/sis/imports/people/preview/'];
+        $importPaths = ['/sis/imports/preview/', '/sis/imports/people/preview/', '/sis/imports/students/preview/'];
         $maximum = in_array($request->getUri()->getPath(), $importPaths, true)
         ? 8 * 1024 * 1024 : self::MAX_JSON_BYTES;
         $formMaximum = $maximum * 3 + 16;

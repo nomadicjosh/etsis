@@ -2,7 +2,8 @@
 'use strict';
 window.createWorkspaceImportJobs = ({ node, request, task, openDrawer, can, notify, table, labels }) => {
     const text = key => labels[key] || key;
-    const targetName = value => value === 'isir' ? text('isir_target') : value.replaceAll('_', ' ');
+    const targetName = value => value === 'isir' ? text('isir_target') : value === 'students' ? text('students_target')
+        : value.replaceAll('_', ' ');
     const icon = name => node('i', { class: `bi bi-${name}`, 'aria-hidden': 'true' });
     const button = (key, glyph, run, primary = false) => {
         const el = node('button', { type: 'button', class: `btn btn-${primary ? 'primary' : 'outline-secondary'}` }, icon(glyph), text(key));

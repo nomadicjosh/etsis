@@ -87,9 +87,10 @@ final readonly class SqlCatalogImportRepository implements CatalogImportReposito
         foreach ($rows as $row) {
             if (!isset($mappings["external:" . strtolower($row->externalId)])) {
                 $codes[] = mb_strtolower($row->code);
-                foreach ($row->references as $kind => $code) {
-                    $referenceCodes[$kind][] = $code;
-                }
+            }
+            // Mapped rows resolve classifications too, so "update from this source" can compare them.
+            foreach ($row->references as $kind => $code) {
+                $referenceCodes[$kind][] = $code;
             }
         }
         $records = [];
@@ -406,5 +407,90 @@ final readonly class SqlCatalogImportRepository implements CatalogImportReposito
                 $row->target->idField() => $course->value,
             ] + ($row->target->classification() !== null ? ["kind" => $row->target->value] : []),
         );
+    }
+
+    public function current(CatalogImportTarget $target, array $ids): array
+    {
+        $found = [];
+        $q = $this->sql->quote(...);
+        foreach (array_values(array_unique($ids)) as $id) {
+            $row = $this->sql->rows($this->table($target), ['id' => $id], 1)[0] ?? null;
+            if ($row === null || ($target->classification() !== null && ($row['kind'] ?? null) !== $target->value)) {
+                continue;
+            }
+            $record = array_intersect_key($row, array_flip(['id', 'code', 'title', 'credits_milli', 'active', 'kind']));
+            $published = false;
+            if ($target === CatalogImportTarget::Course) {
+                $record['course_number'] = $this->sql->rows('sis_course_descriptions', ['course_id' => $id], 1)[0]
+                ['course_number'] ?? null;
+                $subject = $this->sql->rows('sis_course_subjects', ['id' => $id], 1)[0] ?? [];
+                $classes = $this->sql->rows('sis_course_classifications', ['id' => $id], 1)[0] ?? [];
+                $record['subject_id'] = $subject['subject_id'] ?? null;
+                foreach (ClassificationKind::courseKinds() as $kind) {
+                    $record[$kind->value . '_id'] = $classes[$kind->value . '_id'] ?? null;
+                }
+                // An active course, or one with any published version, is no longer a working definition.
+                $published = (bool) $row['active'] || $this->sql->fetch(
+                    'SELECT ' . $q('id') . ' FROM ' . $q('sis_course_versions') . ' WHERE ' . $q('course_id') . ' = ?',
+                    [$id],
+                    1,
+                ) !== [];
+            } elseif ($target === CatalogImportTarget::Program) {
+                $details = $this->sql->rows('sis_program_details', ['id' => $id], 1)[0] ?? [];
+                $record['description'] = $details['description'] ?? null;
+                foreach (array_keys($target->references()) as $kind) {
+                    $record[$kind . '_id'] = $details[$kind . '_id'] ?? null;
+                }
+                $published = $this->sql->fetch(
+                    'SELECT ' . $q('id') . ' FROM ' . $q('sis_program_catalog_details') . ' WHERE ' .
+                    $q('program_id') . ' = ?',
+                    [$id],
+                    1,
+                ) !== [];
+            }
+            $found[$id] = $record + ['published' => $published];
+        }
+        return $found;
+    }
+
+    public function update(string $source, CatalogImportRow $row, EntityId $id): void
+    {
+        $target = $row->target;
+        $changes = ['title' => $row->title];
+        if ($target === CatalogImportTarget::Course) {
+            $changes['credits_milli'] = $row->creditsMilli;
+        }
+        $criteria = ['id' => $id->value] + ($target->isReference() ? [] : ['code' => $row->code]);
+        if ($target === CatalogImportTarget::Course) {
+            $criteria['active'] = 0;
+        }
+        if ($this->sql->update($this->table($target), $changes, $criteria) !== 1) {
+            throw new ConcurrentModificationException('The catalog record changed. Review the import again.');
+        }
+        if ($target === CatalogImportTarget::Course && $row->numberMapped) {
+            $text = new \Infrastructure\Persistence\SqlCourseText($this->sql);
+            $kept = $text->get($id); // The source supplies only the number; keep the working description.
+            $text->save($id, new \Domain\Catalog\ValueObject\CourseText(
+                $kept['transcript_title'],
+                $kept['description'],
+                $row->courseNumber,
+            ));
+        }
+        if ($target === CatalogImportTarget::Program && $row->descriptionMapped) {
+            $updated = $this->sql->update('sis_program_details', ['description' => $row->description], [
+                'id' => $id->value,
+            ]);
+            if ($updated !== 1) {
+                throw new ConcurrentModificationException('The program definition changed. Review the import again.');
+            }
+        }
+        $mapped = $this->sql->update(
+            $this->mappingTable($target),
+            ['content_hash' => $row->fingerprint()],
+            ['source' => $source, 'external_id' => $row->externalId, $target->idField() => $id->value],
+        );
+        if ($mapped !== 1) {
+            throw new ConcurrentModificationException('The source record changed. Review the import again.');
+        }
     }
 }

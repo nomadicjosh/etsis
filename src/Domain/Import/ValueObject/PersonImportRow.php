@@ -41,6 +41,7 @@ final readonly class PersonImportRow
                     ),
                 );
             }
+            SpreadsheetText::refuseFormula($name);
         }
         if (
             strlen($this->email) > 191 ||

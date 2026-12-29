@@ -458,7 +458,9 @@
     const importJobs = window.createWorkspaceImportJobs({ node, request, task, openDrawer, can, notify, table, labels: config.import_labels });
     const photoImports = window.createPhotoImports({ node, request, can, privacyLabels: config.directory_privacy_labels,
         labels: config.photo_labels, openDrawer, task, jobs: importJobs });
-    const importStudio = window.createWorkspaceImports({ photoImports, jobs: importJobs, labels: config.import_labels, node, table, request, notify, number, task, can, recordSummary, subjects: () => catalogStudio.subjects(), classifications: kind => classificationStudio.library(kind) });
+    const studentImports = window.createWorkspaceStudentImports({ node, request, task, openDrawer, can, notify, table,
+        labels: config.student_import_labels, jobs: importJobs });
+    const importStudio = window.createWorkspaceImports({ photoImports, jobs: importJobs, students: studentImports, labels: config.import_labels, node, table, request, notify, number, task, can, recordSummary, subjects: () => catalogStudio.subjects(), classifications: kind => classificationStudio.library(kind) });
     const transcriptWorklist = window.createTranscriptWorklist({ node, request, labels: config.transcript_worklist_labels,
         changed: () => current === 'transcripts' ? transcriptDirectory.refresh() : Promise.resolve() });
     const transcriptDirectory = window.createTranscriptRequestDirectory({ node, request, table, badge, can,

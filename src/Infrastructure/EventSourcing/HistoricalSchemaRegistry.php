@@ -554,6 +554,34 @@ final readonly class HistoricalSchemaRegistry
                     "reference_id",
                 ],
             ],
+            \Domain\Import\Event\StudentRecordWasImported::class => [
+                'type' => \Domain\Import\ImportedStudentRecord::STREAM,
+                'root' => \Domain\Import\ImportedStudentRecord::class,
+                'fields' => \Domain\Import\ImportedStudentRecord::FIELDS[
+                    \Domain\Import\Event\StudentRecordWasImported::class
+                ],
+            ],
+            \Domain\Import\Event\ImportedStudentRecordWasCorrected::class => [
+                'type' => \Domain\Import\ImportedStudentRecord::STREAM,
+                'root' => \Domain\Import\ImportedStudentRecord::class,
+                'fields' => \Domain\Import\ImportedStudentRecord::FIELDS[
+                    \Domain\Import\Event\ImportedStudentRecordWasCorrected::class
+                ],
+            ],
+            \Domain\Import\Event\ImportedStudentRecordWasVerified::class => [
+                'type' => \Domain\Import\ImportedStudentRecord::STREAM,
+                'root' => \Domain\Import\ImportedStudentRecord::class,
+                'fields' => \Domain\Import\ImportedStudentRecord::FIELDS[
+                    \Domain\Import\Event\ImportedStudentRecordWasVerified::class
+                ],
+            ],
+            \Domain\Import\Event\ImportedStudentRecordWasRejected::class => [
+                'type' => \Domain\Import\ImportedStudentRecord::STREAM,
+                'root' => \Domain\Import\ImportedStudentRecord::class,
+                'fields' => \Domain\Import\ImportedStudentRecord::FIELDS[
+                    \Domain\Import\Event\ImportedStudentRecordWasRejected::class
+                ],
+            ],
             \Domain\AcademicRecord\Event\ArchivedCeuAwardWasCorrected::class => [
                 'type' => \Domain\AcademicRecord\ArchivedCeuAward::STREAM,
                 'root' => \Domain\AcademicRecord\ArchivedCeuAward::class,
@@ -1439,6 +1467,9 @@ final readonly class HistoricalSchemaRegistry
             }
             if ($stream->type === 'graduation') {
                 \Domain\Graduation\GraduationCase::validate($payload);
+            }
+            if ($stream->type === \Domain\Import\ImportedStudentRecord::STREAM) {
+                \Domain\Import\ImportedStudentRecord::validate($class, $payload);
             }
             if ($stream->type === \Domain\AcademicRecord\ArchivedCeuAward::STREAM) {
                 \Domain\AcademicRecord\ArchivedCeuAward::validate($payload);
@@ -2734,6 +2765,7 @@ final readonly class HistoricalSchemaRegistry
             \Domain\HumanResources\EmploymentHistory::class => 'employment_profile',
             \Domain\Person\ProfileHistory::class => 'person_profile',
             \Domain\AcademicRecord\ArchivedCeuAward::class => \Domain\AcademicRecord\ArchivedCeuAward::STREAM,
+            \Domain\Import\ImportedStudentRecord::class => \Domain\Import\ImportedStudentRecord::STREAM,
             \Domain\AcademicRecord\RemovedAttemptArchive::class => \Domain\AcademicRecord\RemovedAttemptArchive::STREAM,
             \Domain\AcademicRecord\WorkReuseGroup::class => 'work_reuse_group',
             \Domain\AcademicRecord\WorkPursuit::class => 'work_pursuit',
@@ -2843,6 +2875,8 @@ final readonly class HistoricalSchemaRegistry
             'graduation_group' => new \Domain\Graduation\ValueObject\GraduationGroupId($id),
             \Domain\AcademicRecord\ArchivedCeuAward::STREAM =>
             new \Domain\AcademicRecord\ValueObject\ArchivedCeuAwardId($id),
+            \Domain\Import\ImportedStudentRecord::STREAM =>
+            new \Domain\Import\ValueObject\ImportedStudentRecordId($id),
             \Domain\AcademicRecord\RemovedAttemptArchive::STREAM =>
             new \Domain\AcademicRecord\ValueObject\RemovedAttemptArchiveId($id),
             'work_reuse_group' => new \Domain\AcademicRecord\ValueObject\WorkReuseGroupId($id),
