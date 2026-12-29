@@ -402,6 +402,102 @@ final readonly class ApplicationRevisionService
     }
 
     /**
+     * The current answers of an application already locked by the caller, and why a single-answer correction
+     * cannot be recorded now (null when it can). Records nothing.
+     *
+     * @return array{form: ?\Domain\Admissions\ApplicationForm, answers: array<string,mixed>, blocked: ?string}
+     */
+    public function correctionBasis(AdmissionApplication $a, bool $mine): array
+    {
+        $state = $this->ledger->revisionState($a);
+        $owner = $this->applications->person($a->personId)->ownerUserId?->value;
+        $form = ($state['birth']['source']['submission'] ?? null) !== null;
+        $blocked = match (true) {
+            !$form => 'no_form',
+            $a->status !== ApplicationStatus::Submitted => 'decided',
+            $owner === null => 'no_owner',
+            count($state['revisions']) >= 20 => 'revision_limit',
+            $this->withdrawals->pending($a->id) !== null => 'withdrawal_pending',
+            $this->revisions->pending($a->id) !== null => 'revision_requested',
+            default => null,
+        };
+        if (!$form) {
+            return ['form' => null, 'answers' => [], 'blocked' => $blocked];
+        }
+        $material = $this->material($a, $state, $mine);
+        return ['form' => $material['form'], 'answers' => $material['answers'], 'blocked' => $blocked];
+    }
+
+    /**
+     * Records an approved single-answer correction as a staff answer revision on an application the caller has
+     * locked. The original submission and earlier revisions stay in history; the reason is kept with the event.
+     *
+     * @param array{id: string, instructions: string, by: string, at: string} $request
+     * @return array<string,mixed>
+     */
+    public function recordCorrection(
+        AdmissionApplication $a,
+        #[\SensitiveParameter] array $answers,
+        #[\SensitiveParameter] string $reason,
+        EntityId $operation,
+        EntityId $actor,
+        #[\SensitiveParameter] array $request,
+    ): array {
+        if ($this->access->requirePermission('sis:admissions:amend')->value !== $actor->value) {
+            throw new AccessDeniedException('The application revision actor changed.');
+        }
+        $this->policy->lock();
+        $basis = $this->correctionBasis($a, false);
+        if ($basis['blocked'] !== null || $basis['form'] === null) {
+            $this->invalid('This application is not open for answer corrections.');
+        }
+        $canonical = $basis['form']->validate($answers);
+        if ($canonical === $basis['answers']) {
+            $this->invalid('Change the answer before approving the correction.');
+        }
+        $state = $this->ledger->revisionState($a);
+        $at = $this->clock->now();
+        $owner = $this->applications->person($a->personId)->ownerUserId;
+        $revision = EntityId::generate();
+        $birth = $state['birth'];
+        $artifact = [
+            'id' => $revision->value,
+            'application_id' => $a->id->value,
+            'original_submission_id' => $birth['source']['submission']['id'],
+            'form_id' => $birth['source']['submission']['form_id'],
+            'form_hash' => $birth['form_definition_hash'],
+            'owner_user_id' => $owner?->value,
+            'submitted_by' => $actor->value,
+            'submitted_at' => $at->format(DATE_ATOM),
+            'channel' => 'admissions_staff',
+            'policy' => $this->policy->answers(),
+            'answers' => $canonical,
+            'reason' => $this->text($reason),
+            'request' => $request,
+        ];
+        $this->revisions->save([
+            'id' => $revision->value,
+            'application_id' => $a->id->value,
+            'owner_user_id' => $owner?->value,
+            'status' => 'submitted',
+            'version' => 0,
+            'instructions' => '',
+            'requested_by' => null,
+            'requested_at' => null,
+            'request_receipt' => [],
+            'cancellation' => null,
+            'artifact' => $artifact,
+        ], $this->revisions->revision($a->id), true);
+        $reference = array_intersect_key($artifact, array_flip(ApplicationRevisionSchema::REFERENCE));
+        $reference['fingerprint'] = ApplicationRevisionSchema::fingerprint($artifact);
+        $after = $a->resubmitAnswers();
+        $this->applications->saveResubmission($a, $after);
+        $result = $this->ledger->resubmitted($a, $after, $reference, $operation, $actor, $artifact['reason'], $at);
+        $this->audit->record($actor, 'admissions.answers_corrected', $a->id);
+        return $result;
+    }
+
+    /**
      * Opens a sealed answer review for this application, actor and channel.
      *
      * @return array{0: array<string, mixed>, 1: EntityId, 2: EntityId}

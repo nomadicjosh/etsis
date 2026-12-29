@@ -14,7 +14,7 @@
             const status = node('p', { role: 'status', 'aria-live': 'polite', 'aria-atomic': 'true', class: 'form-text', tabindex: '-1' });
             const panel = node('div', { id: regionId, hidden: !initiallyOpen });
             let busy = false, dirty = false, generation = 0, denied = false, needsRefresh = false, rejected = null;
-            let checkSaved = null;
+            let checkSaved = null, reopenCorrections = '';
             let openingInitial = initiallyOpen && !initialRecord;
             const alive = ticket => !denied && live() && ticket === generation;
             const leave = (checking = false) => {
@@ -144,6 +144,15 @@
                 if (staff && canAmend && data.request_pending && query === '') actions.append(button(t.close, () => edit('cancel')));
                 if (!data.can_revise && data.application_status === 'submitted' && !data.request && query === '') panel.append(
                     node('p', { class: 'form-text' }, data.withdrawal_pending ? t.pending_withdrawal : data.revision_limit_reached ? t.limit : t.staff_required));
+                if (query === '' && window.createApplicationAnswerCorrections) {
+                    const corrections = node('section', { class: 'mt-3' });
+                    panel.append(corrections);
+                    const announce = reopenCorrections; reopenCorrections = '';
+                    window.createApplicationAnswerCorrections({ node, request, task, notify }).mount(corrections, application, {
+                        staff, initiallyOpen: Boolean(announce), announce,
+                        onChanged: async message => { if (live() && !dirty) { reopenCorrections = message; await load(); } },
+                    });
+                }
                 function edit(action) {
                     if (!leave() || !beforeChange()) return;
                     dirty = false; rejected = null; const ticket = ++generation; editor.replaceChildren();

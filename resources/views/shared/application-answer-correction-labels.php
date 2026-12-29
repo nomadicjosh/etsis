@@ -1,0 +1,77 @@
+<?php
+
+declare(strict_types=1);
+
+use function Codefy\Framework\Helpers\trans;
+
+return [
+    'title' => trans('Answer correction requests'),
+    'intro_owner' => trans('Ask admissions to correct one answer on your submitted application. '
+        . 'Your answers stay as they are until admissions approves the change.'),
+    'intro_staff' => trans('Applicants can ask to correct one submitted answer at a time per question. '
+        . 'Approving records the corrected answer as a new answer version; the original stays in history.'),
+    'loading' => trans('Loading answer correction requests…'),
+    'load_failed' => trans('Could not load the answer correction requests. Try again.'),
+    'retry_load' => trans('Load requests again'),
+    'question' => trans('Question'),
+    'choose' => trans('Choose a question…'),
+    'open_request' => trans('{label} (request open)'),
+    'recorded' => trans('Recorded answer'),
+    'current' => trans('Current answer'),
+    'requested' => trans('Requested answer'),
+    'final' => trans('Approved answer'),
+    'proposed_label' => trans('Corrected answer'),
+    'proposed_help' => trans('Leave an optional question blank to remove its answer.'),
+    'reason' => trans('Why should this answer change?'),
+    'send' => trans('Send correction request'),
+    'sending' => trans('Sending your request…'),
+    'sent' => trans('Your correction request was sent to admissions.'),
+    'no_answer' => trans('No answer provided'),
+    'yes' => trans('Yes'),
+    'no' => trans('No'),
+    'applicant_reason' => trans('Applicant’s reason'),
+    'reply' => trans('Admissions reply'),
+    'status_requested' => trans('Waiting for admissions'),
+    'status_approved' => trans('Approved'),
+    'status_declined' => trans('Declined'),
+    'status_cancelled' => trans('Cancelled'),
+    'changed_since' => trans('The application changed after this request was sent.'),
+    'owner_changed' => trans('Sent from an earlier account for this person.'),
+    'cancel' => trans('Cancel request'),
+    'cancel_reason' => trans('Reason for cancelling'),
+    'confirm_cancel' => trans('Cancel this request'),
+    'approve' => trans('Approve correction'),
+    'decline' => trans('Decline'),
+    'approve_reason' => trans('Reply to the applicant (kept with the corrected answer)'),
+    'decline_reason' => trans('Reply to the applicant'),
+    'confirm_approve' => trans('Record corrected answer'),
+    'confirm_decline' => trans('Decline this request'),
+    'keep' => trans('Back'),
+    'saving' => trans('Saving…'),
+    'approved' => trans('The corrected answer was recorded.'),
+    'declined' => trans('The request was declined.'),
+    'cancelled' => trans('Your request was cancelled.'),
+    'try_again' => trans('Try again'),
+    'uncertain' => trans('We could not confirm whether this was saved. Try again to resend exactly the same action.'),
+    'refused' => trans('This was not saved. Refresh the requests and review them again.'),
+    'refresh' => trans('Refresh requests'),
+    'show_open' => trans('Open requests'),
+    'show_closed' => trans('Closed requests'),
+    'more' => trans('Show older requests'),
+    'none_open' => trans('No open answer correction requests.'),
+    'none_closed' => trans('No closed answer correction requests.'),
+    'denied' => trans('These answer correction requests are no longer available to you.'),
+    'unavailable_decided' => trans('Answer corrections close once an admissions decision is recorded. '
+        . 'Contact admissions about other changes.'),
+    'unavailable_no_form' => trans('This application has no recorded form submission to correct.'),
+    'unavailable_no_owner' => trans('This application has no linked applicant account.'),
+    'unavailable_revision_limit' => trans('This application has reached its limit of answer versions. '
+        . 'Contact admissions.'),
+    'unavailable_withdrawal_pending' => trans('A withdrawal request is pending, so answers cannot change now.'),
+    'unavailable_revision_requested' => trans('Admissions has asked you to revise your answers. '
+        . 'Use Revise answers to make those changes.'),
+    'unavailable_limit' => trans('Contact the admissions office about further answer corrections.'),
+    'staff_read_only' => trans('Approving needs the admissions amendment duty. You can reply by declining.'),
+    'staff_closed' => trans('Answers can no longer change for this application. '
+        . 'You can still decline open requests with a reply.'),
+];

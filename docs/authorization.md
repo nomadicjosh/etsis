@@ -191,6 +191,10 @@ The [institution name](campus-portal.md#name-the-institution), the [optional sec
 
 [Standing reviews after corrections](academic-standing.md#review-standing-after-a-correction) add no permission. The list, each review and keeping or changing a standing use `sis:standing:manage` with `sis:student:read`; a closed program's period also needs `sis:standing:correct`. Opening reviews is audited. Finding the affected decisions is a scheduled task with no signed-in actor; it never changes standing.
 
+## Applicant answer corrections
+
+[Applicant answer corrections](admissions-workbench.md#ask-to-correct-one-submitted-answer) add no permission. Applicants act only on their own applications. Staff read requests and decline them with `sis:admissions:manage`; approving, which records the corrected answer, also needs `sis:admissions:amend`, the same duty that requests and records revised answers. Staff without super authority cannot act on a super account's requests. Staff reads are audited.
+
 ## Term census enrollment
 
 [Team teaching](section-publication.md#team-teaching) adds no permission. Listing and changing a section's instructors uses `sis:catalog:manage`. An additional instructor gains the same section-scoped teaching access as the primary instructor (gradebook, roster, attendance, final-grade certification and contact hours) without any role change, and loses it when removed.

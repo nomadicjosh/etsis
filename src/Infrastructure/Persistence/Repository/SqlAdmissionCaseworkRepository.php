@@ -266,9 +266,12 @@ final readonly class SqlAdmissionCaseworkRepository implements AdmissionCasework
         ?EntityId $after
     ): array {
         $q = $this->sql->quote(...);
-        $pending = '(SELECT COUNT(*) FROM ' . $q('sis_admission_change_requests') . ' r WHERE r.'
+        // Applicant follow-ups and single-answer correction requests both wait for an admissions reply.
+        $pending = '((SELECT COUNT(*) FROM ' . $q('sis_admission_change_requests') . ' r WHERE r.'
         . $q('application_id') . ' = a.' . $q('id') . ' AND r.' . $q('person_id') . ' = a.'
-        . $q('person_id') . ' AND r.' . $q('status') . " = 'requested')";
+        . $q('person_id') . ' AND r.' . $q('status') . " = 'requested') + (SELECT COUNT(*) FROM "
+        . $q('sis_application_answer_corrections') . ' ac WHERE ac.' . $q('application_id') . ' = a.' . $q('id')
+        . ' AND ac.' . $q('person_id') . ' = a.' . $q('person_id') . ' AND ac.' . $q('status') . " = 'requested'))";
         $where = ['(c.' . $q('work_status') . ' IN (?, ?) OR ' . $pending . ' > 0)',
             '(a.' . $q('status') . ' <> ? OR ' . $pending . ' > 0)'];
         $args = ['open', 'waiting', 'withdrawn'];

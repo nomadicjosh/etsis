@@ -189,6 +189,10 @@ return static function (Psr7Router $router): void {
     $router->post('/portal/api/applications/{id}/change-requests/cancel/', [$changes, 'cancel']);
     $router->post('/portal/api/applications/{id}/change-requests/receipts/', [$changes, 'receiptsMine']);
     $router->post('/portal/api/applications/{id}/change-requests/thread/', [$changes, 'threadMine']);
+    $answerCorrections = \Application\Http\Controller\ApplicationAnswerCorrectionController::class;
+    $router->get('/portal/api/applications/{id}/answer-corrections/', [$answerCorrections, 'mine']);
+    $router->post('/portal/api/applications/{id}/answer-corrections/request/', [$answerCorrections, 'request']);
+    $router->post('/portal/api/applications/{id}/answer-corrections/cancel/', [$answerCorrections, 'cancel']);
     $dropPlans = \Application\Http\Controller\SisCourseDropPlanController::class;
     $router->post('/portal/api/drop-plan/choices/', [$dropPlans, 'ownerChoices']);
     $router->post('/portal/api/drop-plan/review/', [$dropPlans, 'ownerReview']);

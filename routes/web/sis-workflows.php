@@ -1120,6 +1120,10 @@ return static function (Psr7Router $router): void {
     $router->post('/sis/applications/{id}/change-requests/close/', [$changes, 'close']);
     $router->post('/sis/applications/{id}/change-requests/receipts/', [$changes, 'receipts']);
     $router->post('/sis/applications/{id}/change-requests/thread/', [$changes, 'thread']);
+    $answerCorrections = \Application\Http\Controller\ApplicationAnswerCorrectionController::class;
+    $router->get('/sis/applications/{id}/answer-corrections/', [$answerCorrections, 'staff']);
+    $router->post('/sis/applications/{id}/answer-corrections/approve/', [$answerCorrections, 'approve']);
+    $router->post('/sis/applications/{id}/answer-corrections/decline/', [$answerCorrections, 'decline']);
     foreach (['run', 'history'] as $method) {
         $router->map(['POST'], '/sis/history-checks/{kind}/{id}/' . $method . '/', [
             \Application\Http\Controller\HistoryCheckController::class, $method,
