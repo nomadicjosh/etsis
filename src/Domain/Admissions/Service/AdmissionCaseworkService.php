@@ -54,6 +54,7 @@ final readonly class AdmissionCaseworkService
         private AdmissionWithdrawalRepository $withdrawals,
         private ApplicationRevisionRepository $answerRevisions,
         private AdmissionChangeRequestRepository $changes,
+        private \Domain\Admissions\Repository\ApplicationAnswerCorrectionRepository $answerCorrections,
     ) {
     }
 
@@ -160,6 +161,27 @@ final readonly class AdmissionCaseworkService
                     }
                     $progress[$key] = true;
                 }
+            }
+            // The newest office reply to the applicant's own answer correction, so an update can open it.
+            $replied = null;
+            foreach ($this->answerCorrections->page($application, $actor, true, null) as $correction) {
+                $facts = $correction->facts();
+                if (
+                    $facts['application_id'] !== $application->value
+                    || $facts['person_id'] !== $app->personId->value
+                    || $facts['owner_user_id'] !== $actor->value
+                ) {
+                    throw new AccessDeniedException();
+                }
+                if (
+                    in_array($facts['status'], ['approved', 'declined'], true)
+                    && ($replied === null || strcmp((string) $facts['resolved_at'], $replied['at']) > 0)
+                ) {
+                    $replied = ['id' => $facts['id'], 'at' => (string) $facts['resolved_at']];
+                }
+            }
+            if ($replied !== null) {
+                $progress['answer_correction_replied'] = $replied['id'];
             }
             $this->owner($actor, $app);
             return [

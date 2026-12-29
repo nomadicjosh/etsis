@@ -148,6 +148,7 @@ final class AdmissionChangeRequestFixture
             $s->withdrawalRepository(),
             $s->applicationRevisions(),
             new SqlAdmissionChangeRequestRepository($s->sql, $s->dropCipher),
+            new \Infrastructure\Persistence\Repository\SqlApplicationAnswerCorrectionRepository($s->sql, $s->dropCipher),
         );
     }
 

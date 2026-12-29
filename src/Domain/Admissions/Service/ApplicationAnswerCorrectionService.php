@@ -9,9 +9,11 @@ use Domain\Access\Repository\AccessRepository;
 use Domain\Admissions\AdmissionApplication;
 use Domain\Admissions\ApplicationAnswerCorrection;
 use Domain\Admissions\ApplicationForm;
+use Domain\Admissions\Enum\ApplicationStatus;
 use Domain\Admissions\Repository\AdmissionsRepository;
 use Domain\Admissions\Repository\AdmissionUpdatesRepository;
 use Domain\Admissions\Repository\ApplicationAnswerCorrectionRepository;
+use Domain\Admissions\Repository\ApplicationDecisionReviewRepository;
 use Domain\Audit\Repository\AuditTrail;
 use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\Exception\AccessDeniedException;
@@ -27,7 +29,9 @@ use function Codefy\Framework\Helpers\trans;
 
 /**
  * Applicant requests to correct one submitted answer. Applicants ask; admissions staff with the amendment duty
- * approve (recording a staff answer revision with the original kept in history) or decline with a reason.
+ * approve (recording a staff answer revision with the original kept in history) or decline with a reason. An
+ * approval after a recorded decision never changes that decision: it opens (or adds to) one office review flag,
+ * which staff with the decision-correction duty keep with a reason or answer by recording a later decision.
  */
 final readonly class ApplicationAnswerCorrectionService
 {
@@ -44,6 +48,7 @@ final readonly class ApplicationAnswerCorrectionService
         private AuditTrail $audit,
         private Clock $clock,
         private AdmissionUpdatesRepository $updates,
+        private ApplicationDecisionReviewRepository $reviews,
     ) {
     }
 
@@ -85,6 +90,9 @@ final readonly class ApplicationAnswerCorrectionService
                 'open_fields' => $open,
                 'can_request' => $mine && $blocked === null,
                 'can_decide' => !$mine && $basis['blocked'] === null && $this->mayApprove(),
+                // Office review flags are staff casework; applicants never see them.
+                'decision_review' => $mine ? null : $this->reviewView($this->reviews->open($a->id), $a),
+                'can_keep_decision' => !$mine && $this->may('sis:admissions:correct'),
                 'unavailable' => $blocked,
                 'items' => array_map(
                     static fn(ApplicationAnswerCorrection $r): array => $r->view(
@@ -234,6 +242,9 @@ final readonly class ApplicationAnswerCorrectionService
                     ],
                 );
                 $revisionId = $result['revision_id'];
+                if ($a->status !== ApplicationStatus::Submitted) {
+                    $this->flag($a, $basis, $facts, $answers[$facts['field']] ?? null, $actor);
+                }
             }
             $accepted = $record->resolve(
                 $action,
@@ -257,6 +268,157 @@ final readonly class ApplicationAnswerCorrectionService
             $this->audit->record($actor, 'admissions.answer_correction_' . $action, $id);
             return $accepted;
         });
+    }
+
+    /**
+     * Keeps the recorded decision after answers were corrected following it. A later recorded decision closes the
+     * flag instead; this records only the office's reasoned choice to leave the decision as it is.
+     *
+     * @return array<string,mixed>
+     */
+    public function keepDecision(
+        EntityId $application,
+        EntityId $id,
+        int $version,
+        #[\SensitiveParameter] string $reason,
+    ): array {
+        return $this->run($application, false, function (
+            AdmissionApplication $a,
+            EntityId $actor,
+        ) use (
+            $id,
+            $version,
+            $reason
+): array {
+            $this->access->requirePermission('sis:admissions:correct');
+            $reason = trim($reason);
+            if ($reason === '' || mb_strlen($reason) > 2000) {
+                $this->invalid('reason', trans('Give a reason for keeping the decision.'));
+            }
+            $review = $this->reviews->find($a->id, $id)
+                ?? throw new RecordNotFoundException(trans('Decision review not found.'));
+            if ($review['person_id'] !== $a->personId->value) {
+                throw new AccessDeniedException();
+            }
+            $kept = $review['resolution'] ?? null;
+            if (
+                $review['status'] === 'kept' && $review['version'] === $version + 1
+                && ($kept['by'] ?? null) === $actor->value && hash_equals((string) ($kept['reason'] ?? ''), $reason)
+            ) {
+                return $this->keptResult($a, $review);
+            }
+            if ($review['status'] !== 'open' || $review['version'] !== $version) {
+                throw new ConcurrentModificationException(trans('Refresh the decision review.'));
+            }
+            if ($this->ledger->current($a)['decision_id'] !== $review['decision_id']) {
+                throw new ConcurrentModificationException(trans('Refresh the decision review.'));
+            }
+            $review['status'] = 'kept';
+            $review['version'] = $version + 1;
+            $review['resolved_at'] = $this->now();
+            $review['resolution'] = ['action' => 'keep', 'by' => $actor->value, 'at' => $review['resolved_at'],
+                'reason' => $reason];
+            $this->reviews->save($review, $version);
+            $this->audit->record($actor, 'admissions.decision_review_kept', $id);
+            return $this->keptResult($a, $review);
+        });
+    }
+
+    /**
+     * Opens the application's decision review flag, or adds this correction to the open one. The answer at the
+     * decision is the answer before the first correction of that question since this decision was recorded.
+     *
+     * @param array{form: ?ApplicationForm, answers: array<string,mixed>, blocked: ?string} $basis
+     * @param array<string,mixed> $facts
+     */
+    private function flag(
+        AdmissionApplication $a,
+        #[\SensitiveParameter] array $basis,
+        #[\SensitiveParameter] array $facts,
+        #[\SensitiveParameter] mixed $corrected,
+        EntityId $actor,
+    ): void {
+        $decision = $this->ledger->current($a);
+        $decisionId = (string) ($decision['decision_id'] ?? throw new CorruptHistoryException());
+        $field = $facts['field'];
+        $atDecision = $basis['answers'][$field] ?? null;
+        foreach ($this->reviews->forDecision($a->id, $decisionId) as $earlier) {
+            foreach ($earlier['items'] as $item) {
+                if ($item['field'] === $field) {
+                    $atDecision = $item['at_decision'];
+                    break 2;
+                }
+            }
+        }
+        $label = $field;
+        foreach ($basis['form']?->fields ?? [] as $question) {
+            if ($question['key'] === $field) {
+                $label = (string) $question['label'];
+            }
+        }
+        $now = $this->now();
+        $open = $this->reviews->open($a->id);
+        if ($open !== null && $open['decision_id'] !== $decisionId) {
+            throw new CorruptHistoryException();
+        }
+        $review = $open ?? [
+            'id' => EntityId::generate()->value,
+            'application_id' => $a->id->value,
+            'person_id' => $a->personId->value,
+            'decision_id' => $decisionId,
+            'opened_at' => $now,
+            'decision_status' => $a->status->value,
+            'decision_at' => $decision['effective_at'] ?? null,
+            'items' => [],
+            'resolution' => null,
+            'status' => 'open',
+            'version' => 0,
+            'resolved_at' => null,
+        ];
+        if (count($review['items']) >= 100) {
+            throw new ConcurrentModificationException(
+                trans('Contact the admissions office about further answer corrections.'),
+            );
+        }
+        $review['items'][] = ['correction_id' => $facts['id'], 'field' => $field, 'label' => $label,
+            'at_decision' => $atDecision, 'corrected' => $corrected, 'corrected_at' => $now,
+            'corrected_by' => $actor->value];
+        $expected = $open === null ? null : $review['version'];
+        $review['version'] = $open === null ? 0 : $review['version'] + 1;
+        $this->reviews->save($review, $expected);
+        $this->audit->record($actor, 'admissions.decision_review_flagged', new EntityId($review['id']));
+    }
+
+    /** @return array<string,mixed>|null */
+    private function reviewView(#[\SensitiveParameter] ?array $review, AdmissionApplication $a): ?array
+    {
+        if ($review === null) {
+            return null;
+        }
+        if ($review['person_id'] !== $a->personId->value) {
+            throw new AccessDeniedException();
+        }
+        return [
+            'id' => $review['id'],
+            'version' => $review['version'],
+            'decision_status' => $review['decision_status'],
+            'decision_at' => $review['decision_at'],
+            'opened_at' => $review['opened_at'],
+            'items' => array_map(static fn(array $item): array => [
+                'field' => $item['field'],
+                'label' => $item['label'],
+                'at_decision' => $item['at_decision'],
+                'corrected' => $item['corrected'],
+                'corrected_at' => $item['corrected_at'],
+            ], $review['items']),
+        ];
+    }
+
+    /** @return array<string,mixed> */
+    private function keptResult(AdmissionApplication $a, array $review): array
+    {
+        return ['application_id' => $a->id->value, 'id' => $review['id'], 'status' => $review['status'],
+            'version' => $review['version'], 'resolved_at' => $review['resolved_at']];
     }
 
     /**
@@ -387,8 +549,13 @@ final readonly class ApplicationAnswerCorrectionService
 
     private function mayApprove(): bool
     {
+        return $this->may('sis:admissions:amend');
+    }
+
+    private function may(string $permission): bool
+    {
         try {
-            $this->access->requirePermission('sis:admissions:amend');
+            $this->access->requirePermission($permission);
             return true;
         } catch (AccessDeniedException) {
             return false;

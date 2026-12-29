@@ -37,6 +37,7 @@ final class ApplicationProjectionVerificationTest extends TestCase
             $s->clock,
             $s->applicationContext(),
             new SqlSubmissionProjection($s->sql),
+            new \Infrastructure\Persistence\Repository\SqlApplicationDecisionReviewRepository($s->sql, $s->dropCipher),
         );
         return new SqlApplicationProjectionVerifier($s->sql, $s->admissions, $ledger);
     }

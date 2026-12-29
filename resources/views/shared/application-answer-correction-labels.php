@@ -61,8 +61,6 @@ return [
     'none_open' => trans('No open answer correction requests.'),
     'none_closed' => trans('No closed answer correction requests.'),
     'denied' => trans('These answer correction requests are no longer available to you.'),
-    'unavailable_decided' => trans('Answer corrections close once an admissions decision is recorded. '
-        . 'Contact admissions about other changes.'),
     'unavailable_no_form' => trans('This application has no recorded form submission to correct.'),
     'unavailable_no_owner' => trans('This application has no linked applicant account.'),
     'unavailable_revision_limit' => trans('This application has reached its limit of answer versions. '
@@ -74,4 +72,24 @@ return [
     'staff_read_only' => trans('Approving needs the admissions amendment duty. You can reply by declining.'),
     'staff_closed' => trans('Answers can no longer change for this application. '
         . 'You can still decline open requests with a reply.'),
+    'reply_not_listed' => trans('Closed requests are shown. Use Show older requests to find this reply.'),
+    'review_title' => trans('Decision review needed'),
+    'review_intro' => trans('Answers were corrected after the admissions decision was recorded. The decision has '
+        . 'not changed. Keep it with a reason, or correct the admissions decision, which closes this review.'),
+    'review_decision' => trans('Recorded outcome'),
+    'review_decided_at' => trans('Decision recorded'),
+    'review_question' => trans('Question'),
+    'review_at_decision' => trans('Answer at the decision'),
+    'review_corrected' => trans('Corrected answer'),
+    'review_corrected_at' => trans('Corrected'),
+    'review_keep' => trans('Keep the decision'),
+    'review_keep_reason' => trans('Reason for keeping the decision'),
+    'review_confirm_keep' => trans('Keep the decision'),
+    'review_kept' => trans('The decision was kept. The review is closed.'),
+    'review_read_only' => trans('Keeping the decision needs the admissions decision-correction duty.'),
+    'outcome_submitted' => trans('Awaiting decision'),
+    'outcome_accepted' => trans('Admitted'),
+    'outcome_rejected' => trans('Not admitted'),
+    'outcome_withdrawn' => trans('Withdrawn'),
+    'outcome_matriculated' => trans('Matriculated'),
 ];

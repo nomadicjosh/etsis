@@ -1185,6 +1185,7 @@ final class PortalNextStepsTest extends TestCase
             $s->withdrawalRepository(),
             $s->applicationRevisions(),
             new \Infrastructure\Persistence\Repository\SqlAdmissionChangeRequestRepository($s->sql, $s->dropCipher),
+            new \Infrastructure\Persistence\Repository\SqlApplicationAnswerCorrectionRepository($s->sql, $s->dropCipher),
         );
     }
 

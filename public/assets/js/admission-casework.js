@@ -808,6 +808,20 @@
                     if (data.correction_replied) {
                         body.append(button(L.guidance_open_replies, () => correctionDetail?.openReplies()));
                     }
+                    // A reply to an answer correction opens that request in the answer correction panel.
+                    const answerReply = typeof data.answer_correction_replied === 'string'
+                        && /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(data.answer_correction_replied) ? data.answer_correction_replied : null;
+                    if (answerReply && window.createApplicationAnswerCorrections) {
+                        // A white card keeps the panel's secondary controls at AA contrast on the portal background.
+                        const answerArea = node('section', { class: 'border rounded p-3 mt-3 bg-white' });
+                        const answerPanel = window.createApplicationAnswerCorrections({ node, request, task });
+                        let mounted = null;
+                        body.append(button(L.guidance_open_answer_reply, () => {
+                            if (ticket !== detailRequest || !live(detail)) return;
+                            mounted ??= answerPanel.mount(answerArea, item.application_id);
+                            return mounted.openReply(answerReply);
+                        }), answerArea);
+                    }
                     const correctionArea = node('div'); body.append(correctionArea);
                     correctionDetail = window.createAdmissionChangeRequests({ node, request, task }).mount(correctionArea,
                         item.application_id, { label: `${item.program_code} · ${item.term_code}` });

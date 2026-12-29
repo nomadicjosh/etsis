@@ -111,6 +111,7 @@ final class AdmissionCaseworkFixture
             $f->withdrawalRepository(),
             $f->applicationRevisions(),
             new \Infrastructure\Persistence\Repository\SqlAdmissionChangeRequestRepository($f->sql, $f->dropCipher),
+            new \Infrastructure\Persistence\Repository\SqlApplicationAnswerCorrectionRepository($f->sql, $f->dropCipher),
         );
         $this->updates = new \Domain\Admissions\Service\AdmissionUpdatesService(
             $updates,

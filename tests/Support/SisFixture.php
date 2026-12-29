@@ -1926,6 +1926,10 @@ final class SisFixture
             $this->clock,
             $this->applicationContext(),
             new \Infrastructure\Persistence\Repository\SqlSubmissionProjection($this->sql),
+            new \Infrastructure\Persistence\Repository\SqlApplicationDecisionReviewRepository(
+                $this->sql,
+                $this->dropCipher,
+            ),
         );
     }
     public function admissionEvidenceService(): \Domain\Admissions\Service\AdmissionEvidenceService

@@ -170,7 +170,7 @@
                 if (item.status === 'approved') rows.push([t.final, item.final_value]);
                 const list = node('dl', { class: 'mb-2' }, ...rows.flatMap(([label, value]) => [node('dt', {}, label),
                     node('dd', { class: 'private-text text-break', style: 'white-space: pre-wrap' }, format(value))]));
-                const article = node('article', { class: 'border rounded p-3 mb-2' },
+                const article = node('article', { class: 'border rounded p-3 mb-2', tabindex: '-1', 'data-request-id': item.id },
                     node('h4', { class: 'h6' }, labelFor(item.field)),
                     node('p', { class: 'mb-2' }, node('span', { class: 'badge text-bg-secondary' }, t[`status_${item.status}`])),
                     list,
@@ -190,8 +190,65 @@
                 }
                 return article;
             }
+            /** The office flag opened when answers were corrected after a recorded decision (staff only). */
+            function decisionReview(review) {
+                const section = node('section', { class: 'alert alert-warning mt-2', 'aria-labelledby': `${region}-review` },
+                    node('h4', { class: 'h6', id: `${region}-review` }, t.review_title),
+                    node('p', {}, t.review_intro),
+                    node('dl', { class: 'mb-2' },
+                        node('dt', {}, t.review_decision), node('dd', {}, t[`outcome_${review.decision_status}`] ?? review.decision_status),
+                        node('dt', {}, t.review_decided_at), node('dd', {}, format(review.decision_at))));
+                review.items.forEach(item => section.append(node('article', { class: 'border rounded p-2 mb-2 bg-body' },
+                    node('h5', { class: 'h6' }, item.label),
+                    node('dl', { class: 'mb-0' }, ...[[t.review_at_decision, item.at_decision], [t.review_corrected, item.corrected],
+                        [t.review_corrected_at, item.corrected_at]].flatMap(([label, value]) => [node('dt', {}, label),
+                        node('dd', { class: 'private-text text-break', style: 'white-space: pre-wrap' }, format(value))])))));
+                const area = node('div');
+                if (packet.can_keep_decision) {
+                    section.append(button(t.review_keep, () => {
+                        area.replaceChildren();
+                        const form = node('div', { class: 'border rounded p-3 mt-2 bg-body', role: 'group', 'aria-label': t.review_keep });
+                        const reason = reasonField(t.review_keep_reason);
+                        reason.input.maxLength = 2000;
+                        const confirm = node('button', { type: 'button', class: 'btn btn-primary' }, t.review_confirm_keep);
+                        form.append(reason.element, node('div', { class: 'd-flex flex-wrap gap-2' }, confirm, button(t.keep, () => area.replaceChildren())));
+                        confirm.addEventListener('click', () => {
+                            if (busy || !live()) return;
+                            if (!reason.input.value.trim()) { reason.input.focus(); reason.input.reportValidity(); return; }
+                            task(() => keepDecision({ review_id: review.id, version: review.version, reason: reason.input.value }, form));
+                        });
+                        area.append(form); reason.input.focus();
+                    }, 'btn-outline-primary'), area);
+                } else section.append(node('p', { class: 'form-text mb-0' }, t.review_read_only));
+                return section;
+            }
+            /** One captured keep action; an uncertain failure offers an exact retry. */
+            async function keepDecision(payload, area) {
+                lock(true); say(t.saving);
+                try {
+                    const result = await request(`${base}decision-review/keep/`, 'POST', payload);
+                    if (!live()) return;
+                    if (result.application_id !== applicationId || result.id !== payload.review_id) { deny(); return; }
+                    notify(t.review_kept);
+                    await load(finished ? '?finished=1' : '');
+                    if (live()) say(t.review_kept, true);
+                } catch (error) {
+                    if (!live()) return;
+                    if ([401, 403, 404].includes(error.status)) { deny(); return; }
+                    lock(false);
+                    area.querySelectorAll('[data-retry]').forEach(item => item.remove());
+                    if (definite.includes(error.status)) {
+                        say(error.fields?.length ? error.fields.map(item => item.message).join(' ') : `${error.message} ${t.refused}`, true);
+                        return;
+                    }
+                    const again = button(t.try_again, () => keepDecision(payload, area), 'btn-primary');
+                    again.dataset.retry = '1'; area.append(again);
+                    say(t.uncertain, true);
+                } finally { if (live() && busy) lock(false); }
+            }
             function render() {
                 body.replaceChildren(node('p', { class: 'form-text mt-2' }, staff ? t.intro_staff : t.intro_owner));
+                if (staff && packet.decision_review) body.append(decisionReview(packet.decision_review));
                 if (!staff && !finished) {
                     if (packet.can_request) body.append(composer());
                     else if (packet.unavailable) body.append(node('p', { class: 'alert alert-info' }, t[`unavailable_${packet.unavailable}`] ?? t.unavailable_limit));
@@ -215,7 +272,18 @@
                 toggle.setAttribute('aria-expanded', 'true'); body.hidden = false;
                 task(async () => { await load(); if (live() && announce) say(announce, true); });
             }
-            return { refresh: () => load(finished ? '?finished=1' : '') };
+            /** Opens the closed requests and moves focus to one replied request (or the status when it is not listed). */
+            async function openReply(id) {
+                if (busy || !live()) return;
+                toggle.setAttribute('aria-expanded', 'true'); body.hidden = false;
+                finished = true; after = '';
+                await load('?finished=1');
+                if (!live()) return;
+                const target = [...body.querySelectorAll('article[data-request-id]')].find(item => item.dataset.requestId === id);
+                if (target) target.focus();
+                else say(t.reply_not_listed, true);
+            }
+            return { refresh: () => load(finished ? '?finished=1' : ''), openReply };
         },
     });
 })();

@@ -26,19 +26,32 @@ final class AdmissionDecision extends EventSourcedAggregate
 
     /** @var list<array<string,mixed>> */
     private array $answerRevisions = [];
+    /** @var array<string,string> Application status when each answer revision was recorded. */
+    private array $answerRevisionStatuses = [];
     public function answerRevisions(): array
     {
         return $this->answerRevisions;
     }
+    public function answerRevisionStatus(string $revision): ?string
+    {
+        return $this->answerRevisionStatuses[$revision] ?? null;
+    }
+    /**
+     * Before a decision, a revision becomes the new review basis. After one, only an admissions staff correction
+     * may be recorded; it advances neither the application version nor the decision, so the recorded outcome, any
+     * offer issued under it and a matriculation bound to that version stay exactly as they were.
+     */
     public function whenApplicationAnswersWereResubmitted(
         #[\SensitiveParameter] \Domain\Admissions\Event\ApplicationAnswersWereResubmitted $event
     ): void {
         $p = $event->payload();
         $r = $p['revision'];
+        $decided = ($this->application['status'] ?? null) !== 'submitted';
         if (
-            $this->submission === null || $this->application['status'] !== 'submitted'
+            $this->submission === null || $this->application === null
+            || ($decided && $r['channel'] !== 'admissions_staff')
             || $p['previous_decision_id'] !== $this->decision
-            || $p['application_version'] !== $this->application['version'] + 1
+            || $p['application_version'] !== $this->application['version'] + ($decided ? 0 : 1)
             || $r['original_submission_id'] !== ($this->submission['source']['submission']['id'] ?? null)
             || $r['form_id'] !== ($this->submission['source']['submission']['form_id'] ?? null)
             || $r['form_hash'] !== $this->submission['form_definition_hash'] || count($this->answerRevisions) >= 20
@@ -47,8 +60,11 @@ final class AdmissionDecision extends EventSourcedAggregate
             throw new CorruptHistoryException();
         }
         $this->answerRevisions[] = $r;
+        $this->answerRevisionStatuses[$r['id']] = $this->application['status'];
         $this->application['version'] = $p['application_version'];
-        $this->decision = $p['decision_id'];
+        if (!$decided) {
+            $this->decision = $p['decision_id'];
+        }
     }
 
     /** Only an offer issued under the current admissions decision is actionable. */

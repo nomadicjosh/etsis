@@ -403,7 +403,7 @@ final readonly class ApplicationRevisionService
 
     /**
      * The current answers of an application already locked by the caller, and why a single-answer correction
-     * cannot be recorded now (null when it can). Records nothing.
+     * cannot be recorded now (null when it can), before or after a decision. Records nothing.
      *
      * @return array{form: ?\Domain\Admissions\ApplicationForm, answers: array<string,mixed>, blocked: ?string}
      */
@@ -414,7 +414,6 @@ final readonly class ApplicationRevisionService
         $form = ($state['birth']['source']['submission'] ?? null) !== null;
         $blocked = match (true) {
             !$form => 'no_form',
-            $a->status !== ApplicationStatus::Submitted => 'decided',
             $owner === null => 'no_owner',
             count($state['revisions']) >= 20 => 'revision_limit',
             $this->withdrawals->pending($a->id) !== null => 'withdrawal_pending',
@@ -490,8 +489,12 @@ final readonly class ApplicationRevisionService
         ], $this->revisions->revision($a->id), true);
         $reference = array_intersect_key($artifact, array_flip(ApplicationRevisionSchema::REFERENCE));
         $reference['fingerprint'] = ApplicationRevisionSchema::fingerprint($artifact);
-        $after = $a->resubmitAnswers();
-        $this->applications->saveResubmission($a, $after);
+        // Before a decision the correction is a new review basis. After one, the application and its recorded
+        // decision stay as they are; the caller flags the decision for office review instead.
+        $after = $a->status === ApplicationStatus::Submitted ? $a->resubmitAnswers() : $a;
+        if ($after !== $a) {
+            $this->applications->saveResubmission($a, $after);
+        }
         $result = $this->ledger->resubmitted($a, $after, $reference, $operation, $actor, $artifact['reason'], $at);
         $this->audit->record($actor, 'admissions.answers_corrected', $a->id);
         return $result;

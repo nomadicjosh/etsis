@@ -36,6 +36,7 @@ final readonly class AdmissionDecisionLedger
         private Clock $clock,
         private ApplicationContext $context,
         private \Domain\Admissions\Repository\SubmissionProjection $submissions,
+        private \Domain\Admissions\Repository\ApplicationDecisionReviewRepository $decisionReviews,
     ) {
     }
     public function verify(AdmissionApplication $a, ?HistoryReadBudget $budget = null): int
@@ -263,8 +264,14 @@ final readonly class AdmissionDecisionLedger
         }
         $root = $this->load($before)['root'];
         $version = $root->playhead();
+        // After a decision the correction leaves the application projection and its recorded version untouched.
+        $facts = $root->application() ?? throw new CorruptHistoryException();
+        $decided = $facts['status'] !== 'submitted';
+        if ($decided && $after != $before) {
+            throw new CorruptHistoryException();
+        }
         $p = ['decision_id' => $operation->value, 'previous_decision_id' => $root->decision(),
-            'application_version' => $after->version, 'revision' => $reference];
+            'application_version' => $decided ? $facts['version'] : $after->version, 'revision' => $reference];
         $e = \Domain\Admissions\Event\ApplicationAnswersWereResubmitted::occur(
             new AdmissionDecisionId($before->id->value),
             $p,
@@ -423,6 +430,7 @@ final readonly class AdmissionDecisionLedger
             new EventContext($actor, $at, $operation, reason: $reason),
             [$event]
         );
+        $this->closeDecisionReviews($before->id, $at);
         $this->verify($after);
         return $this->entryResult($before->id, $p, $at->format(DATE_ATOM));
     }
@@ -705,6 +713,8 @@ final readonly class AdmissionDecisionLedger
             new EventContext($actor, $at, $operation, $previous, $reason),
             [$event]
         );
+        // A later recorded decision answers any open review of answers corrected after the earlier one.
+        $this->closeDecisionReviews($before->id, $at);
         $this->verify($after);
         return $this->result($root, $at->format(DATE_ATOM));
     }
@@ -751,7 +761,8 @@ final readonly class AdmissionDecisionLedger
                 default => 'decision',
             };
             $status = match (true) {
-                $program, $revision => 'submitted',
+                $revision => $r['root']->answerRevisionStatus($p['revision']['id']) ?? 'submitted',
+                $program => 'submitted',
                 $entry => \Domain\Admissions\ValueObject\AdmissionDeferralSchema::correction($p['kind'])
                 ? 'submitted' : 'accepted',
                 $offer => $p['offer']['status'],
@@ -1048,6 +1059,13 @@ final readonly class AdmissionDecisionLedger
             throw new CorruptHistoryException();
         }
         return $root->playhead();
+    }
+    private function closeDecisionReviews(EntityId $application, \DateTimeImmutable $at): void
+    {
+        $this->decisionReviews->supersede(
+            $application,
+            $at->setTimezone(new \DateTimeZone('UTC'))->format('Y-m-d\TH:i:s\Z'),
+        );
     }
     /** @return array<string,mixed> */
     private function result(AdmissionDecision $root, string $at): array

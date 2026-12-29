@@ -77,7 +77,7 @@ final readonly class ApplicationNextSteps
         } elseif ($status === 'accepted' && $offer === 'expired') {
             $items[] = NextSteps::item('applications', 'application_offer_expired', NextSteps::ACTION, $params);
         }
-        if (!empty($view['correction_replied'])) {
+        if (!empty($view['correction_replied']) || !empty($view['answer_correction_replied'])) {
             $items[] = NextSteps::item('applications', 'application_reply', NextSteps::INFO, $params);
         }
         if ($status === 'submitted') {

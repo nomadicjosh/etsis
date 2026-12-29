@@ -20,6 +20,8 @@ final class AdmissionsServiceProvider extends ContextServiceProvider
                 \Infrastructure\Persistence\Repository\SqlApplicationRevisionRepository::class,
             \Domain\Admissions\Repository\ApplicationAnswerCorrectionRepository::class =>
                 \Infrastructure\Persistence\Repository\SqlApplicationAnswerCorrectionRepository::class,
+            \Domain\Admissions\Repository\ApplicationDecisionReviewRepository::class =>
+                \Infrastructure\Persistence\Repository\SqlApplicationDecisionReviewRepository::class,
             \Domain\Admissions\Repository\AdmissionPolicyRepository::class =>
                 \Infrastructure\Persistence\Repository\SqlAdmissionPolicyRepository::class,
             \Domain\Admissions\Repository\AdmissionCaseworkRepository::class =>

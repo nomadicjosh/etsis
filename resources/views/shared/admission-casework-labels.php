@@ -194,6 +194,7 @@ return [
     ),
     'guidance_replies' => trans('Admissions has replied to a request for this application.'),
     'guidance_open_replies' => trans('Review admissions replies'),
+    'guidance_open_answer_reply' => trans('Review the answer correction reply'),
     'guidance_offer_questions' => trans('Review admission offer questions'),
     'guidance_fee_questions' => trans('Review application fee questions'),
     'guidance_matriculation_questions' => trans('Review matriculation questions'),

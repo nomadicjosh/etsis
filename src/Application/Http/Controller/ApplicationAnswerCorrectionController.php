@@ -7,6 +7,7 @@ namespace Application\Http\Controller;
 use Application\Http\FormInput;
 use Codefy\CommandBus\CommandBus;
 use Codefy\QueryBus\QueryBus;
+use Domain\Admissions\Command\KeepAdmissionDecisionAfterCorrectionCommand;
 use Domain\Admissions\Command\RequestApplicationAnswerCorrectionCommand;
 use Domain\Admissions\Command\ResolveApplicationAnswerCorrectionCommand;
 use Domain\Admissions\Query\ApplicationAnswerCorrectionOutcomeQuery;
@@ -78,6 +79,27 @@ final readonly class ApplicationAnswerCorrectionController
     public function decline(#[\SensitiveParameter] ServerRequest $request, string $id): ResponseInterface
     {
         return $this->resolve($request, $id, 'decline');
+    }
+
+    /** Keeps the recorded decision after a later answer correction; echoes only the requested scope. */
+    public function keepDecision(#[\SensitiveParameter] ServerRequest $request, string $id): ResponseInterface
+    {
+        $f = FormInput::from($request);
+        $application = new EntityId($id);
+        $review = $f->id('review_id');
+        $version = $f->integer('version');
+        $this->commands->execute(new KeepAdmissionDecisionAfterCorrectionCommand(
+            $application,
+            $review,
+            $version,
+            $f->text('reason', 2000),
+        ));
+        return new JsonResponse([
+            'kept' => true,
+            'application_id' => $application->value,
+            'id' => $review->value,
+            'version' => $version + 1,
+        ], 200, self::PRIVATE);
     }
 
     private function listing(ServerRequest $request, string $id, bool $mine): ResponseInterface

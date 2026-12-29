@@ -193,7 +193,7 @@ The [institution name](campus-portal.md#name-the-institution), the [optional sec
 
 ## Applicant answer corrections
 
-[Applicant answer corrections](admissions-workbench.md#ask-to-correct-one-submitted-answer) add no permission. Applicants act only on their own applications. Staff read requests and decline them with `sis:admissions:manage`; approving, which records the corrected answer, also needs `sis:admissions:amend`, the same duty that requests and records revised answers. Staff without super authority cannot act on a super account's requests. Staff reads are audited.
+[Applicant answer corrections](admissions-workbench.md#ask-to-correct-one-submitted-answer) add no permission. Applicants act only on their own applications. Staff read requests and decline them with `sis:admissions:manage`; approving, which records the corrected answer, also needs `sis:admissions:amend`, the same duty that requests and records revised answers. Approval is possible before and after a decision. Keeping a recorded decision after answers were corrected following it needs `sis:admissions:correct`, the duty that corrects recorded decisions; reading the review needs only `sis:admissions:manage`. Staff without super authority cannot act on a super account's requests. Staff reads are audited.
 
 ## Term census enrollment
 
