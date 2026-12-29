@@ -250,7 +250,6 @@ test('an admissions update for an answer correction reply opens that request in 
     expect(requests).toContain(`/portal/api/applications/${application}/answer-corrections/?finished=1`);
     await page.setViewportSize({ width: 320, height: 850 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-    // Scoped to the answer correction panel: the update's own Delete control is outside this change.
-    expect((await new AxeBuilder({ page }).include('main section.bg-white').analyze()).violations).toEqual([]);
+    expect((await new AxeBuilder({ page }).include('main').analyze()).violations).toEqual([]);
     expect(errors).toEqual([]);
 });

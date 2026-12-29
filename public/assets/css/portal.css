@@ -173,6 +173,19 @@
     --bs-btn-disabled-color: var(--campus-primary);
     --bs-btn-disabled-border-color: var(--campus-primary);
 }
+.campus-site .btn-outline-danger,
+.campus-fragment .btn-outline-danger {
+    --bs-btn-color: #b02a37;
+    --bs-btn-border-color: #b02a37;
+    --bs-btn-hover-color: #fff;
+    --bs-btn-hover-bg: #b02a37;
+    --bs-btn-hover-border-color: #b02a37;
+    --bs-btn-active-color: #fff;
+    --bs-btn-active-bg: #8f222d;
+    --bs-btn-active-border-color: #8f222d;
+    --bs-btn-disabled-color: #b02a37;
+    --bs-btn-disabled-border-color: #b02a37;
+}
 .campus-site .btn-link,
 .campus-fragment .btn-link {
     --bs-btn-color: var(--campus-primary);
