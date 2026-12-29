@@ -38,11 +38,14 @@ final class OnlineMeetingsFixture
     public OnlineMeetingReconciliation $reconciliation;
     public FictionalMeetingGateway $gateway;
     public EntityId $connection;
-    public function __construct(?OnlineMeetingGateways $other = null)
-    {
+    /** @param ?callable(SisFixture,EntityId):void $beforePublish */
+    public function __construct(
+        ?OnlineMeetingGateways $other = null,
+        ?callable $beforePublish = null,
+    ) {
         require_once __DIR__ . "/FictionalMeetingGateway.php";
         require_once __DIR__ . "/AcademicTimetableFixture.php";
-        $this->school = new AcademicTimetableFixture();
+        $this->school = new AcademicTimetableFixture(null, $beforePublish);
         $f = $this->school->sis;
         $role = $f->sql->one("sis_access_roles", [
             "name" => "super",

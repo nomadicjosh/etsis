@@ -16,6 +16,9 @@ final class FictionalMeetingGateway implements OnlineMeetingGateway
     public bool $uncertain = false;
     public bool $pending = false;
     public string $hostId = "fictional-host";
+    /** @var array<string,string> Other fictional provider users by reference. */
+    public array $hosts = [];
+    public ?array $plan = null;
     public function accountHash(): string
     {
         return hash("sha256", "fictional-account");
@@ -25,7 +28,8 @@ final class FictionalMeetingGateway implements OnlineMeetingGateway
         $this->calls[] = "host";
         ($this->beforeHost ?? static fn() => null)();
         return [
-            "id" => $this->hostId,
+            "id" => $this->hosts[$reference]
+                ?? (in_array($reference, $this->hosts, true) ? $reference : $this->hostId),
             "label" => "Fictional instructor",
             "account_hash" => $this->accountHash(),
         ];
@@ -37,6 +41,7 @@ final class FictionalMeetingGateway implements OnlineMeetingGateway
     public function create(array $plan): array
     {
         $this->calls[] = "create";
+        $this->plan = $plan;
         ($this->beforeCreate ?? static fn() => null)();
         $this->remote = [
             "id" => "12345678901",

@@ -80,6 +80,16 @@ final readonly class OnlineMeetingPlanner
         $policy = array_replace($policy, $binding, [
             "faculty_user_id" => $offering["faculty_user_id"],
         ]);
+        $alternates = $this->alternates(
+            $booking->sectionPublicationId,
+            new EntityId($policy["connection_id"]),
+            $connection["provider"],
+            $configuration["account_hash"],
+            $binding["host"]["id"],
+        );
+        if ($alternates !== []) {
+            $policy["alternative_hosts"] = $alternates;
+        }
         $policy["preparation_minutes"] =
         $configuration["credentials"]["prepare_before_minutes"] ?? 0;
         foreach ($booking->occurrences as $occurrence) {
@@ -135,6 +145,44 @@ final readonly class OnlineMeetingPlanner
             $row["protected_data"] = $this->data->seal($row, $d);
             $this->repository->add($row);
         }
+    }
+    /**
+     * Team teaching: provider hosts of the offering's additional instructors, captured with the booking like the
+     * primary host. Only Zoom accepts alternative hosts; an instructor without an enabled link on this connection
+     * simply joins with the class link.
+     * @return list<string>
+     */
+    private function alternates(
+        EntityId $publication,
+        EntityId $connection,
+        string $provider,
+        string $account,
+        string $primary,
+    ): array {
+        if ($provider !== "zoom") {
+            return [];
+        }
+        $hosts = [];
+        foreach ($this->source->instructors($publication) as $instructor) {
+            try {
+                $binding = $this->hosts->binding(
+                    new EntityId($instructor["user_id"]),
+                    $connection,
+                );
+            } catch (OnlineMeetingException) {
+                continue;
+            }
+            if (
+                $binding["person_id"] === $instructor["person_id"] &&
+                $binding["host"]["account_hash"] === $account &&
+                $binding["host"]["id"] !== $primary
+            ) {
+                $hosts[$binding["host"]["id"]] = true;
+            }
+        }
+        $hosts = array_keys($hosts);
+        sort($hosts, SORT_STRING);
+        return array_slice($hosts, 0, 20);
     }
     public function changed(Booking $booking): void
     {

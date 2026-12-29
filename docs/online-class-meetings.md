@@ -52,6 +52,20 @@ Changing a host link changes the binding captured by future bookings across that
 
 Enabling or editing a connection, person link or section policy does not backfill existing bookings or migrate existing provider meetings. Set up the instructor's Zoom/Google link when applicable and the section policy before planning new classes. Replacing a booked occurrence stages a separate replacement request and schedules cleanup of the original meeting. Disabling a section policy stops pending/new creation; cancel the actual booking to remove an existing provider meeting.
 
+## Team teaching
+
+Implemented 2026-12-28. Every assigned instructor of a section can join its online meetings from **My timetable**, as an instructor. The primary instructor stays the meeting owner and host account.
+
+| Provider | Primary instructor | Additional instructor |
+| --- | --- | --- |
+| BigBlueButton | Moderator | Moderator, when retained on the offering publication the meeting was planned from |
+| Zoom | Host | Alternative host, when they have an enabled Zoom host link on the same connection; otherwise they join with the class link |
+| Google Meet | Host | Joins with the class link; the integration sets no Meet co-hosts |
+
+- Joining always rechecks the signed-in person's current timetable. An instructor removed from the section loses the join action at once, for every provider.
+- Zoom alternative hosts are captured when class meetings are planned, the same way the primary's host link is. At creation, an alternative host whose Zoom user no longer qualifies is left out rather than blocking the class meeting. Zoom sends them no notification email.
+- As with every other setting here, etSIS never edits an existing provider meeting. After an instructor change, publish and amend the offering, then cancel and re-plan existing bookings so new provider meetings carry the current instructors. Until then, a removed instructor's Zoom account may still hold alternative-host rights on meetings that were already created, even though etSIS no longer shows them the class.
+
 Only a generic `Class session` title and opaque meeting reference, scheduled times and host identity reach the provider. Creation excludes student names, rosters, grades and private booking purposes. An explicit BigBlueButton join shares only the joining person's display name and a session-specific identifier, as explained in its guide. Connecting an instructor's personal provider account through individual OAuth is separate future scope; shared institutional credentials remain centrally managed.
 
 ## Background processing

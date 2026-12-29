@@ -32,7 +32,8 @@ final readonly class OnlineMeetingSource
         $selected = $this->sections->selected($section, $lock);
         return $this->offering(new EntityId($selected["publication_id"]));
     }
-    public function offering(EntityId $publication): array
+    /** @return array{0:array,1:array} The section route and the exact retained definition of one publication. */
+    private function definition(EntityId $publication): array
     {
         $route = $this->sections->describe($publication);
         $versions = $this->retained->definitions(
@@ -44,7 +45,28 @@ final readonly class OnlineMeetingSource
             ],
             new HistoryReadBudget(50, 500, 4194304, 3000),
         );
-        $d = $versions[$route["id"]][$publication->value];
+        return [$route, $versions[$route["id"]][$publication->value]];
+    }
+    /**
+     * Team teaching: the additional instructors retained on this exact offering publication, each with person and
+     * account together. Empty when the publication has none.
+     * @return list<array{person_id:string,user_id:string}>
+     */
+    public function instructors(EntityId $publication): array
+    {
+        [, $d] = $this->definition($publication);
+        $result = [];
+        foreach ($d["additional_instructors"] ?? [] as $entry) {
+            $result[] = [
+                "person_id" => (string) $entry["person_id"],
+                "user_id" => (string) $entry["user_id"],
+            ];
+        }
+        return $result;
+    }
+    public function offering(EntityId $publication): array
+    {
+        [$route, $d] = $this->definition($publication);
         if (
             !in_array($d["delivery_mode"], ["online", "hybrid"], true) ||
             $d["faculty_user_id"] === null
@@ -133,7 +155,9 @@ final readonly class OnlineMeetingSource
             "duration" => intdiv($seconds, 60),
             "topic" => "Class session " . $id->value,
             "request_id" => $request,
-        ];
+        ] + (isset($binding["alternative_hosts"])
+            ? ["alternative_hosts" => $binding["alternative_hosts"]]
+            : []);
     }
     public static function matches(array $remote, array $plan): bool
     {

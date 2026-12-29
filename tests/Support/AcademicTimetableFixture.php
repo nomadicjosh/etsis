@@ -39,7 +39,8 @@ final class AcademicTimetableFixture
     public Student $student;
     public Section $section;
 
-    public function __construct(?SisFixture $sis = null)
+    /** @param ?callable(SisFixture,EntityId):void $beforePublish Runs once the first section exists, before it is published. */
+    public function __construct(?SisFixture $sis = null, ?callable $beforePublish = null)
     {
         require_once __DIR__ . '/CatalogWorkflowFixture.php';
         $this->catalog = $c = new CatalogWorkflowFixture($sis);
@@ -80,11 +81,12 @@ final class AcademicTimetableFixture
             new SqlBookingCategoryRepository($f->sql),
             $f->bookingSections()
         );
-        $this->section = $this->addSection();
+        $this->section = $this->addSection(null, $beforePublish);
         $f->service->register($this->student->id, $this->section->id, true);
     }
 
-    public function addSection(?EntityId $term = null): Section
+    /** @param ?callable(SisFixture,EntityId):void $beforePublish */
+    public function addSection(?EntityId $term = null, ?callable $beforePublish = null): Section
     {
         $c = $this->catalog;
         $p = $c->plan()->sections[0];
@@ -105,6 +107,9 @@ final class AcademicTimetableFixture
         $review = $offerings->review($plan);
         $operation = new EntityId($review['operation_id']);
         $offerings->save($operation, $plan, $review['revision']);
+        if ($beforePublish !== null) {
+            $beforePublish($this->sis, $section->id);
+        }
         $offerings->publish($operation, $c->publicationReview($offerings, $operation)['review_token']);
         return $section;
     }

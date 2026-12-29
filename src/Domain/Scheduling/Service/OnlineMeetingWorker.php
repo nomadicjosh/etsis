@@ -416,6 +416,11 @@ final readonly class OnlineMeetingWorker
                 ) {
                     throw new OnlineMeetingException();
                 }
+                $context["plan"] = $this->alternates(
+                    $context["plan"],
+                    $gateway,
+                    $d["binding"]["host"]["account_hash"],
+                );
                 $context = $this->sending($context, $gateway);
                 if ($context === null) {
                     return;
@@ -442,6 +447,29 @@ final readonly class OnlineMeetingWorker
             $failure = "unavailable";
         }
         $this->result($context, $remote, $failure);
+    }
+    /** Alternative hosts that no longer qualify are left out, so they never block the class meeting itself. */
+    private function alternates(
+        array $plan,
+        OnlineMeetingGateway $gateway,
+        string $account,
+    ): array {
+        if (!isset($plan["alternative_hosts"])) {
+            return $plan;
+        }
+        $kept = [];
+        foreach ($plan["alternative_hosts"] as $id) {
+            try {
+                $host = $gateway->host($id);
+            } catch (Throwable) {
+                continue;
+            }
+            if ($host["id"] === $id && $host["account_hash"] === $account) {
+                $kept[] = $id;
+            }
+        }
+        unset($plan["alternative_hosts"]);
+        return $kept === [] ? $plan : $plan + ["alternative_hosts" => $kept];
     }
     public function run(): array
     {

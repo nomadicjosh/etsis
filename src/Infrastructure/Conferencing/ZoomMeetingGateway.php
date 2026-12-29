@@ -278,7 +278,7 @@ final class ZoomMeetingGateway implements OnlineMeetingGateway
                             "host_video" => false,
                             "participant_video" => false,
                             "auto_recording" => "none",
-                        ],
+                        ] + $this->alternates($plan),
                     ],
                 ],
             );
@@ -290,6 +290,26 @@ final class ZoomMeetingGateway implements OnlineMeetingGateway
         } catch (Throwable) {
             throw new OnlineMeetingException("uncertain");
         }
+    }
+    /** Team teaching: additional instructors' licensed Zoom users become alternative hosts, without Zoom email. */
+    private function alternates(array $plan): array
+    {
+        $hosts = [];
+        foreach ($plan["alternative_hosts"] ?? [] as $id) {
+            if (
+                is_string($id) &&
+                preg_match('/^[A-Za-z0-9_-]{6,128}$/D', $id) &&
+                $id !== $plan["host_id"]
+            ) {
+                $hosts[] = $id;
+            }
+        }
+        return $hosts === []
+        ? []
+        : [
+                "alternative_hosts" => implode(";", array_slice($hosts, 0, 20)),
+                "alternative_hosts_email_notification" => false,
+            ];
     }
     public function meeting(string $reference): ?array
     {

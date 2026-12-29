@@ -129,9 +129,18 @@ final readonly class OnlineMeetingJoin
                 throw new AccessDeniedException();
             }
             $person = $this->hosts->person($owner);
+            // Team teaching: the primary and every additional instructor retained on this exact offering
+            // publication moderate. The timetable check above already refuses anyone no longer assigned.
             $moderator =
-            $owner->value === $d["source"]["faculty_user_id"] &&
-            $person->id->value === $d["binding"]["person_id"];
+            ($owner->value === $d["source"]["faculty_user_id"] &&
+            $person->id->value === $d["binding"]["person_id"]) ||
+            in_array(
+                ["person_id" => $person->id->value, "user_id" => $owner->value],
+                $this->source->instructors(
+                    new EntityId($d["source"]["publication_id"]),
+                ),
+                true,
+            );
             $gateway = $this->connections->gateway(
                 new EntityId($r["connection_id"]),
                 $d["binding"]["host"]["account_hash"],

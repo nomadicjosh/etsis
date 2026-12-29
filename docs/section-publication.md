@@ -305,7 +305,7 @@ What each instructor gets:
 | Grades, rosters, attendance, assignments, final-grade certification and contact hours for the section | Yes | Yes, from the moment they are added |
 | Section appears in their teaching list and **My timetable** | Yes | Yes |
 | Moodle teacher role, schedule conflict checks and advisor teaching calendar | Yes | Yes, once the offering is published and selected again |
-| Online meeting host | Yes | No |
+| Join the class's online meeting as an instructor | Yes, as the meeting owner | Yes (see [online class meetings](online-class-meetings.md#team-teaching)) |
 | Shown on transcripts | No | No |
 
 Grading access follows the current instructor list. Moodle access, faculty conflict checks and advisor calendars follow the published offering, the same way a change of primary instructor does. After adding or removing an instructor on a section that already has a selected offering, publish the section details again and amend the offering. Until then, registration and Moodle synchronization ask for registrar review because the offering changed.
