@@ -66,6 +66,8 @@ The separate **Terms** entry remains available. Open a term to maintain its disp
 
 Use **Add a term** for an exceptional session that does not belong in the recurring templates. Select its academic year and supply the term details. Term dates must fall within the start or following calendar year. A term may be linked to an academic year once; it cannot subsequently be moved to a different year or unlinked, protecting matriculation history. Template source/version metadata remains available after individual edits.
 
+A term's census date is set separately under **Students → Census enrollment**, by the same staff, and locks once that term's census is recorded. See [term census enrollment](enrollment-load.md#term-census-enrollment).
+
 Editing a term's drop/add date affects subsequent registration/drop policy decisions, so follow institutional policy when changing a calendar already in use. This screen does not create course sections, registration windows, tuition rules or room bookings. Those remain separate setup tasks. A term's standard/non-standard category does not determine whether courses are online, in person or hybrid.
 
 ## Matriculation and retained program requirements

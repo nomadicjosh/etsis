@@ -187,6 +187,10 @@ The [institution name](campus-portal.md#name-the-institution), the [optional sec
 
 [Advising record retention](advising-record-retention.md) uses two protected duties: `sis:advising:retention` (retention period, review list, approve deletion or keep longer) and `sis:advising:legal-hold` (place and release legal holds). Both also require workspace entry and `sis:student:read`, because the screen names students. Migration `20261227000003_CreateSisAdvisingRetention` creates them and grants them to no role; super holds them through universal authority. Advising check-in, appointment and assignment duties do not grant them. Whoever released a student's most recent legal hold cannot approve deleting that student's records.
 
+## Term census enrollment
+
+[Term census enrollment](enrollment-load.md#term-census-enrollment) adds no permission. Setting, changing or clearing a term's census date uses `sis:catalog:manage` with workspace entry; viewing a census, its student list and the Report Studio **Census enrollment** source uses `sis:student:read`. Recording the census is a scheduled task with no signed-in actor.
+
 ## 1098-T figures
 
 [1098-T figures](1098-t-figures.md) need `sis:student:read`, `sis:finance:read` and `sis:finance:tax-forms` together. That covers:

@@ -970,6 +970,8 @@ final class AcademicReportSchema
             'advising_followups' => AdvisingFollowUpReportSchema::dataset(),
             'load_determinations' => ['id' => 'load_determinations'] +
                 $withStudentWork(LoadDeterminationReportSchema::dataset()),
+            'census_enrollment' => ['id' => 'census_enrollment'] +
+                $withStudentWork(CensusEnrollmentReportSchema::dataset()),
             "credits" => ["id" => "credits"] + $withStudentWork($credits),
             "sections" => ["id" => "sections"] + $withStudentWork($sections),
         ];

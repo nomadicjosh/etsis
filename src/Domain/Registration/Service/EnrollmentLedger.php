@@ -654,6 +654,49 @@ final readonly class EnrollmentLedger
             "history_version" => $root->playhead(),
         ] + ($root->corequisites() === null ? [] : ["corequisites" => $root->corequisites()]);
     }
+    /**
+     * The registration as it was recorded by a past moment, such as a term's census, for a support snapshot. The whole
+     * history is verified first; the facts are then replayed only from events recorded by that moment, so a later drop,
+     * withdrawal or reinstatement, even one with an earlier effective date, does not change the answer. Returns null
+     * when the registration was not yet recorded. Caller authorizes and locks the student.
+     *
+     * @return array{facts: array<string,mixed>, earlier_history_unknown: bool, history_version: int}|null
+     */
+    public function factsRecordedBy(
+        EntityId $enrollment,
+        EntityId $student,
+        \DateTimeImmutable $moment,
+        HistoryReadBudget $budget,
+    ): ?array {
+        $current = $this->evaluationFacts($enrollment, $student, $budget);
+        if (!$current['history_recorded']) {
+            return ['facts' => $current['facts'], 'earlier_history_unknown' => true, 'history_version' => 0];
+        }
+        $root = EnrollmentHistory::root(new EnrollmentHistoryId($enrollment->value));
+        $cursor = null;
+        do {
+            $page = $budget->page($this->history, $this->stream($enrollment), $cursor);
+            foreach ($page->events as $stored) {
+                if ($stored->recordedAt > $moment) {
+                    break 2;
+                }
+                $root->acceptHistorical($stored->event, $stored->context);
+            }
+            $cursor = $page->nextCursor;
+        } while ($cursor !== null);
+        $facts = $root->facts();
+        if ($facts === null) {
+            return null;
+        }
+        if ($facts['student_id'] !== $student->value) {
+            throw new CorruptHistoryException();
+        }
+        return [
+            'facts' => $facts,
+            'earlier_history_unknown' => $root->provenance() === 'observed_existing',
+            'history_version' => $root->playhead(),
+        ];
+    }
     /** Internal evidence for reconciling a removed academic attempt. Caller owns authorization and student locking. */
     public function earlyRemoval(
         EntityId $enrollment,

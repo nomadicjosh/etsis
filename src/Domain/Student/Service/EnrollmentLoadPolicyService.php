@@ -73,6 +73,40 @@ final readonly class EnrollmentLoadPolicyService
         return $this->context($program)["effective"];
     }
 
+    /**
+     * The load policy that was in effect at a past moment, such as a term's census: the program's own published bands
+     * when it had them then, otherwise the institution's. Uses the verified publication history and each publication's
+     * effective time, so a later publication does not change the answer. The caller authorizes.
+     *
+     * @return array{source: string, version_id: ?string, definition: ?array}
+     */
+    public function resolvePublishedBy(
+        ?EntityId $program,
+        \DateTimeImmutable $moment,
+        HistoryReadBudget $budget,
+    ): array {
+        $at = function (?EntityId $scope) use ($moment, $budget): ?array {
+            $chosen = null;
+            foreach ($this->readPublications($scope, $budget)['events'] as $stored) {
+                if (($stored->context->effectiveAt ?? $stored->recordedAt) > $moment) {
+                    break;
+                }
+                $chosen = $stored;
+            }
+            $data = $chosen?->event->payload();
+            if ($data === null || $data['definition'] === null) {
+                return null;
+            }
+            return [
+                'source' => $scope === null ? 'global' : 'program',
+                'version_id' => $data['operation_id'],
+                'definition' => new EnrollmentLoadBands($data['definition'])->definition,
+            ];
+        };
+        $none = ['source' => 'not_configured', 'version_id' => null, 'definition' => null];
+        return ($program === null ? null : $at($program)) ?? $at(null) ?? $none;
+    }
+
     /** The calling determination workflow authorizes the student and current active pursuit. */
     public function resolveForDetermination(
         EntityId $program,

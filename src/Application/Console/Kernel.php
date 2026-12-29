@@ -110,6 +110,8 @@ final class Kernel extends ConsoleKernel
         $schedule->command('sis:waitlists:offers --apply --limit=100')->everyMinute()->onlyOneInstance();
         // Hourly, verify every section with waiting requests and correct any recorded scheduling facts.
         $schedule->command('sis:waitlists:offers --apply --limit=100 --every-section')->hourly()->onlyOneInstance();
+        // After a term's census day ends, records census enrollment in batches; idle runs only check for due terms.
+        $schedule->command('sis:census:snapshot --apply --limit=100')->everyMinute()->onlyOneInstance();
         // $schedule->command('queue:run')->everyMinute()->onlyOneInstance();
     }
 

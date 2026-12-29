@@ -656,6 +656,10 @@ return static function (Psr7Router $router): void {
     $router->get('/sis/tax-forms/1098-t/{student}/', [$figures, 'student']);
     $router->get('/sis/tax-forms/1098-t/{student}/copy/', [$figures, 'copy']);
     $router->post('/sis/tax-forms/1098-t/{student}/adjustments/', [$figures, 'adjust']);
+    $census = \Application\Http\Controller\TermCensusController::class;
+    $router->get('/sis/census/terms/', [$census, 'terms']);
+    $router->get('/sis/census/terms/{term}/', [$census, 'term']);
+    $router->post('/sis/census/terms/{term}/', [$census, 'save']);
     $fees = \Application\Http\Controller\SisServiceFeeController::class;
     $router->post('/portal/api/service-fees/page/', [$fees, 'ownerPage']);
     $router->post('/portal/api/service-fees/prepare/', [$fees, 'ownerPrepare']);

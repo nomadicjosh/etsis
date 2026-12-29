@@ -832,6 +832,15 @@
                 return figures(host).mount(host);
             }, figureLabels.title, 'calculator'));
         }
+        if (section === 'students' && can('sis:student:read') && config.term_census_labels) {
+            const labels = config.term_census_labels;
+            tools.append(tool(labels.title, () => {
+                const host = openDrawer(labels.title);
+                return window.createTermCensus({ node, request, labels, active: () => studentPrivacyActive(host),
+                    bind: (student, person) => setStudentPrivacy(host, student, person),
+                    clear: () => clearStudentPrivacy(host) }).mount(host);
+            }, labels.title, 'calendar-check'));
+        }
         if (section === 'students' && can('sis:gradebook:amend') && can('sis:student:read')) tools.append(
             tool('Grade corrections', () => teachingStudio.gradeChanges(), 'Review requested grade corrections', 'clipboard-check'));
         if (section === 'students' && can('sis:aid:configure')) {

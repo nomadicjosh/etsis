@@ -2015,6 +2015,47 @@ final readonly class InstitutionalCreditLedger
         ];
     }
 
+    /**
+     * Registered credits as recorded by a past moment, such as a term's census, for a support snapshot. The whole
+     * history is verified first; the quantity is then replayed only from events recorded by that moment, so a later
+     * registered-credit correction or grade does not change it. Null credits mean the quantity was not yet recorded or
+     * is unknown. Caller authorizes and locks the student.
+     *
+     * @return array{credits_milli: ?int, course_code: ?string, earlier_history_unknown: bool}
+     */
+    public function registeredCreditsRecordedBy(
+        EntityId $enrollment,
+        EntityId $student,
+        EntityId $section,
+        DateTimeImmutable $moment,
+        HistoryReadBudget $budget,
+    ): array {
+        [$id, $current] = $this->source($enrollment, $student, $section, $budget, true);
+        $root = AcademicCredit::root(new AcademicCreditId($id->value));
+        $cursor = null;
+        do {
+            $page = $budget->page($this->history, $this->stream($id), $cursor);
+            foreach ($page->events as $stored) {
+                if ($stored->recordedAt > $moment) {
+                    break 2;
+                }
+                $root->acceptHistorical($stored->event);
+            }
+            $cursor = $page->nextCursor;
+        } while ($cursor !== null);
+        $registered = $root->registeredCredits();
+        $units = $registered['attempted_milli'] ?? null;
+        if ($units !== null && (!is_int($units) || $units < 0)) {
+            throw new CorruptHistoryException();
+        }
+        return [
+            'credits_milli' => $units,
+            'course_code' => $registered['course_code'] ?? null,
+            'earlier_history_unknown' => $current->playhead() === 0
+                || $current->provenance() === 'observed_existing',
+        ];
+    }
+
     /** Internal certification evidence; caller authorizes and owns student/section locks. */
     public function certificationFacts(Enrollment $enrollment, HistoryReadBudget $budget): array
     {

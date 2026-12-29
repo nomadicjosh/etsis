@@ -156,9 +156,38 @@ Trusted operators can use [the existing selected verification command](event-his
 
 ## Reporting
 
-Report Studio offers **Recorded enrollment load** and **Recorded load by date**. The source has **one row per retained determination**, including multiple decisions for the same student/pursuit/term/date. It includes retained term/program labels, date, classification, credits and registration count, with explicitly current person names/institutional ID. Filter dates explicitly. Count distinct students within each selected group for headcounts; a student may still appear in several date/classification groups. Neither summing decisions nor summing group headcounts produces a current census.
+Report Studio offers **Recorded enrollment load** and **Recorded load by date**. The source has **one row per retained determination**, including multiple decisions for the same student/pursuit/term/date. It includes retained term/program labels, date, classification, credits and registration count, with explicitly current person names/institutional ID. Filter dates explicitly. Count distinct students within each selected group for headcounts; a student may still appear in several date/classification groups. Neither summing decisions nor summing group headcounts produces a census; use [Census enrollment](#term-census-enrollment) for that.
 
 The source requires both `sis:student:read` and `sis:load:determine`, including for shared and static reports. Existing save, sharing, encrypted static capture, CSV, expiry and authorized related-record features apply. Credit/count sums or averages reject joins that repeat the determination unless a supported single-related-record selection protects the source grain. Protected reasons, actor identities, policy-version references, registration-source identifiers and raw events are absent. Reports query the minimized projection and do not replay journal events per row; selected history reads additionally verify their protected fact and projection.
+
+## Term census enrollment
+
+Each term can have one **census date**, the day the institution counts students for reporting. Open **Students → Census enrollment**, find the term, choose a day within the term's first and last dates and save. Staff who can maintain terms (`sis:catalog:manage`) set, change or clear the date; it uses the displayed version to reject stale edits and every change is audited. Other staff with `sis:student:read` see it read-only. A term without a census date never gets a census.
+
+After the census day ends in the institution's time zone, a scheduled task (`sis:census:snapshot --apply --limit=100`, every minute) records **census enrollment** for that term. For each student with a registration in the term, it saves:
+
+- the registered credits and number of registrations that were active at the end of the census day;
+- the load band those credits fall into under the policy (program first, otherwise institution) that was in effect then;
+- the student's primary program at the time the census is recorded.
+
+Students with no registration active at the census moment are not listed. A registration that was active then is counted even if it is zero credits or was later removed by an early drop.
+
+The census is worked out from history, not from today's rows. Only registration and credit changes **recorded** by the end of the census day count, so a drop or registered-credit correction recorded later — even one dated earlier — does not lower the census, and a registration added later is not counted. A late or delayed run therefore records the same census an on-time run would have. A student whose registrations began before tracked history, or whose history cannot be verified within the usual limits, is listed as **Needs review** with no credits or load rather than an invented total. Needs review students are not included in the headcount.
+
+The task works in batches. A partly recorded census stays hidden from the screen and Report Studio until every student is done, then all rows appear together. An interrupted run resumes after the last finished student, reruns never add or change rows, and only one run works on a term at a time. Once complete, the census never changes, and the census date can no longer change. The date is also locked while a census is being recorded. A census date set in the past is recorded on the next run, as of the end of that past day.
+
+The screen shows the census date, whether the census is waiting, being recorded or complete (with the moment and time zone it was recorded as of), counts by load band, the headcount and a paged student list. Each row offers the student's privacy notice. Opening a term's census is audited. Report Studio offers **Census enrollment**, one row per counted student, to anyone with `sis:student:read`.
+
+Census enrollment is a reporting record, not an event: it is stored in `sis_term_census_enrollments` beside the authoritative history and appends nothing to `sis_history_events`. Current load reviews, saved determinations, billing and financial aid are unchanged; current load keeps following today's registrations. Programs are taken when the census is recorded, not reconstructed as of the census day, because program history is not replayed for this. There is no grandfathering or per-student census override.
+
+Run it by hand with:
+
+```bash
+php codex sis:census:snapshot            # shows usage; changes nothing
+php codex sis:census:snapshot --apply --limit=100
+```
+
+Migration `20261228000003_CreateSisTermCensus` creates the census date, run, staging and census enrollment tables; it has no rollback because a recorded census must not be lost.
 
 ## Which credits and term are used?
 
@@ -184,7 +213,7 @@ Reading a working review never records a determination. Explicit confirmation ap
 
 Recording locks the selected student, term and policy scopes in a consistent order. A shared 2,000-event budget covers source and pursuit verification across confirmation checks. Snapshots contain at most fifty active sources and 55,000 JSON bytes. Final source/date/proof/authority/audit checks and expected-version append keep the event, receipt and projection atomic. Fingerprints normalize object-key order so replay through the protected store preserves the reviewed intent.
 
-Current-term determinations preserve the fact recorded today. **Backdated/census policy selection, grandfathering, further institutional quantity policies and a reviewed determination replacement/correction lifecycle remain open.** [Corrections to genuinely recorded registered credits](registered-credit-corrections.md) now use an independent registrar review, preserve the original quantity and leave earlier determinations unchanged. No determination reconstructs an earlier census, certifies financial-aid eligibility, drives billing or replaces an institutional standing decision.
+Current-term determinations preserve the fact recorded today. [Term census enrollment](#term-census-enrollment) is recorded separately. **Grandfathering, further institutional quantity policies and a reviewed determination replacement/correction lifecycle remain open.** [Corrections to genuinely recorded registered credits](registered-credit-corrections.md) now use an independent registrar review, preserve the original quantity and leave earlier determinations unchanged. No determination is a census, certifies financial-aid eligibility, drives billing or replaces an institutional standing decision.
 
 ## Verification
 

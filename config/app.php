@@ -253,6 +253,7 @@ return [
         \Application\Console\Commands\EmailVerificationCommand::class,
         \Application\Console\Commands\AccountSecurityNoticesCommand::class,
         \Application\Console\Commands\AdvisingRetentionCommand::class,
+        \Application\Console\Commands\TermCensusCommand::class,
         \Application\Console\Commands\SendNotificationEmailsCommand::class,
         \Application\Console\Commands\PrunePaymentReviewsCommand::class,
         \Application\Console\Commands\ProcessPaymentsCommand::class,
