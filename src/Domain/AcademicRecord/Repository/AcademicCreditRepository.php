@@ -21,6 +21,8 @@ interface AcademicCreditRepository
      * @param array<string, mixed> $facts */
     public function track(array $facts, EntityId $section): void;
     /** @return array<string,mixed> */
+    /** Whether the account is the primary or a current additional instructor of the section. */
+    public function teaches(EntityId $section, EntityId $user): bool;
     public function section(EntityId $section): array;
     public function acceptCourse(
         EntityId $credit,

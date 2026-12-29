@@ -119,7 +119,8 @@ Catalog management, private responses, CSRF, stale revisions, sorted reference l
 | Course and course-publication ULIDs | The exact previously retained course definition; its published titles, credits and prerequisites remain resolvable without copying that whole definition. |
 | Term ULID, code and start/end dates | The term context seen for this publication. Later term edits do not replace it. |
 | Section code and capacity | Offering facts explicitly reviewed now. Capacity here is a published value, not an assertion about past seat decisions. |
-| Faculty person and sign-in account ULIDs, or both null | Canonical teaching identity is retained independently of the current login link. Current names help staff review; names are not copied into every event. Team teaching and dated workload assignments remain later work. |
+| Faculty person and sign-in account ULIDs, or both null | Canonical teaching identity is retained independently of the current login link. Current names help staff review; names are not copied into every event. This is the primary instructor. |
+| Additional instructors (person and sign-in account ULIDs), when any | [Team teaching](#team-teaching): recorded only when the section has additional instructors, in account order, so earlier publications stay unchanged. Part-of-term teaching dates and workload shares are not recorded. |
 | Delivery mode | In person, online, hybrid or explicitly unspecified. A physical room is not required. |
 | Section fee in integer minor units and currency | The reviewed fee reference value. This publication makes no account or ledger posting. |
 | Explicit instructional start/end dates | Actual offering dates confirmed by staff; the end must be on or after the start. |
@@ -284,6 +285,32 @@ Actor-bound, encrypted reviews expire after twenty minutes and bind the approved
 
 Plans support up to 500 active occurrences and 100 distinct physical rooms, with a separate bounded encrypted-payload size. Excess results are rejected before returning or publishing an incomplete plan. Owner-only student/faculty timetables are now available below. Student registration conflict policy, faculty publication checks and public campus events are available. Dated team teaching and additional resource types remain subsequent work. Published plans support authorized staff review, historical evidence and minimized owner-only timetable reads. Private booking purposes and protected publication reasons remain restricted to staff workflows.
 
+
+## Team teaching
+
+Implemented 2026-12-28. A section can have several instructors. One is the **primary instructor**; the others are **additional instructors** (up to 20).
+
+1. Open **Academic catalog → Sections → a section → Instructors**. This needs `sis:catalog:manage`.
+2. The primary instructor is the section's faculty account. Choose it in **Edit catalog record**, or use **Make primary** on an additional instructor. Make primary swaps the two in one step: the former primary stays as an additional instructor.
+3. To add someone, search faculty and choose **Add**. Only accounts with the faculty role and a person record can be added. A section needs a primary instructor before anyone else is added, and the same person cannot be listed twice.
+4. **Remove** ends an additional instructor's assignment. The assignment is kept with who removed it and when; nothing is deleted.
+
+Every change is checked against the list you reviewed, so two people editing at once cannot overwrite each other, and each change is audited. The section editor refuses to clear the primary while others still teach, or to make an additional instructor primary there (use **Make primary** instead).
+
+What each instructor gets:
+
+| | Primary | Additional |
+| --- | --- | --- |
+| Named in the public course catalog and in **My timetable** | Yes | No |
+| Grades, rosters, attendance, assignments, final-grade certification and contact hours for the section | Yes | Yes, from the moment they are added |
+| Section appears in their teaching list and **My timetable** | Yes | Yes |
+| Moodle teacher role, schedule conflict checks and advisor teaching calendar | Yes | Yes, once the offering is published and selected again |
+| Online meeting host | Yes | No |
+| Shown on transcripts | No | No |
+
+Grading access follows the current instructor list. Moodle access, faculty conflict checks and advisor calendars follow the published offering, the same way a change of primary instructor does. After adding or removing an instructor on a section that already has a selected offering, publish the section details again and amend the offering. Until then, registration and Moodle synchronization ask for registrar review because the offering changed.
+
+There are no part-of-term teaching dates or workload shares. Instructors are never printed on a transcript.
 
 ## Faculty conflicts before meeting-plan publication
 

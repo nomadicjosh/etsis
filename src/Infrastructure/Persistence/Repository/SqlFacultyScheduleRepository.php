@@ -32,11 +32,16 @@ final readonly class SqlFacultyScheduleRepository implements FacultyScheduleRepo
                     $q("id") .
                     " = v." .
                     $q("section_id") .
-                    " WHERE v." .
+                    " WHERE (v." .
                     $q("faculty_user_id") .
                     " IN (" .
                     implode(",", array_fill(0, count($faculty), "?")) .
                     ")" .
+                    // Team teaching: a superset of sections that ever listed these additional instructors; the
+                    // retained definitions decide the actual comparison.
+                    " OR v." . $q("section_id") . " IN (SELECT ssi." . $q("section_id") . " FROM " .
+                    $q("sis_section_instructors") . " ssi WHERE ssi." . $q("user_id") . " IN (" .
+                    implode(",", array_fill(0, count($faculty), "?")) . ")))" .
                     " AND v." .
                     $q("instruction_starts_on") .
                     " <= ? AND v." .
@@ -46,7 +51,7 @@ final readonly class SqlFacultyScheduleRepository implements FacultyScheduleRepo
                     $q("section_id") .
                     " <> ? ORDER BY v." .
                     $q("section_id"),
-                [...$faculty, $lastDay, $firstDay, $excluding->value],
+                [...$faculty, ...$faculty, $lastDay, $firstDay, $excluding->value],
                 51,
             ),
             "section_id",

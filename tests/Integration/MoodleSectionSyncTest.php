@@ -717,6 +717,88 @@ final class MoodleSectionSyncTest extends TestCase
         self::assertSame("setup_required", $c[0]->runOne());
         self::assertFalse($c[2]->members[1]["instructor"]);
     }
+    public function testEveryPublishedInstructorTeachesAndARemovedOneLosesTheRoleAfterAmendment(): void
+    {
+        $roles = new \Infrastructure\Persistence\Repository\SqlAccessRepository($this->f->sql);
+        $people = [];
+        foreach (['Lead', 'Partner'] as $i => $family) {
+            $owner = $this->f->user();
+            $person = new \Domain\Person\Person(
+                EntityId::generate(),
+                $owner,
+                'Fictional',
+                $family,
+                new \Domain\Person\ValueObject\InstitutionalId('FICTIONAL-TEAM-' . $i),
+            );
+            $this->f->admissions->addPerson($person);
+            $roles->assign(\Domain\Access\Enum\GrantKind::UserRole, $owner, $roles->roleNamed('faculty')->id, true);
+            $people[$family] = [$owner, $person];
+        }
+        $this->f->sql->update(
+            'sis_sections',
+            ['faculty_user_id' => $people['Lead'][0]->value],
+            ['id' => $this->section->id->value],
+        );
+        $team = new \Infrastructure\Persistence\Repository\SqlSectionInstructorRepository($this->f->sql);
+        $team->add(
+            $this->section->id,
+            $people['Partner'][0],
+            $people['Partner'][1]->id,
+            $this->f->access->actor,
+            '2026-08-10T17:00:00Z',
+        );
+        $c = $this->context();
+        foreach (array_values($people) as $i => [, $person]) {
+            $c[5]->add(
+                new \Domain\Lms\ValueObject\MoodlePersonLink(
+                    EntityId::generate(),
+                    $c[4]->id,
+                    $person->id,
+                    new \Domain\Lms\ValueObject\MoodleExternalId((string) (600 + $i)),
+                    $this->f->access->actor,
+                    '2026-08-10T17:00:00Z',
+                ),
+                'fictional-link-' . $i,
+            );
+        }
+        $c[0]->link($this->section->id, new \Domain\Lms\ValueObject\MoodleExternalId('81'), 'Verified course.', true);
+        self::assertSame('synchronized', $c[0]->runOne());
+        self::assertSame('synchronized', $c[0]->runOne());
+        $roster = array_column($c[2]->members, 'instructor', 'person');
+        self::assertTrue($roster[$people['Lead'][1]->id->value]);
+        self::assertTrue($roster[$people['Partner'][1]->id->value]);
+        self::assertSame('cycle_completed', $c[0]->runOne());
+        $team->end($this->section->id, $people['Partner'][0], $this->f->access->actor, '2026-08-11T17:00:00Z');
+        $review = $this->service->review($this->section->id, '2026-08-24', '2026-12-18', 'Fictional team change');
+        $published = $this->service->publish($this->section->id, $review['review_token']);
+        $amendments = new \Domain\Registration\Service\SectionOfferingAmendmentService(
+            $this->service,
+            new \Infrastructure\Persistence\Repository\SqlSectionVersionRepository($this->f->sql),
+            new SqlCatalogRevisionRepository($this->f->sql),
+            new \Infrastructure\Persistence\Repository\SqlEnrollmentHistoryRepository($this->f->sql),
+            $this->f->registration,
+            $this->history,
+            $this->f->access,
+            $this->f->transactions,
+            $this->f->audit,
+            $this->f->dropCipher,
+            $this->f->clock,
+        );
+        $amendment = $amendments->review(
+            $this->section->id,
+            new EntityId($published['operation_id']),
+            'Fictional team change for Moodle.',
+        );
+        $amendments->commit($this->section->id, $amendment['review_token']);
+        $this->f->clock->time = $this->f->clock->time->modify('+61 seconds');
+        $c[2]->members = [];
+        while ($c[0]->runOne() === 'synchronized') {
+            continue;
+        }
+        $roster = array_column($c[2]->members, 'instructor', 'person');
+        self::assertTrue($roster[$people['Lead'][1]->id->value]);
+        self::assertFalse($roster[$people['Partner'][1]->id->value]);
+    }
     private function workflow(array $c): \Domain\Registration\Service\SectionPublicationWorkflow
     {
         return new \Domain\Registration\Service\SectionPublicationWorkflow(

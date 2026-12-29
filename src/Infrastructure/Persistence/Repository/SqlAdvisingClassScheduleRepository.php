@@ -42,9 +42,11 @@ final readonly class SqlAdvisingClassScheduleRepository implements AdvisingClass
         return array_column($this->sql->fetch(
             'SELECT DISTINCT v.' . $q('section_id') . ' FROM ' . $q('sis_section_versions') . ' v'
             . ' WHERE (v.' . $q('faculty_person_id') . ' = ? OR (v.' . $q('faculty_person_id')
-            . ' IS NULL AND v.' . $q('faculty_user_id') . ' = ?)) AND v.' . $q('instruction_starts_on')
+            . ' IS NULL AND v.' . $q('faculty_user_id') . ' = ?) OR v.' . $q('section_id') . ' IN (SELECT ssi.'
+            . $q('section_id') . ' FROM ' . $q('sis_section_instructors') . ' ssi WHERE ssi.' . $q('person_id')
+            . ' = ?)) AND v.' . $q('instruction_starts_on')
             . ' <= ? AND v.' . $q('instruction_ends_on') . ' >= ? ORDER BY v.' . $q('section_id'),
-            [$person->value, $account->value, $lastDay, $firstDay],
+            [$person->value, $account->value, $person->value, $lastDay, $firstDay],
             51
         ), 'section_id');
     }

@@ -8,6 +8,7 @@ return [
     'both' => trans('Learning & teaching'),
     'teaching' => trans('Teaching'),
     'learning' => trans('Learning'),
+    'instructor' => trans('Instructor: {name}'),
     'empty_title' => trans('Your next chapter has room to grow.'),
     'empty' => trans(
         'Your timetable will appear here when you have an active course registration or teaching assignment.'

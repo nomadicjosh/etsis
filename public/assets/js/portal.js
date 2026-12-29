@@ -441,6 +441,7 @@
             el('p', {}, `${ceuLabels.section_title || 'Offered CEUs'}: ${ceuText(course.continuing_education)}`),
             course.course_number ? el('p', {}, `Course number ${course.course_number}`) : null,
             el('p', {}, course.delivery_label || 'Delivery to be confirmed'),
+            course.instructor ? el('p', {}, `Instructor: ${course.instructor}`) : null,
             el('p', {}, `${seats} of ${course.capacity} seats available`),
             el(
                 'p',

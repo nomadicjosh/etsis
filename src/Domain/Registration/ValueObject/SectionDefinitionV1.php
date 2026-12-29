@@ -32,10 +32,11 @@ final readonly class SectionDefinitionV1
     public function __construct(public array $data)
     {
         if (
-            count($data) < count(self::FIELDS) || count($data) > count(self::FIELDS) + 9 ||
+            count($data) < count(self::FIELDS) || count($data) > count(self::FIELDS) + 10 ||
             array_diff(array_keys($data), [...self::FIELDS, 'web_registration', 'minimum_enrollment',
                 'contact_hours', 'credits_milli', 'continuing_education', 'eligible_program_ids',
-                'require_program_campus', 'student_selectable_credits', 'auditing']) !== [] ||
+                'require_program_campus', 'student_selectable_credits', 'auditing',
+                'additional_instructors']) !== [] ||
             array_diff(self::FIELDS, array_keys($data)) !== [] ||
             (array_key_exists('web_registration', $data) && !is_bool($data['web_registration']))
         ) {
@@ -110,6 +111,9 @@ final readonly class SectionDefinitionV1
                 );
             }
         }
+        if (array_key_exists('additional_instructors', $data)) {
+            self::assertAdditionalInstructors($data['additional_instructors'], $data['faculty_user_id']);
+        }
         foreach (["code", "term_code"] as $field) {
             if (
                 !is_string($data[$field]) ||
@@ -159,6 +163,31 @@ final readonly class SectionDefinitionV1
             throw new InvalidArgumentException(
                 "The end date must be on or after the start date.",
             );
+        }
+    }
+
+    /**
+     * Team teaching: present only when a section has additional instructors, so earlier publications stay
+     * comparable. Each entry keeps the person and account together (keys in stored order), in account order, never
+     * repeating the primary.
+     */
+    private static function assertAdditionalInstructors(mixed $value, mixed $primary): void
+    {
+        if (!is_array($value) || $value === [] || !array_is_list($value) || count($value) > 20 || $primary === null) {
+            throw new InvalidArgumentException('Retain the additional instructors with their primary instructor.');
+        }
+        $previous = '';
+        foreach ($value as $entry) {
+            if (
+                !is_array($entry) || array_keys($entry) !== ['person_id', 'user_id']
+                || !is_string($entry['user_id']) || !is_string($entry['person_id'])
+                || new EntityId($entry['user_id'])->value !== $entry['user_id']
+                || new EntityId($entry['person_id'])->value !== $entry['person_id']
+                || $entry['user_id'] === $primary || strcmp($entry['user_id'], $previous) <= 0
+            ) {
+                throw new InvalidArgumentException('Retain each additional instructor once, with their person.');
+            }
+            $previous = $entry['user_id'];
         }
     }
 

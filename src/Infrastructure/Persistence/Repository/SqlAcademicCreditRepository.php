@@ -253,6 +253,16 @@ final readonly class SqlAcademicCreditRepository implements AcademicCreditReposi
             throw new ConcurrentModificationException("Review the accepted course publication again.");
         }
     }
+    public function teaches(EntityId $section, EntityId $user): bool
+    {
+        $q = $this->sql->quote(...);
+        return $this->sql->fetch(
+            'SELECT 1 FROM ' . $q('sis_sections') . ' s WHERE s.' . $q('id') . ' = ? AND '
+            . new \Infrastructure\Persistence\SectionInstructorSql($this->sql)->teaches('s'),
+            [$section->value, $user->value, $user->value],
+            1,
+        ) !== [];
+    }
     public function section(EntityId $section): array
     {
         return $this->sql->one("sis_sections", ["id" => $section->value]);

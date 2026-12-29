@@ -189,6 +189,8 @@ The [institution name](campus-portal.md#name-the-institution), the [optional sec
 
 ## Term census enrollment
 
+[Team teaching](section-publication.md#team-teaching) adds no permission. Listing and changing a section's instructors uses `sis:catalog:manage`. An additional instructor gains the same section-scoped teaching access as the primary instructor (gradebook, roster, attendance, final-grade certification and contact hours) without any role change, and loses it when removed.
+
 [Term census enrollment](enrollment-load.md#term-census-enrollment) adds no permission. Setting, changing or clearing a term's census date uses `sis:catalog:manage` with workspace entry; viewing a census, its student list and the Report Studio **Census enrollment** source uses `sis:student:read`. Recording the census is a scheduled task with no signed-in actor.
 
 ## 1098-T figures

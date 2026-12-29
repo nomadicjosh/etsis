@@ -35,6 +35,8 @@ final class CatalogServiceProvider extends ContextServiceProvider
             \Domain\Catalog\Service\CatalogEnrollment::class => \Domain\Catalog\Service\InitialCatalogEnrollment::class,
             \Domain\Catalog\Repository\CatalogYearRepository::class =>
                 \Infrastructure\Persistence\Repository\SqlCatalogYearRepository::class,
+            \Domain\Catalog\Repository\SectionInstructorRepository::class =>
+                \Infrastructure\Persistence\Repository\SqlSectionInstructorRepository::class,
             \Domain\Catalog\Repository\CatalogWorkflowRepository::class =>
                 \Infrastructure\Persistence\Repository\SqlCatalogWorkflowRepository::class,
             \Domain\Catalog\Repository\CatalogRevisionRepository::class =>

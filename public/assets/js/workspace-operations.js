@@ -22,6 +22,10 @@ window.createWorkspaceOperations = function (ui) {
         createRecord,
     } = ui;
     const smsSettings = window.createWorkspaceSmsSettings?.(ui);
+    let instructorPanel = null;
+    const sectionInstructors = () => instructorPanel ??= window.createSectionInstructors({
+        node, request, openDrawer, labels: ui.instructorLabels,
+    });
     const button = (label, callback, style = "btn-outline-primary") =>
         node(
             "button",
@@ -2580,6 +2584,8 @@ window.createWorkspaceOperations = function (ui) {
                     "Review the course definition and the details retained for this offering.",
                     "collection",
                     [
+                        ...(ui.instructorLabels && window.createSectionInstructors ? [button(ui.instructorLabels.title,
+                            () => sectionInstructors().open(row.id, () => openRecord(sectionName, row)))] : []),
                         button("Course definition", () => ui.catalog().sectionDefinition(row.id)),
                         button(ui.reportingLabels?.section_setup || "Section classifications", () => ui.classifications().section(row.id)),
                         button(ui.ceuLabels?.section_title || "Offered CEUs", () => ui.catalog().ceus("sections", row, () => openRecord(sectionName, row))),

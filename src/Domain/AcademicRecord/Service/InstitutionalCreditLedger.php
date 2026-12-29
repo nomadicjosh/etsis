@@ -2664,8 +2664,11 @@ final readonly class InstitutionalCreditLedger
             return $actor;
         }
         $row = $this->records->section($section);
+        $actor = $this->access->authenticatedUserId();
         return $this->access->requireOwnerOrPermission(
-            $row["faculty_user_id"] === null ? null : new EntityId($row["faculty_user_id"]),
+            $this->records->teaches($section, $actor)
+                ? $actor
+                : ($row["faculty_user_id"] === null ? null : new EntityId($row["faculty_user_id"])),
             "sis:gradebook:manage",
         );
     }

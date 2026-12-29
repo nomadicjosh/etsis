@@ -71,6 +71,13 @@ final readonly class AcademicTimetableService
         return $this->read($term, $date, $view, true);
     }
 
+    /** @param array<string,mixed> $section */
+    private static function instructor(array $section): ?string
+    {
+        $name = trim(($section['instructor_given_name'] ?? '') . ' ' . ($section['instructor_family_name'] ?? ''));
+        return $name === '' ? null : $name;
+    }
+
     private function read(EntityId $term, ?string $date, string $view, bool $calendar): array
     {
         $owner = $this->access->authenticatedUserId();
@@ -97,6 +104,8 @@ final readonly class AcademicTimetableService
             $class = ['id' => $id->value, 'code' => $data['section_code'] ?? $section['code'],
                 'course_code' => $section['course_code'], 'title' => $section['course_title'],
                 'learning' => $section['learning'], 'teaching' => $section['teaching'],
+                // Team teaching: the timetable names the primary instructor only.
+                'instructor' => self::instructor($section),
                 ...(!$calendar && isset($section['enrollment_id'])
                     ? ['enrollment_id' => $section['enrollment_id']] : []),
                 'schedule_status' => $data === null ? 'unpublished'

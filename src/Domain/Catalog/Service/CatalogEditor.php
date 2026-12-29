@@ -16,6 +16,8 @@ use Domain\Shared\Persistence\UnitOfWork;
 use Domain\Shared\Security\StudentAccess;
 use Domain\Shared\ValueObject\EntityId;
 
+use function Codefy\Framework\Helpers\trans;
+
 final readonly class CatalogEditor
 {
     public function __construct(
@@ -249,6 +251,9 @@ final readonly class CatalogEditor
             ) {
                 throw new DomainException("Capacity cannot be lower than the active enrollment count.");
             }
+            if ($kind === 'sections' && array_key_exists('faculty_user_id', $values)) {
+                $this->keepTeamTeaching($id, $values['faculty_user_id']);
+            }
             $this->repository->save($kind, $id, $values);
             $saved = $this->revision($this->repository->get($kind, $id));
             $this->audit->record($actor, "catalog." . $kind . ".updated", $id);
@@ -257,6 +262,25 @@ final readonly class CatalogEditor
                 throw new ConcurrentModificationException('The catalog record changed before completion.');
             }
         });
+    }
+
+    /** Team teaching: the primary cannot be cleared while others teach, or duplicate an additional instructor. */
+    private function keepTeamTeaching(EntityId $section, mixed $primary): void
+    {
+        $additional = array_map(
+            static fn(EntityId $user): string => $user->value,
+            $this->registration->section($section)->additionalInstructorUserIds,
+        );
+        if ($additional !== [] && $primary === null) {
+            throw new DomainException(
+                trans('Remove the additional instructors before leaving this section without a primary instructor.'),
+            );
+        }
+        if (in_array($primary, $additional, true)) {
+            throw new DomainException(
+                trans('This person is an additional instructor. Use Make primary under Instructors instead.'),
+            );
+        }
     }
 
     private function sameActor(EntityId $actor): void

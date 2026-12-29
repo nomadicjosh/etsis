@@ -168,6 +168,58 @@ final class FacultyTimetablePolicyTest extends TestCase
         self::assertTrue($t->publications->setup($other->id)["faculty_assessment"]["blocked"]);
     }
 
+    public function testAnAdditionalInstructorInThePublishedOfferingIsCheckedForConflicts(): void
+    {
+        $t = new AcademicTimetableFixture();
+        $other = $t->addSection();
+        $partner = $t->sis->user();
+        $t->sis->legacyPerson($partner, 'Fictional', 'Partner');
+        $t->sis->sql->update('sis_sections', ['faculty_user_id' => $partner->value], ['id' => $other->id->value]);
+        $own = $t->sis->sql->rows('sis_persons', ['owner_user_id' => $t->sis->access->actor->value], 1)[0];
+        new \Infrastructure\Persistence\Repository\SqlSectionInstructorRepository($t->sis->sql)->add(
+            $other->id,
+            $t->sis->access->actor,
+            new EntityId($own['id']),
+            $t->sis->access->actor,
+            '2026-08-01T00:00:00Z',
+        );
+        $version = $t->sis->sql->rows('sis_section_versions', ['section_id' => $other->id->value], 1)[0];
+        $publications = $t->catalog->sectionPublications();
+        $review = $publications->review(
+            $other->id,
+            $version['instruction_starts_on'],
+            $version['instruction_ends_on'],
+            'Fictional team-teaching publication',
+        );
+        $published = $publications->publish($other->id, $review['review_token']);
+        $s = $t->sis;
+        $amendments = new \Domain\Registration\Service\SectionOfferingAmendmentService(
+            $publications,
+            new \Infrastructure\Persistence\Repository\SqlSectionVersionRepository($s->sql),
+            new \Infrastructure\Persistence\Repository\SqlCatalogRevisionRepository($s->sql),
+            new \Infrastructure\Persistence\Repository\SqlEnrollmentHistoryRepository($s->sql),
+            $s->registration,
+            $t->history,
+            $s->access,
+            $s->transactions,
+            $s->audit,
+            $s->dropCipher,
+            $s->clock,
+        );
+        $amendment = $amendments->review(
+            $other->id,
+            new EntityId($published['operation_id']),
+            'Fictional team-teaching amendment',
+        );
+        $amendments->commit($other->id, $amendment['review_token']);
+        $this->meeting($t, $t->section->id);
+        $this->meeting($t, $other->id);
+        $t->publish();
+        $summary = $t->publications->setup($other->id)['faculty_assessment'];
+        self::assertTrue($summary['blocked']);
+        self::assertSame(1, $summary['pairs']);
+    }
+
     public function testPolicyChangeInvalidatesAnUnacceptedReview(): void
     {
         $t = new AcademicTimetableFixture();

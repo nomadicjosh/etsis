@@ -39,10 +39,11 @@ final readonly class FacultyScheduleService
         $faculty = [];
         $unassigned = 0;
         foreach ($plan->data["meetings"] as $meeting) {
-            $person = $own[$meeting["offering_publication_id"]]["faculty_user_id"];
-            if ($person === null) {
+            $people = self::instructors($own[$meeting["offering_publication_id"]]);
+            if ($people === []) {
                 ++$unassigned;
-            } else {
+            }
+            foreach ($people as $person) {
                 $faculty[$person] = true;
             }
         }
@@ -97,8 +98,8 @@ final readonly class FacultyScheduleService
                 "definition_hash" => $other->fingerprint(),
             ];
             foreach ($plan->data["meetings"] as $meeting) {
-                $person = $own[$meeting["offering_publication_id"]]["faculty_user_id"];
-                if ($person === null) {
+                $people = self::instructors($own[$meeting["offering_publication_id"]]);
+                if ($people === []) {
                     continue;
                 }
                 foreach ($other->data["meetings"] as $comparison) {
@@ -106,7 +107,10 @@ final readonly class FacultyScheduleService
                         break;
                     }
                     if (
-                        $definitions[$comparison["offering_publication_id"]]["faculty_user_id"] !== $person ||
+                        array_intersect(
+                            self::instructors($definitions[$comparison["offering_publication_id"]]),
+                            $people,
+                        ) === [] ||
                         $comparison["ends_at"] <= $meeting["starts_at"]
                     ) {
                         continue;
@@ -127,6 +131,22 @@ final readonly class FacultyScheduleService
             }
         }
         return new FacultyConflictAssessment($data);
+    }
+
+    /**
+     * Team teaching: every assigned instructor of a retained offering, primary first. Earlier publications have no
+     * additional instructors, so their result is unchanged.
+     *
+     * @param array<string,mixed> $definition
+     * @return list<string>
+     */
+    private static function instructors(array $definition): array
+    {
+        $people = $definition["faculty_user_id"] === null ? [] : [$definition["faculty_user_id"]];
+        foreach ($definition["additional_instructors"] ?? [] as $entry) {
+            $people[] = $entry["user_id"];
+        }
+        return $people;
     }
 
     private static function limit(): never

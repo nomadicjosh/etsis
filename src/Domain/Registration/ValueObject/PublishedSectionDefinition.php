@@ -88,6 +88,7 @@ final readonly class PublishedSectionDefinition
         (!array_key_exists('minimum_enrollment', $d) || $d['minimum_enrollment'] === $section->minimumEnrollment) &&
         (!array_key_exists('web_registration', $d) || $d['web_registration'] === $section->webRegistration) &&
         $d["faculty_user_id"] === $section->facultyUserId?->value &&
+        array_column($d['additional_instructors'] ?? [], 'user_id') === self::accounts($section) &&
         $d["delivery_mode"] === $section->deliveryMode->value &&
         $this->matchesClassifications(
             $section->instructionalMethodId,
@@ -96,5 +97,13 @@ final readonly class PublishedSectionDefinition
         ) &&
         $d["fee_minor"] === $section->fee->minor &&
         $d["currency"] === $section->fee->currency;
+    }
+
+    /** @return list<string> */
+    private static function accounts(\Domain\Registration\Section $section): array
+    {
+        $accounts = array_map(static fn(EntityId $id): string => $id->value, $section->additionalInstructorUserIds);
+        sort($accounts, SORT_STRING);
+        return $accounts;
     }
 }

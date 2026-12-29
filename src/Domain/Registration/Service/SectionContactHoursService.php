@@ -109,7 +109,7 @@ final readonly class SectionContactHoursService
             $scoped = $this->access->requirePermission("sis:hr:manage");
         } catch (AccessDeniedException) {
             $scoped = $this->access->requireOwnerOrPermission(
-                $s->facultyUserId,
+                $s->teachingOwnerFor($actor),
                 "sis:catalog:manage",
             );
         }

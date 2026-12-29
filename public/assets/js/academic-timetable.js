@@ -174,6 +174,7 @@ window.createAcademicTimetable = function (ui) {
                 || !Array.isArray(data.classes) || data.classes.length > 50 || new Set(data.classes.map(item => item?.id)).size !== data.classes.length
                 || !data.classes.every(item => item && id(item.id) && text(item.code) && (item.title == null || text(item.title))
                     && (item.course_code == null || text(item.course_code)) && typeof item.learning === 'boolean' && typeof item.teaching === 'boolean'
+                    && (item.instructor == null || text(item.instructor))
                     && (item.enrollment_id === undefined || (item.learning && id(item.enrollment_id)))
                     && (item.learning || item.teaching) && ['published', 'unpublished', 'unscheduled'].includes(item.schedule_status))
                 || !Array.isArray(data.items) || data.items.length > 500 || new Set(data.items.map(item => item?.id)).size !== data.items.length
@@ -472,6 +473,7 @@ window.createAcademicTimetable = function (ui) {
             const list = node('ul', { class: 'list-unstyled' });
             current.classes.forEach(item => list.append(node('li', { class: 'academic-timetable-class' },
                 node('strong', {}, item.code), node('span', {}, ` · ${item.title || item.course_code || t.course_missing}`),
+                item.instructor && t.instructor ? node('p', { class: 'small mb-0' }, t.instructor.replace('{name}', item.instructor)) : null,
                 node('p', { class: 'small mb-0' }, `${role(item)} · ${item.schedule_status === 'unpublished'
                     ? t.not_published : item.schedule_status === 'unscheduled'
                         ? t.unscheduled : t.published}`),

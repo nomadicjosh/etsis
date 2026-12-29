@@ -257,6 +257,17 @@ final readonly class SqlSectionVersionRepository implements SectionVersionReposi
                 }
                 $facts['contact_hours'] = json_decode($row['contact_hours'], true, 8, JSON_THROW_ON_ERROR);
             }
+            if (($row['additional_instructors'] ?? null) !== null) {
+                if (!is_string($row['additional_instructors']) || strlen($row['additional_instructors']) > 4096) {
+                    throw new CorruptHistoryException();
+                }
+                $facts['additional_instructors'] = json_decode(
+                    $row['additional_instructors'],
+                    true,
+                    4,
+                    JSON_THROW_ON_ERROR,
+                );
+            }
             if ($row['eligible_program_ids'] !== null) {
                 if (!is_string($row['eligible_program_ids']) || strlen($row['eligible_program_ids']) > 1024) {
                     throw new CorruptHistoryException();
@@ -326,6 +337,7 @@ final readonly class SqlSectionVersionRepository implements SectionVersionReposi
                 'auditing' => true, 'web_registration' => true, 'contact_hours' => true,
                 'student_selectable_credits' => true,
                 'continuing_education' => true, 'eligible_program_ids' => true, 'require_program_campus' => true,
+                'additional_instructors' => true,
             ]) +
                 ['auditing' => isset($definition->definition->data['auditing'])
                     ? json_encode($definition->definition->data['auditing'], JSON_THROW_ON_ERROR) : null,
@@ -338,6 +350,8 @@ final readonly class SqlSectionVersionRepository implements SectionVersionReposi
                     ? (int) $definition->definition->data['require_program_campus'] : null,
                 'eligible_program_ids' => array_key_exists('eligible_program_ids', $definition->definition->data)
                     ? json_encode($definition->definition->data['eligible_program_ids'], JSON_THROW_ON_ERROR) : null,
+                'additional_instructors' => array_key_exists('additional_instructors', $definition->definition->data)
+                    ? json_encode($definition->definition->data['additional_instructors'], JSON_THROW_ON_ERROR) : null,
                 'continuing_education' => array_key_exists('continuing_education', $definition->definition->data)
                     ? json_encode($definition->definition->data['continuing_education'], JSON_THROW_ON_ERROR) : null,
                 'web_registration' => array_key_exists('web_registration', $definition->definition->data) ?

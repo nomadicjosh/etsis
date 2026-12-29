@@ -34,7 +34,15 @@ final readonly class Section
         public SectionProgramPolicy $programPolicy = new SectionProgramPolicy(),
         public bool $studentSelectableCredits = false,
         public ?\Domain\Registration\ValueObject\CourseAuditing $auditing = null,
+        /** Team teaching: current additional instructor accounts; the faculty account above is the primary. */
+        public array $additionalInstructorUserIds = [],
     ) {
+        foreach ($additionalInstructorUserIds as $instructor) {
+            if (!$instructor instanceof EntityId || $instructor->value === $facultyUserId?->value) {
+                throw new InvalidArgumentException('Additional instructors must be distinct accounts.');
+            }
+        }
+
         if ($offeringCreditsMilli !== null && ($offeringCreditsMilli < 0 || $offeringCreditsMilli > 999999)) {
             throw new InvalidArgumentException('Use nonnegative academic-credit thousandths.');
         }
@@ -44,5 +52,28 @@ final readonly class Section
         if ($minimumEnrollment < 0 || $minimumEnrollment > $capacity) {
             throw new InvalidArgumentException('The enrollment target must be between zero and section capacity.');
         }
+    }
+
+    /** Whether the account is the primary or a current additional instructor. */
+    public function teaches(EntityId $user): bool
+    {
+        if ($this->facultyUserId?->value === $user->value) {
+            return true;
+        }
+        foreach ($this->additionalInstructorUserIds as $instructor) {
+            if ($instructor->value === $user->value) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * The teaching owner to check an actor against: the actor when they teach this section, otherwise the primary.
+     * Pass the result to an owner-or-permission check.
+     */
+    public function teachingOwnerFor(EntityId $actor): ?EntityId
+    {
+        return $this->teaches($actor) ? $actor : $this->facultyUserId;
     }
 }

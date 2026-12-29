@@ -270,6 +270,20 @@ final readonly class SqlCatalogWorkflowRepository implements CatalogWorkflowRepo
             "person_id" => $person["id"]];
     }
 
+    public function additionalInstructors(EntityId $section): array
+    {
+        $q = $this->sql->quote(...);
+        return array_map(static fn(array $row): array => [
+            'person_id' => (string) $row['person_id'],
+            'user_id' => (string) $row['user_id'],
+        ], $this->sql->fetch(
+            'SELECT ' . $q('user_id') . ', ' . $q('person_id') . ' FROM ' . $q('sis_section_instructors')
+            . ' WHERE ' . $q('section_id') . ' = ? AND ' . $q('removed_at') . ' IS NULL ORDER BY ' . $q('user_id'),
+            [$section->value],
+            21,
+        ));
+    }
+
     public function codeExists(string $kind, string $code, ?EntityId $term = null): bool
     {
         $table = match ($kind) {

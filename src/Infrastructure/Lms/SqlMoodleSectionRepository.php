@@ -167,6 +167,8 @@ final readonly class SqlMoodleSectionRepository implements MoodleSectionReposito
         $q = $this->sql->quote(...);
         $p = $this->versions->selected($section);
         $faculty = $p?->definition->data["faculty_person_id"];
+        // Team teaching: every additional instructor of the selected offering is a candidate as well.
+        $additional = array_column($p?->definition->data["additional_instructors"] ?? [], "person_id");
         $params = [$section->value, $link->value];
         $query =
         "SELECT st." .
@@ -201,6 +203,11 @@ final readonly class SqlMoodleSectionRepository implements MoodleSectionReposito
             " = ?";
             $params[] = $faculty;
         }
+        foreach ($additional as $person) {
+            $query .= " UNION SELECT " . $q("id") . " AS " . $q("person_id") . " FROM " . $q("sis_persons")
+            . " WHERE " . $q("id") . " = ?";
+            $params[] = $person;
+        }
         $query = "SELECT " . $q("person_id") . " FROM (" . $query . ") candidates";
         if ($after !== null) {
             $query .= " WHERE " . $q("person_id") . " > ?";
@@ -232,7 +239,12 @@ final readonly class SqlMoodleSectionRepository implements MoodleSectionReposito
                 $s->active &&
                 $today->format("Y-m-d") >= $start->format("Y-m-d") &&
                 $today->format("Y-m-d") <= $end->format("Y-m-d");
-            $teacher = $d["faculty_person_id"] === $person->value && $owner?->value === $d["faculty_user_id"];
+            $teacher = ($d["faculty_person_id"] === $person->value && $owner?->value === $d["faculty_user_id"])
+                || in_array(
+                    ["person_id" => $person->value, "user_id" => $owner?->value],
+                    $d["additional_instructors"] ?? [],
+                    true,
+                );
             $facultyRole = $owner !== null && $this->role($owner, "faculty");
             $issue = $teacher && !$facultyRole ? "faculty_role_required" : "none";
             $notEnded = $today->format("Y-m-d") <= $end->format("Y-m-d");

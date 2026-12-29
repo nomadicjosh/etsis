@@ -70,8 +70,12 @@ final readonly class SqlWorkspaceRepository implements WorkspaceRepository
             $q("user_id") .
             " = ?))";
             $parameters = [$owner->value, $owner->value];
+        } elseif ($owner !== null && $dataset === "teaching") {
+            // Team teaching: every assigned instructor sees the section, not only the primary.
+            $conditions[] = new \Infrastructure\Persistence\SectionInstructorSql($this->sql)->teaches("r");
+            array_push($parameters, $owner->value, $owner->value);
         } elseif ($owner !== null) {
-            $conditions[] = "r." . $q($dataset === "teaching" ? "faculty_user_id" : "owner_user_id") . " = ?";
+            $conditions[] = "r." . $q("owner_user_id") . " = ?";
             $parameters[] = $owner->value;
         }
         if (in_array($dataset, ['reports', 'sharedreports'], true)) {

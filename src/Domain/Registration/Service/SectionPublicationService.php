@@ -1346,6 +1346,16 @@ final readonly class SectionPublicationService
         if (isset($row['auditing'])) {
             $data['auditing'] = \Domain\Registration\ValueObject\CourseAuditing::stored($row['auditing'])->facts();
         }
+        // Team teaching: recorded only when present, so a section without additional instructors publishes the
+        // same definition as before.
+        $additional = array_values(array_filter(
+            $this->relationships->additionalInstructors(new EntityId((string) $row['id'])),
+            static fn(array $entry): bool => $entry['user_id'] !== $row['faculty_user_id'],
+        ));
+        usort($additional, static fn(array $a, array $b): int => strcmp($a['user_id'], $b['user_id']));
+        if ($additional !== []) {
+            $data['additional_instructors'] = $additional;
+        }
         if ($recordWeb) {
             $data['web_registration'] = (bool) $row['web_registration'];
         }

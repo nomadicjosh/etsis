@@ -200,6 +200,8 @@ final readonly class SqlCampusRepository implements CampusRepository
                 $q("code") .
                 " AS " .
                 $q("term_code") .
+                ", fp." . $q("given_name") . " AS " . $q("instructor_given_name") .
+                ", fp." . $q("family_name") . " AS " . $q("instructor_family_name") .
                 ", (SELECT COUNT(*) FROM " .
                 $q("sis_enrollments") .
                 " e WHERE e." .
@@ -230,6 +232,9 @@ final readonly class SqlCampusRepository implements CampusRepository
                 $q("section_id") .
                 " = s." .
                 $q("id") .
+                // Team teaching: the catalog names the primary instructor only.
+                " LEFT JOIN " . $q("sis_persons") . " fp ON fp." . $q("owner_user_id") . " = s." .
+                $q("faculty_user_id") .
                 " LEFT JOIN " .
                 $q("sis_course_descriptions") .
                 " x ON x." .
@@ -267,6 +272,9 @@ final readonly class SqlCampusRepository implements CampusRepository
             $row['continuing_education'] = \Domain\Catalog\ValueObject\ContinuingEducationUnits::stored(
                 $row['continuing_education'],
             )?->describe();
+            $instructor = trim(($row['instructor_given_name'] ?? '') . ' ' . ($row['instructor_family_name'] ?? ''));
+            $row['instructor'] = $instructor === '' ? null : $instructor;
+            unset($row['instructor_given_name'], $row['instructor_family_name']);
             $row["delivery_mode"] ??= "unspecified";
             $row["delivery_label"] = \Domain\Registration\Enum\DeliveryMode::parse(
                 $row["delivery_mode"],

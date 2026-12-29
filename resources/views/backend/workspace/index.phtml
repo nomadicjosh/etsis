@@ -147,6 +147,7 @@ $client = [
     'service_fee_labels' => require dirname(__DIR__, 2) . '/shared/service-fee-labels.php',
     "graduation_labels" => require dirname(__DIR__, 2) . "/shared/graduation-labels.php",
     "course_auditing_labels" => require dirname(__DIR__, 2) . "/shared/course-auditing-labels.php",
+    "section_instructor_labels" => require dirname(__DIR__, 2) . "/shared/section-instructor-labels.php",
     "section_program_labels" => require __DIR__ . "/section-program-labels.php",
     "section_reporting_labels" => require __DIR__ . "/section-reporting-labels.php",
     "report_label_labels" => require __DIR__ . "/report-labels.php",
@@ -387,6 +388,7 @@ $client = [
         <script defer src="/assets/js/section-contact-hours.js"></script>
         <script defer src="/assets/js/course-auditing.js"></script>
         <script defer src="/assets/js/section-program-eligibility.js"></script>
+        <script defer src="/assets/js/section-instructors.js"></script>
         <script id="grade-certification-labels" type="application/json"><?= json_encode(
             require __DIR__ . '/grade-certification-labels.php',
             JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_THROW_ON_ERROR,

@@ -49,7 +49,7 @@ final readonly class OperationsService
                     $context !== "roster" ||
                     !$this->permissions->allows($actor->value, "sis:registration:manage")
                 ) {
-                    $this->access->requireOwnerOrPermission($section->facultyUserId, "sis:gradebook:manage");
+                    $this->access->requireOwnerOrPermission($section->teachingOwnerFor($actor), "sis:gradebook:manage");
                 }
                 break;
             case "enrollments":
@@ -82,7 +82,7 @@ final readonly class OperationsService
         }
         $canGrade =
         $context === "roster" &&
-        ($section->facultyUserId?->value === $actor->value ||
+        ($section->teaches($actor) ||
         $this->permissions->allows($actor->value, "sis:gradebook:manage"));
         if (!$canGrade && in_array($gradeStatus, ["needs_grade", "graded"], true)) {
             throw new \Domain\Shared\Exception\AccessDeniedException(
@@ -101,7 +101,7 @@ final readonly class OperationsService
             throw new \Domain\Shared\Exception\AccessDeniedException('Registration access changed.');
         }
         if ($context === "assignments") {
-            $owner = $this->registration->section($id)->facultyUserId;
+            $owner = $this->registration->section($id)->teachingOwnerFor($actor);
             if ($this->access->requireOwnerOrPermission($owner, "sis:gradebook:manage")->value !== $actor->value) {
                 throw new \Domain\Shared\Exception\AccessDeniedException("Teaching access changed.");
             }
@@ -109,7 +109,7 @@ final readonly class OperationsService
         if ($context === "roster") {
             $current = $this->registration->section($id);
             $stillGrades =
-            $current->facultyUserId?->value === $actor->value ||
+            $current->teaches($actor) ||
             $this->permissions->allows($actor->value, "sis:gradebook:manage");
             if (!$this->permissions->allows($actor->value, "sis:registration:manage") && !$stillGrades) {
                 throw new \Domain\Shared\Exception\AccessDeniedException("Roster access changed.");

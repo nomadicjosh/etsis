@@ -20,7 +20,7 @@ final readonly class SqlAcademicTimetableRepository implements AcademicTimetable
     {
         $q = $this->sql->quote(...);
         $statement = $this->termSql();
-        $params = [$owner->value, $owner->value];
+        $params = [$owner->value, $owner->value, $owner->value];
         if ($search !== '') {
             $literal = strtr(mb_strtolower($search), ['!' => '!!', '%' => '!%', '_' => '!_']);
             $statement .= ' AND LOWER(t.' . $q('code') . ") LIKE ? ESCAPE '!'";
@@ -42,7 +42,7 @@ final readonly class SqlAcademicTimetableRepository implements AcademicTimetable
             $this->termSql() . ' ORDER BY CASE WHEN ' . $start . ' <= ? AND '
             . $end . ' >= ? THEN 0 WHEN ' . $start . ' > ? THEN 1 ELSE 2 END, CASE WHEN '
             . $start . ' > ? THEN ' . $start . ' ELSE NULL END, ' . $end . ' DESC, t.' . $q('id') . ' DESC',
-            [$owner->value, $owner->value, $today, $today, $today, $today],
+            [$owner->value, $owner->value, $owner->value, $today, $today, $today, $today],
             1
         )[0] ?? null;
     }
@@ -51,7 +51,7 @@ final readonly class SqlAcademicTimetableRepository implements AcademicTimetable
     {
         return $this->sql->fetch(
             $this->termSql() . ' AND t.' . $this->sql->quote('id') . ' = ?',
-            [$owner->value, $owner->value, $term->value],
+            [$owner->value, $owner->value, $owner->value, $term->value],
             1
         )[0]
         ?? throw new AccessDeniedException('This term has no classes assigned to your account.');
@@ -73,9 +73,10 @@ final readonly class SqlAcademicTimetableRepository implements AcademicTimetable
             51
         );
         $teaching = $this->sql->fetch(
-            'SELECT ' . $q('id') . ' FROM ' . $q('sis_sections') . ' WHERE '
-            . $q('faculty_user_id') . ' = ? AND ' . $q('term_id') . ' = ? ORDER BY ' . $q('id'),
-            [$owner->value, $term->value],
+            'SELECT s.' . $q('id') . ' FROM ' . $q('sis_sections') . ' s WHERE '
+            . new \Infrastructure\Persistence\SectionInstructorSql($this->sql)->teaches('s') . ' AND s.'
+            . $q('term_id') . ' = ? ORDER BY s.' . $q('id'),
+            [$owner->value, $owner->value, $term->value],
             51
         );
         $learn = array_column($learning, null, 'id');
@@ -92,7 +93,10 @@ final readonly class SqlAcademicTimetableRepository implements AcademicTimetable
         $rows = $this->sql->fetch('SELECT s.' . $q('id') . ', s.' . $q('code') . ', cv.' . $q('code')
             . ' AS ' . $q('course_code') . ', cv.' . $q('title') . ' AS ' . $q('course_title') . ', mp.'
             . $q('publication_id') . ', mp.' . $q('version') . ' AS ' . $q('plan_version') . ', mp.'
-            . $q('definition_hash') . ' FROM ' . $q('sis_sections') . ' s LEFT JOIN '
+            . $q('definition_hash') . ', fp.' . $q('given_name') . ' AS ' . $q('instructor_given_name') . ', fp.'
+            . $q('family_name') . ' AS ' . $q('instructor_family_name') . ' FROM ' . $q('sis_sections') . ' s'
+            . ' LEFT JOIN ' . $q('sis_persons') . ' fp ON fp.' . $q('owner_user_id') . ' = s.' . $q('faculty_user_id')
+            . ' LEFT JOIN '
             . $q('sis_section_course_versions') . ' sc ON sc.' . $q('id') . ' = s.' . $q('id')
             . ' LEFT JOIN ' . $q('sis_course_versions') . ' cv ON cv.' . $q('id') . ' = sc.' . $q('course_version_id')
             . ' LEFT JOIN ' . $q('sis_section_meeting_plans') . ' mp ON mp.' . $q('id') . ' = s.' . $q('id')
@@ -109,7 +113,8 @@ final readonly class SqlAcademicTimetableRepository implements AcademicTimetable
         $q = $this->sql->quote(...);
         return 'SELECT t.' . $q('id') . ', t.' . $q('code') . ', t.' . $q('starts_on') . ', t.' . $q('ends_on')
         . ' FROM ' . $q('sis_terms') . ' t WHERE t.' . $q('id') . ' IN (SELECT s.' . $q('term_id')
-        . ' FROM ' . $q('sis_sections') . ' s WHERE s.' . $q('faculty_user_id') . ' = ? UNION SELECT e.'
+        . ' FROM ' . $q('sis_sections') . ' s WHERE '
+        . new \Infrastructure\Persistence\SectionInstructorSql($this->sql)->teaches('s') . ' UNION SELECT e.'
         . $q('term_id') . ' FROM ' . $q('sis_enrollments') . ' e JOIN ' . $q('sis_students')
         . ' st ON st.' . $q('id') . ' = e.'
         . $q('student_id') . ' JOIN ' . $q('sis_persons') . ' p ON p.' . $q('id') . ' = st.' . $q('person_id')

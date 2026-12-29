@@ -172,6 +172,13 @@ final readonly class SqlRegistrationRepository implements RegistrationRepository
             new SqlSectionProgramPolicyRepository($this->sql)->current($id),
             (bool) $r['student_selectable_credits'],
             \Domain\Registration\ValueObject\CourseAuditing::stored($r['auditing']),
+            array_values(array_map(
+                static fn(string $user): EntityId => new EntityId($user),
+                array_filter(
+                    new \Infrastructure\Persistence\SectionInstructorSql($this->sql)->additional($id->value),
+                    static fn(string $user): bool => $user !== $r['faculty_user_id'],
+                ),
+            )),
         );
     }
 

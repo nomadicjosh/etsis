@@ -631,7 +631,7 @@ final readonly class GradeCertificationService
     ): EntityId {
         $actor = $this->access->requirePermission(self::PERMISSION);
         $scoped = $this->access->requireOwnerOrPermission(
-            $this->registration->section($section)->facultyUserId,
+            $this->registration->section($section)->teachingOwnerFor($actor),
             "sis:gradebook:manage",
         );
         if (

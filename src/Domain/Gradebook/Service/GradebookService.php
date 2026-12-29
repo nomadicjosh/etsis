@@ -1009,7 +1009,7 @@ final readonly class GradebookService
     private function faculty(EntityId $section): EntityId
     {
         return $this->access->requireOwnerOrPermission(
-            $this->registration->section($section)->facultyUserId,
+            $this->registration->section($section)->teachingOwnerFor($this->access->authenticatedUserId()),
             "sis:gradebook:manage",
         );
     }

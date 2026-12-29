@@ -62,9 +62,11 @@ final readonly class AdvisorTeachingCalendarService
                 $definition->fingerprint()];
             foreach ($definition->data['meetings'] as $meeting) {
                 $teacher = $definitions[$meeting['offering_publication_id']];
-                $matches = isset($teacher['faculty_person_id'])
+                $matches = (isset($teacher['faculty_person_id'])
                 ? $teacher['faculty_person_id'] === $person->value
-                : $teacher['faculty_user_id'] === $account->value;
+                : $teacher['faculty_user_id'] === $account->value)
+                // Team teaching: an additional instructor is busy during the class too.
+                || in_array($person->value, array_column($teacher['additional_instructors'] ?? [], 'person_id'), true);
                 if ($matches) {
                     $meetings[] = [$meeting['starts_at'], $meeting['ends_at']];
                 }

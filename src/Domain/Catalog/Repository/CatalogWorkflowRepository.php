@@ -25,5 +25,8 @@ interface CatalogWorkflowRepository
     public function published(EntityId $id, string $on, string $encrypted): void;
     /** @return array{id: string, name: string, person_id: string} */
     public function faculty(EntityId $user): array;
+    /** Team teaching: a section's current additional instructors, in account order.
+     * @return list<array{person_id: string, user_id: string}> */
+    public function additionalInstructors(EntityId $section): array;
     public function codeExists(string $kind, string $code, ?EntityId $term = null): bool;
 }

@@ -1336,6 +1336,11 @@ return static function (Psr7Router $router): void {
     $auditing = \Application\Http\Controller\CourseAuditingPolicyController::class;
     $router->post('/sis/sections/{id}/auditing/current/', [$auditing, 'current']);
     $router->post('/sis/sections/{id}/auditing/save/', [$auditing, 'save']);
+    $instructors = \Application\Http\Controller\SectionInstructorsController::class;
+    $router->post('/sis/sections/{id}/instructors/current/', [$instructors, 'current']);
+    $router->post('/sis/sections/{id}/instructors/add/', [$instructors, 'add']);
+    $router->post('/sis/sections/{id}/instructors/remove/', [$instructors, 'remove']);
+    $router->post('/sis/sections/{id}/instructors/primary/', [$instructors, 'primary']);
     $programEligibility = \Application\Http\Controller\SectionProgramPolicyController::class;
     $router->post('/sis/sections/{id}/eligible-programs/current/', [$programEligibility, 'current']);
     $router->post('/sis/sections/{id}/eligible-programs/choices/', [$programEligibility, 'choices']);
