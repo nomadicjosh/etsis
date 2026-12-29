@@ -47,7 +47,7 @@ final readonly class SisWorkspaceController
             'reports', 'campaigns',
             'sharedreports', 'grades', 'teaching', 'billing', 'ledger', 'institutions', 'external', 'equivalencies',
             'transcripts', 'portal', 'forms', 'imports', 'rules', 'access', 'sso', 'institution', 'securitynotices',
-            'advisingretention', 'pell', 'moodle',
+            'advisingretention', 'documentretention', 'pell', 'moodle',
             'operations',
             'apply'];
         if (!in_array($section, $sections, true)) {
@@ -83,6 +83,12 @@ final readonly class SisWorkspaceController
         if (
             $section === 'advisingretention'
             && array_intersect(['sis:advising:retention', 'sis:advising:legal-hold'], $permissions) === []
+        ) {
+            throw new AccessDeniedException();
+        }
+        if (
+            $section === 'documentretention'
+            && array_diff(['sis:admissions:manage', 'sis:admissions:documents:retain'], $permissions) !== []
         ) {
             throw new AccessDeniedException();
         }

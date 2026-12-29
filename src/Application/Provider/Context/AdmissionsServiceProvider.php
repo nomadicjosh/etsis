@@ -34,6 +34,8 @@ final class AdmissionsServiceProvider extends ContextServiceProvider
                 \Infrastructure\Persistence\Repository\SqlAdmissionDocumentRepository::class,
             \Domain\Admissions\Repository\AdmissionDocumentHoldRepository::class =>
                 \Infrastructure\Persistence\Repository\SqlAdmissionDocumentHoldRepository::class,
+            \Domain\Admissions\Repository\DocumentRetentionReviewRepository::class =>
+                \Infrastructure\Persistence\Repository\SqlDocumentRetentionReviewRepository::class,
             \Domain\Admissions\Repository\AdmissionRetentionRepository::class =>
                 \Infrastructure\Persistence\Repository\SqlAdmissionRetentionRepository::class,
             \Domain\Admissions\Service\AdmissionDocumentStorage::class =>

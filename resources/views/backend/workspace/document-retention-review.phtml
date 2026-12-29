@@ -1,0 +1,11 @@
+<?php
+
+declare(strict_types=1);
+
+use function Codefy\Framework\Helpers\trans_html;
+?>
+<section data-panel="documentretention" id="document-retention" hidden aria-labelledby="document-retention-heading">
+    <h1 id="document-retention-heading" class="text-break"><?= trans_html('Document retention review') ?></h1>
+    <div id="document-retention-status" class="mb-3" role="status" aria-live="polite" tabindex="-1"></div>
+    <div id="document-retention-content"></div>
+</section>

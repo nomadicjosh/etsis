@@ -185,6 +185,8 @@ The [institution name](campus-portal.md#name-the-institution), the [optional sec
 
 ## Advising record retention
 
+[Uploaded document retention](document-retention.md) review uses no new permission: the screen and every removal or keep decision need workspace entry, `sis:admissions:manage` and the protected `sis:admissions:documents:retain` duty, held by the same staff member. Holds stay with the existing admissions document preservation controls.
+
 [Advising record retention](advising-record-retention.md) uses two protected duties: `sis:advising:retention` (retention period, review list, approve deletion or keep longer) and `sis:advising:legal-hold` (place and release legal holds). Both also require workspace entry and `sis:student:read`, because the screen names students. Migration `20261227000003_CreateSisAdvisingRetention` creates them and grants them to no role; super holds them through universal authority. Advising check-in, appointment and assignment duties do not grant them. Whoever released a student's most recent legal hold cannot approve deleting that student's records.
 
 ## Standing reviews after corrections

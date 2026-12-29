@@ -56,6 +56,15 @@ return static function (Psr7Router $router): void {
     $router->post('/sis/ui/advising-retention/{queue}/confirm/', [$retention, 'confirm'])
         ->name('sis.ui.advising-retention.confirm');
 
+    $documentRetention = \Application\Http\Controller\DocumentRetentionReviewController::class;
+    $router->get('/sis/ui/document-retention/', [$documentRetention, 'index'])->name('sis.ui.document-retention');
+    $router->post('/sis/ui/document-retention/policy/', [$documentRetention, 'policy'])
+        ->name('sis.ui.document-retention.policy');
+    $router->post('/sis/ui/document-retention/{queue}/review/', [$documentRetention, 'review'])
+        ->name('sis.ui.document-retention.review');
+    $router->post('/sis/ui/document-retention/{queue}/confirm/', [$documentRetention, 'confirm'])
+        ->name('sis.ui.document-retention.confirm');
+
     $institution = \Application\Http\Controller\InstitutionProfileController::class;
     $router->get('/sis/ui/institution/profile/', [$institution, 'view'])->name('sis.ui.institution.profile');
     $router->post('/sis/ui/institution/profile/', [$institution, 'save'])->name('sis.ui.institution.save');

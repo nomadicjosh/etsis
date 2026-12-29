@@ -132,6 +132,8 @@ The staff workspace brings campus metrics, student intake, admissions, and revie
 
 [Online class meetings](online-class-meetings.md) covers editable encrypted Zoom, Google Meet and [BigBlueButton](bigbluebutton-class-meetings.md) connections, reviewed section hosts, bounded server processing, cancellation/reconciliation and private timetable joining. Provider settings are managed in the workspace.
 
+[Uploaded document retention](document-retention.md) lists people whose admissions documents are past the institution's periods (three years after the decision for applicants who never enrolled, five years after the last enrollment for students) for a reviewed removal that keeps held files and decision evidence, never deleting automatically.
+
 [Profile photos](profile-photos.md) covers personal and institution-managed photos, private cropping/camera capture, optional consented Gravatar, reviewed background photo imports and retention setup.
 
 The [application form studio](application-submission-history.md#application-form-studio) supports a searchable, paged library, institution-defined academic levels and program overrides, responsive containers with one to three columns, sortable field cards, radio choices, question limits, conditional questions, previews and reviewed publication.

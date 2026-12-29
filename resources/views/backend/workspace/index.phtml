@@ -51,6 +51,8 @@ $navigation = [
             "admin:security-notices:review"],
         ["advisingretention", trans("Advising record retention"), "archive",
             ["sis:advising:retention", "sis:advising:legal-hold"]],
+        ["documentretention", trans("Document retention review"), "file-earmark-x",
+            "sis:admissions:documents:retain"],
         ["pell", trans("Pell grants"), "cash-coin", "admin:pell:configure"],
         ["moodle", trans("Moodle integration"), "plug", "sis:moodle:manage"],
         ["website", trans("Page builder"), "layout-text-window-reverse", "vihzhuo:manage"],
@@ -92,6 +94,7 @@ $client = [
     'institution_labels' => require dirname(__DIR__, 2) . '/shared/institution-profile-labels.php',
     'security_notice_labels' => require dirname(__DIR__, 2) . '/shared/security-notice-review-labels.php',
     'advising_retention_labels' => require dirname(__DIR__, 2) . '/shared/advising-retention-labels.php',
+    'document_retention_review_labels' => require dirname(__DIR__, 2) . '/shared/document-retention-review-labels.php',
     'pell_participation_labels' => require dirname(__DIR__, 2) . '/shared/pell-participation-labels.php',
     'console_available' => $consoleAvailable ?? false,
     'online_meeting_labels' => require dirname(__DIR__, 2) . '/shared/online-meeting-labels.php',
@@ -320,6 +323,7 @@ $client = [
         <script defer src="/assets/js/institution-profile.js"></script>
         <script defer src="/assets/js/security-notice-review.js"></script>
         <script defer src="/assets/js/advising-retention.js"></script>
+        <script defer src="/assets/js/document-retention-review.js"></script>
         <script defer src="/assets/js/pell-participation.js"></script>
         <script defer src="/assets/js/institutional-identity-bindings.js"></script>
         <script defer src="/assets/js/institutional-ownership-correction.js"></script>
@@ -1023,6 +1027,7 @@ $client = [
                     <?php $this->insert("framework::backend/workspace/institution-profile"); ?>
                     <?php $this->insert("framework::backend/workspace/security-notice-review"); ?>
                     <?php $this->insert("framework::backend/workspace/advising-retention"); ?>
+                    <?php $this->insert("framework::backend/workspace/document-retention-review"); ?>
                     <?php $this->insert("framework::backend/workspace/pell-participation"); ?>
                     <?php if ($consoleAvailable ?? false): ?>
                         <section data-panel="operations" hidden aria-labelledby="operations-console-heading">

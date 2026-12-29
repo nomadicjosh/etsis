@@ -597,9 +597,11 @@
         root: $one('#security-notice-review'), labels: config.security_notice_labels });
     const advisingRetention = window.createAdvisingRetention({ node, request, can, campusTime: window.campusTime,
         root: $one('#advising-retention'), labels: config.advising_retention_labels });
+    const documentRetention = window.createDocumentRetention({ node, request, campusTime: window.campusTime,
+        root: $one('#document-retention'), labels: config.document_retention_review_labels });
     const pellParticipation = window.createPellParticipation({ node, request, can,
         root: $one('#pell-participation'), labels: config.pell_participation_labels });
-    const pageNames = { sso: config.sso_labels.title, institution: config.institution_labels.title, securitynotices: config.security_notice_labels.title, advisingretention: config.advising_retention_labels.title, pell: config.pell_participation_labels.title, operations: config.console_labels.title, holds: 'Holds & restrictions', overview: 'Overview', forms: 'Application forms', imports: 'Import data', rules: 'Rules & audiences', access: 'Roles & access', moodle: 'Moodle integration', apply: 'Application', ...Object.fromEntries(Object.entries(datasets).map(([key, value]) => [key, value.title])) };
+    const pageNames = { sso: config.sso_labels.title, institution: config.institution_labels.title, securitynotices: config.security_notice_labels.title, advisingretention: config.advising_retention_labels.title, documentretention: config.document_retention_review_labels.title, pell: config.pell_participation_labels.title, operations: config.console_labels.title, holds: 'Holds & restrictions', overview: 'Overview', forms: 'Application forms', imports: 'Import data', rules: 'Rules & audiences', access: 'Roles & access', moodle: 'Moodle integration', apply: 'Application', ...Object.fromEntries(Object.entries(datasets).map(([key, value]) => [key, value.title])) };
     const catalogTabs = [['courses', 'Courses'], ['sections', 'Sections'], ['programs', 'Programs'], ['terms', 'Terms'], ['grades', 'Grade definitions']];
 
     function navigationParent(section) {
@@ -618,6 +620,7 @@
         if (section !== 'institution') institutionProfile.leave();
         if (section !== 'securitynotices') securityNotices.leave();
         if (section !== 'advisingretention') advisingRetention.leave();
+        if (section !== 'documentretention') documentRetention.leave();
         if (section !== 'pell') pellParticipation.leave();
         if (section !== 'moodle') moodleStudio.leave();
         if (section !== 'operations') operationsConsole.leave();
@@ -668,6 +671,7 @@
         else if (section === 'institution') loading = institutionProfile.load();
         else if (section === 'securitynotices') loading = securityNotices.load();
         else if (section === 'advisingretention') loading = advisingRetention.load();
+        else if (section === 'documentretention') loading = documentRetention.load();
         else if (section === 'pell') loading = pellParticipation.load();
         else if (section === 'moodle') loading = moodleStudio.load();
         else if (section === 'operations' && config.console_available) loading = operationsConsole.load();

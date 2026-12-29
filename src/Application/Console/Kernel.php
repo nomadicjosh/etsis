@@ -101,6 +101,8 @@ final class Kernel extends ConsoleKernel
         $schedule->command('sis:reports:prune --apply --limit=50')->hourly()->onlyOneInstance();
         // Lists students whose advising records are past retention for staff review; it never deletes a record.
         $schedule->command('sis:advising:retention --apply --limit=200')->hourly()->onlyOneInstance();
+        // Lists people whose uploaded documents are past retention for staff review; it never deletes a document.
+        $schedule->command('sis:documents:retention --apply --limit=100')->hourly()->onlyOneInstance();
         $schedule->command('sis:payments:process --apply --limit=1')->everyMinute()->onlyOneInstance();
         $schedule->command('sis:payments:prune-reviews --apply --limit=50')->hourly()->onlyOneInstance();
         $schedule->command('sis:accounts:prune-setup --apply --limit=50')->hourly()->onlyOneInstance();
