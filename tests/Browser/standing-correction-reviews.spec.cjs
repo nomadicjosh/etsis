@@ -21,7 +21,7 @@ function detail(overrides = {}) {
         policy: { version: 1, basis: 'cumulative', term_code: null },
         outcome: { status: 'proposed', code: 'REVIEW', title: 'Fictional academic review' },
         opened_at: '2026-12-29T16:00:00+00:00', refreshed_at: '2026-12-29T16:00:00+00:00', resolved_at: null,
-        resolved: null, can_resolve: true, new_operation: operation,
+        resolved: null, can_resolve: true, can_change: true, change_unavailable: null, new_operation: operation,
         definitions: [{ id: good, code: 'GOOD', title: 'Fictional good standing' },
             { id: academic, code: 'REVIEW', title: 'Fictional academic review' }], ...overrides };
 }
@@ -126,13 +126,36 @@ test('a stale review is announced and staff without the correction duty see it r
     await r.getByLabel('Reason').fill('Fictional reason.');
     await r.getByRole('button', { name: 'Record decision' }).click();
     await expect(r.getByRole('alert')).toHaveText('This review or the student\'s standing changed first. Reload it and review it again.');
-    s.current = detail({ pursuit_closed: true, can_resolve: false, definitions: [], new_operation: undefined });
+    s.current = detail({ pursuit_closed: true, can_resolve: false, can_change: false,
+        change_unavailable: 'closed_program_needs_correct_permission', definitions: [], new_operation: undefined });
     await r.getByRole('button', { name: 'Back to reviews' }).click();
     await r.getByRole('button', { name: 'Review', exact: true }).click();
-    await expect(r.getByText('Resolving this review needs the standing correction duty.')).toBeVisible();
+    await expect(r.getByText(/belongs to a program the student has left\. Resolving it is a historical correction/)).toBeVisible();
+    await expect(r.getByLabel('Change the standing to')).toHaveCount(0);
     await expect(r.getByLabel('Reason')).toHaveCount(0);
     await r.getByRole('button', { name: 'Back to reviews' }).click();
     await r.getByRole('button', { name: 'Resolved reviews' }).click();
     await expect(r.getByText('No reviews have been resolved yet.')).toBeVisible();
+    expect(s.errors).toEqual([]);
+});
+
+test('a program that is no longer the main one offers only Keep, with the reason explained', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 800 });
+    const s = await setup(page, { current: detail({ can_change: false, change_unavailable: 'not_primary_program',
+        definitions: [] }) });
+    const r = region(page);
+    await r.getByRole('button', { name: 'Review', exact: true }).click();
+    await expect(r.getByLabel('Change the standing to')).toHaveCount(0);
+    await expect(r.getByLabel('New standing')).toHaveCount(0);
+    const keep = r.getByLabel('Keep the earlier standing');
+    await expect(keep).toBeChecked();
+    await expect(keep).toHaveAccessibleDescription(/no longer the student's main program, so it can't be changed here/);
+    await accessible(page);
+    await r.getByLabel('Reason').fill('Fictional: kept for the earlier program.');
+    await r.getByRole('button', { name: 'Record decision' }).click();
+    await expect(r.getByText('The earlier standing was kept.')).toBeVisible();
+    const save = s.calls.find(c => c.method === 'POST');
+    expect(save.path).toBe(`/sis/standing/correction-reviews/${review}/keep/`);
+    expect(save.data).toEqual({ version: 1, reason: 'Fictional: kept for the earlier program.', operation_id: operation });
     expect(s.errors).toEqual([]);
 });

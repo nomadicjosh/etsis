@@ -136,6 +136,8 @@ final class StandingCorrectionReviewTest extends TestCase
         self::assertSame('cumulative', $view['policy']['basis']);
         self::assertSame('GOOD', $view['period']['code']);
         self::assertTrue($view['can_resolve']);
+        self::assertTrue($view['can_change']);
+        self::assertNull($view['change_unavailable']);
         $codes = array_column($view['definitions'], 'code');
         sort($codes);
         self::assertSame(['GOOD', 'REVIEW'], $codes);
@@ -329,6 +331,97 @@ final class StandingCorrectionReviewTest extends TestCase
         self::assertSame('term', $row['gpa_basis']);
         self::assertSame('26/SP', $row['term_code']);
         self::assertSame('REVIEW', $row['outcome_code']);
+    }
+
+    /** A decided standing with one open review after a correction lowered the GPA. */
+    private function openReview(): array
+    {
+        $f = $this->fixture();
+        $a = $f->work('A');
+        $f->work('C');
+        $this->decide($f);
+        $service = $this->service($f->sis);
+        $this->correct($f, $a, 'F');
+        $service->run(50);
+        [$row] = $this->reviews($f->sis);
+        return [$f, $service, new EntityId($row['id'])];
+    }
+
+    /** Give the student a later main program, so the reviewed pursuit is no longer primary. */
+    private function newMainProgram(StandingProposalFixture $f): void
+    {
+        $s = $f->sis;
+        $program = EntityId::generate();
+        $s->sql->insert('sis_programs', ['id' => $program->value, 'code' => 'FICTMAIN',
+            'title' => 'Fictional later main program']);
+        $later = $s->assignProgram($f->student, $program, $s->term);
+        $r = $s->admissions->student($f->student);
+        $revision = hash('sha256', json_encode([$r->id->value, $r->personId->value, $r->programId->value,
+            $r->entryTermId->value, $r->active], JSON_THROW_ON_ERROR));
+        $primary = $s->primaryProgramService();
+        $primary->commit(
+            $f->student,
+            $later,
+            $primary->review($f->student, $later, $revision, 'Fictional new main program.')['review_token']
+        );
+    }
+
+    public function testChangeIsNotOfferedForAProgramThatIsNoLongerTheMainOne(): void
+    {
+        [$f, $service, $id] = $this->openReview();
+        $s = $f->sis;
+        $this->newMainProgram($f);
+        $view = $service->view($id);
+        self::assertTrue($view['can_resolve'], 'The earlier standing can still be kept.');
+        self::assertFalse($view['can_change']);
+        self::assertSame('not_primary_program', $view['change_unavailable']);
+        self::assertSame([], $view['definitions']);
+        $good = $s->sql->one('sis_standing_definitions', ['code' => 'REVIEW']);
+        try {
+            $service->change($id, 1, $view['standing_version'], new EntityId($good['id']), 'Fictional.', EntityId::generate());
+            self::fail('The server accepted a change the screen does not offer.');
+        } catch (AccessDeniedException) {
+        }
+        self::assertSame('kept', $service->keep($id, 1, 'Fictional: kept for the earlier program.', EntityId::generate())['status']);
+    }
+
+    public function testAClosedProgramNeedsTheCorrectionDutyBeforeChangeIsOffered(): void
+    {
+        [$f, $service, $id] = $this->openReview();
+        $s = $f->sis;
+        $this->newMainProgram($f);
+        $r = $s->sql->one('sis_student_programs', ['id' => $f->pursuit->value]);
+        $revision = hash('sha256', json_encode([$r['id'], $r['student_id'], $r['program_id'],
+            $r['entry_term_id'], $r['status']], JSON_THROW_ON_ERROR));
+        $status = $s->programStatusService();
+        $status->commit(
+            $f->student,
+            $f->pursuit,
+            $status->review($f->student, $f->pursuit, false, $revision, 'Fictional completed program.')['review_token']
+        );
+        $s->access->staff = false;
+        $s->access->grants = ['sis:standing:manage', 'sis:student:read'];
+        $view = $service->view($id);
+        self::assertFalse($view['can_resolve']);
+        self::assertFalse($view['can_change']);
+        self::assertSame('closed_program_needs_correct_permission', $view['change_unavailable']);
+        self::assertSame([], $view['definitions']);
+        $s->access->grants[] = 'sis:standing:correct';
+        $view = $service->view($id);
+        self::assertTrue($view['can_resolve']);
+        self::assertTrue($view['can_change']);
+        self::assertNull($view['change_unavailable']);
+        $review = array_find($view['definitions'], static fn(array $d): bool => $d['code'] === 'REVIEW');
+        $changed = $service->change(
+            $id,
+            1,
+            $view['standing_version'],
+            new EntityId($review['id']),
+            'Fictional historical correction after the grade error.',
+            EntityId::generate()
+        );
+        self::assertSame('changed', $changed['status']);
+        self::assertSame('REVIEW', $changed['period']['code']);
     }
 
     public function testReviewsNeedStandingDutiesAndStudentRead(): void

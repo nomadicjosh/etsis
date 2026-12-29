@@ -437,15 +437,18 @@ final readonly class StandingCorrectionReviewService
         $row = array_find($root->rows(), static fn(array $r): bool => $r['id'] === $review['period_id']);
         $closed = $assignment->status === 'closed';
         $canResolve = $review['status'] === 'open' && $row !== null;
-        if ($canResolve && $closed) {
-            try {
-                $this->authorize(StudentStandingService::CORRECT, $actor);
-            } catch (AccessDeniedException) {
+        $block = null;
+        if ($canResolve) {
+            // The same program checks the change command runs. A closed program without the correction duty
+            // can be neither kept nor changed here; another program that is no longer primary can only be kept.
+            $block = $this->decisions->correctionChangeBlock($student, $pursuit);
+            if ($block === 'closed_program_needs_correct_permission') {
                 $canResolve = false;
             }
         }
+        $canChange = $canResolve && $block === null;
         $definitions = [];
-        if ($canResolve) {
+        if ($canChange) {
             $after = null;
             for ($page = 0; $page < 5; $page++) {
                 $result = $this->standing->definitions('', $after, true);
@@ -499,6 +502,8 @@ final readonly class StandingCorrectionReviewService
             'resolved' => $review['resolved_code'] === null ? null
                 : ['code' => $review['resolved_code'], 'title' => $review['resolved_title']],
             'can_resolve' => $canResolve,
+            'can_change' => $canChange,
+            'change_unavailable' => $block,
             'definitions' => $definitions,
             ...$canResolve ? ['new_operation' => EntityId::generate()->value] : [],
         ];

@@ -1147,6 +1147,21 @@ final readonly class StudentStandingService
         }
     }
 
+    /**
+     * Why the signed-in reviewer cannot record a changed standing for this pursuit, or null when they can. It runs
+     * the same program checks as reviseForCorrectionReview, so the review screen and the server cannot disagree.
+     */
+    public function correctionChangeBlock(EntityId $student, EntityId $pursuit): ?string
+    {
+        [$s, $p] = $this->scope($student, $pursuit);
+        try {
+            $this->writable($s, $p, $p->status === 'closed');
+            return null;
+        } catch (AccessDeniedException) {
+            return $p->status === 'closed' ? 'closed_program_needs_correct_permission' : 'not_primary_program';
+        }
+    }
+
     private function canEdit(\Domain\Student\Student $student, \Domain\Student\StudentProgram $pursuit): bool
     {
         try {

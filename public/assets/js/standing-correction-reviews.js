@@ -94,10 +94,14 @@ window.createStandingCorrectionReviews = function ({ node, request, labels, acti
 
     function decision(data) {
         if (data.status !== 'open') return '';
-        if (!data.can_resolve) return notice(data.period ? labels.read_only : labels.period_removed);
+        if (!data.can_resolve) return notice(!data.period ? labels.period_removed
+            : data.change_unavailable === 'closed_program_needs_correct_permission' ? labels.closed_needs_correct : labels.read_only);
         const prefix = 'standing-review-' + (++counter);
+        const canChange = data.can_change === true;
+        // Only Keep can succeed when the period is in a program that is no longer the student's main one.
+        const why = canChange ? '' : node('p', { id: prefix + '-why', class: 'small' }, labels.not_primary);
         const keep = node('input', { class: 'form-check-input', type: 'radio', name: prefix, id: prefix + '-keep',
-            value: 'keep', checked: true });
+            value: 'keep', checked: true, ...canChange ? {} : { 'aria-describedby': prefix + '-why' } });
         const change = node('input', { class: 'form-check-input', type: 'radio', name: prefix, id: prefix + '-change',
             value: 'change' });
         const select = node('select', { class: 'form-select', id: prefix + '-standing', disabled: true },
@@ -114,9 +118,11 @@ window.createStandingCorrectionReviews = function ({ node, request, labels, acti
         const form = node('form', { class: 'mb-3', novalidate: true },
             node('fieldset', { class: 'mb-3' }, node('legend', { class: 'h6' }, labels.decision_heading),
                 node('div', { class: 'form-check' }, keep, node('label', { class: 'form-check-label', for: prefix + '-keep' }, labels.keep)),
-                node('div', { class: 'form-check' }, change, node('label', { class: 'form-check-label', for: prefix + '-change' }, labels.change)),
-                node('label', { class: 'form-label mt-2', for: prefix + '-standing' }, labels.standing_label), select),
-            data.pursuit_closed ? node('p', { class: 'small' }, labels.closed_note) : '',
+                ...canChange ? [
+                    node('div', { class: 'form-check' }, change, node('label', { class: 'form-check-label', for: prefix + '-change' }, labels.change)),
+                    node('label', { class: 'form-label mt-2', for: prefix + '-standing' }, labels.standing_label), select,
+                ] : [why]),
+            data.pursuit_closed && canChange ? node('p', { class: 'small' }, labels.closed_note) : '',
             node('label', { class: 'form-label', for: prefix + '-reason' }, labels.reason_label), reason,
             node('div', { id: prefix + '-reason-help', class: 'form-text mb-2' }, labels.reason_help),
             button(labels.confirm, null, 'primary', 'submit'), result);

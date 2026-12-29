@@ -62,6 +62,8 @@ return [
     'status_changed' => trans('Changed to {standing}'),
     'status_superseded' => trans('Closed: the period was later replaced'),
     'read_only' => trans('Resolving this review needs the standing correction duty.'),
+    'closed_needs_correct' => trans('This standing belongs to a program the student has left. Resolving it is a historical correction that needs the standing-correction permission, so someone with that permission must keep or change it.'),
+    'not_primary' => trans('This standing belongs to a program that is no longer the student\'s main program, so it can\'t be changed here. You can keep it with a reason.'),
     'opened_at' => trans('Opened {time}; last updated {refreshed}.'),
     'resolved_at' => trans('Resolved {time}.'),
     'choose_standing' => trans('Choose the new standing.'),
