@@ -109,9 +109,9 @@ final class CreateSisInternalTransfers extends Migration
         $q("sis_transfer_awards") .
         " UNION ALL SELECT " .
         $common .
-        ", CAST(NULL AS VARCHAR(26)) AS " .
+        ", " . PortableView::nullString($connection, 26) . " AS " .
         $q("equivalency_id") .
-        ", CAST(NULL AS VARCHAR(10)) AS " .
+        ", " . PortableView::nullString($connection, 10) . " AS " .
         $q("corrected_completed_on") .
         ", 'same_institution' AS " .
         $q("source_kind") .

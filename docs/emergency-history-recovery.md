@@ -14,10 +14,11 @@ Use this runbook when a protected workflow repeatedly fails, when a history chec
    | `shared` | Failures in several areas or more streams | Enter [maintenance](#contain-and-preserve), preserve evidence and use the [isolated restore path](#qualify-an-isolated-restore-and-reopen-deliberately). |
    | `shared_key` | Recorded events need a key identifier the configured keyring lacks | Restore the original keyring entries named in `missing_key_ids` from custody and rerun triage. Never generate replacement keys. Use maintenance if writes are failing. |
    | `incomplete` | Only part of the history was checked | Rerun with `--cursor` before deciding. |
+   | `limited` | No failures, but some streams are longer than the 2,000-event triage allowance or changed while being checked | Check each stream in `partially_checked_streams` with `sis:history:verify --stream-reference=... --events=2000` or its selected subject check. These streams are not proven healthy. |
 
 3. **Act on the smallest scope that works**, then rerun triage. Triage checks stream chains and keys; use `sis:history:verify` for retry receipts, the global inventory and projections.
 
-Exit codes: 0 for `healthy_journal`, 1 for a failure classification or an unavailable check, 2 for invalid input and 3 when more history remains. The plain output names areas (identity, admissions, registration, academic records, student lifecycle, finance, aid, imports, employment, other) and key identifiers only. `--json` adds stream support references for the operator. Neither shows record contents, people or key material.
+Exit codes: 0 for `healthy_journal`, 1 for a failure classification or an unavailable check, 2 for invalid input and 3 when more history remains or some streams were only partly checked (`limited`). The plain output names areas (identity, admissions, registration, academic records, student lifecycle, finance, aid, imports, employment, other) and key identifiers only. `--json` adds stream support references for the operator. Neither shows record contents, people or key material.
 
 ## Contain a stream without maintenance
 

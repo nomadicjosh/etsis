@@ -933,11 +933,19 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
         $damaged = $r->facts();
         $pdo = $s->connection->pdo;
         $postgres = $s->sql->driver() === 'pgsql';
-        $pdo->exec($postgres ? 'SET default_transaction_read_only = on' : 'PRAGMA query_only = ON');
+        $pdo->exec(match ($pdo->getAttribute(\PDO::ATTR_DRIVER_NAME)) {
+            'pgsql' => 'SET default_transaction_read_only = on',
+            'mysql' => 'SET SESSION TRANSACTION READ ONLY',
+            default => 'PRAGMA query_only = ON',
+        });
         try {
             self::assertSame('needs_reconciliation', $repair->run($application, false, 500));
         } finally {
-            $pdo->exec($postgres ? 'SET default_transaction_read_only = off' : 'PRAGMA query_only = OFF');
+            $pdo->exec(match ($pdo->getAttribute(\PDO::ATTR_DRIVER_NAME)) {
+                'pgsql' => 'SET default_transaction_read_only = off',
+                'mysql' => 'SET SESSION TRANSACTION READ WRITE',
+                default => 'PRAGMA query_only = OFF',
+            });
         }
         self::assertSame($damaged, $r->facts());
 
@@ -994,6 +1002,9 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
                 'BEGIN RAISE EXCEPTION ''fictional intake refusal''; END'");
             $pdo->exec('CREATE TRIGGER reject_fixture_intake AFTER UPDATE ON sis_application_intake
                 FOR EACH ROW EXECUTE FUNCTION reject_fixture_intake()');
+        } elseif ($pdo->getAttribute(\PDO::ATTR_DRIVER_NAME) === 'mysql') {
+            $pdo->exec("CREATE TRIGGER reject_fixture_intake AFTER UPDATE ON sis_application_intake
+                FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'fictional intake refusal'");
         } else {
             $pdo->exec("CREATE TRIGGER reject_fixture_intake AFTER UPDATE ON sis_application_intake
                 BEGIN SELECT RAISE(ABORT, 'fictional intake refusal'); END");
@@ -1085,11 +1096,19 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
         $damaged = $r->facts();
         $pdo = $s->connection->pdo;
         $postgres = $s->sql->driver() === 'pgsql';
-        $pdo->exec($postgres ? 'SET default_transaction_read_only = on' : 'PRAGMA query_only = ON');
+        $pdo->exec(match ($pdo->getAttribute(\PDO::ATTR_DRIVER_NAME)) {
+            'pgsql' => 'SET default_transaction_read_only = on',
+            'mysql' => 'SET SESSION TRANSACTION READ ONLY',
+            default => 'PRAGMA query_only = ON',
+        });
         try {
             self::assertSame('needs_reconciliation', $repair->run($student, false, 500));
         } finally {
-            $pdo->exec($postgres ? 'SET default_transaction_read_only = off' : 'PRAGMA query_only = OFF');
+            $pdo->exec(match ($pdo->getAttribute(\PDO::ATTR_DRIVER_NAME)) {
+                'pgsql' => 'SET default_transaction_read_only = off',
+                'mysql' => 'SET SESSION TRANSACTION READ WRITE',
+                default => 'PRAGMA query_only = OFF',
+            });
         }
         self::assertSame($damaged, $r->facts());
 
@@ -1115,6 +1134,11 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
                 'BEGIN RAISE EXCEPTION ''fictional activity refusal''; END'");
             $pdo->exec('CREATE TRIGGER reject_fixture_activity BEFORE UPDATE OF active ON sis_students
                 FOR EACH ROW EXECUTE FUNCTION reject_fixture_activity()');
+        } elseif ($pdo->getAttribute(\PDO::ATTR_DRIVER_NAME) === 'mysql') {
+            $pdo->exec("CREATE TRIGGER reject_fixture_activity BEFORE UPDATE ON sis_students
+                FOR EACH ROW BEGIN IF NOT (NEW.active <=> OLD.active) THEN
+                    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'fictional activity refusal';
+                END IF; END");
         } else {
             $pdo->exec("CREATE TRIGGER reject_fixture_activity BEFORE UPDATE OF active ON sis_students
                 BEGIN SELECT RAISE(ABORT, 'fictional activity refusal'); END");
@@ -1181,11 +1205,19 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
         $damaged = $snapshot();
         $pdo = $s->connection->pdo;
         $postgres = $s->sql->driver() === 'pgsql';
-        $pdo->exec($postgres ? 'SET default_transaction_read_only = on' : 'PRAGMA query_only = ON');
+        $pdo->exec(match ($pdo->getAttribute(\PDO::ATTR_DRIVER_NAME)) {
+            'pgsql' => 'SET default_transaction_read_only = on',
+            'mysql' => 'SET SESSION TRANSACTION READ ONLY',
+            default => 'PRAGMA query_only = ON',
+        });
         try {
             self::assertSame('needs_reconciliation', $repair->run($person, false, 500));
         } finally {
-            $pdo->exec($postgres ? 'SET default_transaction_read_only = off' : 'PRAGMA query_only = OFF');
+            $pdo->exec(match ($pdo->getAttribute(\PDO::ATTR_DRIVER_NAME)) {
+                'pgsql' => 'SET default_transaction_read_only = off',
+                'mysql' => 'SET SESSION TRANSACTION READ WRITE',
+                default => 'PRAGMA query_only = OFF',
+            });
         }
         self::assertSame($damaged, $snapshot());
 
@@ -1206,6 +1238,11 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
                 'BEGIN RAISE EXCEPTION ''fictional restriction refusal''; END'");
             $pdo->exec("CREATE TRIGGER reject_fixture_restriction BEFORE UPDATE ON sis_restrictions
                 FOR EACH ROW WHEN (NEW.code = 'REG') EXECUTE FUNCTION reject_fixture_restriction()");
+        } elseif ($pdo->getAttribute(\PDO::ATTR_DRIVER_NAME) === 'mysql') {
+            $pdo->exec("CREATE TRIGGER reject_fixture_restriction BEFORE UPDATE ON sis_restrictions
+                FOR EACH ROW BEGIN IF (NEW.code = 'REG') THEN
+                    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'fictional restriction refusal';
+                END IF; END");
         } else {
             $pdo->exec("CREATE TRIGGER reject_fixture_restriction BEFORE UPDATE ON sis_restrictions
                 WHEN NEW.code = 'REG' BEGIN SELECT RAISE(ABORT, 'fictional restriction refusal'); END");
@@ -1306,11 +1343,19 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
         $s->sql->execute('DELETE FROM sis_student_catalog_changes WHERE id = ?', [$changeKey['id']]);
         $pdo = $s->connection->pdo;
         $postgres = $s->sql->driver() === 'pgsql';
-        $pdo->exec($postgres ? 'SET default_transaction_read_only = on' : 'PRAGMA query_only = ON');
+        $pdo->exec(match ($pdo->getAttribute(\PDO::ATTR_DRIVER_NAME)) {
+            'pgsql' => 'SET default_transaction_read_only = on',
+            'mysql' => 'SET SESSION TRANSACTION READ ONLY',
+            default => 'PRAGMA query_only = ON',
+        });
         try {
             self::assertSame('needs_reconciliation', $repair->run($pursuit, false, 500));
         } finally {
-            $pdo->exec($postgres ? 'SET default_transaction_read_only = off' : 'PRAGMA query_only = OFF');
+            $pdo->exec(match ($pdo->getAttribute(\PDO::ATTR_DRIVER_NAME)) {
+                'pgsql' => 'SET default_transaction_read_only = off',
+                'mysql' => 'SET SESSION TRANSACTION READ WRITE',
+                default => 'PRAGMA query_only = OFF',
+            });
         }
         self::assertSame([], $s->sql->rows('sis_student_catalogs', ['assignment_id' => $pursuit->value]));
         self::assertSame([], $s->sql->rows('sis_student_catalog_changes', $changeKey));
@@ -1388,6 +1433,11 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
                 'BEGIN RAISE EXCEPTION ''fictional pursuit refusal''; END'");
             $pdo->exec('CREATE TRIGGER reject_fixture_pursuit BEFORE UPDATE OF status ON sis_student_programs
                 FOR EACH ROW EXECUTE FUNCTION reject_fixture_pursuit()');
+        } elseif ($pdo->getAttribute(\PDO::ATTR_DRIVER_NAME) === 'mysql') {
+            $pdo->exec("CREATE TRIGGER reject_fixture_pursuit BEFORE UPDATE ON sis_student_programs
+                FOR EACH ROW BEGIN IF NOT (NEW.status <=> OLD.status) THEN
+                    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'fictional pursuit refusal';
+                END IF; END");
         } else {
             $pdo->exec("CREATE TRIGGER reject_fixture_pursuit BEFORE UPDATE OF status ON sis_student_programs
                 BEGIN SELECT RAISE(ABORT, 'fictional pursuit refusal'); END");
@@ -1520,12 +1570,20 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
         $s->sql->update($table, ['requirements_version_id' => $later->value], $key);
         $pdo = $s->connection->pdo;
         $pg = $s->sql->driver() === 'pgsql';
-        $pdo->exec($pg ? 'SET default_transaction_read_only = on' : 'PRAGMA query_only = ON');
+        $pdo->exec(match ($pdo->getAttribute(\PDO::ATTR_DRIVER_NAME)) {
+            'pgsql' => 'SET default_transaction_read_only = on',
+            'mysql' => 'SET SESSION TRANSACTION READ ONLY',
+            default => 'PRAGMA query_only = ON',
+        });
         try {
             self::assertSame('needs_reconciliation', $repair->run($f->assignment, false, 500));
             self::assertSame($later->value, $s->sql->one($table, $key)['requirements_version_id']);
         } finally {
-            $pdo->exec($pg ? 'SET default_transaction_read_only = off' : 'PRAGMA query_only = OFF');
+            $pdo->exec(match ($pdo->getAttribute(\PDO::ATTR_DRIVER_NAME)) {
+                'pgsql' => 'SET default_transaction_read_only = off',
+                'mysql' => 'SET SESSION TRANSACTION READ WRITE',
+                default => 'PRAGMA query_only = OFF',
+            });
         }
         self::assertSame('applied', $repair->run($f->assignment, true, 500));
         self::assertSame($original, $s->sql->one($table, $key));
@@ -1625,12 +1683,20 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
         $damaged = $reports->current($pursuit);
         $pdo = $s->connection->pdo;
         $pgsql = $s->sql->driver() === 'pgsql';
-        $pdo->exec($pgsql ? 'SET default_transaction_read_only = on' : 'PRAGMA query_only = ON');
+        $pdo->exec(match ($pdo->getAttribute(\PDO::ATTR_DRIVER_NAME)) {
+            'pgsql' => 'SET default_transaction_read_only = on',
+            'mysql' => 'SET SESSION TRANSACTION READ ONLY',
+            default => 'PRAGMA query_only = ON',
+        });
         try {
             self::assertSame('needs_reconciliation', $repair->run($pursuit, false, 500));
             self::assertSame($damaged, $reports->current($pursuit));
         } finally {
-            $pdo->exec($pgsql ? 'SET default_transaction_read_only = off' : 'PRAGMA query_only = OFF');
+            $pdo->exec(match ($pdo->getAttribute(\PDO::ATTR_DRIVER_NAME)) {
+                'pgsql' => 'SET default_transaction_read_only = off',
+                'mysql' => 'SET SESSION TRANSACTION READ WRITE',
+                default => 'PRAGMA query_only = OFF',
+            });
         }
 
         $window = MaintenanceState::down(300, $s->clock->now());
@@ -1652,6 +1718,9 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
                 'BEGIN RAISE EXCEPTION ''fictional report refusal''; END'");
             $pdo->exec('CREATE TRIGGER reject_fixture_graduation BEFORE UPDATE ON sis_graduation_report_index
                 FOR EACH ROW EXECUTE FUNCTION reject_fixture_graduation()');
+        } elseif ($pdo->getAttribute(\PDO::ATTR_DRIVER_NAME) === 'mysql') {
+            $pdo->exec("CREATE TRIGGER reject_fixture_graduation BEFORE UPDATE ON sis_graduation_report_index
+                FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'fictional report refusal'");
         } else {
             $pdo->exec("CREATE TRIGGER reject_fixture_graduation BEFORE UPDATE ON sis_graduation_report_index
                 BEGIN SELECT RAISE(ABORT, 'fictional report refusal'); END");
@@ -1818,12 +1887,20 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
         $s->sql->update($table, ['student_id' => $student->value, 'source_hash' => str_repeat('0', 64)], $criteria);
         $pdo = $s->connection->pdo;
         $pg = $s->sql->driver() === 'pgsql';
-        $pdo->exec($pg ? 'SET default_transaction_read_only = on' : 'PRAGMA query_only = ON');
+        $pdo->exec(match ($pdo->getAttribute(\PDO::ATTR_DRIVER_NAME)) {
+            'pgsql' => 'SET default_transaction_read_only = on',
+            'mysql' => 'SET SESSION TRANSACTION READ ONLY',
+            default => 'PRAGMA query_only = ON',
+        });
         try {
             self::assertSame('needs_reconciliation', $repair->progress($id, false));
             self::assertSame(str_repeat('0', 64), $s->sql->one($table, $criteria)['source_hash']);
         } finally {
-            $pdo->exec($pg ? 'SET default_transaction_read_only = off' : 'PRAGMA query_only = OFF');
+            $pdo->exec(match ($pdo->getAttribute(\PDO::ATTR_DRIVER_NAME)) {
+                'pgsql' => 'SET default_transaction_read_only = off',
+                'mysql' => 'SET SESSION TRANSACTION READ WRITE',
+                default => 'PRAGMA query_only = OFF',
+            });
         }
         self::assertSame('applied', $repair->progress($id, true));
         self::assertSame($row, $s->sql->one($table, $criteria));
@@ -2045,12 +2122,20 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
         $s->sql->update('sis_load_determinations', ['classification_title' => 'Damaged'], $where);
         $pdo = $s->connection->pdo;
         $pg = $s->sql->driver() === 'pgsql';
-        $pdo->exec($pg ? 'SET default_transaction_read_only = on' : 'PRAGMA query_only = ON');
+        $pdo->exec(match ($pdo->getAttribute(\PDO::ATTR_DRIVER_NAME)) {
+            'pgsql' => 'SET default_transaction_read_only = on',
+            'mysql' => 'SET SESSION TRANSACTION READ ONLY',
+            default => 'PRAGMA query_only = ON',
+        });
         $damaged = $this->fixture->facts();
         try {
             self::assertSame('needs_reconciliation', $repair->load($id, false));
         } finally {
-            $pdo->exec($pg ? 'SET default_transaction_read_only = off' : 'PRAGMA query_only = OFF');
+            $pdo->exec(match ($pdo->getAttribute(\PDO::ATTR_DRIVER_NAME)) {
+                'pgsql' => 'SET default_transaction_read_only = off',
+                'mysql' => 'SET SESSION TRANSACTION READ WRITE',
+                default => 'PRAGMA query_only = OFF',
+            });
         }
         self::assertSame($damaged, $this->fixture->facts());
         self::assertSame('applied', $repair->load($id, true));
@@ -2073,6 +2158,9 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
                 'BEGIN RAISE EXCEPTION ''fictional load refusal''; END'");
             $pdo->exec('CREATE TRIGGER reject_fixture_load BEFORE INSERT ON sis_load_determinations
                 FOR EACH ROW EXECUTE FUNCTION reject_fixture_load()');
+        } elseif ($pdo->getAttribute(\PDO::ATTR_DRIVER_NAME) === 'mysql') {
+            $pdo->exec("CREATE TRIGGER reject_fixture_load BEFORE INSERT ON sis_load_determinations
+                FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'fictional load refusal'");
         } else {
             $pdo->exec("CREATE TRIGGER reject_fixture_load BEFORE INSERT ON sis_load_determinations
                 BEGIN SELECT RAISE(ABORT, 'fictional load refusal'); END");
@@ -2166,11 +2254,19 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
 
         $pdo = $s->connection->pdo;
         $postgres = $s->sql->driver() === 'pgsql';
-        $pdo->exec($postgres ? 'SET default_transaction_read_only = on' : 'PRAGMA query_only = ON');
+        $pdo->exec(match ($pdo->getAttribute(\PDO::ATTR_DRIVER_NAME)) {
+            'pgsql' => 'SET default_transaction_read_only = on',
+            'mysql' => 'SET SESSION TRANSACTION READ ONLY',
+            default => 'PRAGMA query_only = ON',
+        });
         try {
             self::assertSame('needs_reconciliation', $repair->run($case->id, false, 500));
         } finally {
-            $pdo->exec($postgres ? 'SET default_transaction_read_only = off' : 'PRAGMA query_only = OFF');
+            $pdo->exec(match ($pdo->getAttribute(\PDO::ATTR_DRIVER_NAME)) {
+                'pgsql' => 'SET default_transaction_read_only = off',
+                'mysql' => 'SET SESSION TRANSACTION READ WRITE',
+                default => 'PRAGMA query_only = OFF',
+            });
         }
         self::assertSame($damaged, $snapshot());
         $window = MaintenanceState::down(300, $s->clock->now());
@@ -2194,6 +2290,9 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
                 'BEGIN RAISE EXCEPTION ''fictional leave refusal''; END'");
             $pdo->exec('CREATE TRIGGER reject_fixture_hiatus BEFORE INSERT ON sis_student_hiatus_actions
                 FOR EACH ROW EXECUTE FUNCTION reject_fixture_hiatus()');
+        } elseif ($pdo->getAttribute(\PDO::ATTR_DRIVER_NAME) === 'mysql') {
+            $pdo->exec("CREATE TRIGGER reject_fixture_hiatus BEFORE INSERT ON sis_student_hiatus_actions
+                FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'fictional leave refusal'");
         } else {
             $pdo->exec("CREATE TRIGGER reject_fixture_hiatus BEFORE INSERT ON sis_student_hiatus_actions
                 BEGIN SELECT RAISE(ABORT, 'fictional leave refusal'); END");
@@ -2349,11 +2448,19 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
 
         $pdo = $s->connection->pdo;
         $postgres = $s->sql->driver() === 'pgsql';
-        $pdo->exec($postgres ? 'SET default_transaction_read_only = on' : 'PRAGMA query_only = ON');
+        $pdo->exec(match ($pdo->getAttribute(\PDO::ATTR_DRIVER_NAME)) {
+            'pgsql' => 'SET default_transaction_read_only = on',
+            'mysql' => 'SET SESSION TRANSACTION READ ONLY',
+            default => 'PRAGMA query_only = ON',
+        });
         try {
             self::assertSame('needs_reconciliation', $repair->run($student, false, 500));
         } finally {
-            $pdo->exec($postgres ? 'SET default_transaction_read_only = off' : 'PRAGMA query_only = OFF');
+            $pdo->exec(match ($pdo->getAttribute(\PDO::ATTR_DRIVER_NAME)) {
+                'pgsql' => 'SET default_transaction_read_only = off',
+                'mysql' => 'SET SESSION TRANSACTION READ WRITE',
+                default => 'PRAGMA query_only = OFF',
+            });
         }
         self::assertSame($damaged, $f->facts());
 
@@ -2384,6 +2491,11 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
                 'BEGIN RAISE EXCEPTION ''fictional primary refusal''; END'");
             $pdo->exec('CREATE TRIGGER reject_fixture_primary BEFORE UPDATE OF primary_program_id ON sis_students
                 FOR EACH ROW EXECUTE FUNCTION reject_fixture_primary()');
+        } elseif ($pdo->getAttribute(\PDO::ATTR_DRIVER_NAME) === 'mysql') {
+            $pdo->exec("CREATE TRIGGER reject_fixture_primary BEFORE UPDATE ON sis_students
+                FOR EACH ROW BEGIN IF NOT (NEW.primary_program_id <=> OLD.primary_program_id) THEN
+                    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'fictional primary refusal';
+                END IF; END");
         } else {
             $pdo->exec("CREATE TRIGGER reject_fixture_primary BEFORE UPDATE OF primary_program_id ON sis_students
                 BEGIN SELECT RAISE(ABORT, 'fictional primary refusal'); END");
@@ -2575,11 +2687,19 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
         self::assertSame('maintenance_required', $repair->run($f->credit, true, 500));
         $pdo = $s->connection->pdo;
         $pg = $s->sql->driver() === 'pgsql';
-        $pdo->exec($pg ? 'SET default_transaction_read_only = on' : 'PRAGMA query_only = ON');
+        $pdo->exec(match ($pdo->getAttribute(\PDO::ATTR_DRIVER_NAME)) {
+            'pgsql' => 'SET default_transaction_read_only = on',
+            'mysql' => 'SET SESSION TRANSACTION READ ONLY',
+            default => 'PRAGMA query_only = ON',
+        });
         try {
             self::assertSame('needs_reconciliation', $repair->run($f->credit, false, 500));
         } finally {
-            $pdo->exec($pg ? 'SET default_transaction_read_only = off' : 'PRAGMA query_only = OFF');
+            $pdo->exec(match ($pdo->getAttribute(\PDO::ATTR_DRIVER_NAME)) {
+                'pgsql' => 'SET default_transaction_read_only = off',
+                'mysql' => 'SET SESSION TRANSACTION READ WRITE',
+                default => 'PRAGMA query_only = OFF',
+            });
         }
         self::assertSame('{', $s->sql->one($table, $scope)['earned_ceus']);
 
@@ -2688,11 +2808,19 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
         self::assertSame('maintenance_required', $repair->run($credit, true, 500));
         $pg = $s->sql->driver() === 'pgsql';
         $pdo = $s->connection->pdo;
-        $pdo->exec($pg ? 'SET default_transaction_read_only = on' : 'PRAGMA query_only = ON');
+        $pdo->exec(match ($pdo->getAttribute(\PDO::ATTR_DRIVER_NAME)) {
+            'pgsql' => 'SET default_transaction_read_only = on',
+            'mysql' => 'SET SESSION TRANSACTION READ ONLY',
+            default => 'PRAGMA query_only = ON',
+        });
         try {
             self::assertSame('needs_reconciliation', $repair->run($credit, false, 500));
         } finally {
-            $pdo->exec($pg ? 'SET default_transaction_read_only = off' : 'PRAGMA query_only = OFF');
+            $pdo->exec(match ($pdo->getAttribute(\PDO::ATTR_DRIVER_NAME)) {
+                'pgsql' => 'SET default_transaction_read_only = off',
+                'mysql' => 'SET SESSION TRANSACTION READ WRITE',
+                default => 'PRAGMA query_only = OFF',
+            });
         }
         self::assertSame($damaged, $s->sql->one('sis_academic_credits', $scope));
         self::assertSame([], $s->sql->rows($table, $scope));
@@ -2812,11 +2940,19 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
         self::assertSame('maintenance_required', $repair->run($credit, true, 500));
         $pdo = $s->connection->pdo;
         $pg = $s->sql->driver() === 'pgsql';
-        $pdo->exec($pg ? 'SET default_transaction_read_only = on' : 'PRAGMA query_only = ON');
+        $pdo->exec(match ($pdo->getAttribute(\PDO::ATTR_DRIVER_NAME)) {
+            'pgsql' => 'SET default_transaction_read_only = on',
+            'mysql' => 'SET SESSION TRANSACTION READ ONLY',
+            default => 'PRAGMA query_only = ON',
+        });
         try {
             self::assertSame('needs_reconciliation', $repair->run($credit, false, 500));
         } finally {
-            $pdo->exec($pg ? 'SET default_transaction_read_only = off' : 'PRAGMA query_only = OFF');
+            $pdo->exec(match ($pdo->getAttribute(\PDO::ATTR_DRIVER_NAME)) {
+                'pgsql' => 'SET default_transaction_read_only = off',
+                'mysql' => 'SET SESSION TRANSACTION READ WRITE',
+                default => 'PRAGMA query_only = OFF',
+            });
         }
         self::assertSame($damaged, $s->sql->one('sis_academic_credits', $scope));
         self::assertSame([], $s->sql->rows('sis_credit_posting_terms', $scope));
@@ -3034,11 +3170,19 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
         self::assertSame('maintenance_required', $repair->run($f->credit, true, 500, ungraded: true));
         $pdo = $s->connection->pdo;
         $pg = $s->sql->driver() === 'pgsql';
-        $pdo->exec($pg ? 'SET default_transaction_read_only = on' : 'PRAGMA query_only = ON');
+        $pdo->exec(match ($pdo->getAttribute(\PDO::ATTR_DRIVER_NAME)) {
+            'pgsql' => 'SET default_transaction_read_only = on',
+            'mysql' => 'SET SESSION TRANSACTION READ ONLY',
+            default => 'PRAGMA query_only = ON',
+        });
         try {
             self::assertSame('needs_reconciliation', $repair->run($f->credit, false, 500, ungraded: true));
         } finally {
-            $pdo->exec($pg ? 'SET default_transaction_read_only = off' : 'PRAGMA query_only = OFF');
+            $pdo->exec(match ($pdo->getAttribute(\PDO::ATTR_DRIVER_NAME)) {
+                'pgsql' => 'SET default_transaction_read_only = off',
+                'mysql' => 'SET SESSION TRANSACTION READ WRITE',
+                default => 'PRAGMA query_only = OFF',
+            });
         }
         self::assertSame($damaged, $s->sql->one($table, $scope));
 
@@ -3107,11 +3251,19 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
         self::assertSame('unsupported_scope', $repair->run($credit, false, 500));
         $pdo = $s->connection->pdo;
         $pg = $s->sql->driver() === 'pgsql';
-        $pdo->exec($pg ? 'SET default_transaction_read_only = on' : 'PRAGMA query_only = ON');
+        $pdo->exec(match ($pdo->getAttribute(\PDO::ATTR_DRIVER_NAME)) {
+            'pgsql' => 'SET default_transaction_read_only = on',
+            'mysql' => 'SET SESSION TRANSACTION READ ONLY',
+            default => 'PRAGMA query_only = ON',
+        });
         try {
             self::assertSame('needs_reconciliation', $repair->run($credit, false, 500, missingCredit: true));
         } finally {
-            $pdo->exec($pg ? 'SET default_transaction_read_only = off' : 'PRAGMA query_only = OFF');
+            $pdo->exec(match ($pdo->getAttribute(\PDO::ATTR_DRIVER_NAME)) {
+                'pgsql' => 'SET default_transaction_read_only = off',
+                'mysql' => 'SET SESSION TRANSACTION READ WRITE',
+                default => 'PRAGMA query_only = OFF',
+            });
         }
         self::assertSame([], $s->sql->rows($table, $scope));
         $receipt = $s->sql->one('sis_history_operations', ['id' => $credit->value]);
@@ -3192,11 +3344,19 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
         self::assertSame('maintenance_required', $repair->run($credit, true, 500, missingCredit: true));
         $pdo = $s->connection->pdo;
         $pg = $s->sql->driver() === 'pgsql';
-        $pdo->exec($pg ? 'SET default_transaction_read_only = on' : 'PRAGMA query_only = ON');
+        $pdo->exec(match ($pdo->getAttribute(\PDO::ATTR_DRIVER_NAME)) {
+            'pgsql' => 'SET default_transaction_read_only = on',
+            'mysql' => 'SET SESSION TRANSACTION READ ONLY',
+            default => 'PRAGMA query_only = ON',
+        });
         try {
             self::assertSame('needs_reconciliation', $repair->run($credit, false, 500, missingCredit: true));
         } finally {
-            $pdo->exec($pg ? 'SET default_transaction_read_only = off' : 'PRAGMA query_only = OFF');
+            $pdo->exec(match ($pdo->getAttribute(\PDO::ATTR_DRIVER_NAME)) {
+                'pgsql' => 'SET default_transaction_read_only = off',
+                'mysql' => 'SET SESSION TRANSACTION READ WRITE',
+                default => 'PRAGMA query_only = OFF',
+            });
         }
         self::assertSame([], $s->sql->rows($table, $scope));
 
@@ -3227,6 +3387,9 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
                 'BEGIN RAISE EXCEPTION ''fictional posting refusal''; END'");
             $pdo->exec('CREATE TRIGGER reject_fixture_missing_credit BEFORE INSERT ON sis_credit_posting_terms
                 FOR EACH ROW EXECUTE FUNCTION reject_fixture_missing_credit()');
+        } elseif ($pdo->getAttribute(\PDO::ATTR_DRIVER_NAME) === 'mysql') {
+            $pdo->exec("CREATE TRIGGER reject_fixture_missing_credit BEFORE INSERT ON sis_credit_posting_terms
+                FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'fictional posting refusal'");
         } else {
             $pdo->exec("CREATE TRIGGER reject_fixture_missing_credit BEFORE INSERT ON sis_credit_posting_terms
                 BEGIN SELECT RAISE(ABORT, 'fictional posting refusal'); END");
@@ -3351,11 +3514,19 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
         self::assertSame('maintenance_required', $repair->run($credit, true, 500, creditUnits: true));
         $pdo = $s->connection->pdo;
         $pg = $s->sql->driver() === 'pgsql';
-        $pdo->exec($pg ? 'SET default_transaction_read_only = on' : 'PRAGMA query_only = ON');
+        $pdo->exec(match ($pdo->getAttribute(\PDO::ATTR_DRIVER_NAME)) {
+            'pgsql' => 'SET default_transaction_read_only = on',
+            'mysql' => 'SET SESSION TRANSACTION READ ONLY',
+            default => 'PRAGMA query_only = ON',
+        });
         try {
             self::assertSame('needs_reconciliation', $repair->run($credit, false, 500, creditUnits: true));
         } finally {
-            $pdo->exec($pg ? 'SET default_transaction_read_only = off' : 'PRAGMA query_only = OFF');
+            $pdo->exec(match ($pdo->getAttribute(\PDO::ATTR_DRIVER_NAME)) {
+                'pgsql' => 'SET default_transaction_read_only = off',
+                'mysql' => 'SET SESSION TRANSACTION READ WRITE',
+                default => 'PRAGMA query_only = OFF',
+            });
         }
         self::assertSame($damaged, $s->sql->one($table, $scope));
 
@@ -3456,11 +3627,19 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
         self::assertSame('maintenance_required', $repair->run($credit, true, 500));
         $pdo = $s->connection->pdo;
         $pg = $s->sql->driver() === 'pgsql';
-        $pdo->exec($pg ? 'SET default_transaction_read_only = on' : 'PRAGMA query_only = ON');
+        $pdo->exec(match ($pdo->getAttribute(\PDO::ATTR_DRIVER_NAME)) {
+            'pgsql' => 'SET default_transaction_read_only = on',
+            'mysql' => 'SET SESSION TRANSACTION READ ONLY',
+            default => 'PRAGMA query_only = ON',
+        });
         try {
             self::assertSame('needs_reconciliation', $repair->run($credit, false, 500));
         } finally {
-            $pdo->exec($pg ? 'SET default_transaction_read_only = off' : 'PRAGMA query_only = OFF');
+            $pdo->exec(match ($pdo->getAttribute(\PDO::ATTR_DRIVER_NAME)) {
+                'pgsql' => 'SET default_transaction_read_only = off',
+                'mysql' => 'SET SESSION TRANSACTION READ WRITE',
+                default => 'PRAGMA query_only = OFF',
+            });
         }
         self::assertSame($damaged, $s->sql->one($table, $scope));
 
@@ -3570,11 +3749,19 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
         self::assertSame('maintenance_required', $repair->run(null, true, 500));
         $pg = $s->sql->driver() === 'pgsql';
         $pdo = $s->connection->pdo;
-        $pdo->exec($pg ? 'SET default_transaction_read_only = on' : 'PRAGMA query_only = ON');
+        $pdo->exec(match ($pdo->getAttribute(\PDO::ATTR_DRIVER_NAME)) {
+            'pgsql' => 'SET default_transaction_read_only = on',
+            'mysql' => 'SET SESSION TRANSACTION READ ONLY',
+            default => 'PRAGMA query_only = ON',
+        });
         try {
             self::assertSame('needs_reconciliation', $repair->run(null, false, 500));
         } finally {
-            $pdo->exec($pg ? 'SET default_transaction_read_only = off' : 'PRAGMA query_only = OFF');
+            $pdo->exec(match ($pdo->getAttribute(\PDO::ATTR_DRIVER_NAME)) {
+                'pgsql' => 'SET default_transaction_read_only = off',
+                'mysql' => 'SET SESSION TRANSACTION READ WRITE',
+                default => 'PRAGMA query_only = OFF',
+            });
         }
         self::assertSame($damaged, $sqlState());
 
@@ -3666,11 +3853,19 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
         self::assertSame('maintenance_required', $repair->run(true, 500));
         $pdo = $s->connection->pdo;
         $pg = $s->sql->driver() === 'pgsql';
-        $pdo->exec($pg ? 'SET default_transaction_read_only = on' : 'PRAGMA query_only = ON');
+        $pdo->exec(match ($pdo->getAttribute(\PDO::ATTR_DRIVER_NAME)) {
+            'pgsql' => 'SET default_transaction_read_only = on',
+            'mysql' => 'SET SESSION TRANSACTION READ ONLY',
+            default => 'PRAGMA query_only = ON',
+        });
         try {
             self::assertSame('needs_reconciliation', $repair->run(false, 500));
         } finally {
-            $pdo->exec($pg ? 'SET default_transaction_read_only = off' : 'PRAGMA query_only = OFF');
+            $pdo->exec(match ($pdo->getAttribute(\PDO::ATTR_DRIVER_NAME)) {
+                'pgsql' => 'SET default_transaction_read_only = off',
+                'mysql' => 'SET SESSION TRANSACTION READ WRITE',
+                default => 'PRAGMA query_only = OFF',
+            });
         }
         self::assertSame('direct', $s->sql->one($table, $scope)['mode']);
 
@@ -3853,11 +4048,19 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
         }
         $pg = $s->sql->driver() === 'pgsql';
         $pdo = $s->connection->pdo;
-        $pdo->exec($pg ? 'SET default_transaction_read_only = on' : 'PRAGMA query_only = ON');
+        $pdo->exec(match ($pdo->getAttribute(\PDO::ATTR_DRIVER_NAME)) {
+            'pgsql' => 'SET default_transaction_read_only = on',
+            'mysql' => 'SET SESSION TRANSACTION READ ONLY',
+            default => 'PRAGMA query_only = ON',
+        });
         try {
             self::assertSame('needs_reconciliation', $repair->run(false, 500));
         } finally {
-            $pdo->exec($pg ? 'SET default_transaction_read_only = off' : 'PRAGMA query_only = OFF');
+            $pdo->exec(match ($pdo->getAttribute(\PDO::ATTR_DRIVER_NAME)) {
+                'pgsql' => 'SET default_transaction_read_only = off',
+                'mysql' => 'SET SESSION TRANSACTION READ WRITE',
+                default => 'PRAGMA query_only = OFF',
+            });
         }
 
         $window = MaintenanceState::down(300, $s->clock->now());
@@ -3968,11 +4171,19 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
         $window = MaintenanceState::down(300, $s->clock->now());
         $pg = $s->sql->driver() === 'pgsql';
         $pdo = $s->connection->pdo;
-        $pdo->exec($pg ? 'SET default_transaction_read_only = on' : 'PRAGMA query_only = ON');
+        $pdo->exec(match ($pdo->getAttribute(\PDO::ATTR_DRIVER_NAME)) {
+            'pgsql' => 'SET default_transaction_read_only = on',
+            'mysql' => 'SET SESSION TRANSACTION READ ONLY',
+            default => 'PRAGMA query_only = ON',
+        });
         try {
             self::assertSame('needs_reconciliation', $repair->run($section->id, false, 500));
         } finally {
-            $pdo->exec($pg ? 'SET default_transaction_read_only = off' : 'PRAGMA query_only = OFF');
+            $pdo->exec(match ($pdo->getAttribute(\PDO::ATTR_DRIVER_NAME)) {
+                'pgsql' => 'SET default_transaction_read_only = off',
+                'mysql' => 'SET SESSION TRANSACTION READ WRITE',
+                default => 'PRAGMA query_only = OFF',
+            });
         }
         self::assertSame($damaged, $snapshot());
 
@@ -4001,6 +4212,9 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
                 'BEGIN RAISE EXCEPTION ''fictional certification refusal''; END'");
             $pdo->exec('CREATE TRIGGER reject_fixture_certification BEFORE UPDATE ON sis_grade_certification_views
                 FOR EACH ROW EXECUTE FUNCTION reject_fixture_certification()');
+        } elseif ($pdo->getAttribute(\PDO::ATTR_DRIVER_NAME) === 'mysql') {
+            $pdo->exec("CREATE TRIGGER reject_fixture_certification BEFORE UPDATE ON sis_grade_certification_views
+                FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'fictional certification refusal'");
         } else {
             $pdo->exec("CREATE TRIGGER reject_fixture_certification BEFORE UPDATE ON sis_grade_certification_views
                 BEGIN SELECT RAISE(ABORT, 'fictional certification refusal'); END");
@@ -4089,11 +4303,19 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
         $damaged = $r->facts();
         $pg = $s->sql->driver() === 'pgsql';
         $pdo = $s->connection->pdo;
-        $pdo->exec($pg ? 'SET default_transaction_read_only = on' : 'PRAGMA query_only = ON');
+        $pdo->exec(match ($pdo->getAttribute(\PDO::ATTR_DRIVER_NAME)) {
+            'pgsql' => 'SET default_transaction_read_only = on',
+            'mysql' => 'SET SESSION TRANSACTION READ ONLY',
+            default => 'PRAGMA query_only = ON',
+        });
         try {
             self::assertSame('needs_reconciliation', $repair->run($credit, false, 500));
         } finally {
-            $pdo->exec($pg ? 'SET default_transaction_read_only = off' : 'PRAGMA query_only = OFF');
+            $pdo->exec(match ($pdo->getAttribute(\PDO::ATTR_DRIVER_NAME)) {
+                'pgsql' => 'SET default_transaction_read_only = off',
+                'mysql' => 'SET SESSION TRANSACTION READ WRITE',
+                default => 'PRAGMA query_only = OFF',
+            });
         }
         self::assertSame($damaged, $r->facts());
 
@@ -4123,6 +4345,9 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
                 'BEGIN RAISE EXCEPTION ''fictional request refusal''; END'");
             $pdo->exec('CREATE TRIGGER reject_fixture_grade_request BEFORE UPDATE ON sis_grade_change_requests
                 FOR EACH ROW EXECUTE FUNCTION reject_fixture_grade_request()');
+        } elseif ($pdo->getAttribute(\PDO::ATTR_DRIVER_NAME) === 'mysql') {
+            $pdo->exec("CREATE TRIGGER reject_fixture_grade_request BEFORE UPDATE ON sis_grade_change_requests
+                FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'fictional request refusal'");
         } else {
             $pdo->exec("CREATE TRIGGER reject_fixture_grade_request BEFORE UPDATE ON sis_grade_change_requests
                 BEGIN SELECT RAISE(ABORT, 'fictional request refusal'); END");
@@ -4236,11 +4461,19 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
         $damaged = $this->fixture->facts();
         $pdo = $s->connection->pdo;
         $pg = $s->sql->driver() === 'pgsql';
-        $pdo->exec($pg ? 'SET default_transaction_read_only = on' : 'PRAGMA query_only = ON');
+        $pdo->exec(match ($pdo->getAttribute(\PDO::ATTR_DRIVER_NAME)) {
+            'pgsql' => 'SET default_transaction_read_only = on',
+            'mysql' => 'SET SESSION TRANSACTION READ ONLY',
+            default => 'PRAGMA query_only = ON',
+        });
         try {
             self::assertSame('needs_reconciliation', $repair->run($credit, false, 500));
         } finally {
-            $pdo->exec($pg ? 'SET default_transaction_read_only = off' : 'PRAGMA query_only = OFF');
+            $pdo->exec(match ($pdo->getAttribute(\PDO::ATTR_DRIVER_NAME)) {
+                'pgsql' => 'SET default_transaction_read_only = off',
+                'mysql' => 'SET SESSION TRANSACTION READ WRITE',
+                default => 'PRAGMA query_only = OFF',
+            });
         }
         self::assertSame($damaged, $this->fixture->facts());
 
@@ -4338,11 +4571,19 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
         $damaged = $this->fixture->facts();
         $pdo = $s->connection->pdo;
         $pg = $s->sql->driver() === 'pgsql';
-        $pdo->exec($pg ? 'SET default_transaction_read_only = on' : 'PRAGMA query_only = ON');
+        $pdo->exec(match ($pdo->getAttribute(\PDO::ATTR_DRIVER_NAME)) {
+            'pgsql' => 'SET default_transaction_read_only = on',
+            'mysql' => 'SET SESSION TRANSACTION READ ONLY',
+            default => 'PRAGMA query_only = ON',
+        });
         try {
             self::assertSame('needs_reconciliation', $repair->run($t->award, false, 500, repairAttribution: true));
         } finally {
-            $pdo->exec($pg ? 'SET default_transaction_read_only = off' : 'PRAGMA query_only = OFF');
+            $pdo->exec(match ($pdo->getAttribute(\PDO::ATTR_DRIVER_NAME)) {
+                'pgsql' => 'SET default_transaction_read_only = off',
+                'mysql' => 'SET SESSION TRANSACTION READ WRITE',
+                default => 'PRAGMA query_only = OFF',
+            });
         }
         self::assertSame($damaged, $this->fixture->facts());
 
@@ -4436,11 +4677,19 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
         $damaged = $this->fixture->facts();
         $pdo = $s->connection->pdo;
         $pg = $s->sql->driver() === 'pgsql';
-        $pdo->exec($pg ? 'SET default_transaction_read_only = on' : 'PRAGMA query_only = ON');
+        $pdo->exec(match ($pdo->getAttribute(\PDO::ATTR_DRIVER_NAME)) {
+            'pgsql' => 'SET default_transaction_read_only = on',
+            'mysql' => 'SET SESSION TRANSACTION READ ONLY',
+            default => 'PRAGMA query_only = ON',
+        });
         try {
             self::assertSame('needs_reconciliation', $repair->run($t->award, false, 500, repairCourseBinding: true));
         } finally {
-            $pdo->exec($pg ? 'SET default_transaction_read_only = off' : 'PRAGMA query_only = OFF');
+            $pdo->exec(match ($pdo->getAttribute(\PDO::ATTR_DRIVER_NAME)) {
+                'pgsql' => 'SET default_transaction_read_only = off',
+                'mysql' => 'SET SESSION TRANSACTION READ WRITE',
+                default => 'PRAGMA query_only = OFF',
+            });
         }
         self::assertSame($damaged, $this->fixture->facts());
         self::assertSame('applied', $repair->run($t->award, true, 500, repairCourseBinding: true));
@@ -4576,12 +4825,20 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
         self::assertSame('maintenance_required', $run(true));
         $pdo = $s->connection->pdo;
         $pg = $s->sql->driver() === 'pgsql';
-        $pdo->exec($pg ? 'SET default_transaction_read_only = on' : 'PRAGMA query_only = ON');
+        $pdo->exec(match ($pdo->getAttribute(\PDO::ATTR_DRIVER_NAME)) {
+            'pgsql' => 'SET default_transaction_read_only = on',
+            'mysql' => 'SET SESSION TRANSACTION READ ONLY',
+            default => 'PRAGMA query_only = ON',
+        });
         try {
             self::assertSame('needs_reconciliation', $run(false));
             self::assertSame([], $s->sql->rows($table, ['id' => $first]));
         } finally {
-            $pdo->exec($pg ? 'SET default_transaction_read_only = off' : 'PRAGMA query_only = OFF');
+            $pdo->exec(match ($pdo->getAttribute(\PDO::ATTR_DRIVER_NAME)) {
+                'pgsql' => 'SET default_transaction_read_only = off',
+                'mysql' => 'SET SESSION TRANSACTION READ WRITE',
+                default => 'PRAGMA query_only = OFF',
+            });
         }
         $window = MaintenanceState::down(300, $s->clock->now());
         $receipt = $s->sql->one('sis_history_operations', ['id' => $third]);
@@ -4640,11 +4897,19 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
         $damaged = $r->facts();
         $pdo = $s->connection->pdo;
         $pg = $s->sql->driver() === 'pgsql';
-        $pdo->exec($pg ? 'SET default_transaction_read_only = on' : 'PRAGMA query_only = ON');
+        $pdo->exec(match ($pdo->getAttribute(\PDO::ATTR_DRIVER_NAME)) {
+            'pgsql' => 'SET default_transaction_read_only = on',
+            'mysql' => 'SET SESSION TRANSACTION READ ONLY',
+            default => 'PRAGMA query_only = ON',
+        });
         try {
             self::assertSame('needs_reconciliation', $repair->run($t->award, false, 500, repairFacts: true));
         } finally {
-            $pdo->exec($pg ? 'SET default_transaction_read_only = off' : 'PRAGMA query_only = OFF');
+            $pdo->exec(match ($pdo->getAttribute(\PDO::ATTR_DRIVER_NAME)) {
+                'pgsql' => 'SET default_transaction_read_only = off',
+                'mysql' => 'SET SESSION TRANSACTION READ WRITE',
+                default => 'PRAGMA query_only = OFF',
+            });
         }
         self::assertSame($damaged, $r->facts());
         try {
@@ -4659,6 +4924,9 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
                 'BEGIN RAISE EXCEPTION ''fictional award refusal''; END'");
             $pdo->exec('CREATE TRIGGER reject_transfer_facts BEFORE UPDATE ON sis_transfer_awards
                 FOR EACH ROW EXECUTE FUNCTION reject_transfer_facts()');
+        } elseif ($pdo->getAttribute(\PDO::ATTR_DRIVER_NAME) === 'mysql') {
+            $pdo->exec("CREATE TRIGGER reject_transfer_facts BEFORE UPDATE ON sis_transfer_awards
+                FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'fictional award refusal'");
         } else {
             $pdo->exec("CREATE TRIGGER reject_transfer_facts BEFORE UPDATE ON sis_transfer_awards
                 BEGIN SELECT RAISE(ABORT, 'fictional award refusal'); END");
@@ -4803,11 +5071,19 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
         $damaged = $r->facts();
         $pdo = $s->connection->pdo;
         $pg = $s->sql->driver() === 'pgsql';
-        $pdo->exec($pg ? 'SET default_transaction_read_only = on' : 'PRAGMA query_only = ON');
+        $pdo->exec(match ($pdo->getAttribute(\PDO::ATTR_DRIVER_NAME)) {
+            'pgsql' => 'SET default_transaction_read_only = on',
+            'mysql' => 'SET SESSION TRANSACTION READ ONLY',
+            default => 'PRAGMA query_only = ON',
+        });
         try {
             self::assertSame('needs_reconciliation', $repair->run($t->award, false, 500));
         } finally {
-            $pdo->exec($pg ? 'SET default_transaction_read_only = off' : 'PRAGMA query_only = OFF');
+            $pdo->exec(match ($pdo->getAttribute(\PDO::ATTR_DRIVER_NAME)) {
+                'pgsql' => 'SET default_transaction_read_only = off',
+                'mysql' => 'SET SESSION TRANSACTION READ WRITE',
+                default => 'PRAGMA query_only = OFF',
+            });
         }
         self::assertSame($damaged, $r->facts());
         $window = MaintenanceState::down(300, $s->clock->now());

@@ -179,11 +179,19 @@ final class VariableCreditRecoveryTest extends TestCase
         $damaged = $f->facts();
         $pdo = $s->connection->pdo;
         $postgres = $s->sql->driver() === 'pgsql';
-        $pdo->exec($postgres ? 'SET default_transaction_read_only = on' : 'PRAGMA query_only = ON');
+        $pdo->exec(match ($pdo->getAttribute(\PDO::ATTR_DRIVER_NAME)) {
+            'pgsql' => 'SET default_transaction_read_only = on',
+            'mysql' => 'SET SESSION TRANSACTION READ ONLY',
+            default => 'PRAGMA query_only = ON',
+        });
         try {
             self::assertSame('needs_reconciliation', $repair->run($enrollment, $credit, false, 500));
         } finally {
-            $pdo->exec($postgres ? 'SET default_transaction_read_only = off' : 'PRAGMA query_only = OFF');
+            $pdo->exec(match ($pdo->getAttribute(\PDO::ATTR_DRIVER_NAME)) {
+                'pgsql' => 'SET default_transaction_read_only = off',
+                'mysql' => 'SET SESSION TRANSACTION READ WRITE',
+                default => 'PRAGMA query_only = OFF',
+            });
         }
         self::assertSame($damaged, $f->facts());
         $window = MaintenanceState::down(300, $s->clock->now());
@@ -225,6 +233,9 @@ final class VariableCreditRecoveryTest extends TestCase
                 'BEGIN RAISE EXCEPTION ''fictional decision refusal''; END'");
             $pdo->exec('CREATE TRIGGER reject_fixture_decision BEFORE INSERT ON sis_registration_decisions
                 FOR EACH ROW EXECUTE FUNCTION reject_fixture_decision()');
+        } elseif ($pdo->getAttribute(\PDO::ATTR_DRIVER_NAME) === 'mysql') {
+            $pdo->exec("CREATE TRIGGER reject_fixture_decision BEFORE INSERT ON sis_registration_decisions
+                FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'fictional decision refusal'");
         } else {
             $pdo->exec("CREATE TRIGGER reject_fixture_decision BEFORE INSERT ON sis_registration_decisions
                 BEGIN SELECT RAISE(ABORT, 'fictional decision refusal'); END");

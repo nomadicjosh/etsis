@@ -124,12 +124,20 @@ final class GraduateWorkflowRecoveryTest extends TestCase
         self::assertSame('maintenance_required', $repair->run($g->pursuit, true, 500));
         $pdo = $s->connection->pdo;
         $pg = $s->sql->driver() === 'pgsql';
-        $pdo->exec($pg ? 'SET default_transaction_read_only = on' : 'PRAGMA query_only = ON');
+        $pdo->exec(match ($pdo->getAttribute(\PDO::ATTR_DRIVER_NAME)) {
+            'pgsql' => 'SET default_transaction_read_only = on',
+            'mysql' => 'SET SESSION TRANSACTION READ ONLY',
+            default => 'PRAGMA query_only = ON',
+        });
         try {
             self::assertSame('needs_reconciliation', $repair->run(null, false, 500));
             self::assertSame('needs_reconciliation', $repair->run($g->pursuit, false, 500));
         } finally {
-            $pdo->exec($pg ? 'SET default_transaction_read_only = off' : 'PRAGMA query_only = OFF');
+            $pdo->exec(match ($pdo->getAttribute(\PDO::ATTR_DRIVER_NAME)) {
+                'pgsql' => 'SET default_transaction_read_only = off',
+                'mysql' => 'SET SESSION TRANSACTION READ WRITE',
+                default => 'PRAGMA query_only = OFF',
+            });
         }
         self::assertSame([], $s->sql->rows($approvalTable, $approvalScope));
         $window = \Domain\Shared\Operations\MaintenanceState::down(300, $s->clock->now());

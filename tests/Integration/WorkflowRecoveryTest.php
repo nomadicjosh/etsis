@@ -246,6 +246,9 @@ final class WorkflowRecoveryTest extends TestCase
                 $$ BEGIN RAISE EXCEPTION 'fixture failure'; END; $$");
             $pdo->exec('CREATE TRIGGER refuse_identifier_insert BEFORE INSERT ON sis_person_identifiers
                 FOR EACH ROW EXECUTE FUNCTION refuse_identifier_insert()');
+        } elseif ($pdo->getAttribute(\PDO::ATTR_DRIVER_NAME) === 'mysql') {
+            $pdo->exec("CREATE TRIGGER refuse_identifier_insert BEFORE INSERT ON sis_person_identifiers
+                FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'fixture failure'");
         } else {
             $pdo->exec("CREATE TRIGGER refuse_identifier_insert BEFORE INSERT ON sis_person_identifiers
                 BEGIN SELECT RAISE(ABORT, 'fixture failure'); END");
@@ -2752,11 +2755,19 @@ final class WorkflowRecoveryTest extends TestCase
         self::assertSame('maintenance_required', $recovery->run($f->source, true, true, 500));
         $pdo = $s->connection->pdo;
         $pg = $s->sql->driver() === 'pgsql';
-        $pdo->exec($pg ? 'SET default_transaction_read_only = on' : 'PRAGMA query_only = ON');
+        $pdo->exec(match ($pdo->getAttribute(\PDO::ATTR_DRIVER_NAME)) {
+            'pgsql' => 'SET default_transaction_read_only = on',
+            'mysql' => 'SET SESSION TRANSACTION READ ONLY',
+            default => 'PRAGMA query_only = ON',
+        });
         try {
             self::assertSame('needs_reconciliation', $recovery->run($f->source, true, false, 500));
         } finally {
-            $pdo->exec($pg ? 'SET default_transaction_read_only = off' : 'PRAGMA query_only = OFF');
+            $pdo->exec(match ($pdo->getAttribute(\PDO::ATTR_DRIVER_NAME)) {
+                'pgsql' => 'SET default_transaction_read_only = off',
+                'mysql' => 'SET SESSION TRANSACTION READ WRITE',
+                default => 'PRAGMA query_only = OFF',
+            });
         }
 
         $window = MaintenanceState::down(300, $s->clock->now());

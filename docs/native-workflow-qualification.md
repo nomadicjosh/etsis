@@ -32,6 +32,68 @@ The import extension adds [ten server queue, cursor and identity cases](#server-
 
 The agreement/privacy extension adds [22 protected decision and original-document cases](#enrollment-agreement-and-directory-privacy-recovery), qualified on PostgreSQL in three bounded batches (**6/58**, **10/70** and **6/40** cases/assertions). All 22 definitions also pass on disposable SQLite, whose deferred-upgrade conflicts use explicit unchanged-command retry rather than a native row-lock claim. Canonical admission/matriculation and a genuinely charged registration precede the decisions. This selection qualifies the stated transaction/retry boundaries; institutional terms, privacy disclosure policy, full restore and broader engines/load remain separate.
 
+## Supported database acceptance, December 30, 2026
+
+etsis 1.0 supports PostgreSQL, MariaDB and MySQL 8, with SQLite for evaluation; see [supported databases](supported-databases.md). On December 30, 2026 every engine in that set ran the complete current native selection (`phpunit.native.xml`, 285 cases) against a freshly migrated database:
+
+| Engine | Fresh migrations | Native suite | Backup round trip |
+| --- | --- | --- | --- |
+| MySQL 8.4.13 | 329 of 329 | 284 passed, 5,667 assertions, 1 opt-in measurement skipped, 7 min 05 s | `mysqldump`/`mysql` 8.4 export and restore into an empty disposable database |
+| MariaDB 11.8.8 | 329 of 329 | 284 passed, 5,667 assertions, 1 opt-in measurement skipped, 9 min 07 s | covered by the earlier MariaDB backup run |
+| PostgreSQL 18.7 | the configured development server | 285 passed with 5,667 assertions, 1 opt-in measurement skipped; 284 in the full run (20 min) and the one separate-process case on its own after a host php84 startup warning broke it | covered by the earlier PostgreSQL practice restore |
+| SQLite (PHP's bundled library) | every ordinary test run | the same cases in the regular suite | `sqlite3` read-only dump |
+
+MySQL ran in a temporary container, against a private copy of the project with its own `.env`. The container, its data and the copy were removed afterward. MariaDB used a new database on the development MariaDB server, which was dropped afterward. Neither run touched the configured application database. No `etsis_qualify_` database was left on any server.
+
+MySQL found three real portability faults, all fixed for every engine:
+
+- Two views cast `NULL` to `VARCHAR`, which MySQL rejects. `PortableView::nullString()` now writes a bare `NULL` on MySQL, which takes the column type from the view's first branch, and keeps the explicit cast elsewhere.
+- A MySQL 8 database created with the server default collation (`utf8mb4_0900_ai_ci`) makes those views fail with "Illegal mix of collations", because the application connects with `utf8mb4_unicode_ci`. Create the database with `utf8mb4_unicode_ci`, as the supported databases page now says.
+- Recovery tests used SQLite-only statements on MySQL: `PRAGMA query_only` to make the session read-only, and `RAISE(ABORT)` failure triggers. MySQL now uses `SET SESSION TRANSACTION READ ONLY` and `SIGNAL SQLSTATE '45000'` triggers, so the read-only and rollback checks run on all three server engines.
+
+### Long histories
+
+`tests/Integration/LongHistoryScaleTest.php` checks that long histories stay readable and verifiable within bounded memory and time. Sizes default to a small run and can be raised with `ETSIS_SCALE_STREAMS`, `ETSIS_SCALE_STREAM_EVENTS` and `ETSIS_SCALE_COURSES`. `ETSIS_SCALE_REPORT` names a file that receives one JSON line of timings per case. Recorded runs:
+
+| Case | Size | Result |
+| --- | --- | --- |
+| Global verify and triage, SQLite | 5,000 streams / 50,000 events | verify 31.7 s through its cursor, triage 11.7 s over 10 calls, healthy; memory grew 0.2 MiB while checking |
+| Global verify and triage, MySQL 8.4 | 5,000 streams / 50,000 events | verify 42.4 s, triage 22.3 s, healthy |
+| Global verify and triage, MariaDB 11.8 | 5,000 streams / 50,000 events | verify 44.0 s, triage 23.2 s, healthy |
+| Global verify and triage, PostgreSQL 18.7 | 5,000 streams / 50,000 events | verify 67.4 s, triage 30.1 s, healthy |
+| One long stream | 2,100 events | the selected stream check reports `limited` at 500 and 2,000 events, never "verified"; a paged replay returns all 2,100 events in order in 0.4 s |
+| Long academic record | 60 courses over 12 terms, repeats and failures | degree progress 0.11 s; GPA and credit totals 0.10 s and exact |
+
+The native rows use `--filter testGlobalVerificationAndTriageFinishALargeJournalOnANativeDatabase` with the native environment below, in an owned disposable database.
+
+The long-stream case found a real fault. Triage reported a journal as `healthy_journal` even when one stream was longer than its per-stream allowance and so had been checked only in part. Triage now reports `limited`, lists the streams in `partially_checked_streams` and exits with code 3. The operator then checks each listed stream on its own; see [emergency history recovery](emergency-history-recovery.md). No other bottleneck was found at this size, so no other performance change was made.
+
+### Failed and retried background jobs
+
+Each worker was checked for four cases. A transient failure retries and succeeds once. A lost process is reclaimed after its lease and finishes once, or, where a repeat could reach a person or a provider twice, is held for review instead. A permanent failure stops and stays visible. Maintenance mode defers the work.
+
+| Worker | Tests |
+| --- | --- |
+| Notification email | `NotificationEmailTest`: transient preflight waits; interrupted preflight recovers; an interrupted send becomes uncertain and needs owner acknowledgement; no automatic repeat |
+| Imports | `BackgroundImportTest` (expired leases recover); native `ImportWorkflowRecoveryTest` (process loss, competing claims and confirmations, interrupted batches resume from their cursor) |
+| Payment capture | `PaymentCaptureTest`: an expired lease cannot capture twice; an audit failure retries without collecting again |
+| Payment receipts | `PayerPaymentsTest`: an unready mail transport defers without claiming; a lost worker's receipt becomes uncertain after its lease and is never mailed again automatically; staff review a resend |
+| Moodle section sync | `MoodleSectionSyncTest`: an uncertain course creation is kept; the retry budget is bounded |
+| Moodle accounts | `MoodleAccountRequestTest`: an uncertain result reconciles after its lease; stops after five uncertain attempts; a reclaimed lease invalidates the older worker |
+| Moodle grades | `MoodleGradeImportTest`: an expired lease resumes; a read failure stops; no duplicate grade |
+| Campaigns | `CampaignBackgroundTest`: an interrupted claim is held and never resent; an unknown transport outcome is held; attempts are bounded |
+| Newsletter | `WebsiteNewsletterTest`: transient retries are bounded; an expired delivery lease is never resent automatically |
+| Report exports | `ReportExportTest`: a reclaimed lease finishes; repeatedly interrupted exports stop |
+| Admission documents | `AdmissionDocumentsTest`: an abandoned scan lease is reclaimed |
+| Registration batches | native `WorkflowRecoveryTest` and `CoordinatedWaitlistRecoveryTest` process-loss cases |
+| Maintenance mode | `MaintenanceModeTest`; `tests/Unit/MaintenanceCommandPolicyTest.php` (while paused, every command except the named recovery commands exits 75, so workers run on a later schedule) |
+
+The payment receipt test was the only missing case and was added in this round.
+
+### Still open
+
+Round 2 measures a reference institution: a registration rush, term-sized cohorts, reporting and export limits at volume, and web response times, then fixes what that finds.
+
 ## Run the selected cases
 
 The December 13, 2026 rerun passed all **191 distinct recovery cases** then selected by `phpunit.native.xml`

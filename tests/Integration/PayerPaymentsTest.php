@@ -305,6 +305,60 @@ final class PayerPaymentsTest extends TestCase
         $this->expectException(\Domain\Shared\Exception\AccessDeniedException::class);
         $service->resent($r['review_token']);
     }
+    public function testAnUnreadyTransportDefersAndALostWorkerLeavesItsReceiptForReviewWithoutSending(): void
+    {
+        $f = $this->configured();
+        $g = $f["g"];
+        $s = $g->sis;
+        $f["payers"]->checkout(
+            $f["cookie"],
+            1000,
+            new ReceiptChoice(false, true, "payer@example.invalid"),
+        );
+        $g->campus->worker($g->gateway)->run();
+        $mail = new class implements \Domain\Communications\Service\MailTransport
+        {
+            public int $calls = 0;
+            public bool $ready = false;
+            public function assertReady(): void
+            {
+                if (!$this->ready) {
+                    throw new \RuntimeException("Fictional transport not configured yet.");
+                }
+            }
+            public function send(EntityId $delivery, string $recipient, string $subject, string $body): void
+            {
+                $this->calls++;
+            }
+        };
+        $worker = new \Domain\Payments\Service\PaymentReceiptWorker(
+            $s->paymentSharing()->records,
+            $s->paymentReceipts(),
+            $mail,
+            $s->transactions,
+            $s->clock,
+        );
+        $queued = $s->sql->rows("sis_payment_receipts");
+        self::assertSame("queued", $queued[0]["status"]);
+        // A transport that is not ready defers the whole batch without claiming or spending an attempt.
+        self::assertSame(1, $worker->run()["disabled"]);
+        self::assertSame($queued, $s->sql->rows("sis_payment_receipts"));
+        // A worker claims the receipt and dies before sending or saving its outcome.
+        $claimed = $s->transactions->run(
+            fn() => $s->paymentSharing()->records->claimReceipt($s->clock->now()->getTimestamp()),
+        );
+        self::assertSame("sending", $claimed["status"]);
+        $mail->ready = true;
+        self::assertSame(0, $worker->run()["examined"], "A live lease must not be taken over.");
+        $s->clock->time = $s->clock->time->modify("+91 seconds");
+        // After the lease the receipt is held for staff review; it is never sent again automatically.
+        self::assertSame(1, $worker->run()["review"]);
+        self::assertSame(0, $mail->calls);
+        self::assertSame("uncertain", $s->sql->rows("sis_payment_receipts")[0]["status"]);
+        self::assertSame(0, $worker->run()["examined"], "A held receipt waits for an explicit reviewed resend.");
+        self::assertSame(0, $mail->calls);
+    }
+
     public function testStaffRolesCannotCopyAnotherStudentsPayerLink(): void
     {
         $f = $this->configured();

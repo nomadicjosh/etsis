@@ -360,11 +360,19 @@ final class CoordinatedWaitlistRecoveryTest extends TestCase
         $damaged = $f->facts();
         $pdo = $s->connection->pdo;
         $postgres = $s->sql->driver() === 'pgsql';
-        $pdo->exec($postgres ? 'SET default_transaction_read_only = on' : 'PRAGMA query_only = ON');
+        $pdo->exec(match ($pdo->getAttribute(\PDO::ATTR_DRIVER_NAME)) {
+            'pgsql' => 'SET default_transaction_read_only = on',
+            'mysql' => 'SET SESSION TRANSACTION READ ONLY',
+            default => 'PRAGMA query_only = ON',
+        });
         try {
             self::assertSame('needs_reconciliation', $repair->run($section->id, false, 500));
         } finally {
-            $pdo->exec($postgres ? 'SET default_transaction_read_only = off' : 'PRAGMA query_only = OFF');
+            $pdo->exec(match ($pdo->getAttribute(\PDO::ATTR_DRIVER_NAME)) {
+                'pgsql' => 'SET default_transaction_read_only = off',
+                'mysql' => 'SET SESSION TRANSACTION READ WRITE',
+                default => 'PRAGMA query_only = OFF',
+            });
         }
         self::assertSame($damaged, $f->facts());
 
@@ -388,6 +396,9 @@ final class CoordinatedWaitlistRecoveryTest extends TestCase
                 'BEGIN RAISE EXCEPTION ''fictional waitlist refusal''; END'");
             $pdo->exec('CREATE TRIGGER reject_fixture_waitlist BEFORE INSERT ON sis_waitlist_entries
                 FOR EACH ROW EXECUTE FUNCTION reject_fixture_waitlist()');
+        } elseif ($pdo->getAttribute(\PDO::ATTR_DRIVER_NAME) === 'mysql') {
+            $pdo->exec("CREATE TRIGGER reject_fixture_waitlist BEFORE INSERT ON sis_waitlist_entries
+                FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'fictional waitlist refusal'");
         } else {
             $pdo->exec("CREATE TRIGGER reject_fixture_waitlist BEFORE INSERT ON sis_waitlist_entries
                 BEGIN SELECT RAISE(ABORT, 'fictional waitlist refusal'); END");

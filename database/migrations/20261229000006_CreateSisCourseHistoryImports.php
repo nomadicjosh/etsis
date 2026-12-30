@@ -122,8 +122,8 @@ final class CreateSisCourseHistoryImports extends Migration
         $q = $connection->quoteIdentifier(...);
         $common = implode(', ', array_map($q, ['id', 'student_id', 'credit_id', 'term_id', 'completed_on']));
         $plain = static fn(string $table, string $kind): string => ' UNION ALL SELECT ' . $common .
-            ', CAST(NULL AS VARCHAR(26)) AS ' . $q('equivalency_id') .
-            ', CAST(NULL AS VARCHAR(10)) AS ' . $q('corrected_completed_on') .
+            ', ' . PortableView::nullString($connection, 26) . ' AS ' . $q('equivalency_id') .
+            ', ' . PortableView::nullString($connection, 10) . ' AS ' . $q('corrected_completed_on') .
             ", '" . $kind . "' AS " . $q('source_kind') . ' FROM ' . $q($table);
         return 'CREATE VIEW ' . $q('sis_transfer_sources') . ' AS SELECT ' . $common . ', ' . $q('equivalency_id') .
         ', ' . $q('corrected_completed_on') . ", 'external' AS " . $q('source_kind') . ' FROM ' .

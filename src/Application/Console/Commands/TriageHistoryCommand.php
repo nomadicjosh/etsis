@@ -76,7 +76,7 @@ final class TriageHistoryCommand extends ConsoleCommand
         }
         return match ($result['classification']) {
             'healthy_journal' => self::SUCCESS,
-            'incomplete' => 3,
+            'incomplete', 'limited' => 3,
             default => self::FAILURE,
         };
     }

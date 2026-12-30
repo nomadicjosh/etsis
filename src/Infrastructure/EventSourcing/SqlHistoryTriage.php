@@ -63,19 +63,26 @@ final readonly class SqlHistoryTriage
             $type = (string) $head['stream_type'];
             $state['types'][$type] ??= array_fill_keys(self::OUTCOMES, 0);
             $state['types'][$type][$outcome]++;
-            if (!in_array($outcome, ['verified', 'limited', 'changed'], true) && count($state['failing']) < self::FAILING_LIMIT) {
+            $partial = in_array($outcome, ['limited', 'changed'], true);
+            if ($outcome !== 'verified' && !$partial && count($state['failing']) < self::FAILING_LIMIT) {
                 $state['failing'][] = ['stream_reference' => (string) $head['id'], 'stream_type' => $type,
                     'failure' => $outcome];
+            } elseif ($partial && count($state['partial']) < self::FAILING_LIMIT) {
+                // A stream longer than the allowance, or one that changed during the check, is not proven healthy.
+                $state['partial'][] = ['stream_reference' => (string) $head['id'], 'stream_type' => $type,
+                    'outcome' => $outcome];
             }
             $state['after'] = (string) $head['id'];
             $visited++;
         }
-        if (!$state['complete'] && $this->sql->fetch(
-            'SELECT ' . $q('id') . ' FROM ' . $q('sis_history_streams') . ' WHERE ' . $q('id') . ' > ? ORDER BY '
+        if (
+            !$state['complete'] && $this->sql->fetch(
+                'SELECT ' . $q('id') . ' FROM ' . $q('sis_history_streams') . ' WHERE ' . $q('id') . ' > ? ORDER BY '
                 . $q('id'),
-            [(string) $state['after']],
-            1,
-        ) === []) {
+                [(string) $state['after']],
+                1,
+            ) === []
+        ) {
             $state['complete'] = true;
         }
         return $this->describe($state, $visited);
@@ -121,6 +128,7 @@ final readonly class SqlHistoryTriage
         $domains = [];
         $failingDomains = [];
         $failingStreams = 0;
+        $partialStreams = 0;
         foreach ($state['types'] as $type => $counts) {
             $area = HistoryDomains::of($type);
             $domains[$area] ??= ['streams' => 0] + array_fill_keys(self::OUTCOMES, 0);
@@ -130,6 +138,8 @@ final readonly class SqlHistoryTriage
                 if (!in_array($outcome, ['verified', 'limited', 'changed'], true) && $count > 0) {
                     $failingDomains[$area] = true;
                     $failingStreams += $count;
+                } elseif ($outcome !== 'verified') {
+                    $partialStreams += $count;
                 }
             }
         }
@@ -146,6 +156,7 @@ final readonly class SqlHistoryTriage
         $classification = match (true) {
             $missing !== [] => 'shared_key',
             !$state['complete'] && $failingStreams === 0 => 'incomplete',
+            $failingStreams === 0 && $partialStreams > 0 => 'limited',
             $failingStreams === 0 => 'healthy_journal',
             count($failingDomains) === 1 && $failingStreams <= self::ISOLATED_STREAMS => 'isolated',
             default => 'shared',
@@ -162,6 +173,7 @@ final readonly class SqlHistoryTriage
             'keys' => $keys,
             'missing_key_ids' => $missing,
             'failing_streams' => $state['failing'],
+            'partially_checked_streams' => $state['partial'],
             'contained_streams' => $this->containedCount(),
             'records_changed' => false,
             'cursor' => $state['complete'] ? null : $this->codec->seal('history.triage.v1', $state),
@@ -182,20 +194,23 @@ final readonly class SqlHistoryTriage
     {
         return match ($classification) {
             'shared_key' => 'Restore the original keyring entries named in missing_key_ids from custody, then rerun '
-                . 'triage. Never generate replacement keys; use maintenance mode if writes are failing.',
+            . 'triage. Never generate replacement keys; use maintenance mode if writes are failing.',
             'shared' => 'Enter maintenance mode, preserve evidence and recover from a verified isolated restore.',
             'isolated' => 'Contain the failing streams with sis:history:contain, keep the rest of the system open, '
-                . 'and recover them from a verified isolated restore before releasing.',
+            . 'and recover them from a verified isolated restore before releasing.',
             'healthy_journal' => 'Stored history verified. If a screen still fails, run the selected subject check '
-                . '(sis:history:verify --person=..., --account=..., --student=...) and use its selected repair.',
+            . '(sis:history:verify --person=..., --account=..., --student=...) and use its selected repair.',
+            'limited' => 'Some streams are longer than the triage allowance or changed while being checked, so '
+            . 'they are not proven healthy. Check each one in partially_checked_streams with sis:history:verify '
+            . '--stream-reference=... --events=2000, or its selected subject check, before deciding.',
             default => 'More history remains. Rerun with --cursor to finish triage before deciding.',
         };
     }
 
-    /** @return array{after:?string,complete:bool,types:array,keys:array,failing:list<array>} */
+    /** @return array{after:?string,complete:bool,types:array,keys:array,failing:list<array>,partial:list<array>} */
     private function state(#[\SensitiveParameter] ?string $cursor): array
     {
-        $empty = ['after' => null, 'complete' => false, 'types' => [], 'keys' => [], 'failing' => []];
+        $empty = ['after' => null, 'complete' => false, 'types' => [], 'keys' => [], 'failing' => [], 'partial' => []];
         if ($cursor === null) {
             return $empty;
         }
@@ -211,7 +226,8 @@ final readonly class SqlHistoryTriage
             throw new InvalidArgumentException('Use a triage cursor from an earlier batch.');
         }
         return ['after' => $state['after'], 'complete' => false, 'types' => $state['types'],
-            'keys' => $state['keys'], 'failing' => array_values($state['failing'])];
+            'keys' => $state['keys'], 'failing' => array_values($state['failing']),
+            'partial' => is_array($state['partial'] ?? null) ? array_values($state['partial']) : []];
     }
 
     public function __debugInfo(): array
