@@ -183,6 +183,8 @@ return [
         \Application\Console\Commands\MaintenanceCommand::class,
         \Application\Console\Commands\ConvertPostgresCommand::class,
         \Application\Console\Commands\VerifyHistoryCommand::class,
+        \Application\Console\Commands\TriageHistoryCommand::class,
+        \Application\Console\Commands\ContainHistoryCommand::class,
         \Application\Console\Commands\ReconcileAcademicDatesCommand::class,
         \Application\Console\Commands\ReconcileStandingCommand::class,
         \Application\Console\Commands\ReconcileRegistrationCommand::class,

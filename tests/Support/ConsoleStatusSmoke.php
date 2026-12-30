@@ -1184,6 +1184,11 @@ try {
         } elseif (($argv[1] ?? '') === 'check-waitlist-projections') {
             require __DIR__ . '/WaitlistProjectionBootChecks.php';
             $status = 0;
+        } elseif (($argv[1] ?? '') === 'check-history-recovery') {
+            $kernel->bootstrap();
+            require __DIR__ . '/SisHttpFixture.php';
+            require __DIR__ . '/HistoryRecoveryBootChecks.php';
+            $status = 0;
         } elseif (($argv[1] ?? '') === 'check-account-recovery') {
             require __DIR__ . '/AccountRecoveryBootChecks.php';
             $status = 0;

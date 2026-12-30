@@ -21,6 +21,12 @@ references. Duplicate-person reconciliation, native concurrency and live accepta
 conversion migration creates no new event table and preserves
 original connection values/versions, accepted receipts and all recorded event bytes.
 
+[Incident containment](emergency-history-recovery.md#contain-a-stream-without-maintenance) adds two support
+tables, `sis_history_containments` and `sis_history_containment_log`. The one append boundary in
+`SqlHistoricalEventStore` refuses new events for a contained stream; accepted retries, reads and other streams are
+unaffected, and no recorded event is changed or deleted. Read-only `sis:history:triage` classifies incidents across
+every area by stream chain and public key identifier.
+
 [Internal institutional SIS sessions](institutional-sign-in.md#revocable-institutional-sis-sessions)
 now retain encrypted acceptance references in the existing sign-in support table, not an event journal.
 Provider cookies require the matching server row; cookie and integration-reference checks verify

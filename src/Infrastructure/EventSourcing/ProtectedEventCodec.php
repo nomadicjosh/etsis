@@ -83,6 +83,29 @@ final readonly class ProtectedEventCodec
         }
     }
 
+    /** Whether the configured keyring can open envelopes sealed under this public key identifier. */
+    public function hasKey(string $id): bool
+    {
+        try {
+            $this->key($id);
+            return true;
+        } catch (Throwable) {
+            return false;
+        }
+    }
+
+    /** The public key identifier of an envelope, without opening it; null when the envelope is malformed. */
+    public static function keyId(string $sealed): ?string
+    {
+        try {
+            $outer = strlen($sealed) > 1048576 ? null : json_decode($sealed, true, 32, JSON_THROW_ON_ERROR);
+        } catch (Throwable) {
+            return null;
+        }
+        $id = is_array($outer) ? ($outer["key_id"] ?? null) : null;
+        return is_string($id) && preg_match('/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/D', $id) === 1 ? $id : null;
+    }
+
     /**
      * @throws TypeException
      * @throws EnvironmentIsBrokenException

@@ -15,6 +15,7 @@ use Domain\Shared\EventSourcing\EventPage;
 use Domain\Shared\EventSourcing\HistoricalEventStore;
 use Domain\Shared\EventSourcing\HistoricalEventEvidence;
 use Domain\Shared\EventSourcing\StoredEvent;
+use Domain\Shared\EventSourcing\StreamContainedException;
 use Domain\Shared\EventSourcing\StreamReference;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
@@ -29,6 +30,8 @@ use Throwable;
 final class SqlHistoricalEventStore implements HistoricalEventStore, HistoricalEventEvidence
 {
     private bool $migrationVerified = false;
+
+    private ?bool $containable = null;
 
     private const string ZERO = "0000000000000000000000000000000000000000000000000000000000000000";
 
@@ -128,6 +131,10 @@ final class SqlHistoricalEventStore implements HistoricalEventStore, HistoricalE
                         throw new ConcurrentModificationException("This operation reference has already been used.");
                     }
                     return $result;
+                }
+                // An accepted retry above still returns its original result; only new appends wait.
+                if ($head["version"] > 0 && $this->contained($head["id"])) {
+                    throw new StreamContainedException();
                 }
                 if ($head["version"] !== $expectedVersion) {
                     throw new ConcurrentModificationException("The historical stream version changed.");
@@ -786,6 +793,15 @@ final class SqlHistoricalEventStore implements HistoricalEventStore, HistoricalE
             "last_version" => $value["last_version"],
             "event_ids" => $value["event_ids"],
         ];
+    }
+
+    /** Operator incident containment of one existing stream; see sis:history:contain. */
+    private function contained(string $streamId): bool
+    {
+        // Resolved once per adapter instance; installations before the containment migration have none.
+        $this->containable ??= $this->sql->tableExists("sis_history_containments");
+        return $this->containable
+            && $this->sql->rows("sis_history_containments", ["stream_id" => $streamId], 1) !== [];
     }
 
     private function requireMigrationComplete(): void

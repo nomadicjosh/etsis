@@ -297,7 +297,8 @@ final readonly class ImportWorker
                     $code = match (true) {
                         $error instanceof AccessDeniedException => "permission",
                         $error instanceof ValidationException,
-                        $error instanceof ConcurrentModificationException
+                        $error instanceof ConcurrentModificationException,
+                        $error instanceof \Domain\Shared\EventSourcing\StreamContainedException
                             => "conflict",
                         $error instanceof CorruptHistoryException
                             => "source_unavailable",

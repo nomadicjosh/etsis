@@ -146,6 +146,12 @@ final class SisPrivacyMiddleware implements MiddlewareInterface
                 'An online payment is being finalized. '
                 . 'Wait for verification or ask student accounts to review its activity.'
             ));
+        } catch (\Domain\Shared\EventSourcing\StreamContainedException) {
+            // A definite refusal: nothing was written, so clients may show the message and retry later.
+            $response = PrivateErrorResponse::make($request, 409, trans(
+                'This record is temporarily locked while it is checked. Other work is unaffected. '
+                . 'Try again later or contact the office that manages it.'
+            ));
         } catch (DomainException) {
             $response = PrivateErrorResponse::make($request, 409, 'The requested transition is not permitted.');
         } catch (CorruptHistoryException $failure) {
