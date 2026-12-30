@@ -2,7 +2,9 @@
 
 Open **Student accounts → Accounting controls → Opening-position conversion**. This connects existing recorded student-account balances to a newly configured general-ledger receivable control account. It leaves the original charges, payments, credits, account balances and earlier journals intact.
 
-Use ordinary **Review mapping setup** for a currency with no financial records. Opening conversion is for a currency that already has student accounts or journals but has no student-account accounting mapping. General legacy-data importing and qualification of unknown earlier records remain separate work.
+Use ordinary **Review mapping setup** for a currency with no financial records. Opening conversion is for a currency that already has student accounts or journals but has no student-account accounting mapping. Qualification of unknown earlier records remains separate work.
+
+**Balances from another system.** Bring a former system's balances in first with [Import opening balances](catalog-imports.md#import-opening-balances). Each verified balance is one recorded entry, **Balance brought forward**, on the student account, so it is an ordinary existing balance here: the conversion picks it up with the rest. Imported balances still unverified are not on any account and are left out. While a conversion is in progress, opening balance imports and verification are refused for that currency. Once accounting is active, verification posts each balance's journal directly against the opening balance account chosen at import, and no conversion is needed for it.
 
 ## Prepare the cutover
 

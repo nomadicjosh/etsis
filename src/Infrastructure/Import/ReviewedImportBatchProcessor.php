@@ -28,6 +28,7 @@ final readonly class ReviewedImportBatchProcessor implements ImportBatchProcesso
         private \Domain\Person\Service\PhotoImportService $photos,
         private \Domain\Import\Service\StudentImportService $students,
         private \Domain\Import\Service\CourseHistoryImportService $history,
+        private \Domain\Import\Service\OpeningBalanceImportService $balances,
     ) {
     }
 
@@ -44,6 +45,10 @@ final readonly class ReviewedImportBatchProcessor implements ImportBatchProcesso
             $access->requirePermission("sis:registration:manage");
         } elseif (isset(\Domain\Import\Service\CourseHistoryImportService::TARGETS[$target])) {
             $access->requirePermission("sis:student:read");
+        } elseif ($target === \Domain\Import\Service\OpeningBalanceImportService::TARGET) {
+            foreach (\Domain\Import\Service\OpeningBalanceImportService::duties(false) as $duty) {
+                $access->requirePermission($duty);
+            }
         } elseif (in_array($target, ['people', 'photos'], true)) {
             $access->requirePermission("sis:person:manage");
             if ($target === 'photos') {
@@ -88,6 +93,7 @@ final readonly class ReviewedImportBatchProcessor implements ImportBatchProcesso
                 \Domain\Import\Service\StudentImportService::TARGET,
                 \Domain\Import\Service\CourseHistoryImportService::COURSES,
                 \Domain\Import\Service\CourseHistoryImportService::TRANSFERS,
+                \Domain\Import\Service\OpeningBalanceImportService::TARGET,
             ];
             if (!in_array($target, $reviewed, true)) {
                 $external[] = trim($values[$request["mapping"]["external_id"]]);
@@ -99,6 +105,22 @@ final readonly class ReviewedImportBatchProcessor implements ImportBatchProcesso
             $this->roles,
             $this->accounts,
         );
+        if ($target === \Domain\Import\Service\OpeningBalanceImportService::TARGET) {
+            $service = $this->balances->forAccess($access);
+            $slice = ["csv" => $csv] + $request;
+            $preview = $service->preview($slice, batch: true);
+            if (
+                !$preview["ready"] ||
+                !is_string($preview["review_token"]) ||
+                count($preview["plan"]) !== $limit ||
+                array_map(ImportPlanFingerprint::of(...), $preview["plan"]) !== $expected
+            ) {
+                throw new ConcurrentModificationException(
+                    trans("The import source changed after review. Resolve the remaining records."),
+                );
+            }
+            return $service->commit($slice, $preview["review_token"]);
+        }
         if (isset(\Domain\Import\Service\CourseHistoryImportService::TARGETS[$target])) {
             $service = $this->history->forAccess($access);
             $slice = ["csv" => $csv, "target" => $target] + $request;

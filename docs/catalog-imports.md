@@ -107,7 +107,7 @@ People and students have their own update rules: see [Import students](#import-s
 
 ## Import students
 
-**Import data → Import students** is phase 1 of history import: it brings over who the students are, their program and start term from another system. It needs `sis:import:manage`, `sis:person:manage` and `sis:registration:manage`. Past grades, transfer credit and opening balances are later phases.
+**Import data → Import students** is phase 1 of history import: it brings over who the students are, their program and start term from another system. It needs `sis:import:manage`, `sis:person:manage` and `sis:registration:manage`. [Past grades and transfer credit](#import-course-history) and [opening balances](#import-opening-balances) are phases 2 and 3.
 
 1. Enter a stable **Source name**, choose **Import mode**, the CSV, its delimiter and a reason, and choose **Read columns**. **Sample students CSV** shows the layout, which follows the eduTrac `person`, `stal` and `sacp` exports.
 2. Map the required fields: **Source ID** (the other system's student ID), **Given name**, **Family name**, **Email**, **Program code** and **Start term code**. **Institutional ID**, **Status** and **End term code** are optional. Status accepts `active`, `inactive`, `withdrawn` and `graduated`, or the eduTrac letters `A`, `I`, `W` and `G`, in any letter case. An active student cannot have an end term.
@@ -177,6 +177,45 @@ Migration `20261229000005_CreateSisStudentImports` adds the empty `sis_student_i
 **Events and replay.** Importing, correcting, verifying and rejecting are events in the one protected journal (`imported_course_history`), recorded when staff confirm them, with the actor and reason, under expected-version concurrency and idempotent by source and row ID. Verification adds an `imported_academic_credit` or `transfer_credit` stream. Nothing is backdated, and no registration or grade-posting event is made up. The current rows are rebuilt from those events and checked against them.
 
 Processing runs on the server in batches of twenty-five rows. Migration `20261229000006_CreateSisCourseHistoryImports` adds `sis_course_history_imports`, `sis_imported_course_credits` and `sis_imported_transfer_awards` and adds imported awards to the transfer source view. `20261229000007_AddSisImportedTransferReceipts` rebuilds the transfer correction receipt table, copying and counting every receipt, so imported awards keep correction receipts too. Both support every PDO driver, refuse to roll back, and were applied to the configured DDEV database on December 29, 2026.
+
+## Import opening balances
+
+**Import data → Import opening balances** is phase 3 of history import: each student's balance brought forward from another system. One row is one student's balance for one term. It needs `sis:import:manage`, `sis:student:read` and `sis:finance:read`.
+
+1. Enter the **Source name** used for the student import, the mode, the **File currency** (one currency per file), the CSV, its delimiter and a reason.
+2. When the currency has active accounting, enter the **Opening balance account code**: an asset or equity account in that currency, such as opening balance equity, that takes the other side of each balance. Leave it blank when accounting is not set up yet.
+3. Enter the **Control totals** from the older system's closing worksheet: **Total owed** (the sum of positive balances), **Total credit** (the sum of credit balances, entered as a positive amount) and the **Worksheet reference**. Choose **Read columns**.
+4. Map **Source row ID**, **Term code**, **Currency**, **Balance** and **Balance as of**, either **Student source ID** or **Institutional ID**, and optionally **Memo**. Choose **Review opening balances**.
+
+**What is checked.** A positive balance is owed and a negative one is a credit, written with a leading minus or in parentheses. A currency symbol is allowed; a dot or comma decimal is accepted up to the currency's decimals, and thousands separators are refused rather than guessed. The as-of date cannot be in the future. Conflicts that stop the import: a student the source never imported, an imported student still unverified (verify the imported student first) or rejected, an unknown term, a row in another currency than the file, a student account for that term in another currency, a duplicate source row ID, two rows for the same student and term, and, in add mode, a row this source already imported. A balance of zero is allowed: it is recorded and verified, and nothing is posted.
+
+**Control totals.** The import is refused unless the file's owed total and credit total each match the worksheet exactly. Both are checked, because equal net totals can hide offsetting errors.
+
+**Held rows.** A row for a student and term that already has an unverified or verified imported opening balance, from any source, is marked **Import, held for review** and is never verified as part of the import.
+
+**Unverified until verified.** An imported balance is on no student account, statement, report, 1098-T or journal until finance staff verify it.
+
+**Imported opening balances** (`sis:student:read` and `sis:finance:read`) lists rows by state, and opening the list is audited.
+
+- **Review student** shows one student's unverified balances beside the student's current account balances. **Confirm verification** (`sis:finance:post`) needs a reason and the count of rows the reviewer saw.
+- **Show this import** offers **Verify these students' balances** for up to one hundred students of one import at once, with the same count check.
+- **Reject** needs a reason. The row is kept, marked rejected.
+
+**Verify these balances as they're imported.** Staff who hold `sis:finance:post` can tick this box at the import step. Balances that pass every check are verified while the import runs, by the confirming staff member with the import reason. Held rows stay unverified. Update mode never verifies.
+
+**What verification writes.** One entry on the student's account for that term, opening the account if needed: a charge for an amount owed, or a credit for a credit balance. It is dated at verification, and the as-of date is kept with it. The entry carries the verifier, source, row ID, job and import row. No earlier charges, payments or journals are recreated. Staff see **Brought forward from** the source with the row and as-of date; students see **Balance brought forward**, with no source, row or internal IDs. When the currency has active accounting, the same transaction posts one journal: receivables against the opening balance account. Without accounting, the entry joins the later [opening-position conversion](student-ledger-opening-positions.md) like any other recorded balance. While that conversion is in progress, opening balance imports and verification are refused.
+
+**Due dates and 1098-T.** There is no due-date column: the system has no past-due or late-fee rules to apply it to, so the older system's due dates stay with that system. Balances brought forward are excluded from 1098-T figures, as neither qualified charges nor money received in the year.
+
+**After verification.** Change a verified balance on the student account: reverse the entry, or credit a brought-forward charge. **Correct amount** is not offered because the entry was not recorded by staff. **Update records from this source** refuses verified rows and changes only unverified ones, keeping the original import fact.
+
+**Events and replay.** Importing, correcting, verifying and rejecting are events in the one protected journal (`imported_opening_balance`), recorded when staff confirm them, with the actor and reason, under expected-version concurrency and idempotent by source and row ID. The posted entry is an ordinary `student_account` event whose `balance_forward` source names the verification event, and the ledger checks one against the other before placing any journal. Nothing is backdated.
+
+Processing runs on the server in batches of twenty-five rows. Migration `20261229000008_CreateSisOpeningBalanceImports` adds `sis_opening_balance_imports`. It supports every PDO driver, refuses to roll back, and was applied to the configured DDEV database on December 29, 2026.
+
+### Opening balances in the messy legacy export
+
+The fictional export adds a balance file: owed amounts with a dollar sign, a credit in parentheses, a zero balance, a decimal comma, a thousands separator, an unknown and an unverified student, duplicate row IDs differing only in case, a future as-of date, an unknown currency, a second currency, the same student and term twice, a spreadsheet formula in the memo, and a minus inside parentheses.
 
 ## Server processing, progress and notifications
 

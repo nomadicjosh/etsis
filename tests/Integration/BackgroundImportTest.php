@@ -75,6 +75,7 @@ final class BackgroundImportTest extends TestCase
             \Tests\Support\PhotoFixture::imports($f),
             $f->studentImports($audit),
             $f->courseHistoryImports($audit),
+            $f->openingBalanceImports($audit),
         );
         require_once dirname(__DIR__) . '/Support/NoRemoteImports.php';
         $worker = new ImportWorker(

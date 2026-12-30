@@ -3835,7 +3835,8 @@
             overview.append(el('p', { class: 'campus-amount' }, amount(statement.balance_minor, statement.currency)),
                 ...(statement.balance_minor < 0 ? [el('p', { class: 'campus-muted' }, config.student_account_labels.credit_review)] : []),
                 table([labels.entry, labels.amount, labels.status], statement.entries.map(entry => [
-                    entry.registration_price ? el('span', {}, entry.registration_price.name,
+                    entry.balance_forward === true ? el('span', {}, labels.entry_balance_forward)
+                    : entry.registration_price ? el('span', {}, entry.registration_price.name,
                         el('small', { class: 'd-block text-secondary' }, labels.price
                             .replace('{credits}', entry.registration_price.credits_milli / 1000)
                             .replace('{rate}', amount(entry.registration_price.rate_minor, entry.currency))),

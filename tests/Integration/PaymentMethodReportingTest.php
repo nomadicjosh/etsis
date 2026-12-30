@@ -118,12 +118,12 @@ final class PaymentMethodReportingTest extends TestCase
     {
         $s = new SisFixture();
         $account = $this->account($s);
-        foreach ([...PaymentMethod::cases(), null] as $method) {
+        foreach ([...PaymentMethod::staffChoices(), null] as $method) {
             $this->payment($s, $account, $method);
         }
         $s->saveAccount($account);
         $rows = $this->service($s)->preview($this->definition(), 0)["items"];
-        self::assertCount(count(PaymentMethod::cases()) + 1, $rows);
+        self::assertCount(count(PaymentMethod::staffChoices()) + 1, $rows);
         foreach ($rows as $row) {
             self::assertEquals(10.0, $row["c2"]);
         }

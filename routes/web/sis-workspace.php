@@ -440,6 +440,27 @@ return static function (Psr7Router $router): void {
     $router->post('/sis/imports/history/records/{id}/correct/', [
         \Application\Http\Controller\SisCourseHistoryImportController::class, 'correct',
     ])->name('sis.import.history.correct');
+    $router->post('/sis/imports/balances/preview/', [
+        \Application\Http\Controller\SisOpeningBalanceImportController::class, 'preview',
+    ])->name('sis.import.balances.preview');
+    $router->post('/sis/imports/balances/commit/', [
+        \Application\Http\Controller\SisOpeningBalanceImportController::class, 'commit',
+    ])->name('sis.import.balances.commit');
+    $router->map(['GET'], '/sis/imports/balances/records/', [
+        \Application\Http\Controller\SisOpeningBalanceImportController::class, 'page',
+    ])->name('sis.import.balances.records');
+    $router->map(['GET'], '/sis/imports/balances/students/{id}/', [
+        \Application\Http\Controller\SisOpeningBalanceImportController::class, 'student',
+    ])->name('sis.import.balances.student');
+    $router->post('/sis/imports/balances/students/{id}/verify/', [
+        \Application\Http\Controller\SisOpeningBalanceImportController::class, 'verifyStudent',
+    ])->name('sis.import.balances.verify-student');
+    $router->post('/sis/imports/balances/jobs/{id}/verify/', [
+        \Application\Http\Controller\SisOpeningBalanceImportController::class, 'verifyJob',
+    ])->name('sis.import.balances.verify-job');
+    $router->post('/sis/imports/balances/records/{id}/reject/', [
+        \Application\Http\Controller\SisOpeningBalanceImportController::class, 'reject',
+    ])->name('sis.import.balances.reject');
     $router->map(
         ['POST'],
         '/sis/imports/commit/',

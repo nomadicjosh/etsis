@@ -448,6 +448,9 @@ final class StudentAccount extends EventSourcedAggregate
             throw new DomainException("A payment link belongs to a staff-recorded refund.");
         }
         $paymentDetails = $paymentDetails?->isEmpty() ? null : $paymentDetails;
+        if ($paymentDetails?->method === \Domain\Finance\Enum\PaymentMethod::BalanceForward) {
+            throw new DomainException(trans('Only an imported opening balance is recorded as brought forward.'));
+        }
         if ($paymentDetails !== null && (!$staffRecorded || $type === EntryType::Charge)) {
             throw new DomainException("Receipt details belong to staff-recorded payments or refunds.");
         }
@@ -1182,6 +1185,10 @@ final class StudentAccount extends EventSourcedAggregate
         EntityId $entry,
         #[\SensitiveParameter] PaymentDetails $details,
     ): void {
+        if ($details->method === \Domain\Finance\Enum\PaymentMethod::BalanceForward) {
+            throw new ValidationException([['field' => 'payment_method',
+                'message' => trans('Only an imported opening balance is recorded as brought forward.')]]);
+        }
         if (!$this->canCorrectPaymentDetails($entry)) {
             throw new ValidationException([
                 [

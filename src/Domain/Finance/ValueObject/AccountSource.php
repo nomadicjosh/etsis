@@ -24,7 +24,9 @@ final readonly class AccountSource implements \JsonSerializable
      * them remains source-bound when its originating context is not installed, so it is never treated as an
      * ordinary refundable payment.
      */
-    public const array KEYS = ['aid_receipt', 'pell_receipt', 'pell_cash_receipt', 'service_fee_credit'];
+    public const array KEYS = [
+        'aid_receipt', 'pell_receipt', 'pell_cash_receipt', 'service_fee_credit', 'balance_forward',
+    ];
 
     /** Reversal metadata keys that retain an originating return, keyed by the returnable source key. */
     public const array RETURN_KEYS = [

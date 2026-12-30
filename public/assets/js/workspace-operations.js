@@ -437,6 +437,7 @@ window.createWorkspaceOperations = function (ui) {
         ].map(([value, label]) => ({ value, label }));
         function receiptText(details) {
             if (!details) return "Payment method and receipt reference were not recorded.";
+            if (details.method === "balance_forward") return "Credit balance brought forward from another system. No money was received.";
             const label = paymentMethods.find((option) => option.value === details.method)?.label || "Not recorded";
             return `Payment method: ${label} · Receipt reference: ${details.reference || "Not recorded"}`;
         }
@@ -1209,9 +1210,11 @@ window.createWorkspaceOperations = function (ui) {
                                   ? `Reference: ${item.source_operation_id.slice(-8)} → ${item.operation_id.slice(-8)}`
                                   : `Reference: ${item.operation_id.slice(-8)}`,
                         ),
-                        ['charge', 'charge_credit'].includes(item.type)
-                            ? node("p", { class: "form-text" }, item.charge_source_label || "Detailed charge source not recorded")
-                            : null,
+                        item.balance_forward
+                            ? node("p", { class: "form-text" }, `Brought forward from ${item.balance_forward_source} · Row ${item.balance_forward_record} · Balance as of ${item.balance_forward_as_of}`)
+                            : ['charge', 'charge_credit'].includes(item.type)
+                              ? node("p", { class: "form-text" }, item.charge_source_label || "Detailed charge source not recorded")
+                              : null,
                         item.registration_price
                             ? node("p", { class: "form-text" }, `${item.registration_price.name} · ${item.registration_price.credits_milli / 1000} credits × ${money(item.registration_price.rate_minor, item.currency)} per credit · Rounded once per registration`)
                             : null,
@@ -1319,9 +1322,11 @@ window.createWorkspaceOperations = function (ui) {
                                 "div",
                                 {},
                                 node("code", { title: item.operation_id }, item.operation_id.slice(-8)),
-                                ['charge', 'charge_credit'].includes(item.type)
-                                    ? node("p", { class: "form-text mb-0" }, item.charge_source_label || "Detailed charge source not recorded")
-                                    : null,
+                                item.balance_forward
+                                    ? node("p", { class: "form-text mb-0" }, `Brought forward from ${item.balance_forward_source}`)
+                                    : ['charge', 'charge_credit'].includes(item.type)
+                                      ? node("p", { class: "form-text mb-0" }, item.charge_source_label || "Detailed charge source not recorded")
+                                      : null,
                                 item.service_fee_id
                                     ? node("p", { class: "form-text mb-0" }, "Moved from an application or transcript fee")
                                     : null,

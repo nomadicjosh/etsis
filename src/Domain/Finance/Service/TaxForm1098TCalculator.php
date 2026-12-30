@@ -154,8 +154,9 @@ final readonly class TaxForm1098TCalculator
             && isset($all[$row['account_id'] . ':' . $row['source_operation_id']])
             && $this->qualified($all[$row['account_id'] . ':' . $row['source_operation_id']], $all, $classified)
             ? 'charge_credit' : null,
-            EntryType::Payment->value => in_array($row['payment_method'], self::SCHOLARSHIP_METHODS, true)
-            ? 'scholarship' : 'payment',
+            // A credit balance brought forward from another system is not money received in the year.
+            EntryType::Payment->value => $row['payment_method'] === PaymentMethod::BalanceForward->value ? null
+            : (in_array($row['payment_method'], self::SCHOLARSHIP_METHODS, true) ? 'scholarship' : 'payment'),
             EntryType::Refund->value => 'refund',
             default => null,
         };

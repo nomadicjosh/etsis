@@ -81,6 +81,7 @@ final readonly class ImportRecoveryServices
             PhotoFixture::imports($s),
             $s->studentImports($audit),
             $s->courseHistoryImports($audit),
+            $s->openingBalanceImports($audit),
         );
         return new ImportWorker(
             new SqlImportQueueRepository($s->sql),

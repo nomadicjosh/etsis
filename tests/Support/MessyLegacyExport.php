@@ -175,6 +175,46 @@ final class MessyLegacyExport
         return self::BOM . self::csv(self::TRANSFER_HEADERS, self::pick(self::transferRows(), $labels), ',');
     }
 
+    /**
+     * Opening balances as a conversion summarizes eduTrac billing and payment tables: one balance per student and
+     * term on the cutover date. [label, balID, stuID, termCode, currency, amount, asOf, memo]. Students L-1001 and
+     * L-1002 are verified by the tests; L-1014 stays unverified.
+     */
+    public static function openingBalanceRows(): array
+    {
+        return [
+            ['owed with a dollar sign', 'B-1', 'L-1001', '2026fa ', 'USD', '$1234.50', '2026-12-15', 'Fall balance'],
+            ['credit balance in parentheses', 'B-2', 'L-1002', '2026FA', 'usd', '(250.00)', '2026-12-15', ''],
+            ['zero balance', 'B-3', 'L-1001', '2025FA', 'USD', '0.00', '2026-12-15', ''],
+            ['decimal comma', 'B-4', 'L-1002', '2025FA', 'USD', '75,25', '2026-12-15', 'Library fine'],
+            ['thousands separator', 'B-5', 'L-1001', '2027SP', 'USD', '1,234.00', '2026-12-15', ''],
+            ['unknown student', 'B-6', 'L-9999', '2026FA', 'USD', '10.00', '2026-12-15', ''],
+            ['unverified student', 'B-7', 'L-1014', '2026FA', 'USD', '10.00', '2026-12-15', ''],
+            ['duplicate balance ID (1)', 'B-8', 'L-1002', '2027SP', 'USD', '5.00', '2026-12-15', ''],
+            ['duplicate balance ID (2)', 'b-8', 'L-1002', '2027SP', 'USD', '5.00', '2026-12-15', ''],
+            ['future balance date', 'B-9', 'L-1002', '2027SP', 'USD', '5.00', '2027-03-01', ''],
+            ['unknown currency', 'B-10', 'L-1001', '2027SP', 'XYZ', '5.00', '2026-12-15', ''],
+            ['another currency', 'B-11', 'L-1001', '2027SP', 'CAD', '5.00', '2026-12-15', ''],
+            ['same student and term twice', 'B-12', 'L-1001', '2026FA', 'USD', '15.00', '2026-12-15', ''],
+            ['spreadsheet formula memo', 'B-13', 'L-1001', '2027SP', 'USD', '5.00', '2026-12-15',
+                '=HYPERLINK("http://example.test")'],
+            ['minus inside parentheses', 'B-14', 'L-1001', '2027SP', 'USD', '(-5.00)', '2026-12-15', ''],
+        ];
+    }
+
+    public const array OPENING_BALANCE_HEADERS = ['balID', 'stuID', 'termCode', 'currency', 'balance', 'asOf',
+        'memo'];
+
+    public const array OPENING_BALANCE_MAPPING = ['external_id' => 0, 'student_source_id' => 1, 'term_code' => 2,
+        'currency' => 3, 'amount' => 4, 'as_of' => 5, 'memo' => 6];
+
+    /** @param list<string>|null $labels only these rows, by label */
+    public static function openingBalances(?array $labels = null): string
+    {
+        $rows = self::pick(self::openingBalanceRows(), $labels);
+        return self::BOM . self::csv(self::OPENING_BALANCE_HEADERS, $rows, ',');
+    }
+
     /** @return list<list<string>> */
     private static function pick(array $rows, ?array $labels): array
     {

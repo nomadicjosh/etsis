@@ -582,6 +582,34 @@ final readonly class HistoricalSchemaRegistry
                     \Domain\Import\Event\ImportedStudentRecordWasRejected::class
                 ],
             ],
+            \Domain\Import\Event\OpeningBalanceWasImported::class => [
+                'type' => \Domain\Import\ImportedOpeningBalanceRecord::STREAM,
+                'root' => \Domain\Import\ImportedOpeningBalanceRecord::class,
+                'fields' => \Domain\Import\ImportedOpeningBalanceRecord::FIELDS[
+                    \Domain\Import\Event\OpeningBalanceWasImported::class
+                ],
+            ],
+            \Domain\Import\Event\ImportedOpeningBalanceWasCorrected::class => [
+                'type' => \Domain\Import\ImportedOpeningBalanceRecord::STREAM,
+                'root' => \Domain\Import\ImportedOpeningBalanceRecord::class,
+                'fields' => \Domain\Import\ImportedOpeningBalanceRecord::FIELDS[
+                    \Domain\Import\Event\ImportedOpeningBalanceWasCorrected::class
+                ],
+            ],
+            \Domain\Import\Event\ImportedOpeningBalanceWasVerified::class => [
+                'type' => \Domain\Import\ImportedOpeningBalanceRecord::STREAM,
+                'root' => \Domain\Import\ImportedOpeningBalanceRecord::class,
+                'fields' => \Domain\Import\ImportedOpeningBalanceRecord::FIELDS[
+                    \Domain\Import\Event\ImportedOpeningBalanceWasVerified::class
+                ],
+            ],
+            \Domain\Import\Event\ImportedOpeningBalanceWasRejected::class => [
+                'type' => \Domain\Import\ImportedOpeningBalanceRecord::STREAM,
+                'root' => \Domain\Import\ImportedOpeningBalanceRecord::class,
+                'fields' => \Domain\Import\ImportedOpeningBalanceRecord::FIELDS[
+                    \Domain\Import\Event\ImportedOpeningBalanceWasRejected::class
+                ],
+            ],
             \Domain\Import\Event\CourseHistoryWasImported::class => [
                 'type' => \Domain\Import\ImportedCourseHistoryRecord::STREAM,
                 'root' => \Domain\Import\ImportedCourseHistoryRecord::class,
@@ -1513,6 +1541,9 @@ final readonly class HistoricalSchemaRegistry
             if ($stream->type === \Domain\Import\ImportedStudentRecord::STREAM) {
                 \Domain\Import\ImportedStudentRecord::validate($class, $payload);
             }
+            if ($stream->type === \Domain\Import\ImportedOpeningBalanceRecord::STREAM) {
+                \Domain\Import\ImportedOpeningBalanceRecord::validate($class, $payload);
+            }
             if ($stream->type === \Domain\Import\ImportedCourseHistoryRecord::STREAM) {
                 \Domain\Import\ImportedCourseHistoryRecord::validate($class, $payload);
             }
@@ -1741,6 +1772,10 @@ final readonly class HistoricalSchemaRegistry
                 // This complete payload is validated by its bounded typed schema above.
                 if (
                     in_array($class, [
+                    \Domain\Import\Event\OpeningBalanceWasImported::class,
+                    \Domain\Import\Event\ImportedOpeningBalanceWasCorrected::class,
+                    \Domain\Import\Event\ImportedOpeningBalanceWasVerified::class,
+                    \Domain\Import\Event\ImportedOpeningBalanceWasRejected::class,
                     \Domain\Aid\Event\SapOutcomeWasRecorded::class,
                     \Domain\Aid\Event\SapAssessmentWasRecorded::class,
                     \Domain\Transcript\Event\TranscriptCalculationPolicyWasPublished::class,
@@ -2362,6 +2397,29 @@ final readonly class HistoricalSchemaRegistry
                     }
                     continue;
                 }
+                if ($name === 'balance_forward') {
+                    if (
+                        !is_array($value) || $class !== \Domain\Finance\Event\AccountEntryWasPosted::class ||
+                        !in_array($payload['type'], ['charge', 'payment'], true) ||
+                        ($metadata['staff_recorded'] ?? false) || isset($metadata['aid_receipt']) ||
+                        isset($metadata['pell_receipt']) || isset($metadata['pell_cash_receipt']) ||
+                        isset($metadata['service_fee_credit']) || isset($metadata['gateway_receipt']) ||
+                        isset($metadata['payment_details']) || isset($metadata['invoice_charge']) ||
+                        isset($metadata['refund_allocations']) || isset($metadata['charge_source']) ||
+                        isset($metadata['registration_price'])
+                    ) {
+                        throw new CorruptHistoryException();
+                    }
+                    $forward = new \Domain\Finance\ValueObject\BalanceForward($value);
+                    if (
+                        $forward->operation()->value !== $payload['operation_id'] ||
+                        $value['account_id'] !== (string) $stream->aggregateId || $value['type'] !== $payload['type'] ||
+                        $value['minor'] !== $payload['minor'] || $value['currency'] !== $payload['currency']
+                    ) {
+                        throw new CorruptHistoryException();
+                    }
+                    continue;
+                }
                 if ($name === 'service_fee_credit') {
                     if (
                         !is_array($value) || $class !== \Domain\Finance\Event\AccountEntryWasPosted::class ||
@@ -2821,6 +2879,7 @@ final readonly class HistoricalSchemaRegistry
             \Domain\AcademicRecord\ArchivedCeuAward::class => \Domain\AcademicRecord\ArchivedCeuAward::STREAM,
             \Domain\Import\ImportedStudentRecord::class => \Domain\Import\ImportedStudentRecord::STREAM,
             \Domain\Import\ImportedCourseHistoryRecord::class => \Domain\Import\ImportedCourseHistoryRecord::STREAM,
+            \Domain\Import\ImportedOpeningBalanceRecord::class => \Domain\Import\ImportedOpeningBalanceRecord::STREAM,
             \Domain\AcademicRecord\ImportedAcademicCredit::class => 'imported_academic_credit',
             \Domain\AcademicRecord\RemovedAttemptArchive::class => \Domain\AcademicRecord\RemovedAttemptArchive::STREAM,
             \Domain\AcademicRecord\WorkReuseGroup::class => 'work_reuse_group',
@@ -2935,6 +2994,8 @@ final readonly class HistoricalSchemaRegistry
             new \Domain\Import\ValueObject\ImportedStudentRecordId($id),
             \Domain\Import\ImportedCourseHistoryRecord::STREAM =>
             new \Domain\Import\ValueObject\ImportedCourseHistoryRecordId($id),
+            \Domain\Import\ImportedOpeningBalanceRecord::STREAM =>
+            new \Domain\Import\ValueObject\ImportedOpeningBalanceRecordId($id),
             \Domain\AcademicRecord\ImportedAcademicCredit::STREAM =>
             new \Domain\AcademicRecord\ValueObject\ImportedAcademicCreditId($id),
             \Domain\AcademicRecord\RemovedAttemptArchive::STREAM =>

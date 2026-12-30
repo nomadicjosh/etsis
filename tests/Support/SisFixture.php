@@ -2405,6 +2405,39 @@ final class SisFixture
         );
     }
 
+    /** Opening balance import over fictional students. */
+    public function openingBalanceImports(
+        ?\Domain\Audit\Repository\AuditTrail $audit = null,
+    ): \Domain\Import\Service\OpeningBalanceImportService {
+        return new \Domain\Import\Service\OpeningBalanceImportService(
+            new \Infrastructure\Import\LeagueCourseHistoryCsvMapper(),
+            new \Infrastructure\Persistence\Repository\SqlOpeningBalanceImportRepository($this->sql),
+            new \Domain\Import\Service\ImportedOpeningBalanceLedger($this->historyStore(), $this->clock),
+            $this->importedOpeningBalanceReview($audit),
+            $this->ledgerControl(),
+            $this->access,
+            $this->transactions,
+            $audit ?? $this->audit,
+            $this->dropCipher,
+            $this->clock,
+        );
+    }
+
+    public function importedOpeningBalanceReview(
+        ?\Domain\Audit\Repository\AuditTrail $audit = null,
+    ): \Domain\Import\Service\ImportedOpeningBalanceReview {
+        return new \Domain\Import\Service\ImportedOpeningBalanceReview(
+            new \Infrastructure\Persistence\Repository\SqlOpeningBalanceImportRepository($this->sql),
+            new \Domain\Import\Service\ImportedOpeningBalanceLedger($this->historyStore(), $this->clock),
+            $this->accounts,
+            $this->ledgerControl(),
+            $this->access,
+            $this->transactions,
+            $audit ?? $this->audit,
+            $this->clock,
+        );
+    }
+
     public function importedStudentReview(
         ?\Domain\Audit\Repository\AuditTrail $audit = null,
     ): \Domain\Import\Service\ImportedStudentReview {

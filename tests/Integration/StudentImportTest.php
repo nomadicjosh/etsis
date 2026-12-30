@@ -440,6 +440,7 @@ final class StudentImportTest extends TestCase
                 \Tests\Support\PhotoFixture::imports($f),
                 $f->studentImports(),
                 $f->courseHistoryImports(),
+                $f->openingBalanceImports(),
             ),
             $roles,
             $f->transactions,

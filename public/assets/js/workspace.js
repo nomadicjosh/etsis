@@ -462,7 +462,9 @@
         labels: config.student_import_labels, jobs: importJobs });
     const historyImports = window.createWorkspaceCourseHistoryImports({ node, request, task, openDrawer, can, notify, table,
         labels: config.course_history_import_labels, jobs: importJobs });
-    const importStudio = window.createWorkspaceImports({ photoImports, jobs: importJobs, students: studentImports, history: historyImports, labels: config.import_labels, node, table, request, notify, number, task, can, recordSummary, subjects: () => catalogStudio.subjects(), classifications: kind => classificationStudio.library(kind) });
+    const balanceImports = window.createWorkspaceOpeningBalanceImports({ node, request, task, openDrawer, can, notify, table,
+        labels: config.opening_balance_import_labels, jobs: importJobs });
+    const importStudio = window.createWorkspaceImports({ photoImports, jobs: importJobs, students: studentImports, history: historyImports, balances: balanceImports, labels: config.import_labels, node, table, request, notify, number, task, can, recordSummary, subjects: () => catalogStudio.subjects(), classifications: kind => classificationStudio.library(kind) });
     const transcriptWorklist = window.createTranscriptWorklist({ node, request, labels: config.transcript_worklist_labels,
         changed: () => current === 'transcripts' ? transcriptDirectory.refresh() : Promise.resolve() });
     const transcriptDirectory = window.createTranscriptRequestDirectory({ node, request, table, badge, can,

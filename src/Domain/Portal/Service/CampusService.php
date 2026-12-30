@@ -500,8 +500,12 @@ final readonly class CampusService
         $result = array_intersect_key($entry, array_flip([
             'operation_id', 'type', 'minor', 'currency', 'reversed',
             'charge_source_label', 'registration_price', 'refund_allocations',
-            'linked_refund_minor',
+            'linked_refund_minor', 'balance_forward',
         ]));
+        // Students see only that a balance was brought forward: never the source system, row or verifier.
+        if (($result['balance_forward'] ?? false) !== true) {
+            unset($result['balance_forward']);
+        }
         if (isset($result['registration_price'])) {
             $result['registration_price'] = array_intersect_key($result['registration_price'], array_flip([
                 'name', 'credits_milli', 'rate_minor', 'currency', 'rounding',

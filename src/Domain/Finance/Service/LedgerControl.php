@@ -483,9 +483,12 @@ final readonly class LedgerControl
             $external = AccountSource::recorded($event->metadata());
             if ($external !== null) {
                 // Fee credits belong to the core fee context; other sources to their installed context.
-                $placement = $external->key === \Domain\ServiceFee\ValueObject\FeeCredit::KEY
-                ? $this->feeCredit($event, $external, $definition)
-                : $this->sources->posting($event, $external, $definition);
+                $placement = match ($external->key) {
+                    \Domain\ServiceFee\ValueObject\FeeCredit::KEY => $this->feeCredit($event, $external, $definition),
+                    \Domain\Finance\ValueObject\BalanceForward::KEY =>
+                    $this->balanceForward($event, $external, $definition),
+                    default => $this->sources->posting($event, $external, $definition),
+                };
                 if ($placement->counterpart['id'] === $receivable) {
                     throw new CorruptHistoryException();
                 }
@@ -960,6 +963,45 @@ final readonly class LedgerControl
     {
         [$before, $after, $payload] = $this->feeDecision($source);
         return \Domain\ServiceFee\ValueObject\FeeAccounting::lines($before, $after, $payload);
+    }
+
+    /**
+     * Verifies a balance brought forward against the import verification that accepted it. It posts against the
+     * opening balance account recorded with the import or, for a balance accepted before accounting began, the
+     * opening counterpart of the currency's opening-position conversion.
+     */
+    private function balanceForward(
+        DomainEvent $event,
+        #[\SensitiveParameter] AccountSource $source,
+        array $definition,
+    ): \Domain\Finance\ValueObject\SourcePostingTarget {
+        $f = new \Domain\Finance\ValueObject\BalanceForward($source->facts)->facts;
+        $decision = $this->evidence->recordedEvent(new EntityId($f['event_id']));
+        $d = $decision->event->payload();
+        $p = $event->payload();
+        if (
+            !$decision->event instanceof \Domain\Import\Event\ImportedOpeningBalanceWasVerified
+            || (string) $decision->event->aggregateId() !== $f['record_id']
+            || ($d['account_id'] ?? null) !== $f['account_id'] || ($d['operation_id'] ?? null) !== $f['operation_id']
+            || $f['account_id'] !== (string) $event->aggregateId() || $p['operation_id'] !== $f['operation_id']
+            || $p['type'] !== $f['type'] || $p['minor'] !== $f['minor'] || $p['currency'] !== $f['currency']
+            || abs((int) ($d['facts']['amount_minor'] ?? 0)) !== $f['minor']
+            || ($d['facts']['counterpart_id'] ?? null) !== $f['counterpart_id']
+            || $definition['currency'] !== $f['currency']
+        ) {
+            throw new CorruptHistoryException();
+        }
+        $id = $f['counterpart_id'] ?? ($definition['conversion']['counterpart']['id'] ?? null);
+        $row = $id === null ? [] : $this->records->account($id);
+        if (
+            $id === null || ($row['currency'] ?? null) !== $f['currency'] || $id === $definition['receivable']['id']
+            || !in_array($row['kind'] ?? null, ['asset', 'equity'], true)
+        ) {
+            throw new CorruptHistoryException();
+        }
+        return new \Domain\Finance\ValueObject\SourcePostingTarget(
+            ['id' => $row['id'], 'code' => $row['code'], 'title' => $row['title']],
+        );
     }
 
     /** Verifies account credit moved from a paid fee against that fee's protected decision. */

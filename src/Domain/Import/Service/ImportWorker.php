@@ -172,6 +172,7 @@ final readonly class ImportWorker
                         StudentImportService::TARGET => StudentImportService::BATCH,
                         CourseHistoryImportService::COURSES,
                         CourseHistoryImportService::TRANSFERS => CourseHistoryImportService::BATCH,
+                        OpeningBalanceImportService::TARGET => OpeningBalanceImportService::BATCH,
                         default => 100,
                     };
                     $limit = min($batchSize, $remaining);
@@ -199,6 +200,7 @@ final readonly class ImportWorker
                                 StudentImportService::TARGET,
                                 CourseHistoryImportService::COURSES,
                                 CourseHistoryImportService::TRANSFERS,
+                                OpeningBalanceImportService::TARGET,
                             ], true)
                                 ? ["job_id" => $job["id"]] + $payload["request"]
                                 : $payload["request"],

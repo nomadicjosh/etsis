@@ -668,6 +668,11 @@ window.createWorkspaceImports = function (ui) {
     one("#imported-history").hidden = !can("sis:student:read") || !ui.history;
     action("#import-history", () => ui.history.open());
     action("#imported-history", () => ui.history.review());
+    one("#import-balances").hidden = !(can("sis:import:manage") && can("sis:student:read") && can("sis:finance:read"))
+        || !ui.balances;
+    one("#imported-balances").hidden = !(can("sis:student:read") && can("sis:finance:read")) || !ui.balances;
+    action("#import-balances", () => ui.balances.open());
+    action("#imported-balances", () => ui.balances.review());
     one("#import-photos").hidden = !(can("sis:person:manage") && can("sis:person:photo:manage"));
     action("#import-photos", () => ui.photoImports.open());
     action("#import-people", () => jobs.people());

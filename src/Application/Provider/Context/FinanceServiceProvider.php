@@ -41,6 +41,8 @@ final class FinanceServiceProvider extends ContextServiceProvider
 
     protected function wire(): void
     {
+        // Finance owns balances brought forward from another system; the history import verifies them.
+        \Domain\Finance\Service\AccountSourceKinds::register(new \Domain\Finance\Service\BalanceForwardSource());
         $this->codefy->delegate(\Infrastructure\Operations\LocalAccountProjectionStageStorage::class, function () {
             return new \Infrastructure\Operations\LocalAccountProjectionStageStorage(
                 $this->codefy->make(\Domain\Communications\Service\MessageCipher::class),

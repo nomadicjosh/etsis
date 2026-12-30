@@ -41,6 +41,7 @@ return [
     'status' => trans_html('Status'),
     'entries' => trans_html('Your student account entries'),
     'source_unknown' => trans_html('Detailed charge source not recorded'),
+    'entry_balance_forward' => trans_html('Balance brought forward'),
     'price' => trans_html('{credits} credits × {rate} per credit'),
     'payment_link' => trans_html('For payment {payment} · {amount}'),
     'payment_source_title' => trans_html('Payment linked to this refund'),

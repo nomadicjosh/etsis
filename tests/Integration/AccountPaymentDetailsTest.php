@@ -80,7 +80,7 @@ final class AccountPaymentDetailsTest extends TestCase
 
     public function testEveryMethodIsOptionalAndPreservedPrivatelyWithoutChangingAccountEntryShape(): void
     {
-        foreach (PaymentMethod::cases() as $method) {
+        foreach (PaymentMethod::staffChoices() as $method) {
             $s = new SisFixture();
             $id = $this->account($s);
             $details = new PaymentDetails($method, "FICTIONAL-支払-1");
