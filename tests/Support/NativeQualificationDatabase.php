@@ -411,6 +411,23 @@ final class NativeQualificationDatabase
         gc_collect_cycles();
     }
 
+    /**
+     * Drop the ownership marker so a restore tool sees an empty database. Cleanup then relies on this instance's
+     * private random name and lease; workers cannot select the database afterward.
+     */
+    public function unmarkForEmptyRestore(): void
+    {
+        if (!$this->created || !$this->marked || self::selectedDatabase($this->database) !== $this->name) {
+            throw new LogicException('The qualification database is unavailable.');
+        }
+        $this->database->pdo->exec('DROP TABLE etsis_qualification_owner');
+        $this->marked = false;
+        $this->phase = 'unmarked';
+        if (!$this->writeLease()) {
+            throw new RuntimeException('Cannot preserve the private qualification ownership lease.');
+        }
+    }
+
     private function writeLease(): bool
     {
         return file_put_contents($this->lease, json_encode(['database' => $this->name,
