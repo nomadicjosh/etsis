@@ -170,6 +170,8 @@ final readonly class ImportWorker
                         'photos' => 1,
                         'people' => 10,
                         StudentImportService::TARGET => StudentImportService::BATCH,
+                        CourseHistoryImportService::COURSES,
+                        CourseHistoryImportService::TRANSFERS => CourseHistoryImportService::BATCH,
                         default => 100,
                     };
                     $limit = min($batchSize, $remaining);
@@ -193,7 +195,11 @@ final readonly class ImportWorker
                         $counts = $this->processor->execute(
                             $job["target"],
                             // Imported student records name the job that created them, taken from the server.
-                            $job["target"] === StudentImportService::TARGET
+                            in_array($job["target"], [
+                                StudentImportService::TARGET,
+                                CourseHistoryImportService::COURSES,
+                                CourseHistoryImportService::TRANSFERS,
+                            ], true)
                                 ? ["job_id" => $job["id"]] + $payload["request"]
                                 : $payload["request"],
                             array_slice(

@@ -472,6 +472,8 @@ final readonly class ImportQueueService
             $target !== null &&
             !in_array($target, [
                 "people", "photos", StudentImportService::TARGET, \Domain\Aid\Service\IsirService::TARGET,
+                CourseHistoryImportService::COURSES,
+                CourseHistoryImportService::TRANSFERS,
                 \Domain\Payments\Service\ProcessorStatementStore::TARGET,
             ], true) &&
             CatalogImportTarget::tryFrom($target) === null
@@ -492,6 +494,11 @@ final readonly class ImportQueueService
             throw new AccessDeniedException(
                 trans("The import authority changed."),
             );
+        }
+        if (isset(CourseHistoryImportService::TARGETS[$target ?? ''])) {
+            if ($this->access->requirePermission('sis:student:read')->value !== $actor->value) {
+                throw new AccessDeniedException(trans("The import authority changed."));
+            }
         }
         if ($target === StudentImportService::TARGET) {
             foreach (['sis:person:manage', 'sis:registration:manage'] as $duty) {

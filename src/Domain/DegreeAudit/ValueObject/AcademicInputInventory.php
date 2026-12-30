@@ -18,7 +18,8 @@ final readonly class AcademicInputInventory
     /** @param array<string,list<array<string,mixed>>> $rows */
     public function __construct(array $rows)
     {
-        $kinds = ["credits", "academic", "registration", "enrollments", "transfer", "awards"];
+        // "imported" rows name institutional credit accepted from an earlier system: no registration stands behind it.
+        $kinds = ["credits", "academic", "registration", "enrollments", "transfer", "awards", "imported"];
         if (count($rows) !== count($kinds) || array_diff(array_keys($rows), $kinds) !== []) {
             throw new CorruptHistoryException();
         }
@@ -44,6 +45,13 @@ final readonly class AcademicInputInventory
                         "credit_id" => self::id($row, "id"),
                         "academic_seen" => true,
                         "section_id" => self::id($row, "section_id"),
+                    ]);
+                } elseif ($kind === "imported") {
+                    $this->merge($sources, "institutional", self::id($row, "id"), [
+                        "credit_id" => self::id($row, "credit_id"),
+                        "academic_seen" => true,
+                        "imported" => true,
+                        "term_id" => self::id($row, "term_id"),
                     ]);
                 } elseif (in_array($kind, ["registration", "enrollments"], true)) {
                     $this->merge($sources, "institutional", self::id($row, "id"), [
@@ -84,6 +92,7 @@ final readonly class AcademicInputInventory
             "academic_seen" => false,
             "registration_seen" => false,
             "source_seen" => false,
+            "imported" => false,
         ];
         foreach ($data as $field => $value) {
             if (

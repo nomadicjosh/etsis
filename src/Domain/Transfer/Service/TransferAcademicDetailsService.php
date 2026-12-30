@@ -453,6 +453,10 @@ final readonly class TransferAcademicDetailsService
             }
             return;
         }
+        if ($row['source_kind'] === 'imported') {
+            // Imported credit has no equivalency rule, so no other award of the same rule can share the date.
+            return;
+        }
         $equivalency = new EntityId($row["equivalency_id"]);
         $candidates = [
             $this->records->existing($student, $equivalency, $date),

@@ -579,7 +579,7 @@ These gates are tracked separately from feature work. Passing a focused browser 
 - [ ] Exercise the import tools against a realistic, messy fictional legacy database (students, academic and financial records), keeping unverified rows out of current calculations, with a switch between new data and updates or fixes. Split into phases:
   - [x] [Phase 1: students, their program and start term](catalog-imports.md#import-students), imported as unverified records that staff verify or reject, tested against a [messy fictional legacy export](catalog-imports.md#testing-with-a-messy-legacy-export).
   - [x] [Add new records or update records from this source](catalog-imports.md#update-records-from-this-source) for catalog references, working courses and programs, and unverified imported students.
-  - [ ] Phase 2: past grades and transfer credit.
+  - [x] [Phase 2: past grades and transfer credit](catalog-imports.md#import-course-history), imported as unverified rows that staff verify per student, per import or as they are imported, then counted as imported academic or transfer credit.
   - [ ] Phase 3: opening balances.
 - [x] [Qualify a fictional person intake through new admission and billed registration](catalog-imports.md#import-people). Verify one Person, one original owner and an exact import retry on SQLite, PostgreSQL and MariaDB.
 - [x] [Recover private import activity reads](catalog-imports.md#server-processing-progress-and-notifications). Retry the requested page, verify an empty page for the signed-in owner, and clear a substituted job before showing progress or cancellation controls.

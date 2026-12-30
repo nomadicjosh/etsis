@@ -18,6 +18,10 @@ final class ImportServiceProvider extends ContextServiceProvider
             \Domain\Import\Service\PersonCsvMapper::class => \Infrastructure\Import\LeaguePersonCsvMapper::class,
             \Domain\Import\Service\CatalogCsvMapper::class => \Infrastructure\Import\LeagueCatalogCsvMapper::class,
             \Domain\Import\Service\StudentCsvMapper::class => \Infrastructure\Import\LeagueStudentCsvMapper::class,
+            \Domain\Import\Service\CourseHistoryCsvMapper::class =>
+                \Infrastructure\Import\LeagueCourseHistoryCsvMapper::class,
+            \Domain\Import\Repository\CourseHistoryImportRepository::class =>
+                \Infrastructure\Persistence\Repository\SqlCourseHistoryImportRepository::class,
             \Domain\Import\Repository\StudentImportRepository::class =>
                 \Infrastructure\Persistence\Repository\SqlStudentImportRepository::class,
             \Domain\Import\Service\PreparedImportBatchProcessor::class =>

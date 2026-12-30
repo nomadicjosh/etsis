@@ -25,6 +25,10 @@ final readonly class SqlTransferFactRepair
     {
         $credit = $root->credit() ?? throw new CorruptHistoryException();
         $source = $root->source() ?? throw new CorruptHistoryException();
+        if (isset($source['imported'])) {
+            // Imported awards are rebuilt only from their own import evidence; this repair never guesses them.
+            throw new CorruptHistoryException();
+        }
         $id = $source['award_id'];
         $student = $credit['student_id'];
         $creditId = $credit['id'];

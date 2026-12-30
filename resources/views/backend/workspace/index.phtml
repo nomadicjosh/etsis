@@ -175,6 +175,7 @@ $client = [
     "waitlist_allocation_labels" => require __DIR__ . "/waitlist-allocation-labels.php",
     "import_labels" => require dirname(__DIR__, 2) . "/shared/import-labels.php",
     "student_import_labels" => require dirname(__DIR__, 2) . "/shared/student-import-labels.php",
+    "course_history_import_labels" => require dirname(__DIR__, 2) . "/shared/course-history-import-labels.php",
     "transcript_worklist_labels" => require dirname(__DIR__, 2) . "/shared/transcript-worklist-labels.php",
     "transcript_preparation_recovery_help" => trans(
         'This review expires after 20 minutes. If preparation is interrupted, '
@@ -456,6 +457,7 @@ $client = [
         <script defer src="/assets/js/workspace-restrictions.js"></script>
         <script defer src="/assets/js/workspace-import-jobs.js"></script>
         <script defer src="/assets/js/workspace-student-imports.js"></script>
+        <script defer src="/assets/js/workspace-course-history-imports.js"></script>
         <script defer src="/assets/js/workspace-imports.js"></script>
         <script defer src="/assets/js/workspace-advising.js"></script>
         <script id="admission-withdrawal-labels" type="application/json"><?= json_encode(

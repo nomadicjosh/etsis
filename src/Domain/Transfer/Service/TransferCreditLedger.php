@@ -27,6 +27,7 @@ use Domain\Transfer\TransferCredit;
 use Domain\Transfer\TransferEquivalency;
 use Domain\Transfer\ValueObject\AwardChange;
 use Domain\Transfer\ValueObject\TransferCreditId;
+use Domain\Transfer\ValueObject\ImportedTransferSource;
 use Domain\Transfer\ValueObject\InternalTransferSource;
 use Domain\Transfer\ValueObject\TransferCreditFacts;
 use Domain\Transfer\ValueObject\TransferAwardAcceptance;
@@ -341,6 +342,12 @@ final readonly class TransferCreditLedger
                     ]),
                 ),
             );
+            if (isset($s['imported'])) {
+                $record['source_kind'] = 'imported';
+                $record['imported'] = array_intersect_key($s['imported'], array_flip([
+                    'source', 'source_record', 'recorded_grade',
+                ]));
+            }
             if (isset($s['internal'])) {
                 $record['source_kind'] = 'same_institution';
                 $record['receiving_assignment_id'] = $s['internal']['receiving_assignment_id'];
@@ -392,6 +399,10 @@ final readonly class TransferCreditLedger
             "course_version_id" => $root->courseVersion(),
             "retained_term_code" => $root->source()["term_code"] ?? null,
             'transfer_institution_id' => $root->source()['institution_id'] ?? null,
+            ...isset($root->source()['imported']) ? ['imported' => array_intersect_key(
+                $root->source()['imported'],
+                array_flip(['source', 'source_record']),
+            )] : [],
             ...isset($root->source()['internal']) ? ['transfer_source' => 'same_institution',
                 'receiving_assignment_id' => $root->source()['internal']['receiving_assignment_id']] : [],
         ];
@@ -733,6 +744,14 @@ final readonly class TransferCreditLedger
                 }
             }
             if ($a['source_kind'] !== 'same_institution' || $row['lineage_hash'] !== InternalTransferSource::hash($i)) {
+                throw new CorruptHistoryException();
+            }
+        } elseif (isset($s['imported'])) {
+            $row = $this->records->imported($award) ?? throw new CorruptHistoryException();
+            if (
+                $a['source_kind'] !== 'imported' ||
+                $row['lineage_hash'] !== ImportedTransferSource::hash($s['imported'])
+            ) {
                 throw new CorruptHistoryException();
             }
         } elseif ($a['source_kind'] !== 'external') {

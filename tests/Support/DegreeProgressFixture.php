@@ -57,6 +57,7 @@ final class DegreeProgressFixture
                 $s->academicCredits(),
                 $s->transferCredits(),
                 $s->enrollmentLedger(),
+                $s->importedCredits(),
             ),
             $students,
             $requirements,

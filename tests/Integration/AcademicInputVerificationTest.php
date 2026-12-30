@@ -37,6 +37,7 @@ final class AcademicInputVerificationTest extends TestCase
                 $s->academicCredits(),
                 $s->transferCredits(),
                 $s->enrollmentLedger(),
+                $s->importedCredits(),
             ),
             new SqlStudentRecordRepository($s->sql),
             $f->service,

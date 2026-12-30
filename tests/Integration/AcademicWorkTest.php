@@ -37,6 +37,7 @@ final class AcademicWorkTest extends TestCase
             $f->access,
             $f->transactions,
             $f->workPursuits(),
+            $f->importedCredits(),
         );
     }
 

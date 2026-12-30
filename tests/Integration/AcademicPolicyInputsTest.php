@@ -69,6 +69,7 @@ final class AcademicPolicyInputsTest extends TestCase
             $f->access,
             $f->transactions,
             $f->workPursuits(),
+            $f->importedCredits(),
         );
         return array_map(
             PolicyAttempt::fromAcademicWork(...),

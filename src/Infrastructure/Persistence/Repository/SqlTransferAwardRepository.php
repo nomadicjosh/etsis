@@ -28,7 +28,7 @@ final readonly class SqlTransferAwardRepository implements TransferAwardReposito
             "source_id" => $award->value,
             "credit_type" => "transfer",
         ]);
-        if ($r['source_kind'] === 'same_institution') {
+        if (in_array($r['source_kind'], ['same_institution', 'imported'], true)) {
             $keys = ['institution_id', 'external_course_id', 'institution_code',
                 'institution_name', 'external_code', 'external_title'];
             $context = array_fill_keys($keys, null);
@@ -102,8 +102,13 @@ final readonly class SqlTransferAwardRepository implements TransferAwardReposito
 
     public function lock(EntityId $award, EntityId $credit): void
     {
-        $internal = $this->sql->rows('sis_internal_transfer_awards', ['id' => $award->value], 1) !== [];
-        $this->sql->lock($internal ? 'sis_internal_transfer_awards' : 'sis_transfer_awards', $award->value, 'id');
+        $table = 'sis_transfer_awards';
+        foreach (['sis_internal_transfer_awards', 'sis_imported_transfer_awards'] as $other) {
+            if ($this->sql->rows($other, ['id' => $award->value], 1) !== []) {
+                $table = $other;
+            }
+        }
+        $this->sql->lock($table, $award->value, 'id');
         $this->sql->lock("sis_academic_credits", $credit->value, "id");
     }
 

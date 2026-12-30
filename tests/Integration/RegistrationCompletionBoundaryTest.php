@@ -395,7 +395,8 @@ final class RegistrationCompletionBoundaryTest extends TestCase
             $repository,
             $s->academicCredits(),
             $s->transferCredits(),
-            $s->enrollmentLedger()
+            $s->enrollmentLedger(),
+            $s->importedCredits()
         ), $s->workPursuits(), $s->prerequisitePermissionLedger());
         $audit = $this->createMock(AuditTrail::class);
         $audit->expects(self::never())->method('record');

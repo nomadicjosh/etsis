@@ -32,6 +32,7 @@ final readonly class SqlAcademicInputRepository implements AcademicInputReposito
                 ["id", "credit_id", "term_id"],
                 ["equivalency_id", "completed_on"],
             ],
+            "imported" => ["sis_imported_course_credits", ["id", "credit_id", "term_id"], ["id"]],
         ];
         $rows = [];
         $q = $this->sql->quote(...);
@@ -73,11 +74,17 @@ final readonly class SqlAcademicInputRepository implements AcademicInputReposito
             "registration" => [],
             "enrollments" => [],
             "awards" => [],
+            "imported" => $this->sql->rows(
+                "sis_imported_course_credits",
+                ["credit_id" => $credit->value],
+                2,
+            ),
         ];
         if (
             $rows["credits"] === [] &&
             $rows["academic"] === [] &&
-            $rows["transfer"] === []
+            $rows["transfer"] === [] &&
+            $rows["imported"] === []
         ) {
             return null;
         }

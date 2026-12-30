@@ -77,7 +77,8 @@ final class AcademicWorkReuseSelectionTest extends TestCase
                 $inputs ?? new SqlAcademicInputRepository($s->sql),
                 $s->academicCredits(),
                 $s->transferCredits(),
-                $s->enrollmentLedger()
+                $s->enrollmentLedger(),
+                $s->importedCredits()
             ),
             new SqlStudentRecordRepository($s->sql),
             $s->admissions,

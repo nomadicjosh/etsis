@@ -439,6 +439,7 @@ final class StudentImportTest extends TestCase
                 new \Infrastructure\Security\SqlLoginAccountStateReader($f->sql),
                 \Tests\Support\PhotoFixture::imports($f),
                 $f->studentImports(),
+                $f->courseHistoryImports(),
             ),
             $roles,
             $f->transactions,

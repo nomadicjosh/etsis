@@ -26,7 +26,7 @@ final class AcademicInputBoundsTest extends TestCase
     private function bags(): array
     {
         return array_fill_keys(
-            ["credits", "academic", "registration", "enrollments", "transfer", "awards"],
+            ["credits", "academic", "registration", "enrollments", "transfer", "awards", "imported"],
             [],
         );
     }
@@ -67,6 +67,28 @@ final class AcademicInputBoundsTest extends TestCase
         self::assertTrue($result->sources[0]["registration_seen"]);
         self::assertTrue($result->sources[0]["source_seen"]);
         $rows["enrollments"][0]["term_id"] = EntityId::generate()->value;
+        $this->expectException(CorruptHistoryException::class);
+        new AcademicInputInventory($rows);
+    }
+    public function testImportedCreditIsInstitutionalWorkWithItsOwnSourceAndNoRegistration(): void
+    {
+        $rows = $this->bags();
+        $source = EntityId::generate()->value;
+        $credit = EntityId::generate()->value;
+        $term = EntityId::generate()->value;
+        $rows["credits"][] = ["id" => $credit, "source_id" => $source, "term_id" => $term,
+            "credit_type" => "institutional"];
+        $rows["imported"][] = ["id" => $source, "credit_id" => $credit, "term_id" => $term];
+        $result = new AcademicInputInventory($rows);
+        self::assertCount(1, $result->sources);
+        self::assertSame("institutional", $result->sources[0]["origin"]);
+        self::assertTrue($result->sources[0]["imported"]);
+        self::assertTrue($result->sources[0]["academic_seen"]);
+        self::assertFalse($result->sources[0]["registration_seen"]);
+        self::assertFalse($result->sources[0]["source_seen"]);
+        // A second stream claiming the same imported source is corrupt history.
+        $rows["academic"][] = ["id" => $credit, "enrollment_id" => $source,
+            "section_id" => EntityId::generate()->value];
         $this->expectException(CorruptHistoryException::class);
         new AcademicInputInventory($rows);
     }

@@ -1163,6 +1163,14 @@ final class SisFixture
                 )->isMet();
         });
     }
+    public function importedCredits(): \Domain\AcademicRecord\Service\ImportedCreditLedger
+    {
+        return new \Domain\AcademicRecord\Service\ImportedCreditLedger(
+            $this->historyStore(),
+            new \Infrastructure\Persistence\Repository\SqlImportedCreditRepository($this->sql),
+            $this->clock,
+        );
+    }
     public function inputVerifier(): \Domain\DegreeAudit\Service\AcademicInputVerifier
     {
         return new \Domain\DegreeAudit\Service\AcademicInputVerifier(
@@ -1170,6 +1178,7 @@ final class SisFixture
             $this->academicCredits(),
             $this->transferCredits(),
             $this->enrollmentLedger(),
+            $this->importedCredits(),
         );
     }
     public function academicInputs(
@@ -2345,10 +2354,53 @@ final class SisFixture
             $registration,
             $profiles,
             new \Domain\Import\Service\ImportedStudentLedger($this->historyStore(), $this->clock),
+            $this->importedStudentReview($audit),
             $this->access,
             $this->transactions,
             $audit ?? $this->audit,
             $this->dropCipher,
+            $this->clock,
+        );
+    }
+
+    /** Past course grade and transfer credit import over fictional students. */
+    public function courseHistoryImports(
+        ?\Domain\Audit\Repository\AuditTrail $audit = null,
+    ): \Domain\Import\Service\CourseHistoryImportService {
+        if (!isset($this->dropCipher)) {
+            $this->gradingScales();
+        }
+        return new \Domain\Import\Service\CourseHistoryImportService(
+            new \Infrastructure\Import\LeagueCourseHistoryCsvMapper(),
+            new \Infrastructure\Persistence\Repository\SqlCourseHistoryImportRepository($this->sql),
+            new \Domain\Import\Service\ImportedCourseHistoryLedger($this->historyStore(), $this->clock),
+            $this->importedCourseHistoryReview($audit),
+            $this->gradeCatalog(),
+            $this->access,
+            $this->transactions,
+            $audit ?? $this->audit,
+            $this->dropCipher,
+            $this->clock,
+        );
+    }
+
+    public function importedCourseHistoryReview(
+        ?\Domain\Audit\Repository\AuditTrail $audit = null,
+    ): \Domain\Import\Service\ImportedCourseHistoryReview {
+        return new \Domain\Import\Service\ImportedCourseHistoryReview(
+            new \Infrastructure\Persistence\Repository\SqlCourseHistoryImportRepository($this->sql),
+            new \Domain\Import\Service\ImportedCourseHistoryLedger($this->historyStore(), $this->clock),
+            $this->importedCredits(),
+            new \Domain\Transfer\Service\ImportedTransferCredits(
+                $this->historyStore(),
+                new \Infrastructure\Persistence\Repository\SqlTransferCreditRepository($this->sql),
+                $this->clock,
+            ),
+            $this->workPursuitLedger(),
+            $this->gradeCatalog(),
+            $this->access,
+            $this->transactions,
+            $audit ?? $this->audit,
             $this->clock,
         );
     }

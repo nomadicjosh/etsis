@@ -413,6 +413,33 @@ return static function (Psr7Router $router): void {
     $router->post('/sis/imports/students/jobs/{id}/verify/', [
         \Application\Http\Controller\SisStudentImportController::class, 'verifyJob',
     ])->name('sis.import.students.verify-job');
+    $router->post('/sis/imports/history/preview/', [
+        \Application\Http\Controller\SisCourseHistoryImportController::class, 'preview',
+    ])->name('sis.import.history.preview');
+    $router->post('/sis/imports/history/commit/', [
+        \Application\Http\Controller\SisCourseHistoryImportController::class, 'commit',
+    ])->name('sis.import.history.commit');
+    $router->map(['GET'], '/sis/imports/history/records/', [
+        \Application\Http\Controller\SisCourseHistoryImportController::class, 'page',
+    ])->name('sis.import.history.records');
+    $router->map(['GET'], '/sis/imports/history/students/{id}/', [
+        \Application\Http\Controller\SisCourseHistoryImportController::class, 'student',
+    ])->name('sis.import.history.student');
+    $router->post('/sis/imports/history/students/{id}/verify/', [
+        \Application\Http\Controller\SisCourseHistoryImportController::class, 'verifyStudent',
+    ])->name('sis.import.history.verify-student');
+    $router->post('/sis/imports/history/jobs/{id}/verify/', [
+        \Application\Http\Controller\SisCourseHistoryImportController::class, 'verifyJob',
+    ])->name('sis.import.history.verify-job');
+    $router->post('/sis/imports/history/records/{id}/reject/', [
+        \Application\Http\Controller\SisCourseHistoryImportController::class, 'reject',
+    ])->name('sis.import.history.reject');
+    $router->map(['GET'], '/sis/imports/history/records/{id}/coursework/', [
+        \Application\Http\Controller\SisCourseHistoryImportController::class, 'coursework',
+    ])->name('sis.import.history.coursework');
+    $router->post('/sis/imports/history/records/{id}/correct/', [
+        \Application\Http\Controller\SisCourseHistoryImportController::class, 'correct',
+    ])->name('sis.import.history.correct');
     $router->map(
         ['POST'],
         '/sis/imports/commit/',

@@ -59,14 +59,16 @@ final class AcademicReadRecoveryTest extends TestCase
             $s->transferCredits(),
             $s->access,
             $s->transactions,
-            $s->workPursuits()
+            $s->workPursuits(),
+            $s->importedCredits()
         );
         $inputs = new AcademicInputService(
             new AcademicInputVerifier(
                 $inventory ?? new SqlAcademicInputRepository($s->sql),
                 $s->academicCredits(),
                 $s->transferCredits(),
-                $s->enrollmentLedger()
+                $s->enrollmentLedger(),
+                $s->importedCredits()
             ),
             $students,
             $f->service,

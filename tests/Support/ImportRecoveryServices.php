@@ -80,6 +80,7 @@ final readonly class ImportRecoveryServices
             new SqlLoginAccountStateReader($s->sql),
             PhotoFixture::imports($s),
             $s->studentImports($audit),
+            $s->courseHistoryImports($audit),
         );
         return new ImportWorker(
             new SqlImportQueueRepository($s->sql),

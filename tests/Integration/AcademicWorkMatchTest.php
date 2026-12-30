@@ -60,6 +60,7 @@ final class AcademicWorkMatchTest extends TestCase
             $s->access,
             $s->transactions,
             $s->workPursuits(),
+            $s->importedCredits(),
         );
         return new AcademicWorkMatchService(
             $work,

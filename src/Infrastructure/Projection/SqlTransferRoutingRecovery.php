@@ -103,6 +103,10 @@ final readonly class SqlTransferRoutingRecovery
             } while ($cursor !== null);
 
             $credit = $root->credit() ?? throw new CorruptHistoryException();
+            if (isset($root->source()['imported'])) {
+                // Imported awards are outside this registration-era routing repair; nothing is guessed for them.
+                throw new CorruptHistoryException();
+            }
             if ($root->playhead() !== (int) $anchor['version']) {
                 throw new CorruptHistoryException();
             }

@@ -270,7 +270,8 @@ final class PrerequisiteEvidenceTest extends TestCase
                 $repository,
                 $s->academicCredits(),
                 $s->transferCredits(),
-                $s->enrollmentLedger()
+                $s->enrollmentLedger(),
+                $s->importedCredits()
             ),
             $s->workPursuits(),
             $s->prerequisitePermissionLedger(),

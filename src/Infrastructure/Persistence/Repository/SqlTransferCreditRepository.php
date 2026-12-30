@@ -10,6 +10,7 @@ use Domain\Catalog\ValueObject\PublishedCourseDefinition;
 use Domain\Shared\ValueObject\EntityId;
 use Domain\Transfer\Repository\TransferCreditRepository;
 use Domain\Transfer\ValueObject\TransferCreditFacts;
+use Domain\Transfer\ValueObject\ImportedTransferSource;
 use Domain\Transfer\ValueObject\InternalTransferSource;
 use Infrastructure\Persistence\SqlRecords;
 
@@ -68,6 +69,21 @@ final readonly class SqlTransferCreditRepository implements TransferCreditReposi
             array_intersect_key($r, array_flip(TransferCreditFacts::FIELDS)),
         )->facts;
     }
+    /** @param array<string,mixed> $source */
+    private static function awardTable(array $source): string
+    {
+        return match (true) {
+            isset($source['imported']) => 'sis_imported_transfer_awards',
+            isset($source['internal']) => 'sis_internal_transfer_awards',
+            default => 'sis_transfer_awards',
+        };
+    }
+
+    public function imported(EntityId $award): ?array
+    {
+        return $this->sql->rows('sis_imported_transfer_awards', ['id' => $award->value], 1)[0] ?? null;
+    }
+
     public function internal(EntityId $award): ?array
     {
         return $this->sql->rows(
@@ -171,7 +187,12 @@ final readonly class SqlTransferCreditRepository implements TransferCreditReposi
                 "course_version_id" => $definition->versionId->value,
             ]);
         }
-        if (isset($source['internal'])) {
+        if (isset($source['imported'])) {
+            $this->sql->insert('sis_imported_transfer_awards', ['id' => $source['award_id'],
+                'student_id' => $source['student_id'], 'credit_id' => $credit['id'],
+                'term_id' => $source['term_id'], 'completed_on' => $source['completed_on'],
+                'lineage_hash' => ImportedTransferSource::hash($source['imported'])]);
+        } elseif (isset($source['internal'])) {
             $i = $source['internal'];
             $this->sql->insert('sis_internal_transfer_awards', ['id' => $source['award_id'],
                 'student_id' => $source['student_id'], 'credit_id' => $credit['id'], 'term_id' => $source['term_id'],
@@ -226,7 +247,7 @@ final readonly class SqlTransferCreditRepository implements TransferCreditReposi
         if ($award["term_id"] !== $source["term_id"]) {
             if (
                 $this->sql->update(
-                    isset($source["internal"]) ? "sis_internal_transfer_awards" : "sis_transfer_awards",
+                    self::awardTable($source),
                     ["term_id" => $source["term_id"]],
                     ["id" => $source["award_id"], "term_id" => $award["term_id"]]
                 ) !== 1
@@ -234,7 +255,10 @@ final readonly class SqlTransferCreditRepository implements TransferCreditReposi
                 throw new ConcurrentModificationException("Review the transfer placement again.");
             }
         }
-        if (($award["corrected_completed_on"] ?? $award["completed_on"]) !== $source["completed_on"]) {
+        if (
+            !isset($source['internal']) && !isset($source['imported']) &&
+            ($award["corrected_completed_on"] ?? $award["completed_on"]) !== $source["completed_on"]
+        ) {
             $this->sql->update(
                 "sis_transfer_awards",
                 ["corrected_completed_on" => $source["completed_on"]],

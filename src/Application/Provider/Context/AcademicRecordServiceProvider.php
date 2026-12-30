@@ -14,6 +14,8 @@ final class AcademicRecordServiceProvider extends ContextServiceProvider
                 \Infrastructure\Projection\SqlAcademicProjectionVerifier::class,
             \Domain\AcademicRecord\Repository\GradeChangeRepository::class =>
                 \Infrastructure\Persistence\Repository\SqlGradeChangeRepository::class,
+            \Domain\AcademicRecord\Repository\ImportedCreditRepository::class =>
+                \Infrastructure\Persistence\Repository\SqlImportedCreditRepository::class,
             \Domain\AcademicRecord\Repository\AcademicCreditRepository::class =>
                 \Infrastructure\Persistence\Repository\SqlAcademicCreditRepository::class,
             \Domain\AcademicRecord\Repository\WorkPursuitRepository::class =>

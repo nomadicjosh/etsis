@@ -341,6 +341,7 @@ final class TransferPostingTermTest extends TestCase
                 $s->academicCredits(),
                 $s->transferCredits(),
                 $s->enrollmentLedger(),
+                $s->importedCredits(),
             )->verify($t->student, new HistoryReadBudget());
             self::assertCount(1, $input->items);
             self::assertSame($term->value, $input->items[0]["term_id"]);

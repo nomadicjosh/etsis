@@ -45,6 +45,7 @@ final readonly class StudentImportService
         private PersonRegistrationService $people,
         private PersonProfileEditor $profiles,
         private ImportedStudentLedger $ledger,
+        private ImportedStudentReview $review,
         private StudentAccess $access,
         private UnitOfWork $transactions,
         private AuditTrail $audit,
@@ -61,6 +62,7 @@ final readonly class StudentImportService
             $this->people->forAccess($access),
             $this->profiles->forAccess($access),
             $this->ledger,
+            $this->review->forAccess($access),
             $access,
             $this->transactions,
             $this->audit,
@@ -103,7 +105,8 @@ final readonly class StudentImportService
         }
         $this->actor($actor);
         return ['headers' => $prepared['headers'], 'plan' => $plan, 'summary' => $summary, 'ready' => $ready,
-            'review_token' => $token, 'mode' => $request['mode'], 'review_minutes' => 20];
+            'review_token' => $token, 'mode' => $request['mode'], 'verify' => $request['verify'],
+            'review_minutes' => 20];
     }
 
     /**
@@ -143,6 +146,14 @@ final readonly class StudentImportService
                     'update' => $this->correct($item, $operation, $actor, $reason),
                     default => null,
                 };
+                if ($request['verify'] && in_array($item['action'], ['create', 'link'], true)) {
+                    // Verify as imported: the confirming staff member is the verifier, with the import reason.
+                    $this->review->verifyWithinImport(
+                        DerivedIdentity::from($operation, 'student-import.record.' . $item['row']),
+                        $actor,
+                        $reason,
+                    );
+                }
                 $counts[match ($item['action']) {
                     'create' => 'imported',
                     'link', 'update' => 'linked',
@@ -316,7 +327,7 @@ final readonly class StudentImportService
             $item = ['row' => $row->row, 'external_id' => $row->externalId,
                 'values' => array_diff_key($row->values(), ['row' => true])];
             $choice = $choices[$row->externalId] ?? null;
-            $plan[] = $item + $this->decide($row, $request['mode'], $choice, [
+            $decided = $this->decide($row, $request['mode'], $choice, [
                 'program' => $programs[$row->programCode] ?? [],
                 'start' => $terms[$row->startTermCode] ?? null,
                 'end' => $row->endTermCode === null ? null : ($terms[$row->endTermCode] ?? false),
@@ -326,6 +337,12 @@ final readonly class StudentImportService
                 'duplicate_source' => ($externalCount[mb_strtolower($row->externalId)] ?? 0) > 1,
                 'duplicate_email' => ($emailCount[$row->email] ?? 0) > 1,
             ]);
+            if ($request['verify'] && $decided['action'] === 'create') {
+                $decided['message'] = trans('Create a new person and verify this student as imported.');
+            } elseif ($request['verify'] && $decided['action'] === 'link') {
+                $decided['message'] = trans('Link the existing person and verify this student as imported.');
+            }
+            $plan[] = $item + $decided;
         }
         return $plan;
     }
@@ -488,7 +505,9 @@ final readonly class StudentImportService
             if (in_array($item['action'], ['create', 'link'], true)) {
                 $id = DerivedIdentity::from($operation, 'student-import.record.' . $item['row']);
                 $record = $this->imports->record($id);
-                $ok = $record !== null && $record['state'] === 'unverified' && (int) $record['version'] === 1 &&
+                $verified = $record !== null && $record['state'] === 'verified' && (int) $record['version'] === 2;
+                $ok = $record !== null && ($record['state'] === 'unverified' && (int) $record['version'] === 1 ||
+                    $verified) &&
                 $record['job_id'] === $job->value && $record['external_id'] === $item['external_id'] &&
                 ($item['action'] === 'create' || $record['person_id'] === $item['person_id']);
             } elseif ($item['action'] === 'update') {
@@ -541,7 +560,7 @@ final readonly class StudentImportService
             !is_string($request['delimiter'] ?? ',') || !is_string($request['reason'] ?? '') ||
             !in_array($mode, self::MODES, true) || !is_array($choices) || !array_is_list($choices) ||
             count($choices) > 5000 ||
-            (isset($request['job_id']) && !is_string($request['job_id']))
+            (isset($request['job_id']) && !is_string($request['job_id'])) || !is_bool($request['verify'] ?? false)
         ) {
             throw new InvalidArgumentException(trans(
                 'Choose a source name of up to 80 letters, numbers, dots or hyphens, a CSV and an import mode.',
@@ -576,6 +595,8 @@ final readonly class StudentImportService
             'delimiter' => $request['delimiter'] ?? ',',
             'reason' => $request['reason'] ?? '',
             'mode' => $mode,
+            // Verifying while importing applies to new records only; update mode never verifies.
+            'verify' => $mode === 'add' && ($request['verify'] ?? false),
             'choices' => $selected,
         ] + (isset($request['job_id']) ? ['job_id' => $request['job_id']] : []);
     }
@@ -584,7 +605,7 @@ final readonly class StudentImportService
     private static function reviewed(array $request): array
     {
         return [$request['source'], $request['mapping'], $request['delimiter'], $request['mode'],
-            hash('sha256', $request['reason']), $request['choices']];
+            hash('sha256', $request['reason']), $request['choices'], $request['verify']];
     }
 
     private static function hash(mixed $value): string

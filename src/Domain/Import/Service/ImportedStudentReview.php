@@ -121,6 +121,29 @@ final readonly class ImportedStudentReview
         });
     }
 
+    /**
+     * Verification while an import is applied: the confirming staff member verifies the records that passed every
+     * check. The caller owns the transaction and has already checked the import authority.
+     */
+    public function verifyWithinImport(EntityId $id, EntityId $actor, #[\SensitiveParameter] string $reason): void
+    {
+        $this->decider($actor);
+        $this->verifyOne($id, 1, $this->reason($reason), $actor, DerivedIdentity::from($id, 'verify.1'));
+    }
+
+    public function forAccess(StudentAccess $access): self
+    {
+        return new self(
+            $this->imports,
+            $this->ledger,
+            $this->catalog,
+            $access,
+            $this->transactions,
+            $this->audit,
+            $this->clock,
+        );
+    }
+
     public function reject(EntityId $id, int $version, #[\SensitiveParameter] string $reason): void
     {
         $actor = $this->decider();

@@ -30,6 +30,7 @@ final readonly class AcademicWorkService
         private StudentAccess $access,
         private UnitOfWork $transactions,
         private \Domain\AcademicRecord\Service\WorkPursuitService $pursuits,
+        private \Domain\AcademicRecord\Service\ImportedCreditLedger $imported,
     ) {
     }
 
@@ -51,7 +52,9 @@ final readonly class AcademicWorkService
             foreach (array_slice($rows, 0, 20) as $row) {
                 $id = new EntityId($row["id"]);
                 $input = match ($row["credit_type"]) {
-                    "institutional" => $this->institutional->auditFacts($id, $student, $budget),
+                    "institutional" => $this->imported->isImported($id)
+                        ? $this->imported->auditFacts($id, $student, $budget)
+                        : $this->institutional->auditFacts($id, $student, $budget),
                     "transfer" => $this->transfers->auditFacts($id, $student, $budget),
                     default => throw new CorruptHistoryException(),
                 };

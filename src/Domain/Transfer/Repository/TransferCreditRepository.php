@@ -26,6 +26,8 @@ interface TransferCreditRepository
     /** @return array<string,mixed> */
     public function credit(EntityId $credit): array;
     public function internal(EntityId $award): ?array;
+    /** The imported-award row, or null when the award was not imported. */
+    public function imported(EntityId $award): ?array;
     public function internalPage(EntityId $student, EntityId $assignment, ?EntityId $after = null): array;
     public function internalExisting(EntityId $student, EntityId $assignment, EntityId $source): ?array;
     public function courseVersion(EntityId $credit): ?EntityId;

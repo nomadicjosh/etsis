@@ -507,7 +507,8 @@ final class AcademicWorkPursuitTest extends TestCase
         $repo = $this->createMock(\Domain\DegreeAudit\Repository\AcademicInputRepository::class);
         $repo->expects(self::never())->method('inventory');
         $verifier = new \Domain\DegreeAudit\Service\AcademicInputVerifier($repo,
-            $s->academicCredits(), $s->transferCredits(), $s->enrollmentLedger());
+            $s->academicCredits(), $s->transferCredits(), $s->enrollmentLedger(),
+            $s->importedCredits());
         $service = new \Domain\Registration\Service\PrerequisiteService(
             $verifier,
             $s->workPursuits(),

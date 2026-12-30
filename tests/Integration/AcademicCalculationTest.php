@@ -57,6 +57,7 @@ final class AcademicCalculationTest extends TestCase
                 $s->academicCredits(),
                 $s->transferCredits(),
                 $s->enrollmentLedger(),
+                $s->importedCredits(),
             ),
             $students,
             $f->service,

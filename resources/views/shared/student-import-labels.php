@@ -28,6 +28,12 @@ return [
     'semicolon' => trans('Semicolon'),
     'tab' => trans('Tab'),
     'reason' => trans('Reason for this import'),
+    'verify_all' => trans('Verify these records as they\'re imported'),
+    'verify_all_help' => trans(
+        'Use this when you have checked the source. Records that pass every check become students when the import '
+        . 'runs, with your name and the import reason. Records with a problem stay unverified for review. New '
+        . 'records only; update mode never verifies.'
+    ),
     'sample' => trans('Sample students CSV'),
     'inspect' => trans('Read columns'),
     'large' => trans('Choose a UTF-8 CSV up to 2 MB.'),

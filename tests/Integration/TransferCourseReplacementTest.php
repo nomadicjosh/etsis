@@ -342,6 +342,7 @@ final class TransferCourseReplacementTest extends TestCase
                 $s->academicCredits(),
                 $s->transferCredits(),
                 $s->enrollmentLedger(),
+                $s->importedCredits(),
             )->verify($t->student, new HistoryReadBudget());
             self::assertCount(1, $input->items);
             self::assertSame($course->value, $input->items[0]["course_id"]);

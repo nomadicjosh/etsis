@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Domain\DegreeAudit\Service;
 
+use Domain\AcademicRecord\Service\ImportedCreditLedger;
 use Domain\AcademicRecord\Service\InstitutionalCreditLedger;
 use Domain\DegreeAudit\Repository\AcademicInputRepository;
 use Domain\DegreeAudit\ValueObject\AcademicInputSet;
@@ -27,6 +28,7 @@ final readonly class AcademicInputVerifier
         private InstitutionalCreditLedger $institutional,
         private TransferCreditLedger $transfers,
         private EnrollmentLedger $registrations,
+        private ImportedCreditLedger $imported,
     ) {
     }
 
@@ -57,7 +59,13 @@ final readonly class AcademicInputVerifier
             }
             $credit = new EntityId($source["credit_id"]);
             $registration = null;
-            if ($source["origin"] === "institutional") {
+            if ($source["origin"] === "institutional" && $source["imported"]) {
+                // Verified imported coursework: institutional credit with its own import source and no registration.
+                $input = $this->imported->auditFacts($credit, $student, $budget);
+                if ($source["registration_seen"] || $source["source_seen"] || $source["section_id"] !== null) {
+                    throw new CorruptHistoryException();
+                }
+            } elseif ($source["origin"] === "institutional") {
                 $input = $this->institutional->evaluationFacts($credit, $student, $budget);
                 $registration = $this->registrations->evaluationFacts(
                     new EntityId($source["id"]),

@@ -582,6 +582,48 @@ final readonly class HistoricalSchemaRegistry
                     \Domain\Import\Event\ImportedStudentRecordWasRejected::class
                 ],
             ],
+            \Domain\Import\Event\CourseHistoryWasImported::class => [
+                'type' => \Domain\Import\ImportedCourseHistoryRecord::STREAM,
+                'root' => \Domain\Import\ImportedCourseHistoryRecord::class,
+                'fields' => \Domain\Import\ImportedCourseHistoryRecord::FIELDS[
+                    \Domain\Import\Event\CourseHistoryWasImported::class
+                ],
+            ],
+            \Domain\Import\Event\ImportedCourseHistoryWasCorrected::class => [
+                'type' => \Domain\Import\ImportedCourseHistoryRecord::STREAM,
+                'root' => \Domain\Import\ImportedCourseHistoryRecord::class,
+                'fields' => \Domain\Import\ImportedCourseHistoryRecord::FIELDS[
+                    \Domain\Import\Event\ImportedCourseHistoryWasCorrected::class
+                ],
+            ],
+            \Domain\Import\Event\ImportedCourseHistoryWasVerified::class => [
+                'type' => \Domain\Import\ImportedCourseHistoryRecord::STREAM,
+                'root' => \Domain\Import\ImportedCourseHistoryRecord::class,
+                'fields' => \Domain\Import\ImportedCourseHistoryRecord::FIELDS[
+                    \Domain\Import\Event\ImportedCourseHistoryWasVerified::class
+                ],
+            ],
+            \Domain\Import\Event\ImportedCourseHistoryWasRejected::class => [
+                'type' => \Domain\Import\ImportedCourseHistoryRecord::STREAM,
+                'root' => \Domain\Import\ImportedCourseHistoryRecord::class,
+                'fields' => \Domain\Import\ImportedCourseHistoryRecord::FIELDS[
+                    \Domain\Import\Event\ImportedCourseHistoryWasRejected::class
+                ],
+            ],
+            \Domain\AcademicRecord\Event\ImportedAcademicCreditWasEstablished::class => [
+                'type' => \Domain\AcademicRecord\ImportedAcademicCredit::STREAM,
+                'root' => \Domain\AcademicRecord\ImportedAcademicCredit::class,
+                'fields' => \Domain\AcademicRecord\ImportedAcademicCredit::FIELDS[
+                    \Domain\AcademicRecord\Event\ImportedAcademicCreditWasEstablished::class
+                ],
+            ],
+            \Domain\AcademicRecord\Event\ImportedAcademicCreditWasCorrected::class => [
+                'type' => \Domain\AcademicRecord\ImportedAcademicCredit::STREAM,
+                'root' => \Domain\AcademicRecord\ImportedAcademicCredit::class,
+                'fields' => \Domain\AcademicRecord\ImportedAcademicCredit::FIELDS[
+                    \Domain\AcademicRecord\Event\ImportedAcademicCreditWasCorrected::class
+                ],
+            ],
             \Domain\AcademicRecord\Event\ArchivedCeuAwardWasCorrected::class => [
                 'type' => \Domain\AcademicRecord\ArchivedCeuAward::STREAM,
                 'root' => \Domain\AcademicRecord\ArchivedCeuAward::class,
@@ -1470,6 +1512,18 @@ final readonly class HistoricalSchemaRegistry
             }
             if ($stream->type === \Domain\Import\ImportedStudentRecord::STREAM) {
                 \Domain\Import\ImportedStudentRecord::validate($class, $payload);
+            }
+            if ($stream->type === \Domain\Import\ImportedCourseHistoryRecord::STREAM) {
+                \Domain\Import\ImportedCourseHistoryRecord::validate($class, $payload);
+            }
+            if ($stream->type === \Domain\AcademicRecord\ImportedAcademicCredit::STREAM) {
+                \Domain\AcademicRecord\ImportedAcademicCredit::validate($class, $payload);
+                if (
+                    $class === \Domain\AcademicRecord\Event\ImportedAcademicCreditWasEstablished::class &&
+                    $payload['credit']['id'] !== (string) $stream->aggregateId
+                ) {
+                    throw new CorruptHistoryException();
+                }
             }
             if ($stream->type === \Domain\AcademicRecord\ArchivedCeuAward::STREAM) {
                 \Domain\AcademicRecord\ArchivedCeuAward::validate($payload);
@@ -2766,6 +2820,8 @@ final readonly class HistoricalSchemaRegistry
             \Domain\Person\ProfileHistory::class => 'person_profile',
             \Domain\AcademicRecord\ArchivedCeuAward::class => \Domain\AcademicRecord\ArchivedCeuAward::STREAM,
             \Domain\Import\ImportedStudentRecord::class => \Domain\Import\ImportedStudentRecord::STREAM,
+            \Domain\Import\ImportedCourseHistoryRecord::class => \Domain\Import\ImportedCourseHistoryRecord::STREAM,
+            \Domain\AcademicRecord\ImportedAcademicCredit::class => 'imported_academic_credit',
             \Domain\AcademicRecord\RemovedAttemptArchive::class => \Domain\AcademicRecord\RemovedAttemptArchive::STREAM,
             \Domain\AcademicRecord\WorkReuseGroup::class => 'work_reuse_group',
             \Domain\AcademicRecord\WorkPursuit::class => 'work_pursuit',
@@ -2877,6 +2933,10 @@ final readonly class HistoricalSchemaRegistry
             new \Domain\AcademicRecord\ValueObject\ArchivedCeuAwardId($id),
             \Domain\Import\ImportedStudentRecord::STREAM =>
             new \Domain\Import\ValueObject\ImportedStudentRecordId($id),
+            \Domain\Import\ImportedCourseHistoryRecord::STREAM =>
+            new \Domain\Import\ValueObject\ImportedCourseHistoryRecordId($id),
+            \Domain\AcademicRecord\ImportedAcademicCredit::STREAM =>
+            new \Domain\AcademicRecord\ValueObject\ImportedAcademicCreditId($id),
             \Domain\AcademicRecord\RemovedAttemptArchive::STREAM =>
             new \Domain\AcademicRecord\ValueObject\RemovedAttemptArchiveId($id),
             'work_reuse_group' => new \Domain\AcademicRecord\ValueObject\WorkReuseGroupId($id),

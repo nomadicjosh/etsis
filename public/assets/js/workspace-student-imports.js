@@ -33,9 +33,14 @@ window.createWorkspaceStudentImports = ({ node, request, task, openDrawer, can, 
         const delimiter = node('select', { id: 'student-import-delimiter', class: 'form-select' },
             [',', ';', '\t'].map((value, i) => node('option', { value }, text(['comma', 'semicolon', 'tab'][i]))));
         const reason = node('textarea', { id: 'student-import-reason', class: 'form-control', maxlength: '500', rows: '3', required: true });
+        const verifyAll = node('input', { type: 'checkbox', id: 'student-import-verify', class: 'form-check-input',
+            'aria-describedby': 'student-import-verify-help' });
+        const verifyBox = node('div', { class: 'form-check mb-3', hidden: !can('sis:student:read') },
+            verifyAll, node('label', { for: 'student-import-verify', class: 'form-check-label' }, text('verify_all')),
+            node('div', { class: 'form-text', id: 'student-import-verify-help' }, text('verify_all_help')));
         const setup = node('fieldset', { class: 'record-form-section' }, node('legend', {}, text('setup')),
             field('source', source, 'source_help'), field('mode', mode, 'mode_help'), field('file', file),
-            field('delimiter', delimiter), field('reason', reason),
+            field('delimiter', delimiter), field('reason', reason), verifyBox,
             node('a', { href: '/assets/examples/students.csv', download: '', class: 'btn btn-outline-secondary' }, icon('download'), text('sample')));
         const mapping = node('fieldset', { class: 'record-form-section', hidden: true }, node('legend', {}, text('map')));
         const summary = node('dl', { class: 'record-summary record-summary-paired', hidden: true });
@@ -85,6 +90,7 @@ window.createWorkspaceStudentImports = ({ node, request, task, openDrawer, can, 
                 if (select.value !== '') fields[select.name] = Number(select.value);
             }
             return { source: source.value, mode: mode.value, csv, mapping: fields, delimiter: delimiterValue(), reason: reason.value,
+                verify: verifyAll.checked && mode.value === 'add',
                 choices: [...choices].map(([external_id, choice]) => ({ external_id, ...choice })) };
         }
         async function review() {
@@ -116,7 +122,7 @@ window.createWorkspaceStudentImports = ({ node, request, task, openDrawer, can, 
                 };
                 recovery.mount(actions, {
                     label: text('queue'),
-                    revise: [source, mode, file, delimiter, reason, read, ...mapping.querySelectorAll('select, button'),
+                    revise: [source, mode, file, delimiter, reason, verifyAll, read, ...mapping.querySelectorAll('select, button'),
                         ...planBox.querySelectorAll('button')],
                     beforeConfirm: () => live(body) && generation === turn,
                     commit: () => recovery.guard(async () => verify(await request('/sis/imports/students/commit/', 'POST', {
@@ -193,6 +199,7 @@ window.createWorkspaceStudentImports = ({ node, request, task, openDrawer, can, 
                 wrap(table([text('record'), text('field_external_id'), text('name'), text('program_term'), text('review_column'), text('actions')], view)),
                 node('nav', { class: 'd-flex flex-wrap gap-2 my-3', 'aria-label': text('pages') }, previous, next));
         }
+        verifyAll.addEventListener('change', invalidate);
         for (const control of [source, mode, file, delimiter, reason]) control.addEventListener('input', () => {
             invalidate(); choices.clear(); if (control !== reason) { csv = ''; mapping.hidden = true; }
         });

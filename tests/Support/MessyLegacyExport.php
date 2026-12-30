@@ -106,6 +106,84 @@ final class MessyLegacyExport
         ], $delimiter);
     }
 
+    /**
+     * Past course grades in eduTrac stac shape: [label, stacID, stuID, termCode, courseCode, sectionCode, attCred,
+     * compCred, grade]. Students L-1001 (verified) and L-1014 (unverified) come from the student export.
+     */
+    public static function courseHistoryRows(): array
+    {
+        return [
+            ['clean A, lower-case codes and spaces', 'C-1', 'L-1001', '2025fa ', 'hist-101', '01', '3', '3', 'a'],
+            ['decimal comma credits', 'C-2', 'L-1001', '2025FA', 'MATH-110', '02', '3,5', '3,5', 'B'],
+            ['withdrawn grade, repeat in a later term', 'C-3', 'L-1001', '2026FA', 'HIST-101', '', '3', '0', 'W'],
+            ['incomplete grade', 'C-4', 'L-1001', '2026FA', 'MATH-110', '', '3.000', '', 'I'],
+            ['unknown grade', 'C-5', 'L-1001', '2025FA', 'ARTS-100', '', '3', '', 'Z9'],
+            ['future term', 'C-6', 'L-1001', '2027SP', 'HIST-101', '', '3', '', 'A'],
+            ['unknown course', 'C-7', 'L-1001', '2025FA', 'NOPE-999', '', '3', '', 'A'],
+            ['duplicate attempt ID (1)', 'C-8', 'L-1001', '2025FA', 'ARTS-100', '', '3', '', 'A'],
+            ['duplicate attempt ID (2)', 'c-8', 'L-1001', '2025FA', 'ARTS-100', '', '3', '', 'A'],
+            ['unverified student', 'C-9', 'L-1014', '2025FA', 'HIST-101', '', '3', '', 'A'],
+            ['earned credits disagree with the grade', 'C-10', 'L-1001', '2026FA', 'ARTS-100', '', '3', '2', 'A'],
+            ['spreadsheet formula', 'C-11', 'L-1001', '2025FA', 'ARTS-100', "=cmd|' /C calc'!A0", '3', '', 'A'],
+            ['blank term', 'C-12', 'L-1001', '', 'HIST-101', '', '3', '', 'A'],
+            ['same course twice in one term', 'C-13', 'L-1001', '2025FA', 'HIST-101', '', '3', '', 'B'],
+        ];
+    }
+
+    public const array COURSE_HISTORY_HEADERS = ['stacID', 'stuID', 'termCode', 'courseCode', 'sectionCode',
+        'attCred', 'compCred', 'grade'];
+
+    public const array COURSE_HISTORY_MAPPING = ['external_id' => 0, 'student_source_id' => 1, 'term_code' => 2,
+        'course_code' => 3, 'section_code' => 4, 'credits' => 5, 'credits_earned' => 6, 'grade' => 7];
+
+    /** @param list<string>|null $labels only these rows, by label */
+    public static function courseHistory(?array $labels = null): string
+    {
+        return self::BOM . self::csv(self::COURSE_HISTORY_HEADERS, self::pick(self::courseHistoryRows(), $labels), ',');
+    }
+
+    /**
+     * Transfer credit in eduTrac transfer-credit shape: [label, trID, stuID, termCode, equivCourse, credits, grade,
+     * institution, instCode, extCourse, extTitle, extGrade]. Some rows have no internal equivalent.
+     */
+    public static function transferRows(): array
+    {
+        return [
+            ['clean transfer', 'T-1', 'L-1001', '2025FA', 'HIST-101', '3', 'A', 'Riverbend Community College', '',
+                'HIS 110', 'World History', 'A-'],
+            ['general elective equivalent', 'T-2', 'L-1001', '2025FA', 'ELEC-100', '4,0', 'B', 'Lakeside College',
+                '', 'BIO 105', '', 'B'],
+            ['missing internal equivalent', 'T-3', 'L-1001', '2025FA', '', '3', 'A', 'Lakeside College', '',
+                'CHM 101', 'Chemistry', 'A'],
+            ['failing grade', 'T-4', 'L-1001', '2025FA', 'ELEC-100', '3', 'W', 'Lakeside College', '', 'ENG 090',
+                '', 'F'],
+            ['unknown institution code', 'T-5', 'L-1001', '2025FA', 'ELEC-100', '3', 'A', 'Nowhere University',
+                'NOWHERE', 'PHY 201', '', 'A'],
+        ];
+    }
+
+    public const array TRANSFER_HEADERS = ['trID', 'stuID', 'termCode', 'equivCourse', 'credits', 'grade',
+        'institution', 'instCode', 'extCourse', 'extTitle', 'extGrade'];
+
+    public const array TRANSFER_MAPPING = ['external_id' => 0, 'student_source_id' => 1, 'term_code' => 2,
+        'course_code' => 3, 'credits' => 4, 'grade' => 5, 'institution_name' => 6, 'institution_code' => 7,
+        'external_course_code' => 8, 'external_course_title' => 9, 'recorded_grade' => 10];
+
+    /** @param list<string>|null $labels only these rows, by label */
+    public static function transfers(?array $labels = null): string
+    {
+        return self::BOM . self::csv(self::TRANSFER_HEADERS, self::pick(self::transferRows(), $labels), ',');
+    }
+
+    /** @return list<list<string>> */
+    private static function pick(array $rows, ?array $labels): array
+    {
+        return array_map(static fn(array $row): array => array_slice($row, 1), array_values(array_filter(
+            $rows,
+            static fn(array $row): bool => $labels === null || in_array($row[0], $labels, true),
+        )));
+    }
+
     /** @param list<string> $headers @param list<list<string>> $rows */
     private static function csv(array $headers, array $rows, string $delimiter): string
     {

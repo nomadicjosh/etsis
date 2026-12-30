@@ -89,14 +89,14 @@ final class TransferEventSchema
         new EntityId($p["decision_id"]);
         if ($class === TransferCreditWasEstablished::class) {
             if (
-                !in_array($p["provenance"], ["award", "observed_existing", "internal_award"], true) ||
+                !in_array($p["provenance"], ["award", "observed_existing", "internal_award", "imported"], true) ||
                 !is_array($p["credit"]) ||
                 !is_array($p["source"])
             ) {
                 self::invalid();
             }
             new TransferCreditFacts($p["credit"]);
-            self::source($p["source"], $p["provenance"] === "internal_award");
+            self::source($p["source"], $p["provenance"]);
             foreach (["student_id", "course_id", "term_id"] as $key) {
                 if ($p["credit"][$key] !== $p["source"][$key]) {
                     self::invalid();
@@ -115,6 +115,18 @@ final class TransferEventSchema
                 }
             } elseif ($p["credit"]["grade_id"] !== null) {
                 self::invalid();
+            }
+            if ($p['provenance'] === 'imported') {
+                // Imported transfer credit: a passing grade on this institution's scale, full credit, no rule.
+                if (
+                    $p['grade'] === null || !$p['grade']['passes'] || $p['credit']['status'] !== 'A' ||
+                    $p['credit']['version'] !== 0 || $p['credit']['attempted_milli'] < 1 ||
+                    $p['credit']['attempted_milli'] !== $p['credit']['completed_milli'] ||
+                    $p['credit']['grade_points_milli'] !== ($p['grade']['counts_gpa'] ?
+                        intdiv($p['credit']['completed_milli'] * $p['grade']['points_milli'], 1000) : 0)
+                ) {
+                    self::invalid();
+                }
             }
             if ($p['provenance'] === 'internal_award') {
                 if (
@@ -296,8 +308,10 @@ final class TransferEventSchema
         }
     }
     /** @param array<string,mixed> $s */
-    private static function source(array $s, bool $internal = false): void
+    private static function source(array $s, string $provenance): void
     {
+        $internal = $provenance === 'internal_award';
+        $imported = $provenance === 'imported';
         $keys = [
             "award_id",
             "student_id",
@@ -319,6 +333,10 @@ final class TransferEventSchema
             $keys[] = "internal";
             InternalTransferSource::validate($s["internal"] ?? []);
         }
+        if ($imported) {
+            $keys[] = "imported";
+            ImportedTransferSource::validate($s["imported"] ?? null);
+        }
         if (count($s) !== count($keys) || array_diff(array_keys($s), $keys) !== []) {
             self::invalid();
         }
@@ -332,11 +350,17 @@ final class TransferEventSchema
             "external_course_id",
         ];
         foreach ($identities as $key) {
-            if ($internal && in_array($key, ['equivalency_id','institution_id','external_course_id'], true)) {
+            if (
+                ($internal && in_array($key, ['equivalency_id', 'institution_id', 'external_course_id'], true)) ||
+                ($imported && in_array($key, ['equivalency_id', 'external_course_id'], true))
+            ) {
                 if ($s[$key] !== null) {
                     self::invalid();
 
                 } continue;
+            }
+            if ($imported && $key === 'institution_id' && $s[$key] === null) {
+                continue;
             }
             if (!is_string($s[$key])) {
                 self::invalid();
@@ -345,11 +369,16 @@ final class TransferEventSchema
         }
         $labels = ["institution_code", "institution_name", "external_code", "external_title", "term_code"];
         foreach ($labels as $key) {
+            // Same-institution awards carry no external labels; imported awards may omit the code and title.
+            $optional = $imported && in_array($key, ['institution_code', 'external_title'], true);
             if ($internal && $key !== 'term_code') {
                 if ($s[$key] !== null) {
                     self::invalid();
-
-                } continue;
+                }
+                continue;
+            }
+            if ($optional && $s[$key] === null) {
+                continue;
             }
             if (
                 !is_string($s[$key]) ||
