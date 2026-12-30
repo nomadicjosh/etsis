@@ -591,6 +591,13 @@ These gates are tracked separately from feature work. Passing a focused browser 
 - [x] [Verify opening conversion reviews and confirmations](student-ledger-opening-positions.md#review-the-existing-accounts-in-pages). Reject a substituted review and recover an unverified confirmation with the original proof.
 - [x] Restore browser validation on initial workspace load and distinguish protected journal key and authentication failures in the read-only operator check. [Workflow](event-history-foundation.md#read-a-failed-journal-diagnostic)
 - [ ] Verify institutional backup, key recovery and rotation, isolated rebuild, rollback and cutover with protected data. Do not replay business side effects.
+  - [x] [Schedule nightly online backups](encrypted-backups.md#schedule-nightly-online-backups) marked as online, skipped during maintenance.
+  - [x] [Keep, hold and remove whole bundles](encrypted-backups.md#keep-hold-and-remove-bundles) with grandfather-father-son retention and holds kept in the repository.
+  - [x] [Check for records removed after the backup](encrypted-backups.md#check-for-records-removed-after-the-backup) before promoting a restore, and [report backup status](encrypted-backups.md#check-backup-status).
+  - [ ] Rotate the backup repository password.
+  - [ ] Drill an isolated restore into a disposable database automatically.
+  - [ ] Back up MariaDB/MySQL with a native exporter.
+  - [ ] Verify rollback and cutover with protected data.
 - [x] [Exercise encrypted restore for a fictional archive and legacy restriction](emergency-history-recovery.md#qualification-scope). Reopen the original receipts, verify an accepted retry with the restored keys and preserve pending cases and business facts.
 - [x] [Verify a self-booking after encrypted restore](academic-advising.md#restore-advising-appointments-and-check-in-routing). Recover the original booking and cancellation receipts and the exact ordered appointment history with the restored keys. The encrypted SQLite and PostgreSQL drills also recovered the original fictional archival and restriction decisions while preserving pending cases.
 - [x] Identify the failed global journal check (stream chain, event inventory, or operation receipt) without relying on logs or exposing record contents. [Operator diagnostic](event-history-foundation.md#read-a-failed-journal-diagnostic)

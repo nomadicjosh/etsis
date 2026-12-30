@@ -43,4 +43,27 @@ interface BackupEngine
 
     /** @return list<array{snapshot:string,time:string}> */
     public function recent(BackupBudget $budget): array;
+
+    /**
+     * Every snapshot this installation's tooling wrote, newest first, bounded.
+     *
+     * @return list<array{id:string,time:string,tags:list<string>}>
+     */
+    public function catalog(BackupBudget $budget): array;
+
+    /** Retain a small private record (hold, release, retention run) inside the encrypted repository. */
+    public function record(
+        string $part,
+        ?string $bundle,
+        array $data,
+        BackupBudget $budget,
+    ): string;
+
+    /** @return array<string,mixed> */
+    public function readRecord(string $snapshot, BackupBudget $budget): array;
+
+    /** @param list<string> $snapshots exact references only */
+    public function forget(array $snapshots, BackupBudget $budget): void;
+
+    public function prune(BackupBudget $budget): void;
 }

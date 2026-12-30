@@ -7,7 +7,11 @@ namespace Domain\Shared\Backup;
 use Domain\Shared\EventSourcing\HistoryAnchor;
 use Domain\Shared\ValueObject\EntityId;
 
-/** Only encrypted repository storage may retain the manifest's paths and digests. */
+/**
+ * Only encrypted repository storage may retain the manifest's paths and digests. Format 2 adds the capture mode:
+ * "quiesced" (writers paused, boundary rechecked) or "online" (consistent database export, no cutover boundary).
+ * Format 1 bundles predate online capture and are quiesced.
+ */
 final readonly class BackupManifest implements \JsonSerializable
 {
     public function __construct(#[\SensitiveParameter] public array $data)
@@ -25,10 +29,16 @@ final readonly class BackupManifest implements \JsonSerializable
                 "inventory",
                 "anchor",
             ];
+            if (($data["format"] ?? null) === 2) {
+                $fields[] = "mode";
+                if (!in_array($data["mode"] ?? null, ["quiesced", "online"], true)) {
+                    throw new \InvalidArgumentException();
+                }
+            }
             if (
                 count($data) !== count($fields) ||
                 array_diff(array_keys($data), $fields) !== [] ||
-                $data["format"] !== 1 ||
+                !in_array($data["format"], [1, 2], true) ||
                 !in_array($data["driver"], ["pgsql", "sqlite"], true)
             ) {
                 throw new \InvalidArgumentException();
@@ -93,6 +103,16 @@ final readonly class BackupManifest implements \JsonSerializable
                 "The backup manifest could not be authenticated and validated.",
             );
         }
+    }
+
+    public function mode(): string
+    {
+        return $this->data["mode"] ?? "quiesced";
+    }
+
+    public function capturedAt(): string
+    {
+        return $this->data["anchor"]["captured_at"];
     }
 
     public static function snapshot(string $id): void

@@ -34,6 +34,17 @@ try {
         ],
         ["--action" => "list", "--quiesced" => true],
         ["--action" => "init", "--snapshot" => str_repeat("a", 64)],
+        ["--action" => "capture", "--quiesced" => true, "--online" => true],
+        ["--action" => "list", "--online" => true],
+        ["--action" => "hold", "--snapshot" => str_repeat("a", 64)],
+        ["--action" => "hold", "--reason" => "Fictional."],
+        ["--action" => "retention", "--apply" => true],
+        ["--action" => "retention", "--reason" => "Fictional preview."],
+        ["--action" => "list", "--apply" => true],
+        ["--action" => "status", "--scheduled" => true],
+        ["--action" => "retention", "--apply" => true, "--scheduled" => true, "--reason" => "Fictional."],
+        ["--action" => "restore-check"],
+        ["--action" => "status", "--restored" => "/private/restore"],
     ];
     foreach ($invalid as $options) {
         if (
@@ -92,6 +103,76 @@ try {
             "The operator command lost its private isolated-output boundary.",
         );
     }
+    $snapshot = $result["snapshot"];
+    $hold = ["--action" => "hold", "--snapshot" => $snapshot, "--reason" => "Fictional records request."];
+    if (
+        $test->execute($hold + $options) !== 0 ||
+        json_decode($test->getDisplay(), true)["status"] !== "held" ||
+        $test->execute(["--action" => "retention"] + $options) !== 0 ||
+        json_decode($test->getDisplay(), true)["status"] !== "retention_preview"
+    ) {
+        throw new RuntimeException("The real backup command did not hold a bundle or preview retention.");
+    }
+    if (
+        $test->execute(["--action" => "status"] + $options) !== 0
+    ) {
+        throw new RuntimeException("The backup status command failed.");
+    }
+    $status = json_decode($test->getDisplay(), true);
+    if (
+        $status["status"] !== "status" || $status["holds"] !== 1 || $status["complete_bundles"] !== 1 ||
+        $status["scheduled"] !== false || $status["stale"] !== false ||
+        str_contains($test->getDisplay(), $f->root) || str_contains($test->getDisplay(), "fictional-never-log-this") ||
+        str_contains($test->getDisplay(), "password")
+    ) {
+        throw new RuntimeException("Backup status lost its counts or exposed private paths or secrets.");
+    }
+    // Scheduled online capture and retention exist only when an operator sets their daily times.
+    $scheduled = static function () use ($app, $kernel): array {
+        $services = $app->make(\Codefy\Framework\Scheduler\Schedule::class);
+        $schedule = new \Codefy\Framework\Scheduler\Schedule(
+            $services->dispatcher,
+            $services->timeZone,
+            $services->mutex,
+        );
+        new ReflectionMethod($kernel, "schedule")->invoke($kernel, $schedule);
+        $found = [];
+        foreach ($schedule->allProcessors() as $processor) {
+            if (str_contains((string) $processor, "sis:backup")) {
+                $found[] = $processor->getExpression() . " " . $processor;
+            }
+        }
+        return $found;
+    };
+    if ($scheduled() !== []) {
+        throw new RuntimeException("Backups were scheduled without an operator-set time.");
+    }
+    // The config collection merges arrays for an existing key, so set the group as a whole.
+    $times = static function (string $capture, string $retention) use ($app): void {
+        $app->configContainer->setConfigKey("backups", ["schedule" => $capture, "retention_at" => $retention]);
+    };
+    $times("02:30", "04:15");
+    $tasks = $scheduled();
+    if (
+        count($tasks) !== 2 ||
+        !str_starts_with($tasks[0], "30 2 * * *") || !str_contains($tasks[0], "--action=capture --online") ||
+        !str_starts_with($tasks[1], "15 4 * * *") || !str_contains($tasks[1], "--action=retention --apply --scheduled")
+    ) {
+        throw new RuntimeException("Scheduled backup times were not registered: " . implode("; ", $tasks));
+    }
+    $times("25:99", "");
+    if ($scheduled() !== []) {
+        throw new RuntimeException("An invalid backup time was scheduled.");
+    }
+    $times("02:30", "");
+    if (
+        $test->execute(["--action" => "status"] + $options) !== 0 ||
+        json_decode($test->getDisplay(), true)["scheduled"] !== true ||
+        json_decode($test->getDisplay(), true)["next_scheduled_at"] === null
+    ) {
+        throw new RuntimeException("Backup status did not report the schedule.");
+    }
+    $times("", "");
 } finally {
     $f->dispose();
 }

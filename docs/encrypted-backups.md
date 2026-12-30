@@ -119,6 +119,90 @@ List the latest twenty completed manifests with `php codex sis:backup --action=l
 
 Each bundle references its database, file and final manifest snapshots. Retain all referenced components together. Generic per-path/time pruning can strand a manifest. Automatic pruning, bundle-aware retention/legal holds and repository-password rotation are separate reviewed operations; this feature performs no forget, prune or unlock. Set the institution's backup retention/custody policy before scheduling capture. Use approved Restic tooling and a tested dependency-aware deletion plan.
 
+## Schedule nightly online backups
+
+A quiesced capture needs maintenance mode, so it suits upgrades and planned cutovers, not every night. For routine
+protection, schedule an **online** capture that runs while the SIS stays open:
+
+```sh
+php codex sis:backup --action=capture --online --json
+```
+
+Set `SIS_BACKUP_SCHEDULE` to a daily time such as `02:30` (the scheduler's time zone) and run Codefy's scheduler once a
+minute as usual. The scheduler then registers `sis:backup --action=capture --online` daily with one instance at a time.
+Leave it empty (the default) and nothing is scheduled; an invalid time is ignored. The scheduler does not run during
+maintenance, and a manual online capture during maintenance is refused with exit code 75 and `skipped_maintenance`;
+use the quiesced capture then.
+
+How an online bundle stays honest:
+
+- The journal checkpoint is captured **first**, so it proves history up to a point at or before the database export.
+  The native export (PostgreSQL `pg_dump`, or SQLite's read-only `.dump`) is one consistent snapshot of the database.
+- Private files are inventoried before and after their snapshot. If they changed in between, the files are captured
+  once more; if they change again, no bundle is completed.
+- The manifest records `mode: online`. Bundles captured with `--quiesced` record `mode: quiesced`; bundles from before
+  this change have no mode and count as quiesced.
+- An online bundle is for **disaster recovery**. It is not a cutover boundary: writes continued while it was taken, so
+  the [two-checkpoint cutover comparison](history-checkpoint-recovery.md#compare-the-proposed-cutover-boundary) still
+  needs a quiesced capture from the drained source.
+
+If [private document S3 storage](private-s3-documents.md) is in use, the document readiness guard still runs. A capture
+that finds missing or uncached cloud copies is not completed; keep the cache workflow current or use the quiesced
+procedure.
+
+Each capture writes a small `last-capture.json` in the private work directory with only the mode, the result
+(`captured`, `not_completed` or `skipped_maintenance`) and the time.
+
+## Keep, hold and remove bundles
+
+Retention removes **whole bundles**: the database export, the files snapshot and the completed manifest go together,
+so a manifest is never stranded. The default policy keeps the newest bundle of each of the last 7 days, 4 ISO weeks and
+12 months (UTC), and always the newest bundle. Change it in the private configuration:
+
+```json
+"retention": {"keep_daily": 7, "keep_weekly": 4, "keep_monthly": 12}
+```
+
+Preview first; nothing is removed:
+
+```sh
+php codex sis:backup --action=retention --json
+```
+
+Then apply with a reason:
+
+```sh
+php codex sis:backup --action=retention --apply --reason="Monthly retention review" --json
+```
+
+Applying records the run inside the repository, forgets the exact snapshots of each removed bundle and prunes the
+repository. Component snapshots left by a capture that never completed are removed once they are more than two days old;
+the grace period leaves room to review an uncertain final commit. Retention never breaks a repository lock. Set
+`SIS_BACKUP_RETENTION_AT` (for example `04:15`) to run `--apply --scheduled` daily with the reason "Scheduled retention";
+it is off by default.
+
+**Holds** keep a bundle through every retention run, for example during a records request or litigation:
+
+```sh
+php codex sis:backup --action=hold --snapshot=FULL_SNAPSHOT_REFERENCE --reason="Records request" --json
+php codex sis:backup --action=release-hold --snapshot=FULL_SNAPSHOT_REFERENCE --reason="Request closed" --json
+```
+
+Holds, releases and retention runs are stored as small encrypted records in the repository itself, so they survive the
+loss of the SIS database and follow the repository to a recovery host. The latest hold or release for a bundle decides.
+
+## Check backup status
+
+```sh
+php codex sis:backup --action=status --json
+```
+
+It reports the number of completed bundles, the time and mode of the last one, the time of a later incomplete attempt,
+the number of holds, the last capture attempt from `last-capture.json`, whether a schedule is set, the next scheduled
+time and the retention counts. `stale` is true when a schedule is set and no bundle completed in the last 36 hours.
+Status never prints paths, repository credentials, manifests or keys. There is no browser screen for backups: the web
+application never reads the private operator configuration.
+
 ## Restore and qualify an isolated copy
 
 Use an exact 64-character completed snapshot reference; `latest`, abbreviations and arbitrary restore options are refused:
@@ -141,8 +225,33 @@ Complete recovery deliberately:
 1. Inspect the retained release/configuration and native export. Restore the database into a **new isolated database** using the original engine's tools and private credentials. For PostgreSQL, use `pg_restore --no-owner --no-privileges --single-transaction --exit-on-error`; select the isolated destination explicitly. Native exports are trusted executable database input, so use only the institution's authenticated backup. For SQLite, feed the SQL to a new private database. Neither step is executed against the running application by `sis:backup`.
 2. Recover the original `.enc.key` and complete event keyring under their original identifiers. Configure the isolated application to use the isolated database and recovered private-file locations. Correct copied connection/file paths privately before starting it; do not allow the copied `.env` to reconnect integrations or the production database.
 3. Compare the independent `<bundle>.anchor` using the original checkpoint key and scope through [history checkpoint comparison](history-checkpoint-recovery.md#compare-an-isolated-restore). Do not replace a missing/mismatched checkpoint with a newly captured one.
-4. Verify expected [issued transcript originals](transcript-recovery.md), selected projections and private documents/photos with their recovered keys. Confirm the configured filesystem, source release, business totals and institution-specific acceptance inventory. Do not replay side effects, regenerate official originals from today's catalog or fabricate missing history.
-5. Use the [two-checkpoint comparison](history-checkpoint-recovery.md#compare-the-proposed-cutover-boundary) against the source boundary captured after draining writers. Only after institutional acceptance, plan the separate deployment switch and worker resumption. Existing source storage and rejected recovery copies remain preserved for investigation.
+4. Run the [removed-records check](#check-for-records-removed-after-the-backup) and apply it to the isolated copy.
+5. Verify expected [issued transcript originals](transcript-recovery.md), selected projections and private documents/photos with their recovered keys. Confirm the configured filesystem, source release, business totals and institution-specific acceptance inventory. Do not replay side effects, regenerate official originals from today's catalog or fabricate missing history.
+6. Use the [two-checkpoint comparison](history-checkpoint-recovery.md#compare-the-proposed-cutover-boundary) against the source boundary captured after draining writers. Only after institutional acceptance, plan the separate deployment switch and worker resumption. Existing source storage and rejected recovery copies remain preserved for investigation.
+
+### Check for records removed after the backup
+
+A restore can bring back documents the live system removed after the backup was taken. Before promoting a restored copy,
+run this from an installation that can still read the live database:
+
+```sh
+php codex sis:backup --action=restore-check --restored=/srv/etsis-recovery/restores/new-isolated-copy --json
+php codex sis:backup --action=restore-check --restored=/srv/etsis-recovery/restores/new-isolated-copy --apply --json
+```
+
+The check accepts only a verified restore of this installation's scope. It reads the bundle's capture time from the
+repository and the live removal facts by reference:
+
+- **Admissions documents** whose removal was approved live (removal pending or done). Their protected files, and any
+  cloud location or placement receipts, are found in the restored tree. `--apply` deletes them from the **isolated
+  restore only**; live files are never touched.
+- **Advising records** deleted live at or after the capture time. These live in the database export, which the check
+  never edits. They are listed so the reviewed removal can be repeated on the promoted copy.
+
+Each run writes a private `restore-check-<time>.json` report in the restore directory with opaque document,
+application and student references only: no names, file names, contents or reasons. The command output carries counts
+only. A restore checked with `--apply` no longer matches its `verified.json` byte inventory; the report records why.
+If the live database is lost, there is no later removal to find, and the check cannot run.
 
 ### Verify working marks before cutover
 
@@ -180,4 +289,4 @@ An archive beyond the current complete-history bound needs a separately approved
 
 Child processes use one Go scheduler thread, a 96 MiB Go soft memory limit, one file reader, no compression/cache and a one-MiB/second upload cap. PHP remains separately capped by the operator. The Go limit is not an OS hard memory guarantee; set service/cgroup limits appropriate to the deployment. Use low priority and an outer process deadline for unattended runs. Native exporter waits are bounded. Larger installations require reviewed limits and load qualification rather than browser uploads or silent partial success.
 
-Qualification uses real local Restic encryption, fictional populated SQLite databases, exact protected rows/private artifact keys and actual console/provider cold restore with live database access forbidden. The opt-in PostgreSQL case uses owned disposable databases, fictional records and the same server's installed DDL, restores all SIS rows and compares the independent journal checkpoint using only recovered event keys. In the extended drill, the restored candidate matched the backup and an unchanged cutoff, but was refused for the later cutoff after an additional protected source decision. The current fictional source matched the later cutoff. A separate gradebook comparison detected a changed working score while the journal still matched. The read-only restored candidate matched the original working inventory, including both attempts and the unassigned marks. No real traffic was switched. It preserves the configured application database and roles. Live S3, other engines, production scale, physical/PITR recovery, retention/legal holds, independent custody/security review and institution-led cutover acceptance remain open.
+Qualification uses real local Restic encryption, fictional populated SQLite databases, exact protected rows/private artifact keys and actual console/provider cold restore with live database access forbidden. The opt-in PostgreSQL case uses owned disposable databases, fictional records and the same server's installed DDL, restores all SIS rows and compares the independent journal checkpoint using only recovered event keys. In the extended drill, the restored candidate matched the backup and an unchanged cutoff, but was refused for the later cutoff after an additional protected source decision. The current fictional source matched the later cutoff. A separate gradebook comparison detected a changed working score while the journal still matched. The read-only restored candidate matched the original working inventory, including both attempts and the unassigned marks. No real traffic was switched. It preserves the configured application database and roles. Live S3, other engines, production scale, physical/PITR recovery, independent custody/security review and institution-led cutover acceptance remain open. Bundle-aware retention, holds, online capture and the removed-records check are covered by real local Restic tests with fictional records.

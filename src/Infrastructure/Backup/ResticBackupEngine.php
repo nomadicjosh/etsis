@@ -274,4 +274,86 @@ final readonly class ResticBackupEngine implements BackupEngine
         }
         return $result;
     }
+
+    public function catalog(BackupBudget $budget): array
+    {
+        $rows = json_decode(
+            $this->process->run(["snapshots", "--tag=etsis"], $budget),
+            true,
+            16,
+            JSON_THROW_ON_ERROR,
+        );
+        if (!is_array($rows) || count($rows) > 20000) {
+            throw new RuntimeException("The backup repository listing exceeds its allowance.");
+        }
+        $result = [];
+        foreach ($rows as $row) {
+            BackupManifest::snapshot($row["id"] ?? "");
+            if (!is_string($row["time"] ?? null) || !is_array($row["tags"] ?? null)) {
+                throw new RuntimeException("Unexpected backup repository listing.");
+            }
+            $result[] = [
+                "id" => $row["id"],
+                "time" => $row["time"],
+                "tags" => array_values(array_filter($row["tags"], "is_string")),
+            ];
+        }
+        return array_reverse($result);
+    }
+
+    public function record(
+        string $part,
+        ?string $bundle,
+        array $data,
+        BackupBudget $budget,
+    ): string {
+        if (!in_array($part, ["hold", "release", "retention"], true)) {
+            throw new RuntimeException("Unsupported backup record.");
+        }
+        $text = json_encode($data, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES);
+        if (strlen($text) > 1024 * 1024) {
+            throw new RuntimeException("The backup record exceeds its allowance.");
+        }
+        $options = $bundle === null
+        ? ["backup", "--tag=etsis", "--tag=part:" . $part, "--host=etsis-backup", "--compression=off"]
+        : $this->options($bundle, $part);
+        return $this->snapshot(
+            $this->process->run(
+                [...$options, "--stdin-filename=/record.json", "--stdin"],
+                $budget,
+                input: $text,
+            ),
+        );
+    }
+
+    public function readRecord(string $snapshot, BackupBudget $budget): array
+    {
+        BackupManifest::snapshot($snapshot);
+        $data = json_decode(
+            $this->process->run(["dump", $snapshot, "/record.json"], $budget),
+            true,
+            8,
+            JSON_THROW_ON_ERROR,
+        );
+        if (!is_array($data)) {
+            throw new RuntimeException("Unexpected backup record.");
+        }
+        return $data;
+    }
+
+    public function forget(array $snapshots, BackupBudget $budget): void
+    {
+        if ($snapshots === [] || count($snapshots) > 100) {
+            throw new RuntimeException("Forget an explicit bounded set of snapshots.");
+        }
+        foreach ($snapshots as $snapshot) {
+            BackupManifest::snapshot($snapshot);
+        }
+        $this->process->run(["forget", ...$snapshots], $budget);
+    }
+
+    public function prune(BackupBudget $budget): void
+    {
+        $this->process->run(["prune"], $budget);
+    }
 }

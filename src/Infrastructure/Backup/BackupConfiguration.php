@@ -6,6 +6,7 @@ namespace Infrastructure\Backup;
 
 use Domain\Shared\Backup\BackupBudget;
 use Domain\Shared\Backup\BackupPlan;
+use Domain\Shared\Backup\BackupRetention;
 use RuntimeException;
 
 final readonly class BackupConfiguration implements \JsonSerializable
@@ -21,6 +22,7 @@ final readonly class BackupConfiguration implements \JsonSerializable
         public int $seconds,
         public int $bytes,
         public int $files,
+        public BackupRetention $retention = new BackupRetention(),
     ) {
     }
 
@@ -56,6 +58,7 @@ final readonly class BackupConfiguration implements \JsonSerializable
             "bytes",
             "files",
             "history_rows",
+            "retention",
         ];
         if (
             !is_array($data) ||
@@ -280,6 +283,14 @@ final readonly class BackupConfiguration implements \JsonSerializable
             $data["checkpoint_key"],
             $data["history_rows"] ?? 2000,
         );
+        $retention = $data["retention"] ?? [];
+        if (
+            !is_array($retention) ||
+            array_diff(array_keys($retention), ["keep_daily", "keep_weekly", "keep_monthly"]) !== [] ||
+            !array_all($retention, static fn($value): bool => is_int($value))
+        ) {
+            throw new RuntimeException("Use whole-number backup retention counts.");
+        }
         $result = new self(
             $plan,
             $data["restic"],
@@ -291,6 +302,11 @@ final readonly class BackupConfiguration implements \JsonSerializable
             $data["seconds"] ?? 120,
             $data["bytes"] ?? 1073741824,
             $data["files"] ?? 2000,
+            new BackupRetention(
+                $retention["keep_daily"] ?? 7,
+                $retention["keep_weekly"] ?? 4,
+                $retention["keep_monthly"] ?? 12,
+            ),
         );
         $result->budget();
         return $result;

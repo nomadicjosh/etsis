@@ -117,6 +117,17 @@ final class Kernel extends ConsoleKernel
         $schedule->command('sis:census:snapshot --apply --limit=100')->everyMinute()->onlyOneInstance();
         // After a grade or credit correction, opens office reviews of GPA standing it affects; never changes standing.
         $schedule->command('sis:standing:correction-reviews --apply --limit=50')->everyMinute()->onlyOneInstance();
+        // Daily online encrypted backup and optional bundle-aware retention, when an operator sets their times.
+        // The scheduler does not run during maintenance; quiesced captures are run by hand then.
+        $backupAt = $this->codefy->configContainer->getConfigKey('backups.schedule', '');
+        if (is_string($backupAt) && preg_match('/^([01]\d|2[0-3]):[0-5]\d$/D', $backupAt) === 1) {
+            $schedule->command('sis:backup --action=capture --online')->dailyAt($backupAt)->onlyOneInstance(3600);
+        }
+        $retentionAt = $this->codefy->configContainer->getConfigKey('backups.retention_at', '');
+        if (is_string($retentionAt) && preg_match('/^([01]\d|2[0-3]):[0-5]\d$/D', $retentionAt) === 1) {
+            $schedule->command('sis:backup --action=retention --apply --scheduled')
+                ->dailyAt($retentionAt)->onlyOneInstance(3600);
+        }
         // $schedule->command('queue:run')->everyMinute()->onlyOneInstance();
     }
 

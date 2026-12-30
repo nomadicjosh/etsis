@@ -56,7 +56,7 @@ final readonly class BackupService
                 );
             }
             $manifest = new BackupManifest([
-                "format" => 1,
+                "format" => 2,
                 "id" => $id,
                 "scope" => $plan->scope,
                 "release" => $plan->release,
@@ -66,6 +66,7 @@ final readonly class BackupService
                 "database_digest" => $digest,
                 "inventory" => $inventory,
                 "anchor" => $anchor->data,
+                "mode" => "quiesced",
             ]);
             $snapshot = $this->engine->commit($manifest, $budget);
             return [
@@ -73,6 +74,65 @@ final readonly class BackupService
                 "bundle" => $id,
                 "snapshot" => $snapshot,
                 "files" => count($inventory),
+                "mode" => "quiesced",
+            ];
+        });
+    }
+
+    /**
+     * Scheduled capture while the SIS stays open. The journal checkpoint is taken first, so it proves history up to
+     * a point at or before the database export; the native export is one consistent snapshot. Private files are
+     * checked before and after their snapshot and retried once if they changed. No quiesced boundary is claimed,
+     * so online bundles serve disaster recovery, never a planned cutover.
+     */
+    public function captureOnline(BackupPlan $plan, BackupBudget $budget): array
+    {
+        return $this->files->exclusively(function () use ($plan, $budget): array {
+            if ($this->maintenance->status()->paused()) {
+                throw new BackupPausedException(
+                    "Maintenance is active. Use the quiesced capture during maintenance.",
+                );
+            }
+            $anchor = $this->history->capture($plan->scope, $plan->historyRows);
+            $id = $anchor->data["id"];
+            $this->history->retain($anchor, $plan);
+            $inventory = null;
+            $files = null;
+            for ($attempt = 0; $attempt < 2 && $files === null; $attempt++) {
+                $before = $this->files->inventory($plan->includes, $budget);
+                $snapshot = $this->engine->files($id, $plan->includes, $budget);
+                if ($before === $this->files->inventory($plan->includes, $budget)) {
+                    $inventory = $before;
+                    $files = $snapshot;
+                }
+            }
+            if ($files === null || $inventory === null) {
+                throw new RuntimeException(
+                    "Private files kept changing during the backup. No complete bundle was published.",
+                );
+            }
+            $database = $this->engine->database($id, $budget);
+            $digest = $this->engine->databaseDigest($database, $budget);
+            $manifest = new BackupManifest([
+                "format" => 2,
+                "id" => $id,
+                "scope" => $plan->scope,
+                "release" => $plan->release,
+                "driver" => $this->engine->driver(),
+                "database" => $database,
+                "files" => $files,
+                "database_digest" => $digest,
+                "inventory" => $inventory,
+                "anchor" => $anchor->data,
+                "mode" => "online",
+            ]);
+            $snapshot = $this->engine->commit($manifest, $budget);
+            return [
+                "status" => "captured",
+                "bundle" => $id,
+                "snapshot" => $snapshot,
+                "files" => count($inventory),
+                "mode" => "online",
             ];
         });
     }

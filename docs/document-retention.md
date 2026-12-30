@@ -130,9 +130,9 @@ and to every later approval.
   existing backups; they leave when the institution's backup rotation removes them. Set that rotation so backups do not
   outlive the document periods by more than the institution accepts.
 - **Restoring a backup** could bring back files removed after the backup was taken. Restores are cold and isolated and
-  are never activated automatically. Before promoting a restored copy to live use, compare it with the live removal
-  receipts and disposition records made after the backup's cutoff and remove those files again. Automating that check
-  in the restore tools is part of the backup tools work.
+  are never activated automatically. Before promoting a restored copy, run the
+  [removed-records check](encrypted-backups.md#check-for-records-removed-after-the-backup): it finds files whose
+  removal the live system approved and, with `--apply`, deletes them from the isolated restore only.
 - **Exports and reports** never include document files or file names; Report Studio has no document source. A file a
   staff member downloaded is outside the system and is the institution's responsibility.
 

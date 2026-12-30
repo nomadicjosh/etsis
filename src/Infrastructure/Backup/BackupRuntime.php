@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Infrastructure\Backup;
 
+use Domain\Shared\Backup\BackupCatalog;
+use Domain\Shared\Backup\BackupDispositions;
 use Domain\Shared\Backup\BackupHistory;
 use Domain\Shared\Backup\BackupService;
 use Domain\Shared\Operations\MaintenanceMode;
@@ -52,6 +54,32 @@ final readonly class BackupRuntime
             ),
             $this->history,
             $this->maintenance,
+        );
+    }
+
+    public function catalog(BackupConfiguration $config): BackupCatalog
+    {
+        return new BackupCatalog($this->engine($config), $this->localFiles($config));
+    }
+
+    public function restoreCheck(
+        BackupConfiguration $config,
+        BackupDispositions $dispositions,
+    ): RestoreDispositionCheck {
+        return new RestoreDispositionCheck(
+            $this->engine($config),
+            $this->localFiles($config),
+            $dispositions,
+            new PrivateBackupPaths($this->publicDirectory),
+        );
+    }
+
+    private function localFiles(BackupConfiguration $config): LocalBackupFiles
+    {
+        return new LocalBackupFiles(
+            new PrivateBackupPaths($this->publicDirectory),
+            $config->workDirectory,
+            $this->documents,
         );
     }
 }
