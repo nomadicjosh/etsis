@@ -39,7 +39,7 @@ final readonly class BackupManifest implements \JsonSerializable
                 count($data) !== count($fields) ||
                 array_diff(array_keys($data), $fields) !== [] ||
                 !in_array($data["format"], [1, 2], true) ||
-                !in_array($data["driver"], ["pgsql", "sqlite"], true)
+                !in_array($data["driver"], ["pgsql", "sqlite", "mysql"], true)
             ) {
                 throw new \InvalidArgumentException();
             }

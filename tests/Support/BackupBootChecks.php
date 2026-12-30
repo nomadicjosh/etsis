@@ -45,6 +45,12 @@ try {
         ["--action" => "retention", "--apply" => true, "--scheduled" => true, "--reason" => "Fictional."],
         ["--action" => "restore-check"],
         ["--action" => "status", "--restored" => "/private/restore"],
+        ["--action" => "rotate-password", "--new-password-file" => "/private/next"],
+        ["--action" => "rotate-password", "--reason" => "Fictional."],
+        ["--action" => "drill", "--snapshot" => str_repeat("a", 64)],
+        ["--action" => "drill", "--snapshot" => str_repeat("a", 64), "--destination" => "/private/d", "--apply" => true],
+        ["--action" => "cutover-check", "--snapshot" => str_repeat("a", 64), "--destination" => "/private/d"],
+        ["--action" => "list", "--cutover-file" => "/private/cutover.anchor"],
     ];
     foreach ($invalid as $options) {
         if (

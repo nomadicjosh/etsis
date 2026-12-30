@@ -74,6 +74,38 @@ final readonly class BackupRuntime
         );
     }
 
+    public function rotation(BackupConfiguration $config): BackupPasswordRotation
+    {
+        return new BackupPasswordRotation(
+            $config,
+            $this->localFiles($config),
+            new PrivateBackupPaths($this->publicDirectory),
+        );
+    }
+
+    public function drill(
+        BackupConfiguration $config,
+        ?string $keyring,
+        \Domain\Shared\EventSourcing\HistoryAnchorStorage $anchors,
+        ?BackupDispositions $dispositions = null,
+    ): RestoreDrill {
+        $name = $this->configuration->getConfigKey("database.default");
+        $connection = is_string($name)
+        ? $this->configuration->getConfigKey("database.connections." . $name, [])
+        : [];
+        return new RestoreDrill(
+            $this->service($config),
+            $this->engine($config),
+            $config,
+            new PrivateBackupPaths($this->publicDirectory),
+            is_array($connection) ? $connection : [],
+            dirname($this->publicDirectory),
+            $keyring,
+            $anchors,
+            $dispositions === null ? null : $this->restoreCheck($config, $dispositions),
+        );
+    }
+
     private function localFiles(BackupConfiguration $config): LocalBackupFiles
     {
         return new LocalBackupFiles(

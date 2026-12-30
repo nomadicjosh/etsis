@@ -64,20 +64,30 @@ final readonly class ResticBackupEngine implements BackupEngine
 
     public function database(string $bundle, BackupBudget $budget): string
     {
-        $export = $this->source->export();
-        return $this->snapshot(
-            $this->process->run(
-                [
-                    ...$this->options($bundle, "database"),
-                    "--stdin-filename=/database.dump",
-                    "--stdin-from-command",
-                    "--",
-                    ...$export["command"],
-                ],
-                $budget,
-                environment: $export["environment"],
-            ),
-        );
+        $export = $this->source->export($this->config->workDirectory);
+        $option = $export["option_file"] ?? null;
+        if ($option !== null) {
+            $this->paths->newFile($option["path"], $option["bytes"]);
+        }
+        try {
+            return $this->snapshot(
+                $this->process->run(
+                    [
+                        ...$this->options($bundle, "database"),
+                        "--stdin-filename=/database.dump",
+                        "--stdin-from-command",
+                        "--",
+                        ...$export["command"],
+                    ],
+                    $budget,
+                    environment: $export["environment"],
+                ),
+            );
+        } finally {
+            if ($option !== null && is_file($option["path"])) {
+                unlink($option["path"]);
+            }
+        }
     }
 
     public function files(
@@ -307,7 +317,7 @@ final readonly class ResticBackupEngine implements BackupEngine
         array $data,
         BackupBudget $budget,
     ): string {
-        if (!in_array($part, ["hold", "release", "retention"], true)) {
+        if (!in_array($part, ["hold", "release", "retention", "rotation"], true)) {
             throw new RuntimeException("Unsupported backup record.");
         }
         $text = json_encode($data, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES);

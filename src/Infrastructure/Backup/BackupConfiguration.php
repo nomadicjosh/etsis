@@ -23,6 +23,8 @@ final readonly class BackupConfiguration implements \JsonSerializable
         public int $bytes,
         public int $files,
         public BackupRetention $retention = new BackupRetention(),
+        public array $drill = [],
+        private string $project = "",
     ) {
     }
 
@@ -59,6 +61,7 @@ final readonly class BackupConfiguration implements \JsonSerializable
             "files",
             "history_rows",
             "retention",
+            "drill",
         ];
         if (
             !is_array($data) ||
@@ -291,6 +294,25 @@ final readonly class BackupConfiguration implements \JsonSerializable
         ) {
             throw new RuntimeException("Use whole-number backup retention counts.");
         }
+        $drill = $data["drill"] ?? [];
+        if (
+            !is_array($drill) ||
+            array_diff(array_keys($drill), ["client", "dsn", "username", "password_file"]) !== [] ||
+            !array_all($drill, static fn($value): bool => is_string($value) && $value !== "") ||
+            (isset($drill["dsn"]) !== isset($drill["username"])) ||
+            (isset($drill["password_file"]) && !isset($drill["dsn"])) ||
+            (isset($drill["dsn"]) &&
+                !str_starts_with($drill["dsn"], "pgsql:") &&
+                !str_starts_with($drill["dsn"], "mysql:"))
+        ) {
+            throw new RuntimeException("Use the documented restore drill settings.");
+        }
+        if (isset($drill["client"])) {
+            $paths->canonical($drill["client"]);
+            if (!is_file($drill["client"]) || !is_executable($drill["client"])) {
+                throw new RuntimeException("The restore drill client is unavailable.");
+            }
+        }
         $result = new self(
             $plan,
             $data["restic"],
@@ -307,9 +329,63 @@ final readonly class BackupConfiguration implements \JsonSerializable
                 $retention["keep_weekly"] ?? 4,
                 $retention["keep_monthly"] ?? 12,
             ),
+            $drill,
+            $project,
         );
         $result->budget();
         return $result;
+    }
+
+    /**
+     * Validate a replacement repository password file: private, canonical, outside every backed path and the
+     * work/checkpoint/repository trees, at least 32 characters and different from the current password.
+     */
+    public function replacementPassword(string $path): string
+    {
+        $paths = new PrivateBackupPaths($this->project . "/public");
+        $password = trim($paths->secret($path, 4096));
+        $current = trim($paths->secret($this->passwordFile, 4096));
+        if (
+            $path === $this->passwordFile ||
+            strlen($password) < 32 ||
+            str_contains($password, "\n") ||
+            str_contains($password, "\r") ||
+            hash_equals($current, $password)
+        ) {
+            throw new RuntimeException("Use a new independent recovery password of at least 32 characters.");
+        }
+        $protected = [
+            ...$this->plan->includes,
+            $this->workDirectory,
+            $this->plan->checkpointDirectory,
+            str_starts_with($this->repository, "/") ? $this->repository : "",
+        ];
+        foreach ($protected as $tree) {
+            if ($tree !== "" && ($path === $tree || str_starts_with($path, $tree . "/"))) {
+                throw new RuntimeException("Keep the new recovery password outside backed and working paths.");
+            }
+        }
+        return $path;
+    }
+
+    /** The same settings opening the repository with another password file. */
+    public function withPasswordFile(string $path): self
+    {
+        return new self(
+            $this->plan,
+            $this->restic,
+            $this->repository,
+            $path,
+            $this->workDirectory,
+            $this->credentials,
+            $this->tools,
+            $this->seconds,
+            $this->bytes,
+            $this->files,
+            $this->retention,
+            $this->drill,
+            $this->project,
+        );
     }
 
     public function budget(): BackupBudget

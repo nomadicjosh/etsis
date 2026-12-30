@@ -13,6 +13,7 @@ use Infrastructure\Backup\BackupConfiguration;
 use Infrastructure\Backup\BackupRuntime;
 use Infrastructure\Backup\BackupStatusFile;
 use Infrastructure\Backup\SqlBackupDispositions;
+use Infrastructure\Operations\LocalHistoryAnchorStorage;
 use Symfony\Component\Console\Output\OutputInterface;
 
 use function Codefy\Framework\Helpers\env;
@@ -30,7 +31,29 @@ final class BackupCommand extends ConsoleCommand
         "hold",
         "release-hold",
         "restore-check",
+        "rotate-password",
+        "drill",
+        "cutover-check",
     ];
+
+    /** Options each action requires, then options it also accepts. */
+    private const array OPTIONS = [
+        "init" => [[], []],
+        "list" => [[], []],
+        "status" => [[], []],
+        "capture" => [[], ["quiesced", "online"]],
+        "restore" => [["snapshot", "destination"], []],
+        "retention" => [[], ["apply", "reason", "scheduled"]],
+        "hold" => [["snapshot", "reason"], []],
+        "release-hold" => [["snapshot", "reason"], []],
+        "restore-check" => [["restored"], ["apply"]],
+        "rotate-password" => [["new-password-file", "reason"], []],
+        "drill" => [["snapshot", "destination"], []],
+        "cutover-check" => [["snapshot", "destination", "cutover-file"], []],
+    ];
+
+    /** Completed checks whose outcome is a refusal. */
+    private const array REFUSED = ["drill_failed", "cutover_refused", "online_bundle_not_a_cutover_boundary"];
 
     /** A scheduled backup older than this is reported as stale. */
     private const int STALE_SECONDS = 129600;
@@ -42,7 +65,8 @@ final class BackupCommand extends ConsoleCommand
             "action",
             null,
             "required",
-            "init, capture, list, restore, status, retention, hold, release-hold or restore-check.",
+            "init, capture, list, restore, status, retention, hold, release-hold, restore-check, " .
+            "rotate-password, drill or cutover-check.",
             "list",
         ],
         [
@@ -100,6 +124,18 @@ final class BackupCommand extends ConsoleCommand
             "Scheduler retention run; records a fixed reason.",
         ],
         [
+            "new-password-file",
+            null,
+            "required",
+            "Private file holding the new repository password (rotate-password).",
+        ],
+        [
+            "cutover-file",
+            null,
+            "required",
+            "Independent checkpoint captured from the drained source at the proposed cutover.",
+        ],
+        [
             "json",
             null,
             "none",
@@ -122,33 +158,39 @@ final class BackupCommand extends ConsoleCommand
             $this->codefy->configContainer->getConfigKey(
                 "backups.configuration_file",
             );
-            $snapshot = $this->getOptions("snapshot");
-            $destination = $this->getOptions("destination");
-            $restored = $this->getOptions("restored");
-            $reason = $this->getOptions("reason");
-            $quiesced = $this->getOptions("quiesced") === true;
-            $online = $this->getOptions("online") === true;
-            $apply = $this->getOptions("apply") === true;
-            $scheduled = $this->getOptions("scheduled") === true;
-            $marking = in_array($action, ["hold", "release-hold"], true);
+            $values = [];
+            foreach (["snapshot", "destination", "restored", "reason", "new-password-file", "cutover-file"] as $name) {
+                $value = $this->getOptions($name);
+                if ($value !== null) {
+                    if (!is_string($value) || $value === "") {
+                        throw new \InvalidArgumentException();
+                    }
+                    $values[$name] = $value;
+                }
+            }
+            foreach (["quiesced", "online", "apply", "scheduled"] as $name) {
+                if ($this->getOptions($name) === true) {
+                    $values[$name] = true;
+                }
+            }
+            if (!in_array($action, self::ACTIONS, true) || !is_string($path) || $path === "") {
+                throw new \InvalidArgumentException();
+            }
+            [$required, $optional] = self::OPTIONS[$action];
+            $snapshot = $values["snapshot"] ?? null;
+            $destination = $values["destination"] ?? null;
+            $restored = $values["restored"] ?? null;
+            $reason = $values["reason"] ?? null;
+            $quiesced = isset($values["quiesced"]);
+            $online = isset($values["online"]);
+            $apply = isset($values["apply"]);
+            $scheduled = isset($values["scheduled"]);
             if (
-                !in_array($action, self::ACTIONS, true) ||
-                !is_string($path) ||
-                $path === "" ||
+                array_diff($required, array_keys($values)) !== [] ||
+                array_diff(array_keys($values), [...$required, ...$optional]) !== [] ||
                 ($action === "capture" && $quiesced === $online) ||
-                ($action !== "capture" && ($quiesced || $online)) ||
-                ($action === "restore" &&
-                    (!is_string($destination) || $destination === "")) ||
-                ($action !== "restore" && $destination !== null) ||
-                (($action === "restore" || $marking) && !is_string($snapshot)) ||
-                (!in_array($action, ["restore", "hold", "release-hold"], true) && $snapshot !== null) ||
-                ($action === "restore-check" && (!is_string($restored) || $restored === "")) ||
-                ($action !== "restore-check" && $restored !== null) ||
-                ($apply && !in_array($action, ["retention", "restore-check"], true)) ||
-                ($scheduled && ($action !== "retention" || !$apply || $reason !== null)) ||
-                ($marking && !is_string($reason)) ||
-                ($action === "retention" && $apply && !$scheduled && !is_string($reason)) ||
-                (!$marking && $action !== "retention" && $reason !== null) ||
+                ($scheduled && (!$apply || $reason !== null)) ||
+                ($action === "retention" && $apply && !$scheduled && $reason === null) ||
                 ($action === "retention" && !$apply && $reason !== null)
             ) {
                 throw new \InvalidArgumentException();
@@ -206,7 +248,21 @@ final class BackupCommand extends ConsoleCommand
                 "restore-check" => $runtime
                     ->restoreCheck($config, $this->codefy->make(SqlBackupDispositions::class))
                     ->check($restored, $config->plan->scope, $apply, $budget),
+                "rotate-password" => $runtime
+                    ->rotation($config)
+                    ->rotate($values["new-password-file"], $reason, $budget),
+                "drill", "cutover-check" => $runtime
+                    ->drill(
+                        $config,
+                        is_string($keyring) ? $keyring : null,
+                        $this->codefy->make(LocalHistoryAnchorStorage::class),
+                        $this->codefy->make(SqlBackupDispositions::class),
+                    )
+                    ->drill($snapshot, $destination, $budget, $values["cutover-file"] ?? null),
             };
+            if (in_array($result["status"], self::REFUSED, true)) {
+                return $this->result($result, self::FAILURE);
+            }
             $this->remember($config, $action, $online, "captured");
             return $this->result($result, self::SUCCESS);
         } catch (BackupPausedException) {
@@ -299,6 +355,18 @@ final class BackupCommand extends ConsoleCommand
                     => "Restore check preview. Nothing was removed; a private report was written in the restore.",
                 "restore_check_applied"
                     => "Removed files were taken out of the isolated restore only. A private report was written.",
+                "rotated"
+                    => "Repository password rotated. The new key opened the repository before the old key was removed.",
+                "drill_passed"
+                    => "Restore drill passed. The disposable database was checked read-only and left for review.",
+                "drill_failed"
+                    => "Restore drill failed a check. Keep the copy isolated and review the private drill report.",
+                "cutover_ready"
+                    => "Cutover check passed: the restored candidate matches the backup and the drained source.",
+                "cutover_refused"
+                    => "Cutover refused. The candidate does not match the drained source; keep it isolated.",
+                "online_bundle_not_a_cutover_boundary"
+                    => "Online bundles serve disaster recovery only. Capture a quiesced bundle for a cutover.",
                 "skipped_maintenance"
                     => "Maintenance is active, so the online backup was skipped. Use --quiesced during maintenance.",
                 "invalid_input"
@@ -311,7 +379,10 @@ final class BackupCommand extends ConsoleCommand
                     "boundary and limits. Preserve incomplete recovery output for review.",
             },
         );
-        foreach (["bundle", "snapshot", "mode"] as $field) {
+        foreach ($result["checks"] ?? [] as $check => $outcome) {
+            $this->terminalRaw(str_replace("_", " ", ucfirst($check)) . ": " . $outcome);
+        }
+        foreach (["bundle", "snapshot", "mode", "cutover", "added_key", "removed_key"] as $field) {
             if (isset($result[$field]) && is_string($result[$field])) {
                 $this->terminalRaw(ucfirst($field) . ": " . $result[$field]);
             }
@@ -326,7 +397,7 @@ final class BackupCommand extends ConsoleCommand
             [
                 "kept", "held", "incomplete", "complete_bundles", "last_completed_at", "last_completed_mode",
                 "last_incomplete_at", "holds", "next_scheduled_at", "documents_found", "documents_removed",
-                "advising_after_backup",
+                "advising_after_backup", "tables", "rows",
             ] as $field
         ) {
             if (array_key_exists($field, $result) && $result[$field] !== null) {

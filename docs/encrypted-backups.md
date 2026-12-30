@@ -2,13 +2,13 @@
 
 Trusted deployment operators use `sis:backup` to capture the database, private application files and recovery keys in an encrypted [Restic repository](https://restic.readthedocs.io/en/stable/030_preparing_a_new_repo.html). The repository can be a private local directory or an HTTPS S3 bucket/prefix. A completed bundle pins its native database export, file inventory, deployment release and verified journal checkpoint. No browser, staff report, account impersonation or second event store is involved.
 
-The implemented exporters are PostgreSQL and local file-backed SQLite. Other database engines stop explicitly; use their separately reviewed native backup procedure until an adapter is qualified. These logical backups complement deployment recovery. PostgreSQL cluster roles/tablespaces, physical replication and point-in-time recovery remain infrastructure operations.
+The implemented exporters are PostgreSQL, MariaDB/MySQL and local file-backed SQLite. Other database engines stop explicitly; use their separately reviewed native backup procedure until an adapter is qualified. These logical backups complement deployment recovery. PostgreSQL cluster roles/tablespaces, physical replication and point-in-time recovery remain infrastructure operations.
 
 Restoration creates a new private recovery directory containing the database export and recovered files. It verifies the saved hashes and leaves the running database, configuration and application admission unchanged. Import the database into an isolated database and complete the checks below before deliberately switching readers.
 
 ## Prepare the operator configuration
 
-Install a reviewed Restic executable (qualified with 0.20.0) and the corresponding native client: `pg_dump`/`pg_restore` for PostgreSQL or `sqlite3` for SQLite. Use a client compatible with the server. PHP needs the application's normal extensions and process execution. No Composer package or global PHP configuration change is required.
+Install a reviewed Restic executable (qualified with 0.20.0) and the corresponding native client: `pg_dump`/`pg_restore` for PostgreSQL, `mariadb-dump`/`mariadb` (or `mysqldump`/`mysql`) for MariaDB and MySQL, or `sqlite3` for SQLite. Use a client compatible with the server. PHP needs the application's normal extensions and process execution. No Composer package or global PHP configuration change is required.
 
 Create owned private directories, normally mode `0700`, outside `public/`, caches and backed-up paths. Recovery configuration/password/credential files must be `0600`. Canonical absolute paths are required; symlinks and symbolic parents are refused. Use the actual executable path when a distribution supplies a symlink/wrapper.
 
@@ -47,6 +47,7 @@ Create a private JSON file such as `/srv/etsis-recovery/operator/backup.json`:
     ],
     "tools": {
         "pgsql": "/usr/bin/pg_dump",
+        "mysql": "/usr/bin/mariadb-dump",
         "sqlite": "/usr/bin/sqlite3"
     },
     "seconds": 120,
@@ -137,7 +138,7 @@ use the quiesced capture then.
 How an online bundle stays honest:
 
 - The journal checkpoint is captured **first**, so it proves history up to a point at or before the database export.
-  The native export (PostgreSQL `pg_dump`, or SQLite's read-only `.dump`) is one consistent snapshot of the database.
+  The native export (PostgreSQL `pg_dump`, MariaDB/MySQL `--single-transaction`, or SQLite's read-only `.dump`) is one consistent snapshot of the database.
 - Private files are inventoried before and after their snapshot. If they changed in between, the files are captured
   once more; if they change again, no bundle is completed.
 - The manifest records `mode: online`. Bundles captured with `--quiesced` record `mode: quiesced`; bundles from before
@@ -202,6 +203,76 @@ the number of holds, the last capture attempt from `last-capture.json`, whether 
 time and the retention counts. `stale` is true when a schedule is set and no bundle completed in the last 36 hours.
 Status never prints paths, repository credentials, manifests or keys. There is no browser screen for backups: the web
 application never reads the private operator configuration.
+
+## Back up MariaDB and MySQL
+
+Set `"mysql"` in `tools` to the reviewed `mariadb-dump` or `mysqldump` executable. The application connection must be an explicit `mysql:` DSN with `host` (or `unix_socket`), optional `port` and `charset`, and `dbname`.
+
+The export runs `--single-transaction --quick --routines --triggers --hex-blob --no-tablespaces --skip-dump-date`, so InnoDB tables are read from one consistent snapshot without locking writers. It is streamed into Restic like the other engines, and a failed export never completes a bundle. Credentials are written to a private `0600` option file in the work directory for the export only and removed afterward; they never appear in arguments, the environment, logs or queued jobs. Non-transactional (MyISAM) tables are not covered by the consistent snapshot; use a quiesced capture if any exist.
+
+To restore, create an empty database and feed `database.dump` to the matching client with a private option file, for example `mariadb --defaults-extra-file=/private/drill.cnf --batch NEW_DATABASE < database.dump`. The drill below does this for you.
+
+## Rotate the repository password
+
+Prepare the new password in a new private `0600` file outside every backed, work, checkpoint and repository path, generated as in the configuration section. Then run:
+
+```sh
+php codex sis:backup --action=rotate-password \
+    --new-password-file=/srv/etsis-recovery/operator/restic.next \
+    --reason="Annual password rotation" --json
+```
+
+The command adds a repository key for the new password, opens the repository with it, and only then removes the previous key. If the new password cannot be verified, the previous key stays and nothing is removed. The rotation is recorded as a small encrypted record inside the repository with the reason, time and key references. Passwords are never printed. Afterward, point `password_file` in the private configuration at the new file.
+
+Keep the previous password file in custody until a restore or drill with the new password has succeeded, then destroy it under the institution's key-handling procedure. Every completed bundle stays readable; rotation changes who can open the repository, not the encrypted data.
+
+## Recover and rotate the other keys
+
+- **Application key (`.enc.key`) and event keyring.** Every bundle captures both (the configuration refuses a capture without them). A restore recovers the original bytes under their original paths below `files/`, and the drill reads the protected journal using only those recovered keys. Event keys rotate by adding a new active key while keeping every old one; see [event-key rotation and recovery](history-checkpoint-recovery.md#event-key-rotation-and-recovery). Backups taken after a rotation contain the complete ring, so both older and newer events stay readable. Never remove an old event key to "rotate" it.
+- **Independent checkpoint key.** Generate a new key with `sis:history:anchor --action=keygen --key-file=NEW_PATH`, set `checkpoint_key` to it and keep the old key with the checkpoints it sealed. New bundles use the new key; earlier checkpoints remain verifiable only with the retained old key.
+- The application key is not re-encrypted by these tools.
+
+## Rehearse a restore with the drill
+
+A drill restores one bundle into a new private directory, imports the database into an **empty disposable database**, and checks it read-only with the recovered keys:
+
+```sh
+php codex sis:backup --action=drill --snapshot=FULL_SNAPSHOT_REFERENCE \
+    --destination=/srv/etsis-recovery/drills/2026-12-30 --json
+```
+
+- **SQLite** bundles are imported into `drill.sqlite` inside the new directory; set `drill.client` (or `tools.sqlite`) to `sqlite3`.
+- **PostgreSQL and MariaDB/MySQL** need a disposable database the operator created and owns, named in the private configuration:
+
+  ```json
+  "drill": {
+      "client": "/usr/bin/pg_restore",
+      "dsn": "pgsql:host=127.0.0.1;port=5432;dbname=etsis_drill",
+      "username": "etsis_drill",
+      "password_file": "/srv/etsis-recovery/operator/drill.password"
+  }
+  ```
+
+  Use `/usr/bin/mariadb` (or `mysql`) as the client for MariaDB/MySQL. The drill refuses the live application database (same engine, host, port and name) and refuses a database that already has tables. PostgreSQL imports run `pg_restore --no-owner --no-privileges --single-transaction --exit-on-error`.
+
+The drill then reports one result per check: the bundle's bytes verified, the database imported, the protected journal matching the bundle's independent checkpoint (`<bundle>.anchor`), and the [removed-records check](#check-for-records-removed-after-the-backup) (`review` when files or records were removed live after the backup, `not_checked` on a recovery host without a live database). It also reports table and row counts. A private `drill-report.json` with the same content is written in the drill directory. No student data, paths or keys are printed.
+
+It never changes the live database, starts workers, sends mail, calls Moodle or other integrations, or replays business side effects. Exit 0 means every check passed; exit 1 with `drill_failed` means at least one failed. The disposable database and drill directory are left for review: drop or empty the database and remove the directory before the next drill. Drills are run deliberately rather than scheduled, because each one needs an empty database.
+
+## Verify a cutover and keep a rollback point
+
+1. **Rollback point.** Before the cutover, drain writers, enter maintenance and take a quiesced capture of the source. That bundle is the rollback point. Online bundles cannot serve as a cutover boundary.
+2. **Cutover checkpoint.** With writers still drained, capture an independent checkpoint from the source with `sis:history:anchor --action=capture`, using the same checkpoint key and scope.
+3. **Cutover check.** Run the drill with that checkpoint:
+
+   ```sh
+   php codex sis:backup --action=cutover-check --snapshot=FULL_SNAPSHOT_REFERENCE \
+       --destination=/srv/etsis-recovery/drills/cutover --cutover-file=/private/cutover.anchor --json
+   ```
+
+   `cutover_ready` (exit 0) means the restored candidate matches both the bundle's checkpoint and the drained source, so no protected decision is missing. `cutover_refused` (exit 1) with `cutover_mismatch` means the source recorded later protected work; take a new quiesced bundle. `online_bundle_not_a_cutover_boundary` refuses an online bundle before restoring anything.
+4. **Switch deliberately.** Promotion, configuration and worker resumption stay manual steps after institutional acceptance. Run the removed-records check with `--apply` on the promoted copy first.
+5. **Roll back.** If the new environment must be abandoned, restore the rollback-point bundle (a drill first, then a normal restore) and return readers to it. Later work recorded only in the abandoned environment is preserved there for investigation, never replayed into the rollback copy.
 
 ## Restore and qualify an isolated copy
 
@@ -289,4 +360,4 @@ An archive beyond the current complete-history bound needs a separately approved
 
 Child processes use one Go scheduler thread, a 96 MiB Go soft memory limit, one file reader, no compression/cache and a one-MiB/second upload cap. PHP remains separately capped by the operator. The Go limit is not an OS hard memory guarantee; set service/cgroup limits appropriate to the deployment. Use low priority and an outer process deadline for unattended runs. Native exporter waits are bounded. Larger installations require reviewed limits and load qualification rather than browser uploads or silent partial success.
 
-Qualification uses real local Restic encryption, fictional populated SQLite databases, exact protected rows/private artifact keys and actual console/provider cold restore with live database access forbidden. The opt-in PostgreSQL case uses owned disposable databases, fictional records and the same server's installed DDL, restores all SIS rows and compares the independent journal checkpoint using only recovered event keys. In the extended drill, the restored candidate matched the backup and an unchanged cutoff, but was refused for the later cutoff after an additional protected source decision. The current fictional source matched the later cutoff. A separate gradebook comparison detected a changed working score while the journal still matched. The read-only restored candidate matched the original working inventory, including both attempts and the unassigned marks. No real traffic was switched. It preserves the configured application database and roles. Live S3, other engines, production scale, physical/PITR recovery, independent custody/security review and institution-led cutover acceptance remain open. Bundle-aware retention, holds, online capture and the removed-records check are covered by real local Restic tests with fictional records.
+Qualification uses real local Restic encryption, fictional populated SQLite databases, exact protected rows/private artifact keys and actual console/provider cold restore with live database access forbidden. The opt-in PostgreSQL case uses owned disposable databases, fictional records and the same server's installed DDL, restores all SIS rows and compares the independent journal checkpoint using only recovered event keys. In the extended drill, the restored candidate matched the backup and an unchanged cutoff, but was refused for the later cutoff after an additional protected source decision. The current fictional source matched the later cutoff. A separate gradebook comparison detected a changed working score while the journal still matched. The read-only restored candidate matched the original working inventory, including both attempts and the unassigned marks. No real traffic was switched. It preserves the configured application database and roles. Bundle-aware retention, holds, online capture and the removed-records check are covered by real local Restic tests with fictional records. Round 2 added real-Restic password rotation, SQLite drills whose journal check uses only recovered keys, a cutover check that refused a stale quiesced bundle after a later protected decision while the same bundle still passed as a rollback drill, and an opt-in MariaDB 11.8 round trip in owned disposable databases (binary and accented fictional rows, private option file removed, non-empty and live databases refused). The PostgreSQL drill import was not exercised because no database-creation role was available. Live S3, other engines, production scale, physical/PITR recovery, independent custody/security review and institution-led cutover acceptance remain open.
