@@ -43,3 +43,29 @@ Migrations are still written with the framework's portable schema builder, and t
 ## Choosing a database
 
 Use PostgreSQL for a new installation unless the institution already runs and backs up MariaDB or MySQL. All three behave the same for users; the choice affects operations, not features. Moving an existing installation between engines is a separate migration project with its own backup, conversion and verification steps.
+
+## Sizing
+
+These figures come from the [reference institution load test](native-workflow-qualification.md#reference-institution-load): 10,000 active students, 2,000 sections and 40,000 registrations in the current term. They are a starting point, not a guarantee. Measure your own installation before the first registration period.
+
+**Database server**
+
+- Give the database at least **2 CPU cores and 4 GiB of memory** for an institution of that size. The test's PostgreSQL container was held to half a core and 256 MiB. At that size it handled only about 12 web requests a second before every page slowed down, and the database's CPU was the limit. MariaDB with no CPU limit on the same machine served 50 concurrent users with every read under one second at the 95th percentile.
+- Allow about **35 KB of disk per registration**, including the student, protected history and indexes: roughly 1.4 GB for a term of 40,000 registrations, before backups and write-ahead logs. Keep at least as much free again for maintenance and restores.
+- Allow at least **100 connections**, plus one for each PHP-FPM worker and each scheduled or queue worker. Each web request opens its own connection. A limit of 20 connections allowed only six web workers in the test.
+- Opening a PostgreSQL connection with password authentication took about 45 ms when the server had half a core. If many short requests arrive at once, add a connection pooler such as PgBouncer (transaction mode), or give the server more CPU.
+
+**Web server**
+
+- Run PHP-FPM with **OPcache enabled**, as every production PHP installation should. Plan roughly **one FPM worker for every two concurrent users** during a registration rush, as long as the database has the CPU to serve them.
+- Each request used under 128 MiB of PHP memory in the test.
+
+**Registration periods**
+
+- Every registration in a term takes a short exclusive lock on that term's record, so the registration window and the term's load and drop policies cannot change partway through it. As a result, registrations within one term are committed one at a time. The test measured 11 accepted registrations a second during a 50-worker rush on MariaDB and 8.5 a second with 8 workers on the half-core PostgreSQL. With 50 students submitting at once, the 95th-percentile wait for a confirmed registration was 3.5 seconds. Nothing was oversold, duplicated or lost. Stagger registration start times by class or by cohort if a larger group will all register at the same minute.
+- Waitlist joins take longer during a rush because they wait behind registrations for the same section.
+
+**Exports and reports**
+
+- A complete Report Studio export holds at most **25,000 rows or 16 MiB**. A term with 40,000 registrations is larger than that, so an export of every registration in the term is refused with a clear message, and no partial file is produced. Filter by term part, program or subject, or export several narrower reports.
+- The general ledger activity report reads at most 1,000 journals or 10,000 posting lines per request, and refuses beyond that. Choose a shorter period.

@@ -42,10 +42,12 @@ final readonly class RelationalReportService
     public function catalog(): array
     {
         $this->access->requirePermission('sis:reporting:manage');
+        // Datasets share a small set of duties across hundreds of fields: decide each duty once per catalog.
+        $decided = new \ArrayObject();
         $datasets = [];
         foreach ($this->source->datasets() as $dataset) {
             try {
-                $datasets[] = $this->describeSource($dataset);
+                $datasets[] = $this->describeSource($dataset, $decided);
             } catch (AccessDeniedException) {
                 continue;
             }
@@ -77,11 +79,11 @@ final readonly class RelationalReportService
     }
 
     /** @param array<string,mixed> $dataset */
-    private function relationshipGrants(array $dataset, string $name): void
+    private function relationshipGrants(array $dataset, string $name, ?\ArrayObject $decided = null): void
     {
         while ($name !== $dataset['root']) {
             $relation = $dataset['relationships'][$name];
-            $this->grants($relation['permissions']);
+            $this->grants($relation['permissions'], $decided);
             $name = $relation['parent'];
         }
     }
@@ -89,14 +91,14 @@ final readonly class RelationalReportService
     /** @param array<string,mixed> $dataset
      * @return array<string,mixed>
      */
-    private function describeSource(array $dataset): array
+    private function describeSource(array $dataset, ?\ArrayObject $decided = null): array
     {
-        $this->grants($dataset['permissions']);
+        $this->grants($dataset['permissions'], $decided);
         $fields = [];
         foreach ($dataset['fields'] as $id => $field) {
             try {
-                $this->grants($field['permissions']);
-                $this->relationshipGrants($dataset, $field['relation']);
+                $this->grants($field['permissions'], $decided);
+                $this->relationshipGrants($dataset, $field['relation'], $decided);
             } catch (AccessDeniedException) {
                 continue;
             }
@@ -110,7 +112,7 @@ final readonly class RelationalReportService
         $relationships = [];
         foreach ($dataset['relationships'] as $id => $relation) {
             try {
-                $this->relationshipGrants($dataset, $id);
+                $this->relationshipGrants($dataset, $id, $decided);
             } catch (AccessDeniedException) {
                 continue;
             }
@@ -484,10 +486,27 @@ final readonly class RelationalReportService
     }
 
     /** @param list<string> $permissions */
-    private function grants(array $permissions): void
+    /** @param \ArrayObject<string, bool>|null $decided one catalog's decisions, so a duty is checked only once */
+    private function grants(array $permissions, ?\ArrayObject $decided = null): void
     {
         foreach ($permissions as $permission) {
-            $this->access->requirePermission($permission);
+            if ($decided !== null && isset($decided[$permission])) {
+                if ($decided[$permission] === false) {
+                    throw new AccessDeniedException('Access denied.');
+                }
+                continue;
+            }
+            try {
+                $this->access->requirePermission($permission);
+            } catch (AccessDeniedException $denied) {
+                if ($decided !== null) {
+                    $decided[$permission] = false;
+                }
+                throw $denied;
+            }
+            if ($decided !== null) {
+                $decided[$permission] = true;
+            }
         }
     }
 

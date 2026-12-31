@@ -22,9 +22,28 @@ final readonly class SqlRecords
         return PortableTransactions::run($this->db, $operation);
     }
 
+    /**
+     * Whether one table exists now. A targeted lookup, never cached, rather than listing every table: request paths
+     * check a few tables, and a full information_schema scan costs tens of milliseconds per call on PostgreSQL.
+     * Table names are the repository's lower-case identifiers, matched case-insensitively like the schema listing.
+     */
     public function tableExists(string $table): bool
     {
-        return $this->db->getConnection()->getSchema()->hasTable($table, clear: true);
+        $connection = $this->db->getConnection();
+        $name = strtolower($table);
+        if ($this->driver() === 'sqlite') {
+            $statement = $connection->pdo->prepare(
+                "SELECT name FROM sqlite_master WHERE type = 'table' AND LOWER(name) = ? LIMIT 1"
+            );
+            $statement->execute([$name]);
+        } else {
+            $statement = $connection->pdo->prepare(
+                "SELECT table_name FROM information_schema.tables WHERE table_type = 'BASE TABLE' "
+                . 'AND table_schema = ? AND table_name = ?'
+            );
+            $statement->execute([$connection->getSchema()->getCurrentDatabase(), $name]);
+        }
+        return $statement->fetchColumn() !== false;
     }
 
     public function inTransaction(): bool

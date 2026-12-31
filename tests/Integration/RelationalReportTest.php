@@ -142,6 +142,55 @@ final class RelationalReportTest extends TestCase
             self::assertSame(1, $service->view($id)["version"]);
         }
     }
+    public function testTheCatalogDecidesEachDutyOnceAndStillHidesUngrantedSources(): void
+    {
+        $h = new HiatusFixture();
+        $f = $h->sis;
+        $f->access->staff = false;
+        $f->access->grants = ["sis:reporting:manage", "sis:reporting:run", "sis:catalog:manage"];
+        $expected = $this->service($h)->catalog();
+        $counting = new class ($f->access) implements \Domain\Shared\Security\StudentAccess {
+            /** @var array<string, int> */
+            public array $checks = [];
+            public function __construct(private \Domain\Shared\Security\StudentAccess $inner)
+            {
+            }
+            public function authenticatedUserId(): EntityId
+            {
+                return $this->inner->authenticatedUserId();
+            }
+            public function requirePermission(string $permission): EntityId
+            {
+                $this->checks[$permission] = ($this->checks[$permission] ?? 0) + 1;
+                return $this->inner->requirePermission($permission);
+            }
+            public function requireOwnerOrPermission(?EntityId $ownerUserId, string $permission): EntityId
+            {
+                return $this->inner->requireOwnerOrPermission($ownerUserId, $permission);
+            }
+        };
+        $service = new RelationalReportService(
+            new SqlReportRepository($f->sql, $f->clock),
+            new SqlRelationalReportRepository($f->sql),
+            new SqlRelationalReportSource($f->sql),
+            $counting,
+            $f->transactions,
+            $f->audit,
+            $h->cipher,
+            $f->clock,
+            $f->reportLifecycles(cipher: $h->cipher),
+        );
+        // The same visible catalog, with every duty decided once (management twice: entry and its first source).
+        self::assertSame($expected, $service->catalog());
+        self::assertLessThanOrEqual(2, $counting->checks["sis:reporting:manage"] ?? 0);
+        foreach ($counting->checks as $permission => $count) {
+            if ($permission !== "sis:reporting:manage") {
+                self::assertSame(1, $count, $permission . " was checked more than once.");
+            }
+        }
+        self::assertLessThan(40, array_sum($counting->checks), "The catalog must not check duties per field.");
+    }
+
     public function testFilterOnlyAndJoinOnlyStudentReferencesRequireSourcePermission(): void
     {
         $h = new HiatusFixture();

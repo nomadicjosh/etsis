@@ -90,9 +90,115 @@ Each worker was checked for four cases. A transient failure retries and succeeds
 
 The payment receipt test was the only missing case and was added in this round.
 
+## Reference institution load
+
+`tests/Integration/ReferenceInstitutionLoadTest.php` builds a fictional institution through the ordinary write paths in an owned disposable database. It then measures registration, billing, reports and web response times. It is opt-in (`ETSIS_REFERENCE_LOAD=1`) and skips in ordinary runs. Results go to standard error as counts and timings only.
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `ETSIS_REFERENCE_STUDENTS` | 10,000 | active students in the current term |
+| `ETSIS_REFERENCE_SECTIONS` | 2,000 | sections; about 30% are left with 0 to 3 open seats and every tenth with 1 or 2 |
+| `ETSIS_REFERENCE_PER_STUDENT` | 4 | distinct sections each student registers for |
+| `ETSIS_REFERENCE_WEB=1` | off | also serve the built database and drive the web measurement |
+| `ETSIS_REFERENCE_WEB_WORKERS`, `_WEB_SECONDS`, `_WEB_PORT` | 8, 60, 8139 | built-in server workers, seconds per concurrency level, loopback port |
+| `ETSIS_REFERENCE_WEB_WRITES=0` | on | leave out the measured web registrations |
+| `ETSIS_REFERENCE_PROFILE=1` | off | record per-route statement counts and database time (statement shapes only) |
+| `ETSIS_REFERENCE_RUSH_WORKERS`, `_RUSH_OPERATIONS`, `_RUSH_SECTIONS`, `_RUSH_STUDENTS` | 16, 25, 200, 2,000 | registration rush size |
+
+Prior terms were not built. Each student has only current-term registrations, so transcript and degree-progress reads were measured on short records; [long histories](#long-histories) covers long records separately.
+
+**Environment.** These are conservative numbers from a development machine. The DDEV PostgreSQL 18.7 container is capped at half a CPU core, 256 MiB of memory and 20 connections. The DDEV MariaDB 11.8.8 server has no CPU limit and allows 100 connections. PHP ran on the same 12-core host. The committed DDEV configuration was not changed.
+
+### Term cohort
+
+Every registration went through `RegistrationService`, which records the protected registration history, the enrollment, the academic credit and the section charge in one transaction.
+
+| Run | Registrations | Registration time | Per registration | Checks |
+| --- | --- | --- | --- | --- |
+| PostgreSQL, 10,000 students / 2,000 sections | at least 36,000 of 40,000 before the run stopped | 342 to 529 s per 1,000 students, with no upward trend from the first 1,000 to the ninth | about 85 to 130 ms | see below |
+| PostgreSQL, 3,000 / 600 | 12,000 | 1,017 s | p50 74 ms, p95 142 ms | exact: no duplicates, no oversold section, balances equal section fees |
+| MariaDB, 3,000 / 600 | 12,000 | 753 s | p50 44 ms, p95 108 ms | exact |
+
+The full-size PostgreSQL run stopped after 83 minutes, past its 9,000-student progress line, when the server closed the connection. By then the disposable database had reached 1.3 GB on a development disk with about 400 MB free. That is about **35 KB of database storage per registration**, including the student, the protected history and the indexes; use it when you size the disk. That database was dropped at once. The configured application database's fingerprint was unchanged. The size was then reduced to 3,000 students so that the run fitted the machine.
+
+### Reports and exports
+
+| Report | 3,000 students on MariaDB | 3,000 students on PostgreSQL |
+| --- | --- | --- |
+| Report Studio complete export, students (3,000 rows) | 0.7 s | 0.6 s |
+| Report Studio complete export, accounts (3,000 rows) | 0.4 s | 0.6 s |
+| Report Studio complete export, credits (12,000 rows) | 1.3 s, 324 KB | 1.5 s, 324 KB |
+| 1098-T candidates, every page | 120 pages in 1.5 s, p95 20 ms per page | 120 pages in 2.2 s, p95 45 ms per page |
+
+Peak PHP memory stayed under 60 MiB. A complete export is limited to 25,000 rows or 16 MiB. With 40,000 registrations, an export of every credit in the term is refused with that message, and no partial file is written; the test checks the refusal above that size. The limit was kept: 25,000 rows took well under the time and memory available, and a narrower report (one term part, program or subject) is the normal request. The general ledger activity report's existing bound (1,000 journals or 10,000 posting lines per request) was not changed.
+
+Not measured in this round: the transcript batch, census, enrollment-load and standing runs at this volume.
+
+### Web response times
+
+`tests/Load/reference-router.php` serves the built database through the real container, routes and middleware with PHP's built-in server and OPcache. Only sign-in is replaced, by a fictional person chosen through a private state file. CSRF protection stays on. Pages use the normal token middleware, and form posts must present a per-run token. `tests/Load/drive.mjs` (Node, no dependencies) runs 25 and then 50 concurrent fictional people. Each person cycles through eight reads and the student registration flow, which reviews and then confirms. A 409 or 422 counts as a clean refusal; most attempts were refused by the five-course term limit.
+
+MariaDB, 3,000 students, 12 server workers (milliseconds):
+
+| Route | 25 users p50 / p95 / max | 50 users p50 / p95 / max |
+| --- | --- | --- |
+| Student registration page | 247 / 674 / 958 | 541 / 918 / 1,315 |
+| Registration context | 218 / 611 / 1,196 | 532 / 898 / 1,672 |
+| Account context | 227 / 614 / 1,089 | 530 / 912 / 1,148 |
+| Timetable | 133 / 545 / 792 | 448 / 804 / 1,084 |
+| Unofficial transcript | 272 / 701 / 1,169 | 569 / 903 / 1,222 |
+| Staff student search | 148 / 536 / 907 | 453 / 813 / 1,299 |
+| Staff class roster | 134 / 513 / 1,333 | 440 / 810 / 1,140 |
+| Report Studio catalog | 149 / 537 / 965 | 453 / 833 / 1,256 |
+| Student registration, review and confirm (write) | 1,115 / 1,801 / 3,301 | 1,689 / 2,260 / 3,526 |
+
+Every read met the 1.0 s p95 budget at both levels. The registration write met its 2.0 s budget at 25 users and missed it at 50 (2.26 s). That is the term lock described under the rush below. No request failed. Every confirmed registration was recorded once and billed exactly.
+
+PostgreSQL, 3,000 students, 6 server workers:
+
+| Route | 25 users p50 / p95 / max | 50 users p50 / p95 / max | Mean server time (statements) |
+| --- | --- | --- | --- |
+| Student registration page | 1,622 / 2,618 / 3,302 | 3,710 / 5,104 / 6,011 | 360 ms (14) |
+| Registration context | 1,592 / 2,487 / 2,929 | 3,584 / 4,708 / 6,438 | 286 ms (4) |
+| Account context | 1,688 / 2,698 / 3,602 | 3,602 / 5,004 / 7,695 | 331 ms (20) |
+| Timetable | 1,580 / 2,486 / 3,803 | 3,469 / 4,715 / 7,996 | 250 ms (16) |
+| Unofficial transcript | 2,095 / 3,211 / 3,388 | 4,197 / 5,205 / 7,313 | 788 ms (205) |
+| Staff student search | 1,423 / 2,705 / 3,704 | 3,414 / 4,400 / 6,192 | 197 ms (3) |
+| Staff class roster | 1,521 / 2,688 / 4,383 | 3,503 / 4,192 / 7,993 | 285 ms (19) |
+| Report Studio catalog | 1,690 / 2,498 / 3,010 | 3,502 / 4,594 / 5,604 | 284 ms (13) |
+| Student registration, review and confirm (write) | 5,127 / 6,596 / 6,770 | 8,678 / 10,690 / 11,294 | 1,026 ms (110) + 1,269 ms (267) |
+
+About 720 requests completed in each 60-second level, with no failures, and every confirmed registration was recorded once and billed exactly.
+
+On PostgreSQL the half-core database is the limit. Mean server time per request was 200 to 360 ms for most reads (790 ms for the transcript), about 50 ms of which was opening the connection. The system therefore saturated at about 12 requests a second, and with 25 or 50 people waiting the p95 is queueing time. The reads do not meet the budget in this container. See [sizing](supported-databases.md#sizing).
+
+### Registration rush
+
+`tests/Support/RegistrationRushWorker.php` processes start together on a file signal. Each runs its share of registrations, waitlist joins and drops against 200 sections that each have one or two seats and a FIFO waitlist. The pool is 2,000 students who each already hold one roomy section. A stale reviewed version is resubmitted up to three times, as a person would.
+
+| Engine | Workers | Operations | Wall time | Accepted | Refused | Storage errors | Latency p50 / p95 / max |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| MariaDB | 50 | 1,250 | 30.7 s (40.7 operations/s) | 297 registrations (295 distinct seats), 111 waitlist joins, 110 drops | 710 registrations and 22 waitlist joins: 586 domain refusals (section full, term limit) and 146 validation refusals | 0 | registrations 667 / 3,494 / 6,263 ms; waitlist joins 3,933 / 12,224 / 18,095 ms |
+| PostgreSQL | 8 (the 20-connection cap, with about 10 connections used by other services) | 624 | 30.9 s (20.2 operations/s) | 263 registrations (262 distinct seats), 36 waitlist joins, 63 drops | 234 registrations and 28 waitlist joins: 208 domain refusals and 54 validation refusals | 0 | registrations 340 / 897 / 1,802 ms; waitlist joins 1,103 / 2,265 / 2,550 ms |
+
+Both engines kept every invariant. No section was oversold, no student held a seat twice, and every final-seat enrollment matched a distinct accepted registration. Balances equalled section fees, and every refusal was a clean domain or validation refusal; no deadlock or lock timeout reached a person. Two accepted requests asked again for a seat the student already held. They returned the original registration without creating a second, so the test counts distinct seats.
+
+Accepted registrations ran at 11.4 a second on MariaDB with 50 workers and 8.5 a second on the half-core PostgreSQL with 8. Each registration takes an exclusive lock on its term's record (`SqlRegistrationWindowRepository`, `SqlEnrollmentLoadRepository`). That keeps the registration window and the load and drop policies from changing partway through a registration. It also commits every registration in a term one at a time, which is the cause of the multi-second p95 for registrations and the longer waits for waitlist joins. Changing that lock changes concurrency rules for policy publication, so it was not changed in this round; it is recorded as an open item.
+
+### Fixes
+
+| Problem | Fix | Before | After |
+| --- | --- | --- | --- |
+| The Report Studio catalog ran one permission query for every field of every dataset | `RelationalReportService::catalog()` decides each duty once per catalog. Which datasets and fields are shown does not change | 789 permission queries, 13.9 s server time per request (PostgreSQL, half core) | 13 queries, 0.21 s |
+| `SqlRecords::tableExists()` listed every table in the schema, about 375 rows from `information_schema`, on every call. Event-history adapters and projection verifiers call it on ordinary reads | One targeted lookup per call, still never cached, so a table created or dropped in the same process is seen at once | about 40 ms per call on PostgreSQL; transcript view 670 ms database time | about 2 ms; transcript view 245 ms |
+
+Regression tests: `RelationalReportTest::testTheCatalogDecidesEachDutyOnceAndStillHidesUngrantedSources` fails on the previous code; `tests/Unit/SqlRecordsTableExistsTest.php` checks case-insensitive matching, base tables only and later schema changes.
+
 ### Still open
 
-Round 2 measures a reference institution: a registration rush, term-sized cohorts, reporting and export limits at volume, and web response times, then fixes what that finds.
+- Registrations within one term are committed one at a time behind the term lock, giving about 8 to 11 accepted registrations a second and multi-second waits under a 50-person rush.
+- Transcript batch, census, enrollment-load and standing runs at reference volume, and reads over long multi-term records at this size.
+- The unofficial transcript still runs about 200 statements for a four-course record. The student registration review and confirm run about 110 and 210 to 440. They met the budgets here; they grow with record length.
 
 ## Run the selected cases
 

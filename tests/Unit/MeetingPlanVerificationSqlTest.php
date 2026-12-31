@@ -32,6 +32,7 @@ final class MeetingPlanVerificationSqlTest extends TestCase
         $course = EntityId::generate();
         $term = EntityId::generate();
         $captured = [];
+        $schemaLookups = 0;
         $pdo = $this->createStub(PDO::class);
         $pdo->method('getAttribute')->willReturn($driver);
         $pdo->method('inTransaction')->willReturn(false);
@@ -39,11 +40,19 @@ final class MeetingPlanVerificationSqlTest extends TestCase
             string $query
         ) use (
             &$captured,
+            &$schemaLookups,
             $section,
             $course,
             $term
         ): PDOStatement {
             $statement = $this->createStub(PDOStatement::class);
+            if (str_contains($query, 'information_schema') || str_contains($query, 'sqlite_master')) {
+                // SqlRecords::tableExists(): one targeted schema lookup; no legacy event_store table here.
+                ++$schemaLookups;
+                $statement->method('execute')->willReturn(true);
+                $statement->method('fetchColumn')->willReturn(false);
+                return $statement;
+            }
             $statement->method('execute')->willReturnCallback(static function (
                 array $values
             ) use (
@@ -79,6 +88,7 @@ final class MeetingPlanVerificationSqlTest extends TestCase
         $history->expects(self::once())->method('page')->willReturn(new EventPage([], null, 0));
         $result = new SqlMeetingPlanVerifier(new SqlRecords($database), $history)->verify($section);
         self::assertSame('observed_empty', $result->status);
+        self::assertGreaterThan(0, $schemaLookups);
         self::assertCount(12, $captured);
         foreach ($captured as [$query, $values]) {
             self::assertStringStartsWith('SELECT', $query);

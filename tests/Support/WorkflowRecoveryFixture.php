@@ -198,6 +198,30 @@ final class WorkflowRecoveryFixture
         return $index;
     }
 
+    /**
+     * The private connection frame for an opt-in load measurement's own bounded worker processes. It carries the
+     * same fictional keys as the recovery workers; callers pass it through stdin only, never arguments or output.
+     */
+    public function workerFrame(int $worker): array
+    {
+        return [
+            'path' => $this->path,
+            'native' => $this->native?->workerSettings(),
+            'history' => EventStoreFixture::config($this->sis->connection->queryBuilder())
+                ->getConfigKey('event_history'),
+            'cipher_key' => $this->cipherKey,
+            'actor' => $this->sis->access->actor->value,
+            'now' => $this->sis->clock->now()->format(DATE_ATOM),
+            'timezone' => $this->sis->clock->now()->getTimezone()->getName(),
+            'worker' => $worker,
+        ];
+    }
+
+    public function directory(): string
+    {
+        return $this->directory;
+    }
+
     public function send(int $worker, string $message): void
     {
         $this->workers[$worker]['input']->write($message . "\n");
