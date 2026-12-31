@@ -423,6 +423,11 @@ final class GraduateRegistrationTest extends TestCase
         );
     }
 
+    /**
+     * A registration holds the graduate policy counter shared until it commits, so a publication waits for it. A
+     * publication attempted inside the registration's own transaction would upgrade that shared lock, which can
+     * deadlock against other registrations; it is refused, and the registration rolls back every effect.
+     */
     public function testPolicyChangeAtTheFinalRegistrationAuditRollsBackEveryEffect(): void
     {
         $f = $this->fixture();
@@ -443,7 +448,11 @@ final class GraduateRegistrationTest extends TestCase
         try {
             $s->courseRegistrationService($audit)->register($f->student, $f->target->section->id, true);
             self::fail("A final policy change left an enrollment behind.");
-        } catch (ValidationException) {
+        } catch (\LogicException $error) {
+            self::assertSame(
+                'An exclusive lock was requested on a row this transaction holds shared.',
+                $error->getMessage(),
+            );
             self::assertSame($before, \EventStoreFixture::historyDigest($s->sql));
             self::assertNull($s->registration->enrollment($f->student, $f->target->section->id));
             self::assertSame($version, $s->graduatePolicies()->view()["version"]);

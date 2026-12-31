@@ -20,9 +20,19 @@ final readonly class SqlGraduateRegistrationPolicyState implements GraduateRegis
     }
     public function current(): int
     {
-        $row =
-        $this->sql->current("sis_graduate_registration_policy_state", GraduateRegistrationPolicy::ID) ??
-        throw new CorruptHistoryException();
+        return $this->version(
+            $this->sql->current("sis_graduate_registration_policy_state", GraduateRegistrationPolicy::ID),
+        );
+    }
+    public function shared(): int
+    {
+        return $this->version(
+            $this->sql->currentShared("sis_graduate_registration_policy_state", GraduateRegistrationPolicy::ID),
+        );
+    }
+    private function version(?array $row): int
+    {
+        $row ??= throw new CorruptHistoryException();
         $version = filter_var($row["version"], FILTER_VALIDATE_INT);
         if ($version === false || $version < 0 || $version > 2000) {
             throw new CorruptHistoryException();

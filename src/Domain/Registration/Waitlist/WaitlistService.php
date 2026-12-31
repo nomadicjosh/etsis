@@ -1171,7 +1171,8 @@ final readonly class WaitlistService
     }
     private function lock(EntityId $student, EntityId $section): void
     {
-        $this->roles->lock();
+        // Student requests share the access state; a role change takes it exclusively and waits for them.
+        $this->roles->share();
         $this->registration->lockStudent($student);
         $this->registration->lockPerson($this->admissions->student($student)->personId);
         $this->registration->lockSection($section);

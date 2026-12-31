@@ -118,22 +118,51 @@ final readonly class SqlRecords
     /** Acquire a current row lock within the caller's transaction, without a premature snapshot read. */
     public function lock(string $table, string $id, string $column, string $identityColumn = 'id'): void
     {
-        $field = $this->quote($column);
-        $driver = (string) $this->db->getConnection()->pdo->getAttribute(PDO::ATTR_DRIVER_NAME);
-        $quoted = $this->quote($table);
-        $key = $this->quote($identityColumn);
-        if ($driver === 'sqlite') {
-            // SQLite needs a write before the read; the other engines supply row locking reads.
-            $this->execute("UPDATE $quoted SET $field = $field WHERE $key = ?", [$id]);
-        }
-        if ($this->fetch(SqlRowLock::select($quoted, $key, $driver), [$id]) === []) {
-            throw new RecordNotFoundException('Record not found.');
-        }
+        $this->lockRow($table, $id, $column, $identityColumn, false);
+    }
+
+    /**
+     * Acquire a shared row lock within the caller's transaction: other readers of the row proceed together, and a
+     * writer's exclusive lock waits until they commit. Use it for a policy or setting a decision reads but does not
+     * change. Never request the exclusive lock on the same row later in that transaction; that is refused.
+     */
+    public function share(string $table, string $id, string $column, string $identityColumn = 'id'): void
+    {
+        $this->lockRow($table, $id, $column, $identityColumn, true);
     }
 
     /** Current row for a decision already in a transaction; ordinary reads acquire no write lock.
      * @return array<string,mixed>|null */
     public function current(string $table, string $id, string $identityColumn = 'id'): ?array
+    {
+        return $this->currentRow($table, $id, $identityColumn, false);
+    }
+
+    /** Current row under a shared lock, for a policy row the decision reads but does not change.
+     * @return array<string,mixed>|null */
+    public function currentShared(string $table, string $id, string $identityColumn = 'id'): ?array
+    {
+        return $this->currentRow($table, $id, $identityColumn, true);
+    }
+
+    private function lockRow(string $table, string $id, string $column, string $identityColumn, bool $shared): void
+    {
+        $field = $this->quote($column);
+        $driver = (string) $this->db->getConnection()->pdo->getAttribute(PDO::ATTR_DRIVER_NAME);
+        $quoted = $this->quote($table);
+        $key = $this->quote($identityColumn);
+        $this->recordLock($table, $identityColumn, $id, $shared);
+        if ($driver === 'sqlite') {
+            // SQLite needs a write before the read; the other engines supply row locking reads.
+            $this->execute("UPDATE $quoted SET $field = $field WHERE $key = ?", [$id]);
+        }
+        if ($this->fetch(SqlRowLock::select($quoted, $key, $driver, shared: $shared), [$id]) === []) {
+            throw new RecordNotFoundException('Record not found.');
+        }
+    }
+
+    /** @return array<string,mixed>|null */
+    private function currentRow(string $table, string $id, string $identityColumn, bool $shared): ?array
     {
         if (!$this->db->getConnection()->pdo->inTransaction()) {
             return $this->rows($table, [$identityColumn => $id], 1)[0] ?? null;
@@ -141,11 +170,39 @@ final readonly class SqlRecords
         $quoted = $this->quote($table);
         $key = $this->quote($identityColumn);
         $driver = $this->driver();
+        $this->recordLock($table, $identityColumn, $id, $shared);
         if ($driver === 'sqlite') {
             $this->execute("UPDATE $quoted SET $key = $key WHERE $key = ?", [$id]);
         }
-        // The unique key bounds this result to one row; do not append LIMIT after FOR UPDATE.
-        return $this->fetch(SqlRowLock::select($quoted, $key, $driver, allColumns: true), [$id])[0] ?? null;
+        // The unique key bounds this result to one row; do not append LIMIT after a locking clause.
+        return $this->fetch(
+            SqlRowLock::select($quoted, $key, $driver, allColumns: true, shared: $shared),
+            [$id],
+        )[0] ?? null;
+    }
+
+    /**
+     * Two transactions that both hold a shared lock and then both ask for the exclusive one deadlock, so a row
+     * share-locked in this transaction is never upgraded. An exclusive lock already held also covers later reads.
+     */
+    private function recordLock(string $table, string $identityColumn, string $id, bool $shared): void
+    {
+        $scope = PortableTransactions::scope($this->db->getConnection()->pdo);
+        if ($scope === null) {
+            return;
+        }
+        $row = $table . '.' . $identityColumn . '=' . $id;
+        if (isset($scope->exclusive[$row])) {
+            return;
+        }
+        if ($shared) {
+            $scope->shared[$row] = true;
+            return;
+        }
+        if (isset($scope->shared[$row])) {
+            throw new \LogicException('An exclusive lock was requested on a row this transaction holds shared.');
+        }
+        $scope->exclusive[$row] = true;
     }
 
     /**

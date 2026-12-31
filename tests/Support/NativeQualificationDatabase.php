@@ -513,8 +513,12 @@ final class NativeQualificationDatabase
 
     private static function connect(#[\SensitiveParameter] array $settings): PdoConnection
     {
-        $connection = ($settings['driver'] ?? null) === 'pdo_pgsql'
-        ? new \Infrastructure\Persistence\PostgresConnection($settings) : DriverConnection::make($settings);
+        $connection = match ($settings['driver'] ?? null) {
+            'pdo_pgsql' => new \Infrastructure\Persistence\PostgresConnection($settings),
+            // The application's MariaDB/MySQL session settings, including READ COMMITTED isolation.
+            'pdo_mysql' => new \Infrastructure\Persistence\MysqlConnection($settings),
+            default => DriverConnection::make($settings),
+        };
         if (!$connection instanceof PdoConnection) {
             throw new LogicException('Native qualification requires PDO.');
         }

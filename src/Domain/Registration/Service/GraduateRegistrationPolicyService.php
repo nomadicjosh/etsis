@@ -76,7 +76,8 @@ final readonly class GraduateRegistrationPolicyService
     }
     private function checkedPolicy(HistoryReadBudget $budget): GraduateRegistrationPolicy
     {
-        $counter = $this->state->current();
+        // Readers share the counter row; publication's exclusive lock waits for registrations in progress.
+        $counter = $this->state->shared();
         $root = $this->restore($budget);
         if ($root->playhead() !== $counter) {
             throw new ConcurrentModificationException(
@@ -117,7 +118,7 @@ final readonly class GraduateRegistrationPolicyService
                 $this->assertOperation(new EntityId($current['publication_id']));
             }
             if (
-                $current['version'] !== $this->state->current()
+                $current['version'] !== $this->state->shared()
                 || $head->hash !== $this->history->latest($this->stream())?->hash
             ) {
                 throw new ConcurrentModificationException(\Codefy\Framework\Helpers\trans(

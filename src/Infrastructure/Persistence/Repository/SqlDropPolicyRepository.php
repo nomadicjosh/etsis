@@ -18,7 +18,8 @@ final readonly class SqlDropPolicyRepository implements DropPolicyRepository
     }
     public function calendar(EntityId $term, ?EntityId $section = null): array
     {
-        $calendar = $this->sql->current("sis_terms", $term->value) ??
+        // A shared read: drops read the calendar together, and a publisher already holds the term exclusively.
+        $calendar = $this->sql->currentShared("sis_terms", $term->value) ??
         throw new \Domain\Shared\Exception\RecordNotFoundException();
         if ($section !== null) {
             $row = $this->sql->one('sis_sections', ['id' => $section->value]);
@@ -37,9 +38,15 @@ final readonly class SqlDropPolicyRepository implements DropPolicyRepository
         $this->sql->lock("sis_terms", $term->value, "id");
         $this->calendar($term);
     }
+    public function shareTerm(EntityId $term): void
+    {
+        $this->sql->share("sis_terms", $term->value, "id");
+        $this->calendar($term);
+    }
     public function find(EntityId $term, ?EntityId $section = null): ?array
     {
-        $r = $this->sql->current(
+        // Shared: publishers change these rows only while holding the term exclusively, after every reader commits.
+        $r = $this->sql->currentShared(
             $section === null ? "sis_term_drop_policies" : 'sis_section_drop_policies',
             ($section ?? $term)->value,
             $section === null ? "term_id" : 'section_id',

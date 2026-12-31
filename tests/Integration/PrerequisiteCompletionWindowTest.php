@@ -500,7 +500,13 @@ final class PrerequisiteCompletionWindowTest extends TestCase
         try {
             $s->courseRegistrationService($audit)->register($student, $target->id);
             self::fail('A final offering-date change committed academic or financial facts.');
-        } catch (ConcurrentModificationException) {
+        } catch (\LogicException $error) {
+            // The registration holds the term shared; an amendment inside its own transaction cannot take it
+            // exclusively. A concurrent amendment waits for the registration instead. Both roll back here.
+            self::assertSame(
+                'An exclusive lock was requested on a row this transaction holds shared.',
+                $error->getMessage(),
+            );
             self::assertSame($before, array_map($s->sql->rows(...), $tables));
         }
     }

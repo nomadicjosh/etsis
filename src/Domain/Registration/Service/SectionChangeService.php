@@ -479,7 +479,7 @@ final readonly class SectionChangeService
             $this->repository->lockSection($section);
         }
         $this->repository->lockCourse($routing["course"]);
-        $this->policies->lockTerm($routing["term"]);
+        $this->policies->shareTerm($routing["term"]);
         $this->verifyRouting($selection, $routing);
     }
 

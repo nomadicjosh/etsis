@@ -199,6 +199,7 @@ final class ReferenceInstitutionLoadTest extends TestCase
 
         $this->reports($s, $students, $students * $per, $totals["balance_minor"]);
         $this->taxForms($s, $students);
+        $this->termRuns($s, $people, $students);
         if (getenv("ETSIS_REFERENCE_WEB") === "1") {
             $this->web($s, $people, $sections, $plan);
         }
@@ -290,6 +291,117 @@ final class ReferenceInstitutionLoadTest extends TestCase
         self::report("tax_form_figures", ["year" => $year, "pages" => $pages, "students" => $items,
             "seconds" => round(microtime(true) - $begin, 1), "page_ms" => self::percentiles($pageTimes)]);
         self::assertLessThanOrEqual($students, $items);
+    }
+
+    /**
+     * The term-wide background runs at cohort size: census (which records each student's enrollment load at the
+     * census moment; there is no separate term-wide load job), the standing recheck run that registrations queue,
+     * and a sequential batch of unofficial transcripts. Each must finish exactly or refuse cleanly.
+     */
+    private function termRuns(SisFixture $s, array $people, int $students): void
+    {
+        $s->access->staff = true;
+        $census = new \Domain\Student\Service\TermCensusService(
+            new \Infrastructure\Persistence\Repository\SqlTermCensusRepository($s->sql),
+            new \Infrastructure\Persistence\Repository\SqlEnrollmentLoadRepository($s->sql),
+            $s->loadPolicies(),
+            $s->registration,
+            $s->enrollmentLedger(),
+            $s->academicCredits(),
+            $s->access,
+            $s->transactions,
+            $s->audit,
+            $s->clock,
+        );
+        // Two days after registration: the census day (the day after registration) has ended, so it may be recorded.
+        $s->clock->time = $s->clock->now()->modify("+2 days");
+        $census->saveDate($s->term, $s->clock->now()->modify("-1 day")->format("Y-m-d"), 0);
+        $begin = microtime(true);
+        $batches = [];
+        $examined = 0;
+        $published = 0;
+        do {
+            $started = microtime(true);
+            $result = $census->run(500);
+            $batches[] = (microtime(true) - $started) * 1000;
+            $examined += $result["examined"];
+            $published += $result["published"];
+        } while ($published === 0 && $result["examined"] > 0 && count($batches) < 1000);
+        $snapshot = $s->sql->rows("sis_term_census_snapshots", ["term_id" => $s->term->value])[0] ?? [];
+        $statuses = [];
+        foreach (
+            $s->connection->pdo->query("SELECT status, COUNT(*) AS n FROM sis_term_census_enrollments "
+            . "GROUP BY status")->fetchAll(PDO::FETCH_ASSOC) as $row
+        ) {
+            $statuses[$row["status"]] = (int) $row["n"];
+        }
+        // The fictional students have no primary program, so each census row awaits review rather than counting.
+        self::report("census", ["students" => $examined, "batches" => count($batches),
+            "seconds" => round(microtime(true) - $begin, 1), "batch_ms" => self::percentiles($batches),
+            "status" => $snapshot["status"] ?? null, "rows" => $statuses]);
+        self::assertSame(1, $published);
+        self::assertSame("complete", $snapshot["status"] ?? null);
+        self::assertSame($students, $examined);
+        self::assertSame($students, array_sum($statuses));
+        self::assertSame($statuses["counted"] ?? 0, (int) $snapshot["headcount"]);
+
+        $history = EventStoreFixture::history($s->connection->queryBuilder());
+        $standing = new \Domain\Student\Service\StandingCorrectionReviewService(
+            new \Infrastructure\Persistence\Repository\SqlStandingCorrectionReviewRepository($s->sql),
+            $s->standingLedger(),
+            new \Infrastructure\Persistence\Repository\SqlStudentStandingRepository($s->sql),
+            $s->academicInputs($s->requirementsReader()),
+            new \Domain\DegreeAudit\Service\RetainedAttemptReader(
+                new \Domain\Registration\Service\RetainedSectionReader($history)
+            ),
+            new \Domain\DegreeAudit\Service\AcademicPolicyEvaluator(),
+            new \Infrastructure\Persistence\Repository\SqlStudentRecordRepository($s->sql),
+            $s->access,
+            $s->transactions,
+            $s->audit,
+            $s->clock,
+            $s->standingService(),
+            $s->dropCipher,
+            $s->admissions,
+        );
+        $queued = (int) $s->connection->pdo->query("SELECT COUNT(DISTINCT student_id) FROM sis_standing_rechecks")
+            ->fetchColumn();
+        $begin = microtime(true);
+        $batches = [];
+        $totals = ["students" => 0, "opened" => 0, "refreshed" => 0, "closed" => 0, "failed" => 0];
+        do {
+            $started = microtime(true);
+            $result = $standing->run(500);
+            $batches[] = (microtime(true) - $started) * 1000;
+            foreach ($result as $key => $count) {
+                $totals[$key] += $count;
+            }
+        } while ($result["students"] > 0 && $result["failed"] === 0 && count($batches) < 1000);
+        $left = (int) $s->connection->pdo->query("SELECT COUNT(*) FROM sis_standing_rechecks")->fetchColumn();
+        self::report("standing_rechecks", ["queued_students" => $queued, "batches" => count($batches),
+            "seconds" => round(microtime(true) - $begin, 1), "batch_ms" => self::percentiles($batches),
+            "result" => $totals, "left" => $left]);
+        self::assertSame(0, $totals["failed"]);
+        self::assertSame($queued, $totals["students"]);
+        self::assertSame(0, $left);
+
+        // Unofficial transcripts one after another, as a registrar printing a batch would request them.
+        require_once dirname(__DIR__) . "/Support/CampusFixture.php";
+        require_once dirname(__DIR__) . "/Support/TranscriptFixture.php";
+        $transcripts = new \TranscriptFixture(new \CampusFixture($s))->service();
+        $count = min(count($people), self::setting("TRANSCRIPTS", 500, 1, 50000));
+        $begin = microtime(true);
+        $times = [];
+        $bytes = 0;
+        foreach (array_slice($people, 0, $count) as $person) {
+            $started = microtime(true);
+            $bytes += strlen($transcripts->unofficial(new EntityId($person["student"]), true, false));
+            $times[] = (microtime(true) - $started) * 1000;
+        }
+        self::report("transcripts", ["students" => $count, "seconds" => round(microtime(true) - $begin, 1),
+            "transcript_ms" => self::percentiles($times), "kib" => round($bytes / 1024),
+            "peak_mib" => round(memory_get_peak_usage() / 1048576)]);
+        self::assertGreaterThan(0, $bytes);
     }
 
     /** Serve the reference database through the real router and drive concurrent signed-in readers. */

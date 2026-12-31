@@ -120,6 +120,11 @@ final class RegistrationCompletionBoundaryTest extends TestCase
         return $facts;
     }
 
+    /**
+     * The registration holds its term and window shared until it commits, so a concurrent publication waits for it
+     * (RegistrationConcurrencyTest covers that on native engines). Publishing inside the registration's own
+     * transaction would upgrade those shared locks; it is refused, and every effect of both rolls back.
+     */
     public function testPolicyPublicationDuringCompletionRollsBackEnrollmentCreditChargeAndTheNestedPolicyChange(): void
     {
         $s = new SisFixture();
@@ -135,7 +140,11 @@ final class RegistrationCompletionBoundaryTest extends TestCase
         try {
             $this->service($s, $audit)->register($student->id, $section->id, true);
             self::fail('Registration completed against a policy that changed during its final audit.');
-        } catch (ConcurrentModificationException) {
+        } catch (\LogicException $error) {
+            self::assertSame(
+                'An exclusive lock was requested on a row this transaction holds shared.',
+                $error->getMessage(),
+            );
             self::assertSame($before, $this->facts($s));
             self::assertSame($priorWindow, $s->sql->rows('sis_reg_windows'));
         }

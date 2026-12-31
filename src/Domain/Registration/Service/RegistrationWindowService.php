@@ -48,8 +48,9 @@ final readonly class RegistrationWindowService
         EntityId $term,
         RegistrationWindow $read,
     ): RegistrationWindow {
-        $this->records->lock($term);
-        $state = $this->state($term);
+        // Registrations in a term read its window together; publishing it takes the exclusive lock and waits.
+        $this->records->share($term);
+        $state = $this->state($term, true);
         $current =
         $state["window"] ??
         throw new RecordNotFoundException(
@@ -478,10 +479,10 @@ final readonly class RegistrationWindowService
             "timezone" => $this->clock->now()->getTimezone()->getName(),
         ]);
     }
-    private function state(EntityId $term): array
+    private function state(EntityId $term, bool $shared = false): array
     {
         $calendar = $this->records->term($term);
-        $row = $this->records->current($term);
+        $row = $shared ? $this->records->currentShared($term) : $this->records->current($term);
         $head = $this->history->latest(self::stream($term));
         $window = null;
         if ($row !== null) {

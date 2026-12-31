@@ -422,7 +422,7 @@ final readonly class CourseDropService
             $this->registration->lockCourse($id);
         }
         foreach ($routing['terms'] as $id) {
-            $this->policies->lockTerm($id);
+            $this->policies->shareTerm($id);
         }
         $this->verifyPlanRouting($selection, $routing);
     }
@@ -1099,7 +1099,7 @@ final readonly class CourseDropService
         $this->registration->lockPerson($routing["person"]);
         $this->registration->lockSection($section);
         $this->registration->lockCourse($routing["course"]);
-        $this->policies->lockTerm($routing["term"]);
+        $this->policies->shareTerm($routing["term"]);
         $this->authorize($student);
     }
     /** @return array<string, mixed> */

@@ -22,9 +22,17 @@ final readonly class SqlRegistrationWindowRepository implements RegistrationWind
     {
         $this->sql->lock("sis_terms", $term->value, "id");
     }
+    public function share(EntityId $term): void
+    {
+        $this->sql->share("sis_terms", $term->value, "id");
+    }
     public function current(EntityId $term): ?array
     {
         return $this->sql->current("sis_reg_windows", $term->value, "term_id");
+    }
+    public function currentShared(EntityId $term): ?array
+    {
+        return $this->sql->currentShared("sis_reg_windows", $term->value, "term_id");
     }
     public function publish(
         EntityId $term,

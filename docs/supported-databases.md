@@ -26,7 +26,8 @@ The minimum is the oldest release line its vendor still maintains; MySQL 8.0 rea
 **MariaDB and MySQL**
 
 - InnoDB tables and a database created with `CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`. The application connects with that collation, so the database default must match it; MySQL 8's own default, `utf8mb4_0900_ai_ci`, makes views that combine text from several tables fail with "Illegal mix of collations". Four-byte characters in names and messages must round-trip.
-- Strict SQL mode (`STRICT_TRANS_TABLES`, the default on current versions). The default `REPEATABLE READ` isolation is expected.
+- Strict SQL mode (`STRICT_TRANS_TABLES`, the default on current versions).
+- etsis sets `READ COMMITTED` isolation on each of its own connections, as PostgreSQL uses by default, so the server's default does not need to change. Under `REPEATABLE READ`, concurrent registrations deadlocked while recording their history. If binary logging is on, use `binlog_format=ROW` (MySQL 8's default) or `MIXED` (MariaDB's default); statement-based logging cannot record `READ COMMITTED` writes.
 - Give the application user rights on its own database only.
 - Backups use `mariadb-dump`/`mariadb` or `mysqldump`/`mysql` from the same server family.
 
@@ -62,8 +63,8 @@ These figures come from the [reference institution load test](native-workflow-qu
 
 **Registration periods**
 
-- Every registration in a term takes a short exclusive lock on that term's record, so the registration window and the term's load and drop policies cannot change partway through it. As a result, registrations within one term are committed one at a time. The test measured 11 accepted registrations a second during a 50-worker rush on MariaDB and 8.5 a second with 8 workers on the half-core PostgreSQL. With 50 students submitting at once, the 95th-percentile wait for a confirmed registration was 3.5 seconds. Nothing was oversold, duplicated or lost. Stagger registration start times by class or by cohort if a larger group will all register at the same minute.
-- Waitlist joins take longer during a rush because they wait behind registrations for the same section.
+- Registrations, drops and waitlist requests in a term share a lock on its record and on the policies they read. Publishing a registration window or a drop policy takes it exclusively and waits for decisions in progress. In a 50-worker rush on MariaDB the test accepted 20.6 registrations a second, with a 95th-percentile wait of 2.5 seconds for a confirmed registration and 1.1 seconds for a waitlist join. The half-core PostgreSQL with 8 workers accepted 10 a second. Nothing was oversold, duplicated or lost. The step that still runs one at a time is posting each charge to the general ledger. Stagger registration start times by class or by cohort if a much larger group will all register at the same minute.
+- Run the census (`sis:census:snapshot`) with its default batch of 100 while late registration is open. Each batch holds the term while it records, and a 500-student batch took up to 14 seconds on the half-core PostgreSQL.
 
 **Exports and reports**
 

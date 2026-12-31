@@ -23,7 +23,10 @@ interface AccessRepository
     public function anyoneCanManage(): bool;
     public function isSuper(string $userId): bool;
     public function anySuper(): bool;
+    /** Exclusive lock: changing roles, permissions or grants. */
     public function lock(): void;
+    /** Shared lock: a decision that depends on current access. Access changes wait for it. */
+    public function share(): void;
     public function requireUser(EntityId $user): void;
     public function roleNamed(string $name): AccessDefinition;
     public function definition(DefinitionKind $kind, EntityId $id): AccessDefinition;

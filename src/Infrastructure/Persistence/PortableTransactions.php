@@ -56,6 +56,12 @@ final class PortableTransactions
         }
     }
 
+    /** The joined transaction running on this connection, if one was opened here. */
+    public static function scope(PDO $pdo): ?TransactionScope
+    {
+        return self::$scopes[$pdo] ?? null;
+    }
+
     private static function rollBackIfActive(PDO $pdo): void
     {
         if ($pdo->inTransaction()) {

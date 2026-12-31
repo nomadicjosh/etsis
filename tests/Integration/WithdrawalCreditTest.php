@@ -232,7 +232,15 @@ final class WithdrawalCreditTest extends TestCase
             try {
                 $this->confirm($s, $review, $audit);
                 self::fail('An interrupted withdrawal succeeded: ' . $change);
-            } catch (\RuntimeException | \DomainException $e) {
+            } catch (\RuntimeException | \DomainException | \LogicException $e) {
+                // A withdrawal holds its term shared, so a publication inside its own transaction is refused rather
+                // than upgrading that lock; a concurrent publication waits for the withdrawal instead.
+                if ($change === 'policy') {
+                    self::assertSame(
+                        'An exclusive lock was requested on a row this transaction holds shared.',
+                        $e->getMessage(),
+                    );
+                }
                 self::assertSame($before, hash('sha256', serialize(array_map($s->sql->rows(...), $tables))), $change);
             }
         }

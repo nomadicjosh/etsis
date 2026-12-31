@@ -69,7 +69,79 @@ final class RegistrationConcurrencyTest extends TestCase
             self::assertCount(1, $f->sql->rows('sis_registration_decisions'));
             $accounts = $f->sql->rows('sis_student_accounts');
             self::assertCount(1, $accounts);
-            self::assertSame($commit ? 1250 : 1800, $f->accounts->get(new AccountId($accounts[0]['id']))->balance()->minor);
+            $balance = $f->accounts->get(new AccountId($accounts[0]['id']))->balance()->minor;
+            self::assertSame($commit ? 1250 : 1800, $balance);
+        } finally {
+            $r->close();
+        }
+    }
+
+    /**
+     * Registrations share the term lock: another registration's window check proceeds while one is still open, and
+     * publishing a new window waits until it commits. Registrations after the publication use the new window.
+     */
+    public function testAWindowPublicationWaitsForARegistrationInProgressWhileOtherRegistrationsProceed(): void
+    {
+        $r = new WorkflowRecoveryFixture();
+        try {
+            $f = $r->sis;
+            if ($f->sql->driver() === 'sqlite') {
+                self::markTestSkipped('SQLite serializes writers at the database; run with native qualification.');
+            }
+            $one = $f->student();
+            $two = $f->student();
+            $first = $f->section(20, 1250);
+            $second = $f->section(20, 1800);
+            $windows = $f->windowPolicies();
+            $review = $windows->review(
+                $f->term,
+                new \Domain\Registration\RegistrationWindow(
+                    new \Domain\Shared\ValueObject\DateRange(
+                        $f->clock->now()->modify('-1 day'),
+                        $f->clock->now()->modify('+1 day'),
+                    ),
+                    4,
+                ),
+                0,
+                'Fictional reviewed registration window.',
+            );
+            $worker = $r->start('register', [
+                'student' => $one->id->value,
+                'section' => $first->id->value,
+            ], 'registration.created');
+            $r->send($worker, 'go');
+            $r->await($worker, 'staged');
+            $pdo = $f->connection->pdo;
+            $pdo->exec($f->sql->driver() === 'pgsql'
+                ? "SET lock_timeout = '1s'" : 'SET SESSION innodb_lock_wait_timeout = 1');
+            // Another registration's window check shares the term with the one in progress.
+            $started = microtime(true);
+            $checked = $f->transactions->run(
+                static fn () => $windows->checked($f->term, $f->registration->window($f->term)),
+            );
+            self::assertSame(5, $checked->courseLimit);
+            self::assertLessThan(0.9, microtime(true) - $started, 'A registration waited for another one.');
+            // Publication needs the term exclusively, so it waits for the registration in progress.
+            try {
+                $windows->publish($f->term, $review['review_token']);
+                self::fail('The window was published while a registration that read it was still open.');
+            } catch (\PDOException $error) {
+                self::assertTrue(
+                    ($error->errorInfo[0] ?? null) === '55P03' || (int) ($error->errorInfo[1] ?? 0) === 1205,
+                    'Expected a lock wait timeout.',
+                );
+            }
+            self::assertSame([], $f->sql->rows('sis_reg_windows', ['policy_version' => 1]));
+            $r->send($worker, 'continue');
+            self::assertSame('accepted', $r->result($worker)['state']);
+            $published = $windows->publish($f->term, $review['review_token']);
+            $later = $f->service->register($two->id, $second->id, true);
+            $history = new \Domain\Registration\ValueObject\EnrollmentHistoryId($later->id->value);
+            $stored = iterator_to_array(\EventStoreFixture::framework($f->connection->queryBuilder())
+                ->getAggregateHistoryFor($history))[0];
+            self::assertSame($published['publication_id'], $stored->metaParam('registration_window')['publication_id']);
+            self::assertSame(4, $stored->payload()['eligibility']['course_limit']);
+            self::assertCount(2, $f->sql->rows('sis_enrollments'));
         } finally {
             $r->close();
         }

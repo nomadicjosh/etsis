@@ -208,6 +208,11 @@ final readonly class SqlAccessRepository implements AccessRepository
         $this->sql->lock('sis_access_state', '00000000000000000000000000', 'id');
     }
 
+    public function share(): void
+    {
+        $this->sql->share('sis_access_state', '00000000000000000000000000', 'id');
+    }
+
     public function requireUser(EntityId $user): void
     {
         $id = $this->sql->quote('user_id');

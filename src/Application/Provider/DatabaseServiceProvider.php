@@ -9,6 +9,7 @@ use Codefy\Framework\Support\CodefyServiceProvider;
 use Qubus\Expressive\Database;
 use Qubus\Expressive\Connection;
 use Qubus\Expressive\Connection\DriverConnection;
+use Infrastructure\Persistence\MysqlConnection;
 use Infrastructure\Persistence\SqliteConnection;
 use Infrastructure\Persistence\PostgresConnection;
 
@@ -30,6 +31,10 @@ class DatabaseServiceProvider extends CodefyServiceProvider
             if (is_array($settings) && in_array($settings['driver'] ?? null, ['pgsql', 'pdo_pgsql'], true)) {
                 $settings['driver'] = 'pdo_pgsql';
                 return new PostgresConnection($settings);
+            }
+            if (is_array($settings) && in_array($settings['driver'] ?? null, ['mysql', 'pdo_mysql'], true)) {
+                $settings['driver'] = 'pdo_mysql';
+                return new MysqlConnection($settings);
             }
             return DriverConnection::make($settings);
         });

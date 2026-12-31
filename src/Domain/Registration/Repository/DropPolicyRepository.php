@@ -10,7 +10,10 @@ interface DropPolicyRepository
 {
     /** @return array<string, mixed> */
     public function calendar(EntityId $term, ?EntityId $section = null): array;
+    /** Exclusive lock: publishing a term or section drop policy. */
     public function lockTerm(EntityId $term, ?EntityId $section = null): void;
+    /** Shared term lock: a drop or section change that reads the policy. Publication waits for it. */
+    public function shareTerm(EntityId $term): void;
     /** @return array<string, mixed>|null */
     public function find(EntityId $term, ?EntityId $section = null): ?array;
     /** @param list<array{through: ?string, grade_code: string}> $windows
