@@ -19,7 +19,9 @@ final readonly class PhpConsoleLauncher implements ConsoleLauncher
     public function ready(): bool
     {
         return str_starts_with($this->binary, '/') && !str_contains($this->binary, "\0")
-        && !str_contains($this->binary, '://') && is_file($this->binary) && is_executable($this->binary)
+        && !str_contains($this->binary, '://')
+        && \Infrastructure\Backup\PrivateBackupPaths::reachable($this->binary)
+        && is_file($this->binary) && is_executable($this->binary)
         && !str_contains(strtolower(basename($this->binary)), 'fpm') && is_file($this->project . '/codex');
     }
 

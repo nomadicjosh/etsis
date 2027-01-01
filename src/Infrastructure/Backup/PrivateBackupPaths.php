@@ -26,6 +26,10 @@ final readonly class PrivateBackupPaths
         }
         $current = $path;
         for ($depth = 0; $depth < 128; $depth++) {
+            if (!self::reachable($current)) {
+                // open_basedir hides this parent and everything above it from PHP, so no request can use it.
+                return;
+            }
             if (is_link($current)) {
                 throw new RuntimeException(
                     "Symbolic backup paths are unavailable.",
@@ -37,6 +41,26 @@ final readonly class PrivateBackupPaths
             $current = dirname($current);
         }
         throw new RuntimeException("Backup path depth exceeds its allowance.");
+    }
+
+    /**
+     * Whether PHP's open_basedir lets this process inspect the path.
+     *
+     * Ambiguous cases count as unreachable, so a check stops early instead of raising a warning.
+     */
+    public static function reachable(string $path): bool
+    {
+        $allowed = (string) ini_get('open_basedir');
+        if ($allowed === '') {
+            return true;
+        }
+        foreach (explode(PATH_SEPARATOR, $allowed) as $entry) {
+            if ($entry !== '' && str_starts_with($entry, '/') && str_starts_with($path, $entry)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     public function directory(string $path): void
