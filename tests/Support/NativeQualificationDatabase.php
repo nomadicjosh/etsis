@@ -105,7 +105,7 @@ final class NativeQualificationDatabase
                 $server['username'] = $control['username'];
                 $server['password'] = $control['password'];
                 $this->server = self::connect($server);
-                $this->server->pdo->exec('CREATE DATABASE "' . $this->name . '" OWNER "' .
+                self::controlStatement($this->server, 'CREATE DATABASE "' . $this->name . '" OWNER "' .
                     $this->settings['username'] . '" TEMPLATE template0');
             } else {
                 $server['dsn'] = preg_replace('/;dbname=[^;]+/', '', $server['dsn']);
@@ -511,6 +511,28 @@ final class NativeQualificationDatabase
         return $connection;
     }
 
+    /**
+     * PostgreSQL's CREATE DATABASE and DROP DATABASE write and remove a whole database's files, and each waits for
+     * forced writes; on a slow disk that can pass the 5-second read guard. An interrupted DROP leaves the database
+     * marked invalid and an interrupted CREATE fails the fixture, so both get this longer bound. Lock waits stay
+     * limited by the connection's lock_timeout.
+     */
+    public const string CONTROL_STATEMENT_TIMEOUT = '120s';
+
+    private static function controlStatement(PdoConnection $server, string $statement): void
+    {
+        if ($server->pdo->getAttribute(PDO::ATTR_DRIVER_NAME) !== 'pgsql') {
+            $server->pdo->exec($statement);
+            return;
+        }
+        $server->pdo->exec("SET statement_timeout = '" . self::CONTROL_STATEMENT_TIMEOUT . "'");
+        try {
+            $server->pdo->exec($statement);
+        } finally {
+            $server->pdo->exec("SET statement_timeout = '5s'");
+        }
+    }
+
     private static function connect(#[\SensitiveParameter] array $settings): PdoConnection
     {
         $connection = match ($settings['driver'] ?? null) {
@@ -559,18 +581,8 @@ final class NativeQualificationDatabase
         $this->server ??= self::connect($this->controlSettings
             ?? throw new LogicException('Preserve the private native cleanup connection settings.'));
         $quote = $this->driver === 'pgsql' ? '"' : '`';
-        // PostgreSQL marks an interrupted DROP invalid. Allow its bounded filesystem cleanup more than a read query.
-        if ($this->driver === 'pgsql') {
-            $this->server->pdo->exec("SET statement_timeout = '15s'");
-        }
-        try {
-            $this->server->pdo->exec('DROP DATABASE ' . $quote . $this->name . $quote .
-                ($this->driver === 'pgsql' ? ' WITH (FORCE)' : ''));
-        } finally {
-            if ($this->driver === 'pgsql') {
-                $this->server->pdo->exec("SET statement_timeout = '5s'");
-            }
-        }
+        self::controlStatement($this->server, 'DROP DATABASE ' . $quote . $this->name . $quote .
+            ($this->driver === 'pgsql' ? ' WITH (FORCE)' : ''));
         $this->created = false;
         $this->database = $this->server = null;
         $this->settings = [];

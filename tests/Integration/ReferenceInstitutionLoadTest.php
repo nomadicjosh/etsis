@@ -10,6 +10,7 @@ use Domain\Finance\Service\TaxFormFiguresService;
 use Domain\Person\Service\PersonSsnReader;
 use Domain\Registration\Section;
 use Domain\Reporting\Service\ReportSnapshotReader;
+use Domain\Reporting\ValueObject\ReportExportArtifact;
 use Domain\Reporting\ValueObject\ReportQuery;
 use Domain\Shared\Exception\ValidationException;
 use Domain\Shared\ValueObject\EntityId;
@@ -245,9 +246,13 @@ final class ReferenceInstitutionLoadTest extends TestCase
         ];
         self::report("exports", $results);
         self::assertSame($students, $results["students"]["rows"] ?? null);
-        // Credits exceed the complete-export ceiling at this size: refused with the documented message.
-        if ($registrations > 25000) {
-            self::assertStringContainsString("25,000 rows", $results["credits"]["refused"] ?? "");
+        // Credits exceed the 25,000-row complete-export ceiling at this size. The bounded reader refuses on the
+        // row count before the capture's own check; one short credit id per row stays far below 16 MiB.
+        if ($registrations > ReportExportArtifact::MAX_ROWS) {
+            self::assertSame(
+                "This complete report exceeds its row or size limit. Narrow its filters; no partial result was saved.",
+                $results["credits"]["refused"] ?? null,
+            );
         } else {
             self::assertSame($registrations, $results["credits"]["rows"] ?? null);
         }

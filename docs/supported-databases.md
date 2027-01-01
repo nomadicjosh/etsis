@@ -47,12 +47,13 @@ Use PostgreSQL for a new installation unless the institution already runs and ba
 
 ## Sizing
 
-These figures come from the [reference institution load test](native-workflow-qualification.md#reference-institution-load): 10,000 active students, 2,000 sections and 40,000 registrations in the current term. They are a starting point, not a guarantee. Measure your own installation before the first registration period.
+These figures come from the [reference institution load test](native-workflow-qualification.md#reference-institution-load): 10,000 active students, 2,000 sections and 40,000 registrations in the current term. The full size ran end to end on PostgreSQL and MariaDB on December 31, 2026. They are a starting point, not a guarantee. Measure your own installation before the first registration period.
 
 **Database server**
 
 - Give the database at least **2 CPU cores and 4 GiB of memory** for an institution of that size. The test's PostgreSQL container was held to half a core and 256 MiB. At that size it handled only about 12 web requests a second before every page slowed down, and the database's CPU was the limit. MariaDB with no CPU limit on the same machine served 50 concurrent users with every read under one second at the 95th percentile.
-- Allow about **35 KB of disk per registration**, including the student, protected history and indexes: roughly 1.4 GB for a term of 40,000 registrations, before backups and write-ahead logs. Keep at least as much free again for maintenance and restores.
+- Give PostgreSQL ordinary memory settings for that RAM (for example `shared_buffers` of about a quarter of it). The test container had 32 MB; at 10,000 students each registration slowed from about 62 ms to 99 ms over the term, and a financial report's readiness check reread about 8,000 pages (about 3 seconds) each time.
+- Allow about **35 KB of disk per registration**, including the student, protected history and indexes: the full-size PostgreSQL database was 1,341 MiB for 40,000 registrations, before backups and write-ahead logs. Keep at least as much free again for maintenance and restores.
 - Allow at least **100 connections**, plus one for each PHP-FPM worker and each scheduled or queue worker. Each web request opens its own connection. A limit of 20 connections allowed only six web workers in the test.
 - Opening a PostgreSQL connection with password authentication took about 45 ms when the server had half a core. If many short requests arrive at once, add a connection pooler such as PgBouncer (transaction mode), or give the server more CPU.
 
@@ -63,10 +64,11 @@ These figures come from the [reference institution load test](native-workflow-qu
 
 **Registration periods**
 
-- Registrations, drops and waitlist requests in a term share a lock on its record and on the policies they read. Publishing a registration window or a drop policy takes it exclusively and waits for decisions in progress. In a 50-worker rush on MariaDB the test accepted 20.6 registrations a second, with a 95th-percentile wait of 2.5 seconds for a confirmed registration and 1.1 seconds for a waitlist join. The half-core PostgreSQL with 8 workers accepted 10 a second. Nothing was oversold, duplicated or lost. The step that still runs one at a time is posting each charge to the general ledger. Stagger registration start times by class or by cohort if a much larger group will all register at the same minute.
-- Run the census (`sis:census:snapshot`) with its default batch of 100 while late registration is open. Each batch holds the term while it records, and a 500-student batch took up to 14 seconds on the half-core PostgreSQL.
+- Registrations, drops and waitlist requests in a term share a lock on its record and on the policies they read. Publishing a registration window or a drop policy takes it exclusively and waits for decisions in progress. In a 50-worker rush on MariaDB the test accepted 20.6 registrations a second with 2,000 students in the database (a 95th-percentile wait of 2.5 seconds for a confirmed registration and 1.1 seconds for a waitlist join) and 12.3 a second with 10,000 (3.8 seconds and 1.3 seconds). The half-core PostgreSQL with 8 workers accepted 8 to 10 a second. Nothing was oversold, duplicated or lost. The step that still runs one at a time is posting each charge to the general ledger. Stagger registration start times by class or by cohort if a much larger group will all register at the same minute.
+- Run the census (`sis:census:snapshot`) with its default batch of 100 while late registration is open. Each batch holds the term while it records, and a 500-student batch took up to 17 seconds on the half-core PostgreSQL. A census of 10,000 students took 3.4 minutes on MariaDB and 4.6 minutes on the half-core PostgreSQL.
 
 **Exports and reports**
 
-- A complete Report Studio export holds at most **25,000 rows or 16 MiB**. A term with 40,000 registrations is larger than that, so an export of every registration in the term is refused with a clear message, and no partial file is produced. Filter by term part, program or subject, or export several narrower reports.
+- A complete Report Studio export holds at most **25,000 rows or 16 MiB**. A term with 40,000 registrations is larger than that, so an export of every registration in the term is refused with a clear message, and no partial file is produced. Filter by term part, program or subject, or export several narrower reports. At 10,000 students a complete export of every student or account took 4 to 7 seconds.
+- Each statement in a report read is bounded by the report's work limit (30 seconds for a complete export). A report that reaches it is refused with a clear message, and nothing partial is kept.
 - The general ledger activity report reads at most 1,000 journals or 10,000 posting lines per request, and refuses beyond that. Choose a shorter period.

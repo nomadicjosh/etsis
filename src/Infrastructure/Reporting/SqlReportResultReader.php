@@ -59,6 +59,8 @@ final readonly class SqlReportResultReader
             $pdo->beginTransaction();
             if ($driver === 'pgsql') {
                 $pdo->exec('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
+                // No single statement, lock waits included, may outlast the whole work limit; ends with the scope.
+                $pdo->exec('SET LOCAL statement_timeout = ' . ($seconds * 1000));
             } elseif ($driver === 'oci') {
                 $pdo->exec('SET TRANSACTION READ ONLY');
             }
@@ -93,12 +95,27 @@ final readonly class SqlReportResultReader
             $pdo->commit();
         } catch (\Throwable $error) {
             $this->rollBack($pdo);
+            if ($error instanceof \PDOException && self::cancelledByTimeLimit($error)) {
+                throw new ValidationException([['field' => 'report', 'message' =>
+                    'This complete report reached its work limit. Narrow the report; no partial result was saved.']]);
+            }
             throw $error;
         } finally {
             if ($restore !== null) {
                 $pdo->exec('SET TRANSACTION ISOLATION LEVEL ' . $restore);
             }
         }
+    }
+    /**
+     * A statement the server stopped at its time limit: PostgreSQL query_canceled (57014), MySQL
+     * ER_QUERY_TIMEOUT (3024) or MariaDB ER_STATEMENT_TIMEOUT (1969).
+     */
+    public static function cancelledByTimeLimit(\PDOException $error): bool
+    {
+        $info = $error->errorInfo ?? [];
+        $state = (string) ($info[0] ?? $error->getCode());
+        $code = (int) ($info[1] ?? 0);
+        return $state === '57014' || in_array($code, [3024, 1969], true);
     }
     private static function tooLarge(): never
     {
