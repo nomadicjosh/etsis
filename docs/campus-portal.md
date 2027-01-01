@@ -53,6 +53,10 @@ Choose **Save security notices**. It needs the same `admin:institution:configure
 
 The same screen has **Hide contact details of people with a directory restriction**, which is on by default. When it is on, people with a current [directory restriction](student-directory-privacy.md#disclosure-outside-the-office) still appear by name in their own Moodle courses. Their email is hidden from other participants, and their phone numbers and profile picture are removed from their Moodle account. The Moodle background step applies this, usually within an hour; see [contact privacy](optional-moodle-integration.md#contact-privacy-for-directory-restricted-people) for setup. Choose **Save Moodle privacy**. It needs the same `admin:institution:configure` duty, is audited as `institution.moodle_privacy_updated` and is refused against an older version. Turning it off stops new changes in Moodle but restores nothing already removed.
 
+### Enrollment verification letter switch
+
+The same screen has **Let students print enrollment verification letters**, which is on by default, and an optional **Note printed on each letter**. The note is one paragraph of plain text up to 500 characters, for example how an insurer or landlord can confirm a letter with the registrar; line breaks become spaces. Choose **Save enrollment verification**. It needs the same `admin:institution:configure` duty, is audited as `institution.enrollment_verification_updated` and is refused against an older version. When letters are off, students are told to contact the registrar instead. See [Enrollment verification letters](#enrollment-verification-letters) for what a letter says.
+
 ## Find the right application program
 
 Open **Search all academic programs** to look up a program by code or title. Choose **Show more programs** to continue through a long list. If the page fails or repeats a program, **Retry program search** uses the same query and page. Editing the search cancels that retry. The selected program, entry term and unsent answers stay in place while searching. Changing the selected intake with unfinished answers requires confirmation.
@@ -112,6 +116,7 @@ The **Next steps** list at the top of My campus shows what needs attention, most
 | Waitlists | A seat offer is open, the student is waiting for a section's lottery to be drawn, or the student holds an active waiting place | An open offer is an action with a deadline. A lottery shows its draw time as information; until the draw the waiting place is not yet decided, so no place number is shown. A waiting place is information only. |
 | Registration | A published self-service window for a current or upcoming term is open, or opens within 60 days | Information only, with the closing or opening time |
 | Accounts | A student account balance is due (one total per currency); a payment plan installment is not yet covered; a payment plan request is under review or was declined; an account payment the student started has not finished; a tuition refund awaits the finance office's decision; or a 1098-T request awaits Student Accounts or asks the student to contact the office | A balance is an action. The next uncovered installment of each active plan is an action with its calendar due date (**Was due …** once overdue) and its amount, beside the balance rather than instead of it. A declined plan request is an action only while the account can still request a plan; the office's note stays on Accounts. A checkout the student can return to is an action (**Finish the payment of $123.45 you started**); a bank payment the processor is still completing is information. Refunds awaiting a decision are counted into one information item; approved refunds are already credits on the balance and declined ones need no step. A 1098-T request awaiting the office is information. An outcome that asks the student to contact Student Accounts (marked "contact", or a completed correction review) is an action only for the newest request for that tax year and for 60 days after it was resolved. |
+| Financial aid (up to three offers for each of up to three student records) | An institutional aid package is offered and awaits the student's accept or decline, or satisfactory academic progress (SAP) notices have been neither delivered nor acknowledged | An offer with a response date is an action with that deadline, and links to Accounts, where **Institutional financial aid** opens it. An offer whose response date has passed asks the student to contact the financial aid office, because acceptance is then refused. SAP notices are one action with their count and link to Degree progress, where the SAP notice is read and acknowledged. Pell is not included |
 | Fees | An application or official transcript fee the person prepared is still unpaid, or is paid or waived but its application or transcript request has not been submitted (first page of ten fees) | Action required. An unpaid fee shows the amount remaining. The link opens that fee on Transcripts, or resumes the application. A fee already applied to its request is finished and never listed. |
 | Enrollment agreements | An agreement is awaiting a decision or its deadline has passed | A signing deadline makes it an action with a deadline |
 | Transcripts (the newest 50 requests) | An official transcript request is still being prepared, or is prepared and not yet delivered | A transcript prepared for registrar pickup is an action: contact the registrar for pickup instructions, as the request page says. A prepared transcript to be mailed, an earlier electronic request and a request still being prepared are information. Requests of each kind are counted into one item. Delivered and cancelled requests are left out. |
@@ -134,10 +139,50 @@ The profile items read the bounded owner page of profile update requests directl
 
 The account items use cheap reads first and limit the costlier ones. Plan steps check each account's plan and request records (plain rows) and open the owner's plan view, which replays that bill and account, for at most three accounts that have an active plan or an undecided or declined request, newest first. Payment steps check for an unfinished payment row the owner started before using the owner's payment status read, again for at most three accounts. Refund steps read the pending refund records on the person's own bills directly (at most 21), because the owner refund list replays each bill. 1098-T steps read the newest ten request records for each of up to three student records directly, because the owner request page records a `tax_form.request_read` audit entry for each request it shows. None of these records anything, and payment steps never include payment references, processor details or card and bank details. When several account sources cannot be checked, the list shows one "We couldn't check your student accounts right now" item.
 
+The financial aid items read the bounded list of offered packages (`AidRepository::offeredPackages`) and open each with the owner's package view, which records no audit entry, so the title, term and response date match what **Institutional financial aid** shows. The SAP count comes straight from the SAP notice projection (`SapOutcomeRepository::pendingNoticeCount`), because the owner's SAP list records a `sap_outcome.list_read` audit entry. Voided outcomes are not counted.
+
+Academic standing, enrollment, graduation, transcript, admissions and registration notices are not repeated here: each has its own unread **Updates** inbox and count. Graduation is evaluated by staff, so there is no student graduation application to track.
+
 These are not included yet:
 
 - **Advising messages, notes and the advisor's written next step**: they stay on Degree progress; the list gives only the time, the advisor's name and the program.
 - **Degree progress**: a full audit took about 11 ms (20 ms at most) for one small fictional pursuit, compared with about 1 ms for the whole list. The cost grows with each pursuit and its history, so the list links to Degree progress instead of calculating it.
+
+## Enrollment verification letters
+
+On **Transcripts**, a student can print a letter confirming their registered credits and enrollment status for a term, for an insurer, employer or landlord. They choose a term (newest first, as in **Enrollment load**) and choose **Create letter**. The letter states:
+
+- the institution's saved name, or **Office of the Registrar** when none is saved;
+- the student's recorded name and institutional ID;
+- the current primary program;
+- the term with its dates, the number of courses and the registered credits;
+- the enrollment status from the institution's published [load bands](enrollment-load.md) for that program, or **Not classified by the institution** when no band applies;
+- when the registrations were checked, and the institution's note.
+
+It never shows a date of birth, Social Security number, grades, balances or the course list. **Print letter** uses the browser's print dialog, which can also save a PDF; the rest of the page is left off the paper.
+
+The letter uses the same working review as the student's own **Enrollment load** (`EnrollmentLoadService::review`): every registration still active in the term, counted under the primary program's policy. A term with no active registrations is refused with an explanation. If the registrations need a registrar's check (for example, incomplete history), the student is told to contact the registrar, and no partial total is printed. The letter is not an official load determination and is not stored. Creating it records a `student.enrollment_verification_issued` audit entry on the student record, in addition to the load review's own entry; no journal event is added.
+
+The routes are `GET /portal/api/enrollment-verification/` (whether letters are offered, and the note), `POST /portal/api/students/{student}/enrollment-verification/terms/` and `POST /portal/api/students/{student}/enrollment-verification/`. They serve only the signed-in owner of the student record, use the framework CSRF check and answer `private, no-store`.
+
+There is no reference number for a third party to look a letter up, and no staff queue, because the letter is a read the student prints at once, not a request the office acts on. A third party confirms it with the registrar, using the institution's note.
+
+### Service requests students can make
+
+Students can already make these requests, each with an office queue:
+
+- **Official transcripts**, with optional fees: [Optional application and transcript fees](#optional-application-and-transcript-fees) and [transcript worklists](transcript-worklists.md).
+- **1098-T tuition statements**: [Student tax form requests](student-tax-form-requests.md).
+- **Profile update replies**: the office asks and the person answers from Next steps.
+- **Record corrections**, including a legal name change: **Ask the office to correct a record → Recorded identity** ([Ask the office to correct a record](person-identity-and-accounts.md#ask-the-office-to-correct-a-record)). Staff change the name with a reason, and the earlier name is kept in the history.
+- **Application changes and withdrawal**: [Applicant withdrawal requests](admissions-workbench.md#applicant-withdrawal-requests) and [correction requests](admissions-workbench.md#applicant-program-and-entry-term-correction-requests).
+- **Enrollment verification letters**: self-service, above.
+
+Contact details, addresses and emergency contacts are self-service. These are left out for now:
+
+- **Uploading a document with a name change request**: the request carries a message only, and the office checks evidence by its own process. Institution-specific evidence requirements remain roadmap work.
+- **A student graduation application**: graduation is evaluated by staff.
+- **Third-party lookup codes for verification letters**.
 
 ## Degree progress
 

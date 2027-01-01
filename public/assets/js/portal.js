@@ -612,7 +612,7 @@
     // Read-only summary of existing owner screens; each item links to the page that resolves it.
     function nextSteps() {
         const t = config.next_steps_labels;
-        const areas = ['applications', 'holds', 'waitlists', 'registration', 'accounts', 'fees', 'agreements', 'transcripts',
+        const areas = ['applications', 'holds', 'waitlists', 'registration', 'accounts', 'aid', 'fees', 'agreements', 'transcripts',
             'advising', 'profile'];
         // Links stay on the signed-in person's own portal pages; a fee link may name that fee to open. Email verification
         // is the owner's own page too.
@@ -676,7 +676,9 @@
                 typeof item.due.at === 'string' ? yourTime(item.due.at, timezone) : null) : null,
                 item.code === 'unavailable' ? null : el('a', { href: item.link, 'aria-describedby': sentenceId },
                     item.link.startsWith('/portal/apply/') ? t.go_apply
-                        : item.link === '/portal/verify-email/' ? t.go_verify_email : t[`go_${item.area}`]));
+                        : item.link === '/portal/verify-email/' ? t.go_verify_email
+                            : item.area === 'aid' && item.link === '/portal/student/progress/' ? t.go_aid_progress
+                                : t[`go_${item.area}`]));
         };
         const empty = data => el('div', {},
             el('p', { class: 'fw-semibold mb-1' }, t.empty),
@@ -3747,6 +3749,12 @@
         if (me.transcript_requests.length) {
             list.append(listPage(me.transcript_requests, true));
             container.append(surface('Your requests', list));
+        }
+        if (window.createEnrollmentVerification) {
+            const verification = window.createEnrollmentVerification({ node: el, request, labels: config.enrollment_verification_labels,
+                students: me.students.map(item => ({ id: item.id, label: programName(item.primary_program_id) })) });
+            container.append(verification.element);
+            verification.start();
         }
         if (retainedDraft && me.students.some(item => item.id === retainedDraft.student_id)) {
             student.value = retainedDraft.student_id;

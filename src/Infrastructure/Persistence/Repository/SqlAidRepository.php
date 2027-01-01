@@ -67,6 +67,20 @@ final readonly class SqlAidRepository implements AidRepository
         );
     }
 
+    public function offeredPackages(EntityId $student, int $limit): array
+    {
+        $q = $this->sql->quote(...);
+        return array_map(
+            static fn(array $row): array => ['id' => (string) $row['id'], 'account_id' => (string) $row['account_id']],
+            $this->sql->fetch(
+                'SELECT ' . $q('id') . ', ' . $q('account_id') . ' FROM ' . $q('sis_aid_packages') . ' WHERE '
+                . $q('student_id') . ' = ? AND ' . $q('status') . ' = ? ORDER BY ' . $q('id') . ' DESC',
+                [$student->value, 'offered'],
+                max(1, min(20, $limit)),
+            ),
+        );
+    }
+
     public function save(
         string $kind,
         EntityId $id,

@@ -72,6 +72,8 @@ return static function (Psr7Router $router): void {
         ->name('sis.ui.institution.notices');
     $router->post('/sis/ui/institution/moodle-privacy/', [$institution, 'moodlePrivacy'])
         ->name('sis.ui.institution.moodle_privacy');
+    $router->post('/sis/ui/institution/enrollment-verification/', [$institution, 'enrollmentVerification'])
+        ->name('sis.ui.institution.enrollment_verification');
 
     $pellParticipation = \Application\Http\Controller\PellParticipationController::class;
     $router->get('/sis/ui/pell/', [$pellParticipation, 'view'])->name('sis.ui.pell');

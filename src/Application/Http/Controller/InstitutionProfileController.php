@@ -60,6 +60,21 @@ final readonly class InstitutionProfileController
         return $this->respond($this->queries->execute(new InstitutionProfileQuery()));
     }
 
+    public function enrollmentVerification(ServerRequest $request): ResponseInterface
+    {
+        $form = FormInput::from($request);
+        if (!$form->has('note')) {
+            throw new \InvalidArgumentException('An enrollment verification note field is required.');
+        }
+        // An empty note clears it; the domain value object applies the single-paragraph and length rules.
+        $this->commands->execute(new \Domain\Workspace\Command\SaveEnrollmentVerificationSettingCommand(
+            $form->integer('version', 0, 2147483646),
+            $form->requiredBoolean('enrollment_verification_enabled'),
+            $form->search('note', 2000),
+        ));
+        return $this->respond($this->queries->execute(new InstitutionProfileQuery()));
+    }
+
     private function respond(array $data): ResponseInterface
     {
         return new JsonResponse($data, 200, ['Cache-Control' => 'private, no-store, max-age=0']);

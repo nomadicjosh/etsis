@@ -23,4 +23,11 @@ interface AidRepository
     public function account(EntityId $id): ?array;
     public function termCode(EntityId $id): string;
     public function chart(string $currency, ?EntityId $after = null): array;
+
+    /**
+     * The student's packages still offered and awaiting their decision, newest first.
+     *
+     * @return list<array{id: string, account_id: string}>
+     */
+    public function offeredPackages(EntityId $student, int $limit): array;
 }

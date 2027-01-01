@@ -1,4 +1,5 @@
-/* The institution name, optional security notices and Moodle contact privacy an administrator maintains; drafts live only in this page. */
+/* The institution name, optional security notices, Moodle contact privacy and student enrollment verification letters an
+   administrator maintains; drafts live only in this page. */
 (() => {
     'use strict';
     window.createInstitutionProfile = function (options) {
@@ -19,7 +20,9 @@
                 && Number.isInteger(profile.version) && profile.version >= 0
                 && (profile.updated_at === null || typeof profile.updated_at === 'string')
                 && typeof profile.notify_new_browser === 'boolean' && typeof profile.notify_sign_in_access === 'boolean'
-                && typeof profile.moodle_hide_restricted_contact === 'boolean';
+                && typeof profile.moodle_hide_restricted_contact === 'boolean'
+                && typeof profile.enrollment_verification_enabled === 'boolean'
+                && typeof profile.enrollment_verification_note === 'string' && profile.enrollment_verification_note.length <= 500;
         }
         function when(at) {
             if (campusTime && typeof campusTime.recordText === 'function') return campusTime.recordText(at);
@@ -46,7 +49,7 @@
                 save,
             );
             form.append(fieldset);
-            parts.push(form, notices(profile, version), moodlePrivacy(profile, version));
+            parts.push(form, notices(profile, version), moodlePrivacy(profile, version), verification(profile, version));
             content.replaceChildren(...parts);
             function invalid(message) {
                 error.textContent = message; error.hidden = false;
@@ -170,6 +173,70 @@
                     if (!current(version)) return;
                     if ([401, 403].includes(failure.status)) denied();
                     else if (failure.status === 409) announce(l.stale, true);
+                    else announce(failure.status ? l.failed : l.uncertain, true);
+                } finally {
+                    busy = false;
+                    if (fieldset.isConnected) fieldset.disabled = false;
+                }
+            });
+            return form;
+        }
+        function verification(profile, version) {
+            const form = node('form', { class: 'surface p-3 p-lg-4 mt-4', novalidate: true, 'aria-labelledby': 'institution-verification-heading' });
+            const fieldset = node('fieldset', {});
+            const input = node('input', { id: 'institution-verification-enabled', name: 'enrollment_verification_enabled', type: 'checkbox',
+                class: 'form-check-input', 'aria-describedby': 'institution-verification-enabled-help' });
+            input.checked = profile.enrollment_verification_enabled;
+            const note = node('textarea', { id: 'institution-verification-note', name: 'note', class: 'form-control', rows: '3',
+                maxlength: '500', 'aria-describedby': 'institution-verification-note-help' });
+            note.value = profile.enrollment_verification_note;
+            const error = node('p', { id: 'institution-verification-note-error', class: 'invalid-feedback d-block', hidden: true });
+            const save = node('button', { type: 'submit', class: 'btn btn-primary' }, l.verification_save);
+            fieldset.append(
+                node('legend', { id: 'institution-verification-heading', class: 'h4' }, l.verification_heading),
+                node('p', {}, l.verification_intro),
+                node('div', { class: 'form-check mb-3' }, input,
+                    node('label', { class: 'form-check-label', for: 'institution-verification-enabled' }, l.verification_enabled),
+                    node('p', { id: 'institution-verification-enabled-help', class: 'form-text mb-0' }, l.verification_enabled_help)),
+                node('label', { class: 'form-label', for: 'institution-verification-note' }, l.verification_note),
+                note,
+                node('p', { id: 'institution-verification-note-help', class: 'form-text' }, l.verification_note_help),
+                error,
+                save,
+            );
+            form.append(fieldset);
+            const invalid = () => {
+                error.textContent = l.verification_invalid; error.hidden = false;
+                note.setAttribute('aria-invalid', 'true');
+                note.setAttribute('aria-describedby', 'institution-verification-note-help institution-verification-note-error');
+                fieldset.disabled = false;
+                note.focus();
+            };
+            let busy = false;
+            form.addEventListener('submit', async event => {
+                event.preventDefault();
+                if (busy || !current(version)) return;
+                error.hidden = true; note.removeAttribute('aria-invalid');
+                note.setAttribute('aria-describedby', 'institution-verification-note-help');
+                // One paragraph: line breaks become spaces, as the server stores it.
+                const text = note.value.replace(/\s+/g, ' ').trim();
+                if (text.length > 500 || /[\u0000-\u001f\u007f]/.test(text)) { invalid(); return; }
+                busy = true; fieldset.disabled = true; announce('');
+                try {
+                    const saved = await request('/sis/ui/institution/enrollment-verification/', 'POST', {
+                        version: profile.version,
+                        enrollment_verification_enabled: input.checked,
+                        note: text,
+                    });
+                    if (!current(version)) return;
+                    if (!valid(saved) || saved.version !== profile.version + 1) throw new Error('Invalid profile response.');
+                    render(saved, version);
+                    announce(l.verification_saved, true);
+                } catch (failure) {
+                    if (!current(version)) return;
+                    if ([401, 403].includes(failure.status)) denied();
+                    else if (failure.status === 409) announce(l.stale, true);
+                    else if ([400, 422].includes(failure.status)) invalid();
                     else announce(failure.status ? l.failed : l.uncertain, true);
                 } finally {
                     busy = false;

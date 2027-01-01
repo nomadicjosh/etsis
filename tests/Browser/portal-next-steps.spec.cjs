@@ -19,7 +19,7 @@ function me(students) {
 function step(area, code, priority, params = {}, due = null, link = null) {
     const links = { applications: '/portal/student/applications/', holds: '/portal/student/grades/',
         waitlists: '/portal/student/registration/', registration: '/portal/student/registration/',
-        accounts: '/portal/student/accounts/', agreements: '/portal/student/agreements/',
+        accounts: '/portal/student/accounts/', aid: '/portal/student/accounts/', agreements: '/portal/student/agreements/',
         fees: '/portal/student/transcripts/', advising: '/portal/student/progress/',
         transcripts: '/portal/student/transcripts/', profile: '/portal/student/profile/' };
     return { area, code, priority, params, due, link: link ?? links[area] };
@@ -110,6 +110,28 @@ test('a student sees prioritized next steps with text priorities, institution-ti
     await accessible(page);
     if (shots) await page.screenshot({ path: `${shots}/student-next-steps.png`, fullPage: true });
     expect(seen.filter(path => path === '/portal/api/next-steps/')).toHaveLength(1);
+    expect(errors).toEqual([]);
+});
+
+test('aid offers awaiting a decision and unread progress notices appear with their own links', async ({ page }) => {
+    await mock(page, { steps: [
+        step('aid', 'aid_offer', 'deadline', { title: 'Fictional fall grant', term: '2026FA' }, { on: '2026-09-01' }),
+        step('aid', 'aid_offer_expired', 'action', { title: 'Fictional summer grant', term: '2026SU' }),
+        step('aid', 'sap_notices', 'action', { count: 2 }, null, '/portal/student/progress/'),
+    ] });
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    await page.goto(home);
+    const items = list(page).locator('ol > li');
+    await expect(items).toHaveCount(3);
+    await expect(items.nth(0)).toContainText('Accept or decline your aid offer “Fictional fall grant” (2026FA).');
+    await expect(items.nth(0)).toContainText('Due Sep 1, 2026');
+    await expect(items.nth(0).getByRole('link')).toHaveText('Go to Accounts');
+    await expect(items.nth(1)).toContainText('has passed. Contact the financial aid office.');
+    await expect(items.nth(2)).toContainText('Read your 2 satisfactory academic progress notices.');
+    const progress = items.nth(2).getByRole('link', { name: 'Go to Degree progress', exact: true });
+    await expect(progress).toHaveAttribute('href', '/portal/student/progress/');
+    await accessible(page);
     expect(errors).toEqual([]);
 });
 

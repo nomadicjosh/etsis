@@ -363,6 +363,15 @@ return static function (Psr7Router $router): void {
         '/portal/api/advising/students/{student}/programs/{pursuit}/load/terms/{term}/determinations/{reference}/',
         [$load, 'advisorDetermination'],
     );
+    $verification = \Application\Http\Controller\EnrollmentVerificationController::class;
+    $router->get('/portal/api/enrollment-verification/', [$verification, 'settings'])
+        ->name('owner.enrollment_verification.settings');
+    $router->map(['POST'], '/portal/api/students/{student}/enrollment-verification/terms/', [
+        $verification, 'terms',
+    ])->name('owner.enrollment_verification.terms');
+    $router->map(['POST'], '/portal/api/students/{student}/enrollment-verification/', [
+        $verification, 'letter',
+    ])->name('owner.enrollment_verification.letter');
     $router->map(['POST'], '/portal/api/students/{student}/programs/{pursuit}/load/terms/', [
         $load, 'ownerTerms',
     ])->name('owner.load.terms');

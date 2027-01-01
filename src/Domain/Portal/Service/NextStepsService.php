@@ -18,7 +18,8 @@ use Domain\Shared\ValueObject\EntityId;
 
 /**
  * The signed-in person's next steps across their own applications, holds, waitlists, registration windows,
- * accounts (balances, payment plans, payments in progress, refunds and 1098-T requests), fees, agreements,
+ * accounts (balances, payment plans, payments in progress, refunds and 1098-T requests), financial aid offers and
+ * SAP notices, fees, agreements,
  * transcript requests, advising and profile. Every source is an existing owner read;
  * this only gathers and orders them. A source that cannot be verified right now becomes an "unavailable" item
  * instead of hiding the others.
@@ -44,6 +45,7 @@ final readonly class NextStepsService
         private PaymentNextSteps $payments,
         private RefundNextSteps $refunds,
         private TaxFormNextSteps $taxForms,
+        private AidNextSteps $aid,
     ) {
     }
 
@@ -68,6 +70,7 @@ final readonly class NextStepsService
             'accounts:payments' => fn(): array => $this->payments->collect($context),
             'accounts:refunds' => fn(): array => $this->refunds->collect($context),
             'accounts:tax_forms' => fn(): array => $this->taxForms->collect($context),
+            'aid' => fn(): array => $this->aid->collect($context),
             'fees' => fn(): array => $this->fees->collect($context),
             'agreements' => fn(): array => $this->agreements->collect($context),
             'transcripts' => fn(): array => $this->transcripts->collect($context),

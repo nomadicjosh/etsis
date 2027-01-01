@@ -58,4 +58,20 @@ return [
     ),
     'moodle_save' => trans('Save Moodle privacy'),
     'moodle_saved' => trans('The Moodle privacy setting was saved.'),
+    'verification_heading' => trans('Enrollment verification letters'),
+    'verification_intro' => trans(
+        'Students can print a letter confirming their registered credits and enrollment status for a term, for an '
+        . 'insurer, employer or landlord. It uses the same registrations and load bands as their enrollment load review.'
+    ),
+    'verification_enabled' => trans('Let students print enrollment verification letters'),
+    'verification_enabled_help' => trans(
+        'When this is off, students are told to contact the registrar for a verification instead.'
+    ),
+    'verification_note' => trans('Note printed on each letter (optional)'),
+    'verification_note_help' => trans(
+        'For example, how a third party can confirm the letter with the registrar. Plain text, up to 500 characters.'
+    ),
+    'verification_invalid' => trans('Use a single paragraph of plain text of up to 500 characters for the letter note.'),
+    'verification_save' => trans('Save enrollment verification'),
+    'verification_saved' => trans('The enrollment verification setting was saved.'),
 ];

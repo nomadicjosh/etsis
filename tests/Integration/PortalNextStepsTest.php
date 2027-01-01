@@ -925,6 +925,7 @@ final class PortalNextStepsTest extends TestCase
         ?\Domain\Tuition\Repository\RefundRepository $refunds = null,
         ?\Domain\Finance\Repository\TaxFormRequestRepository $taxForms = null,
         ?\Domain\Portal\Repository\PaymentRepository $payments = null,
+        ?\Domain\Portal\Service\AidNextSteps $aid = null,
     ): NextStepsService {
         $s = $campus->sis;
         $names = new \Domain\Portal\Service\TermNames(
@@ -982,6 +983,12 @@ final class PortalNextStepsTest extends TestCase
                     $s->sql,
                     $s->dropCipher,
                 ),
+            ),
+            $aid ?? new \Domain\Portal\Service\AidNextSteps(
+                new \Infrastructure\Persistence\Repository\SqlAidRepository($s->sql),
+                // No offer exists in these fixtures, so the package read is never reached.
+                new \ReflectionClass(\Domain\Aid\Service\AidService::class)->newInstanceWithoutConstructor(),
+                new \Infrastructure\Persistence\Repository\SqlSapOutcomeRepository($s->sql),
             ),
         );
     }

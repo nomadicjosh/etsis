@@ -39,6 +39,7 @@ async function fixture(page, options = {}) {
             row.status = 'cancelled'; row.version++; result = { status: 'changed' };
             if (s.lostCancel) { s.lostCancel = false; return route.fulfill({ status: 503, json: { error: 'Fictional lost cancellation reply.' } }); }
         } else if (path.includes('/transcript/')) result = { items: [] };
+        else if (path === '/portal/api/enrollment-verification/') result = s.verification ?? { enabled: false, note: null };
         if (s.alters[stage]) result = s.alters[stage](result);
         await route.fulfill({ status: stage === 'request' ? 201 : 200, json: result, headers: { 'Cache-Control': 'private, no-store' } });
     });

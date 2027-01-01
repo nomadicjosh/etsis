@@ -12,12 +12,14 @@ use Domain\Shared\Security\StudentAccess;
 use Domain\Shared\Service\Clock;
 use Domain\Shared\ValueObject\EntityId;
 use Domain\Workspace\Repository\InstitutionProfileRepository;
+use Domain\Workspace\ValueObject\EnrollmentVerificationNote;
 use Domain\Workspace\ValueObject\InstitutionName;
 
 /**
  * Administrators name the institution for messages and pages, choose which optional security notices are sent, and
- * choose whether directory-restricted people's contact details are hidden in Moodle. Saving sends nothing and changes
- * no record; the Moodle background step applies the privacy choice later.
+ * choose whether directory-restricted people's contact details are hidden in Moodle, and choose whether students can
+ * print their own enrollment verification letters (with an optional note on each letter). Saving sends nothing and
+ * changes no record; the Moodle background step applies the privacy choice later.
  */
 final readonly class InstitutionProfileService
 {
@@ -47,7 +49,8 @@ final readonly class InstitutionProfileService
 
     /**
      * @return array{name: string, version: int, updated_at: ?string, maximum: int, notify_new_browser: bool,
-     *     notify_sign_in_access: bool, moodle_hide_restricted_contact: bool}
+     *     notify_sign_in_access: bool, moodle_hide_restricted_contact: bool, enrollment_verification_enabled: bool,
+     *     enrollment_verification_note: string, note_maximum: int}
      */
     public function view(): array
     {
@@ -62,6 +65,9 @@ final readonly class InstitutionProfileService
             'notify_new_browser' => $row['notify_new_browser'],
             'notify_sign_in_access' => $row['notify_sign_in_access'],
             'moodle_hide_restricted_contact' => $row['moodle_hide_restricted_contact'],
+            'enrollment_verification_enabled' => $row['enrollment_verification_enabled'],
+            'enrollment_verification_note' => EnrollmentVerificationNote::stored($row['enrollment_verification_note']) ?? '',
+            'note_maximum' => EnrollmentVerificationNote::MAXIMUM,
         ];
     }
 
@@ -121,6 +127,29 @@ final readonly class InstitutionProfileService
             $this->audit->record(
                 $actor,
                 'institution.moodle_privacy_updated',
+                new EntityId(InstitutionProfileRepository::ID),
+            );
+            $this->authorize($actor);
+        });
+    }
+
+    /** Turns student enrollment verification letters on or off and sets the note printed on each letter. */
+    public function saveEnrollmentVerification(int $version, bool $enabled, string $note): void
+    {
+        $actor = $this->authorize();
+        $value = EnrollmentVerificationNote::from($note)->value;
+        $this->transactions->run(function () use ($actor, $version, $enabled, $value): void {
+            $row = $this->profiles->profile(true);
+            if ($row['version'] !== $version) {
+                throw new ConcurrentModificationException();
+            }
+            $at = $this->clock->now()->setTimezone(new \DateTimeZone('UTC'))->format('Y-m-d\TH:i:s\Z');
+            if (!$this->profiles->saveEnrollmentVerification($enabled, $value, $version, $actor, $at)) {
+                throw new ConcurrentModificationException();
+            }
+            $this->audit->record(
+                $actor,
+                'institution.enrollment_verification_updated',
                 new EntityId(InstitutionProfileRepository::ID),
             );
             $this->authorize($actor);

@@ -115,6 +115,15 @@ final class ConsoleBootstrapTest extends TestCase
         self::assertSame(0, $process->getExitCode(), $process->getErrorOutput());
     }
 
+    public function testEnrollmentVerificationUsesActualProvidersPrivateOwnerReadsAndCsrf(): void
+    {
+        $process = new Process([PHP_BINARY, '-d', 'memory_limit=96M',
+            dirname(__DIR__) . '/Support/ConsoleStatusSmoke.php', 'check-enrollment-verification']);
+        $process->setTimeout(30);
+        $process->run();
+        self::assertSame(0, $process->getExitCode(), $process->getErrorOutput());
+    }
+
     public function testStandingProposalsUseActualProvidersIndependentDutiesCsrfAndPrivateEvidence(): void
     {
         $process = new Process([PHP_BINARY, '-d', 'memory_limit=96M',

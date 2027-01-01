@@ -13,7 +13,8 @@ interface InstitutionProfileRepository
 
     /**
      * @return array{name: ?string, version: int, updated_at: ?string, notify_new_browser: bool,
-     *     notify_sign_in_access: bool, moodle_hide_restricted_contact: bool}
+     *     notify_sign_in_access: bool, moodle_hide_restricted_contact: bool, enrollment_verification_enabled: bool,
+     *     enrollment_verification_note: ?string}
      */
     public function profile(bool $lock = false): array;
 
@@ -25,4 +26,13 @@ interface InstitutionProfileRepository
 
     /** Saves the Moodle contact privacy switch when the stored version still equals $version. */
     public function saveMoodlePrivacy(bool $hideRestrictedContact, int $version, EntityId $actor, string $at): bool;
+
+    /** Saves the enrollment verification switch and letter note when the stored version still equals $version. */
+    public function saveEnrollmentVerification(
+        bool $enabled,
+        ?string $note,
+        int $version,
+        EntityId $actor,
+        string $at,
+    ): bool;
 }

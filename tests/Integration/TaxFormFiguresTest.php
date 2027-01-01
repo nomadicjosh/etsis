@@ -94,7 +94,10 @@ final class TaxFormFiguresTest extends TestCase
             $method === null ? null : new PaymentDetails(PaymentMethod::from($method), 'FICT-' . $operation->value),
         );
         $row = $this->sis->sql->one('sis_account_entries', ['operation_id' => $operation->value]);
-        $this->year = (int) substr($row['recorded_at'], 0, 4);
+        // The tax year is the institution's calendar year: at 00:00-08:00 UTC on New Year's Day it is still the
+        // previous year on the clock this test sets, so the stored UTC year is not the tax year.
+        $this->year = (int) new \DateTimeImmutable($row['recorded_at'], new \DateTimeZone('UTC'))
+            ->setTimezone(new \DateTimeZone('-08:00'))->format('Y');
         $this->sis->clock->time = new \DateTimeImmutable(sprintf('%04d-12-30T12:00:00-08:00', $this->year));
         return $operation;
     }

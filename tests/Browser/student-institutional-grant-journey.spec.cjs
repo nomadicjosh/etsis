@@ -154,7 +154,14 @@ test('actual owner acceptance precedes two-source grant disbursement and return 
     expect(finalRecord.history.map(h => h.status)).toEqual(['offered', 'accepted', 'disbursed', 'returned']);
     expect(finalRecord.definition.returned_on).toBeTruthy();
     await expect(body(page)).toContainText(`Returned on ${finalRecord.definition.returned_on}`);
-    const replacement = await offer(s, 'Fictional later declined package', false); await action(s, page, replacement, 'decline', true); const declined = await recover(page, true);
+    const replacement = await offer(s, 'Fictional later declined package', false);
+    // The offer awaiting the student's decision is a dated next step until it is answered.
+    const steps = page.locator('.campus-next-steps'); await page.goto('/portal/student/');
+    const pending = steps.locator('ol > li').filter({ hasText: 'Accept or decline your aid offer “Fictional later declined package”' });
+    await expect(pending).toContainText('Due Aug 31, 2026'); await expect(pending.getByRole('link', { name: 'Go to Accounts', exact: true })).toHaveAttribute('href', '/portal/student/accounts/');
+    await action(s, page, replacement, 'decline', true); const declined = await recover(page, true);
+    await page.goto('/portal/student/'); await expect(steps.getByRole('heading', { name: 'Next steps', exact: true })).toBeVisible();
+    await expect(steps).not.toContainText('Fictional later declined package');
     const final = await facts(page); expect(identity(final)).toEqual(identity(s.before)); expect(final.balance_minor).toBe(40001);
     await originals(s, page, [s.first, s.second, republished, pkg, accepted, paid, returned, replacement, declined], final);
     expect((await post(page, paid.path, paid.command)).status()).toBe(403);

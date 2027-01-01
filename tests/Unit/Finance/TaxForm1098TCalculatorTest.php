@@ -130,6 +130,14 @@ final class TaxForm1098TCalculatorTest extends TestCase
         self::assertSame(80000, $result['box1'], 'New Year\'s Eve evening in Los Angeles is still 2025.');
         self::assertTrue($result['box7']);
         self::assertSame(0, $this->calculator()->calculate(2026, [$spring, $paid], [])['box1']);
+        $lateCharge = $this->row('charge', 50000, '2026-11-10 17:00:00', ['term_starts_on' => '2026-08-24']);
+        $lateNight = $this->row('payment', 50000, '2027-01-01 05:54:00', ['payment_method' => 'card']);
+        self::assertSame(
+            50000,
+            $this->calculator()->calculate(2026, [$lateCharge, $lateNight], [])['box1'],
+            'A payment at 05:54 UTC on 2027-01-01 is New Year\'s Eve in Los Angeles, so it counts in 2026.',
+        );
+        self::assertSame(0, $this->calculator()->calculate(2027, [$lateCharge, $lateNight], [])['box1']);
 
         $april = $this->row('charge', 80000, '2025-11-10 17:00:00', ['term_starts_on' => '2026-04-01']);
         self::assertFalse($this->calculator()->calculate(2025, [$april, $paid], [])['box7']);

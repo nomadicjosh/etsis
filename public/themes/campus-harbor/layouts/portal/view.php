@@ -117,6 +117,7 @@ foreach (['primary', 'secondary', 'footer'] as $menuSlot) {
         <script defer src="/assets/js/tax-form-requests.js"></script>
         <script defer src="/assets/js/service-fees.js"></script>
         <script defer src="/assets/js/graduation.js"></script>
+        <script defer src="/assets/js/enrollment-verification.js"></script>
         <script defer src="/assets/js/person-emergency-contacts.js"></script>
         <script id="profile-request-labels" type="application/json"><?= json_encode(
             require dirname(__DIR__, 5) . '/resources/views/shared/profile-request-labels.php',

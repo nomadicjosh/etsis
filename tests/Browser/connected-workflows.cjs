@@ -24,6 +24,7 @@ module.exports = [
     'student-degree-read-journey.spec.cjs',
     'student-education-journey.spec.cjs',
     'student-enrollment-agreement-journey.spec.cjs',
+    'student-enrollment-verification-journey.spec.cjs',
     'student-final-grade-journey.spec.cjs',
     'student-graduate-approval-journey.spec.cjs',
     'student-graduate-policy-journey.spec.cjs',

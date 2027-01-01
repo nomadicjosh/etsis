@@ -82,7 +82,8 @@ final class InstitutionProfileTest extends TestCase
         $service = $this->service($s);
         self::assertSame(['name' => '', 'version' => 0, 'updated_at' => null, 'maximum' => 120,
             'notify_new_browser' => true, 'notify_sign_in_access' => true,
-            'moodle_hide_restricted_contact' => true], $service->view());
+            'moodle_hide_restricted_contact' => true, 'enrollment_verification_enabled' => true,
+            'enrollment_verification_note' => '', 'note_maximum' => 500], $service->view());
 
         $service->save(0, "  Fictional   Harbor College  ");
         $view = $service->view();

@@ -1433,3 +1433,20 @@
     outline: 3px solid var(--campus-primary);
     outline-offset: 2px;
 }
+
+/* An enrollment verification letter prints on its own: everything else on the page is left off the paper. */
+@media print {
+    .campus-site:has(.enrollment-letter) main * {
+        visibility: hidden;
+    }
+    .campus-site:has(.enrollment-letter) .enrollment-letter,
+    .campus-site:has(.enrollment-letter) .enrollment-letter * {
+        visibility: visible;
+    }
+    .campus-site .enrollment-letter {
+        position: absolute;
+        inset: 0 auto auto 0;
+        width: 100%;
+        border: 0 !important;
+    }
+}

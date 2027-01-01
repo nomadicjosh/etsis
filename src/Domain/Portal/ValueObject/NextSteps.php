@@ -18,7 +18,7 @@ final readonly class NextSteps
     public const int SHOWN = 10;
     /** Areas in the order the portal lists them when priority and deadline tie. */
     public const array AREAS = [
-        'applications', 'holds', 'waitlists', 'registration', 'accounts', 'fees', 'agreements', 'transcripts',
+        'applications', 'holds', 'waitlists', 'registration', 'accounts', 'aid', 'fees', 'agreements', 'transcripts',
         'advising', 'profile',
     ];
     private const string INSTANT = '/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(Z|[+-]\d{2}:\d{2})$/D';
@@ -34,6 +34,7 @@ final readonly class NextSteps
         'waitlists' => '/portal/student/registration/',
         'registration' => '/portal/student/registration/',
         'accounts' => '/portal/student/accounts/',
+        'aid' => '/portal/student/accounts/',
         'agreements' => '/portal/student/agreements/',
         'fees' => '/portal/student/transcripts/',
         'advising' => '/portal/student/progress/',

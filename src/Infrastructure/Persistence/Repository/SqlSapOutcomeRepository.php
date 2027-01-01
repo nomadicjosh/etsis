@@ -28,6 +28,18 @@ final readonly class SqlSapOutcomeRepository implements SapOutcomeRepository
             21
         );
     }
+    public function pendingNoticeCount(EntityId $student): int
+    {
+        $q = $this->sql->quote(...);
+        $row = $this->sql->fetch(
+            'SELECT COUNT(*) AS ' . $q('pending') . ' FROM ' . $q('sis_sap_outcomes') . ' WHERE '
+            . $q('student_id') . ' = ? AND ' . $q('notice_pending') . ' = 1 AND ' . $q('status') . ' <> ?',
+            [$student->value, 'voided'],
+            1
+        )[0] ?? [];
+        return (int) ($row['pending'] ?? 0);
+    }
+
     public function save(EntityId $id, array $row, int $expected): void
     {
         if ($expected === 0) {

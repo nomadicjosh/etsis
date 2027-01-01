@@ -29,6 +29,9 @@ final readonly class SqlInstitutionProfileRepository implements InstitutionProfi
             'notify_new_browser' => (int) ($row['notify_new_browser'] ?? 1) !== 0,
             'notify_sign_in_access' => (int) ($row['notify_sign_in_access'] ?? 1) !== 0,
             'moodle_hide_restricted_contact' => (int) ($row['moodle_hide_restricted_contact'] ?? 1) !== 0,
+            'enrollment_verification_enabled' => (int) ($row['enrollment_verification_enabled'] ?? 1) !== 0,
+            'enrollment_verification_note' => is_string($row['enrollment_verification_note'] ?? null)
+                && $row['enrollment_verification_note'] !== '' ? $row['enrollment_verification_note'] : null,
         ];
     }
 
@@ -57,6 +60,22 @@ final readonly class SqlInstitutionProfileRepository implements InstitutionProfi
     {
         return $this->sql->update(self::TABLE, [
             'moodle_hide_restricted_contact' => $hideRestrictedContact ? 1 : 0,
+            'version' => $version + 1,
+            'updated_at' => $at,
+            'updated_by' => $actor->value,
+        ], ['id' => self::ID, 'version' => $version]) === 1;
+    }
+
+    public function saveEnrollmentVerification(
+        bool $enabled,
+        ?string $note,
+        int $version,
+        EntityId $actor,
+        string $at,
+    ): bool {
+        return $this->sql->update(self::TABLE, [
+            'enrollment_verification_enabled' => $enabled ? 1 : 0,
+            'enrollment_verification_note' => $note,
             'version' => $version + 1,
             'updated_at' => $at,
             'updated_by' => $actor->value,

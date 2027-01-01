@@ -76,6 +76,7 @@ try {
                 'check-transcript-updates',
                 'check-standing-updates',
                 'check-enrollment-updates',
+                'check-enrollment-verification',
                 'check-graduation',
                 'check-service-fees',
                 'check-internal-transfers',
@@ -1056,6 +1057,11 @@ try {
             $kernel->bootstrap();
             require __DIR__ . '/SisHttpFixture.php';
             require __DIR__ . '/EnrollmentUpdatesBootChecks.php';
+            $status = 0;
+        } elseif (($argv[1] ?? '') === 'check-enrollment-verification') {
+            $kernel->bootstrap();
+            require __DIR__ . '/SisHttpFixture.php';
+            require __DIR__ . '/EnrollmentVerificationBootChecks.php';
             $status = 0;
         } elseif (($argv[1] ?? '') === 'check-standing-updates') {
             $kernel->bootstrap();
