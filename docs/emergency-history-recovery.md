@@ -49,6 +49,15 @@ If a protected request reaches the privacy middleware with a journal integrity e
 
 The application log line contains fixed failure codes and the reference, never a request URL, record identifier, request body, key, ciphertext or exception text. The reference is not a record selector or proof that a log was delivered. If no entry is available, don't block triage on it. Use the authorized affected record reference with the read-only checks below. A generic error without a support reference is not proof that the journal passed or failed. Worker/scheduled-command logging must be checked separately.
 
+## Correlate any other unexpected failure
+
+Any other unexpected failure on a protected page also shows a support reference: **Unable to complete the request. Support reference: …**, with the same value in the `X-ETSIS-Incident` header. The application writes one `etsis.unexpected_failure` line with that reference to two places:
+
+- `storage/logs/error-YYYY-MM-DD.log` in the installation, which is the easiest to find
+- the web PHP runtime's error log, when one is configured
+
+The line records only the reference, the exception class, the project-relative file and line, the first application frame when the failure started in a library, the classes of any earlier exceptions, and a database SQLSTATE code when there is one. For example, PostgreSQL `42P01` means a missing table and `42703` a missing column, which usually point to migrations that have not run. It never records the exception message, SQL, bindings, the request or record identifiers, because those can contain student data.
+
 ## Verify the web PHP log path on demand
 
 With the optional [Operations console](operations-console.md) enabled, sign in as a current super administrator and choose **Send web log probe**. The web request writes a single sample marker where this web PHP runtime sends errors. It does not launch the CLI runner, read a student record, or save a reviewed operation receipt. Match the displayed reference to `etsis.php_log_probe reference=… runtime=web` in the intended private log. The page intentionally says delivery is not confirmed. Finding the same marker in the intended collector is the verification step.

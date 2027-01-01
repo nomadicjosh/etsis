@@ -33,5 +33,14 @@ class Psr16ServiceProvider extends CodefyServiceProvider
             ':namespace' => $this->codefy->configContainer->string(key: 'cache.namespace'),
         ]);
         $this->codefy->share(nameOrInstance: \Psr\SimpleCache\CacheInterface::class);
+
+        // PSR-6 pools (rate-limit counters and similar) default to the storage root otherwise.
+        $psr6 = new \Qubus\FileSystem\FileSystem(adapter: new \Qubus\FileSystem\Adapter\LocalFlysystemAdapter(
+            config: $this->codefy->configContainer,
+            location: storage_path(path: 'framework/cache/psr6')
+        ));
+        $this->codefy->define(name: \Qubus\Cache\Psr6\ItemPool::class, args: [
+            ':adapter' => new \Qubus\Cache\Adapter\FileSystemCacheAdapter(operator: $psr6),
+        ]);
     }
 }

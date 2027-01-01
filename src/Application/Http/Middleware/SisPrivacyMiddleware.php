@@ -15,6 +15,7 @@ use Domain\Shared\Exception\RecordNotFoundException;
 use InvalidArgumentException;
 use Application\Http\Response\PrivateErrorResponse;
 use Codefy\Framework\Auth\Rbac\Exception\UnauthorizedException;
+use Codefy\Framework\Factory\FileLoggerFactory;
 use Qubus\Validation\ValidationException as FrameworkValidationException;
 use Qubus\Routing\Exceptions\NotFoundHttpException;
 use Psr\Http\Message\ResponseInterface;
@@ -156,9 +157,9 @@ final class SisPrivacyMiddleware implements MiddlewareInterface
             $response = PrivateErrorResponse::make($request, 409, 'The requested transition is not permitted.');
         } catch (CorruptHistoryException $failure) {
             $response = $this->historyFailure($request, $failure);
-        } catch (Throwable) {
+        } catch (Throwable $failure) {
             // Never return or log student data, SQL bindings, or exception payloads.
-            $response = PrivateErrorResponse::make($request, 500, 'Unable to complete the request.');
+            $response = $this->unexpectedFailure($request, $failure);
         }
 
         if (preg_match('~(?:^|/)auth/sso(?:/|$)~i', rawurldecode($request->getUri()->getPath())) === 1) {
@@ -168,6 +169,81 @@ final class SisPrivacyMiddleware implements MiddlewareInterface
             ->withHeader('Cache-Control', 'private, no-store, max-age=0')
             ->withHeader('Pragma', 'no-cache')
             ->withHeader('X-Content-Type-Options', 'nosniff');
+    }
+
+    /**
+     * Answer an unexpected failure with a support reference and record one private diagnostic line.
+     *
+     * The line holds only generated and structural values: the reference, exception class names, the
+     * project-relative file and line, and a PDO SQLSTATE code. Messages, bindings, request data and
+     * identifiers are never recorded, because they can contain student data.
+     */
+    private function unexpectedFailure(ServerRequestInterface $request, Throwable $failure): ResponseInterface
+    {
+        try {
+            $reference = bin2hex(random_bytes(16));
+        } catch (Throwable) {
+            return PrivateErrorResponse::make($request, 500, 'Unable to complete the request.');
+        }
+
+        try {
+            $line = self::diagnostic($reference, $failure);
+        } catch (Throwable) {
+            $line = 'etsis.unexpected_failure incident=' . $reference;
+        }
+        try {
+            @error_log($line);
+        } catch (Throwable) {
+            // A broken operator log destination must not break or expose the private response.
+        }
+        try {
+            FileLoggerFactory::getLogger()->error($line, ['SisPrivacyMiddleware' => 'process()']);
+        } catch (Throwable) {
+            // The application log is a convenience copy; the response stays private either way.
+        }
+
+        return PrivateErrorResponse::make(
+            $request,
+            500,
+            sprintf(trans('Unable to complete the request. Support reference: %s'), $reference),
+        )->withHeader('X-ETSIS-Incident', $reference);
+    }
+
+    /** Build the structural diagnostic line for an unexpected failure. */
+    public static function diagnostic(string $reference, Throwable $failure): string
+    {
+        $root = dirname(__DIR__, 4) . '/';
+        $where = static function (string $file, int $line) use ($root): string {
+            $relative = str_starts_with($file, $root) ? substr($file, strlen($root)) : basename($file);
+            return preg_replace('/[^A-Za-z0-9_.\/-]/', '?', $relative) . ':' . $line;
+        };
+        $parts = [
+            'etsis.unexpected_failure incident=' . $reference,
+            'type=' . $failure::class,
+            'at=' . $where($failure->getFile(), $failure->getLine()),
+        ];
+        $code = $failure instanceof \PDOException ? (string) $failure->getCode() : '';
+        if (preg_match('/^[0-9A-Z]{5}$/D', $code) === 1) {
+            $parts[] = 'sqlstate=' . $code;
+        }
+        if (!str_starts_with($failure->getFile(), $root . 'src/')) {
+            foreach ($failure->getTrace() as $frame) {
+                $file = $frame['file'] ?? '';
+                if (is_string($file) && str_starts_with($file, $root . 'src/')) {
+                    $parts[] = 'app_frame=' . $where($file, (int) ($frame['line'] ?? 0));
+                    break;
+                }
+            }
+        }
+        $causes = [];
+        for ($cause = $failure->getPrevious(); $cause !== null && count($causes) < 5; $cause = $cause->getPrevious()) {
+            $causes[] = $cause::class;
+        }
+        if ($causes !== []) {
+            $parts[] = 'caused_by=' . implode(',', $causes);
+        }
+
+        return implode(' ', $parts);
     }
 
     private function historyFailure(
